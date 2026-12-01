@@ -98,6 +98,47 @@ export const weather = {
     request<import('../../../plugins/location/ui/weatherFormat').WeatherDay>(`/weather/${date}`),
 };
 
+// Day summaries (per-day stats across every plugin, /summary/:date)
+export interface DaySummaryStrip {
+  plugins: Record<string, import('wwp-shared').PluginDaySummary>;
+  narrative: string | null;
+}
+
+export interface DayComparison {
+  plugin_id: string;
+  key: string;
+  label: string;
+  value: number;
+  display: string;
+  baseline: number;
+  baseline_days: number;
+}
+
+export interface DaySummaryDetail {
+  date: string;
+  plugins: Record<string, import('wwp-shared').PluginDaySummary>;
+  comparisons: DayComparison[];
+  baseline_days: number;
+  narrative: { text: string; generated_at: string } | null;
+  llm_configured: boolean;
+}
+
+export interface DayPhoto {
+  id: string;
+  thumbhash: string | null;
+  originalFileName: string;
+  localDateTime: string;
+}
+
+export const daySummaries = {
+  forDates: (dates: string[]) =>
+    request<{ days: Record<string, DaySummaryStrip> }>(`/day-summaries?dates=${dates.join(',')}`),
+  day: (date: string) => request<DaySummaryDetail>(`/day-summaries/${date}`),
+  narrate: (date: string) =>
+    request<{ text: string; generated_at: string }>(`/day-summaries/${date}/narrative`, { method: 'POST' }),
+  photos: (date: string) => request<{ enabled: boolean; assets: DayPhoto[] }>(`/immich/day/${date}`),
+};
+
 // Companions (core, shared by every check-in type that implements them)
 export const companions = {
   // One row per name: check-in count + most recent check-in (Profile tab).

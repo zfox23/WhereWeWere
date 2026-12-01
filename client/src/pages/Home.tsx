@@ -16,6 +16,8 @@ import WeatherModal from '../../../plugins/location/ui/WeatherModal';
 import type { WeatherSummary } from '../../../plugins/location/ui/weatherFormat';
 import { dedupeListening } from '../utils/listening';
 import { prefersReducedMotion } from '../appearance';
+import { DaySummaryStrip } from '../components/daySummary/DaySummaryStrip';
+import { useDaySummaryStrips } from '../components/daySummary/useDaySummaryStrips';
 
 const PAGE_SIZE = 20;
 
@@ -849,6 +851,9 @@ export default function Home() {
   );
   const rawGrouped = groupByDate(visibleItems);
   const grouped = dawarichUrl && !hasActiveFilters ? fillDateGaps(rawGrouped) : rawGrouped;
+  // Every shown day gets a summary strip, describing the whole day whatever
+  // the filters.
+  const daySummaryStrips = useDaySummaryStrips(Array.from(grouped.keys()));
 
   // Build active filter pills for display
   const filterPills: { label: React.ReactNode; key: string }[] = [];
@@ -1165,6 +1170,7 @@ export default function Home() {
                   <WeatherBadge weather={weatherMap[date]} unit={distanceUnit} onClick={() => setWeatherModalDate(date)} />
                 )}
               </div>
+              <DaySummaryStrip date={date} strip={daySummaryStrips[date]} dateLabel={formatDateHeader(date)} />
               {/* Cards with vertical line */}
               {dateItems.length > 0 ? (
                 <div className={`ml-[5px] border-l-2 border-gray-200 dark:border-gray-700 pl-3 pb-4 ${timelineDensity === 'compact' ? 'space-y-1.5' : 'space-y-3'}`}>
