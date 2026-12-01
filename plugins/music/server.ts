@@ -116,6 +116,7 @@ import {
   type LibraryView,
   type ScrobbleEdit,
 } from './services/scrobbles';
+import { daySummary } from './daySummary';
 
 const MAX_UTC_OFFSET_MS = 14 * 60 * 60 * 1000;
 const ALL_PER_PAGE = 1_000_000;
@@ -1022,6 +1023,8 @@ const MIN_TRACKS_SQL = `COALESCE(
   ${DEFAULT_MIN_SESSION_TRACKS})`;
 
 export const server: CheckinTypeServerPlugin = {
+  daySummary,
+
   storage: 'custom',
 
   api: [

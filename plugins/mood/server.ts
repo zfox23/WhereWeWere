@@ -27,6 +27,7 @@ import { timelineColumnList } from '../../server/src/plugins/timeline';
 import { timelineWhereConditions } from '../../server/src/plugins/sql';
 import { createImportUpload, removeImportFile } from '../../server/src/plugins/uploads';
 import { currentUserId, maybeCurrentUserId, preserveUserContext } from '../../server/src/auth/context';
+import { daySummary } from './daySummary';
 
 /**
  * Of `activityIds`, the ones that belong to one of `userId`'s activity
@@ -1407,6 +1408,8 @@ const MOOD_LABELS: Record<number, string> = {
 export const MAX_REMINDER_TIMES = 12;
 
 export const server: CheckinTypeServerPlugin = {
+  daySummary,
+
   storage: 'custom',
 
   api: { mount: '/mood-checkins', router },

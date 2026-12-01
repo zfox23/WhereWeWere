@@ -112,6 +112,46 @@ interface ImmichAssetItem {
   localDateTime: string;
 }
 
+const DAY_PHOTO_LIMIT = 200;
+
+// GET /day/:date - photos taken on a local calendar date (by the camera's
+// local time), for the day summary page.
+router.get('/day/:date', async (req: Request, res: Response) => {
+  try {
+    const date = String(req.params.date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(`${date}T00:00:00Z`).getTime())) {
+      return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
+    }
+    const immich = await getImmichSettings();
+    if (!immich) return res.json({ enabled: false, assets: [] });
+    // Any timezone's version of the date lies within UTC-14h..UTC+14h of it;
+    // the camera-local timestamp then picks out the ones from that day.
+    const dayStart = new Date(`${date}T00:00:00Z`).getTime();
+    const response = await fetch(`${immich.url}/api/search/metadata`, {
+      signal: AbortSignal.timeout(IMMICH_TIMEOUT_MS),
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': immich.apiKey },
+      body: JSON.stringify({
+        takenAfter: new Date(dayStart - 14 * 3600_000).toISOString(),
+        takenBefore: new Date(dayStart + 38 * 3600_000).toISOString(),
+        type: 'IMAGE',
+        size: 1000,
+        order: 'asc',
+      }),
+    });
+    if (!response.ok) return res.status(502).json({ error: 'Immich search failed' });
+    const data = await response.json() as { assets?: { items?: ImmichAssetItem[] } };
+    const assets = (data.assets?.items ?? [])
+      .filter((a) => typeof a.localDateTime === 'string' && a.localDateTime.startsWith(date))
+      .slice(0, DAY_PHOTO_LIMIT)
+      .map((a) => ({ id: a.id, thumbhash: a.thumbhash, originalFileName: a.originalFileName, localDateTime: a.localDateTime }));
+    res.json({ enabled: true, assets });
+  } catch (err) {
+    console.error('Error fetching Immich photos for a day:', err);
+    res.status(502).json({ error: 'Failed to fetch photos' });
+  }
+});
+
 // GET /photos - batch search Immich for photos around multiple check-ins, with deduplication
 router.get('/photos', async (req: Request, res: Response) => {
   try {

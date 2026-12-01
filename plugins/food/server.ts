@@ -70,6 +70,7 @@ import {
   type LibraryRecipe,
   type ParsedSuggestions,
 } from './services/suggest';
+import { daySummary } from './daySummary';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_NAME_LENGTH = 200;
@@ -744,6 +745,8 @@ function formatLlmWhen(iso: string | Date, timezone: string | null): string {
 // ---------------------------------------------------------------------------
 
 export const server: CheckinTypeServerPlugin = {
+  daySummary,
+
   storage: 'custom',
 
   api: { mount: '/food', router },

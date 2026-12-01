@@ -85,6 +85,7 @@ import {
 } from './services/importNotes';
 import { getEmbeddingConfig } from './services/embeddings';
 import { MOOD_STALE, MOOD_WITH_TEXT, PENDING_WHERE, includesMoodEntries, runSimilarityAnalysis } from './services/analysis';
+import { daySummary } from './daySummary';
 
 export const SIMILARITY_JOB = 'notes-similarity';
 
@@ -846,6 +847,8 @@ const NOTE_INSERT_SQL = `
 // ---------------------------------------------------------------------------
 
 export const server: CheckinTypeServerPlugin = {
+  daySummary,
+
   storage: 'custom',
 
   api: [

@@ -9,6 +9,7 @@ import { immichRouter } from './routes/immich';
 import { timelineRouter } from './routes/timeline';
 import { backupRouter } from './routes/backup';
 import { llmRouter } from './routes/llm';
+import { daySummariesRouter } from './routes/daySummaries';
 import { importYamtrackRouter } from './routes/import-yamtrack';
 import { companionsRouter } from './routes/companions';
 import { authRouter } from './routes/auth';
@@ -120,6 +121,7 @@ export function createApp() {
   app.use('/api/v1/timeline', timelineRouter);
   app.use('/api/v1/backup', backupRouter);
   app.use('/api/v1/llm', llmRouter);
+  app.use('/api/v1/day-summaries', daySummariesRouter);
   app.use('/api/v1/import/yamtrack', importYamtrackRouter);
   app.use('/api/v1/plugins', pluginsRouter);
   app.use('/api/v1/companions', companionsRouter);

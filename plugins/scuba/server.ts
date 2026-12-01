@@ -25,6 +25,7 @@ import { getPlugin } from '../../server/src/plugins/registry';
 import { createImportUpload, removeImportFile } from '../../server/src/plugins/uploads';
 import { parseDivingLogBackup, localTimeToIso } from './logbook';
 import { currentUserId, preserveUserContext } from '../../server/src/auth/context';
+import { daySummary } from './daySummary';
 
 const PLUGIN_ID = 'scuba';
 
@@ -489,6 +490,8 @@ importRouter.use((err: Error & { status?: number }, _req: Request, res: Response
 // ---------------------------------------------------------------------------
 
 export const server: CheckinTypeServerPlugin = {
+  daySummary,
+
   // Generic storage: CRUD, timeline, backup/restore, and start-over are all
   // framework-provided for plugin_checkins rows.
   storage: 'generic',

@@ -775,6 +775,9 @@ router.post('/start-over', async (req: Request, res: Response) => {
       for (const [pluginId, deleted] of Object.entries(pluginCounts)) {
         counts[`plugin_checkins_${pluginId}`] = deleted;
       }
+      // Day one-liners describe check-ins that are now gone.
+      const narrativeResult = await client.query('DELETE FROM day_narratives WHERE user_id = $1', [userId]);
+      counts.day_narratives_deleted = narrativeResult.rowCount ?? 0;
     }
 
     for (const plugin of allPlugins()) {

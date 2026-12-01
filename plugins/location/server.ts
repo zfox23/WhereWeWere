@@ -31,8 +31,11 @@ import { placePatternsRouter } from './routes/placePatterns';
 import { addTimezone } from './routes/helpers';
 import { jobs } from './jobs';
 import { backupHooks } from './backup';
+import { daySummary } from './daySummary';
 
 export const server: CheckinTypeServerPlugin = {
+  daySummary,
+
   storage: 'custom',
 
   api: [

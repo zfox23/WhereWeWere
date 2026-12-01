@@ -58,6 +58,7 @@ import {
   type GpxExportTrack,
 } from './services/trackFiles';
 import { findTrimRange, sliceTrackPoints } from './services/trackBackup';
+import { daySummary } from './daySummary';
 
 // ---------------------------------------------------------------------------
 // Plugin-owned API: /api/v1/tracks
@@ -883,6 +884,8 @@ function geojsonToCoordinates(geojson: unknown): [number, number][] | null {
 }
 
 export const server: CheckinTypeServerPlugin = {
+  daySummary,
+
   storage: 'custom',
 
   // The framework mounts this at /api/v1/tracks (the pre-plugin URL).

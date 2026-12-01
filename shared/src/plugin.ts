@@ -182,6 +182,108 @@ export interface PluginLlmHook {
   toLines: (row: PluginLlmRow) => string[];
 }
 
+/**
+ * One number in a day summary (e.g. "12.3 km tracked"). `value` is the raw
+ * number used for the "vs. your usual day" comparison; `display` is the
+ * formatted text shown to the user.
+ */
+export interface DaySummaryStat {
+  /** Stable key, unique within the plugin (e.g. 'distance_m'). */
+  key: string;
+  /** Short label, e.g. 'tracked', 'songs'. */
+  label: string;
+  value: number;
+  /** Formatted value, e.g. '12.3 km', '2h 10m'. */
+  display: string;
+  /**
+   * How the 30-day baseline averages this stat: 'sum' stats average over
+   * every day (days without data count as 0); 'mean' stats (e.g. average
+   * mood) average over the days that have a value. Omit for stats that
+   * should not be compared.
+   */
+  baseline?: 'sum' | 'mean';
+  /** Show this stat on the compact timeline strip. */
+  strip?: boolean;
+}
+
+/** A notable item of the day (a place, a song, a movie...). */
+export interface DaySummaryHighlight {
+  title: string;
+  subtitle?: string | null;
+  /** In-app link to the item. */
+  href?: string | null;
+  /** Same-origin image URL (thumbnails, album art proxied by the app). */
+  image?: string | null;
+  /** ISO timestamp the item happened at. */
+  at?: string | null;
+  /** Personal content (notes, mood text) the share image hides by default. */
+  personal?: boolean;
+}
+
+/** Something on the hour-by-hour strip: a point in time or a span. */
+export interface DaySummaryEvent {
+  /** ISO start. */
+  at: string;
+  /** ISO end for spans (sleep, listening, tracks); omit for points. */
+  end?: string | null;
+  /** IANA timezone used to place the event on the day's clock. */
+  timezone: string | null;
+  label: string;
+}
+
+/** Map data: numbered places and drawn paths. */
+export interface DaySummaryGeo {
+  points?: { lat: number; lng: number; label: string; at: string }[];
+  /** Paths as [lat, lng] pairs. */
+  paths?: { label: string; coords: [number, number][] }[];
+}
+
+/** A small chart: a line (e.g. mood through the day) or ranked bars. */
+export type DaySummaryChart =
+  | {
+      kind: 'line';
+      title: string;
+      min: number;
+      max: number;
+      /** Optional labels for integer values on the y axis (e.g. mood names). */
+      valueLabels?: Record<string, string>;
+      points: { at: string; timezone: string | null; value: number }[];
+    }
+  | {
+      kind: 'bars';
+      title: string;
+      bars: { label: string; value: number; display: string }[];
+    };
+
+/** One plugin's contribution to one day. */
+export interface PluginDaySummary {
+  stats: DaySummaryStat[];
+  highlights?: DaySummaryHighlight[];
+  events?: DaySummaryEvent[];
+  geo?: DaySummaryGeo;
+  charts?: DaySummaryChart[];
+  /** Names of the people with you (companions on this day's check-ins). */
+  companions?: string[];
+}
+
+/**
+ * Contributes this type's data to the per-day summary (timeline strip and
+ * the /summary/:date page). Days are local calendar dates in each row's own
+ * timezone, matching how the timeline groups days.
+ */
+export interface PluginDaySummaryHook {
+  /**
+   * Summaries for each requested date that has data (dates without data are
+   * absent). With `detail` false only `stats` is needed (timeline strip and
+   * baselines); with `detail` true fill in highlights, events, geo and charts.
+   */
+  summarize: (
+    user_id: string,
+    dates: string[],
+    detail: boolean,
+  ) => Promise<Record<string, PluginDaySummary>>;
+}
+
 /** A row scanned by the timestamp reconciliation tool. */
 export interface PluginReconciliationRow {
   id: string;
@@ -553,6 +655,9 @@ export interface CheckinTypeServerPlugin {
 
   /** Contribute this type's check-ins to the LLM life summary. */
   llm?: PluginLlmHook;
+
+  /** Contribute this type's data to the per-day summary. */
+  daySummary?: PluginDaySummaryHook;
 
   /** Participate in the timestamp reconciliation maintenance tool. */
   reconcile?: PluginReconciliationHook;

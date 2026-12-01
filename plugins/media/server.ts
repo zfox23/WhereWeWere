@@ -58,6 +58,7 @@ import {
   deleteCompanionsForCheckins,
   companionNamesSql,
 } from '../../server/src/services/companions';
+import { daySummary } from './daySummary';
 
 const router = Router();
 
@@ -2519,6 +2520,8 @@ mountSteamRoutes(router, {
 });
 
 export const server: CheckinTypeServerPlugin = {
+  daySummary,
+
   storage: 'custom',
 
   api: [

@@ -28,6 +28,7 @@ import { allPlugins } from '../../server/src/plugins/registry';
 import { pagination } from '../../server/src/services/queryParams';
 import { currentUserId, maybeCurrentUserId, preserveUserContext } from '../../server/src/auth/context';
 import { webhookUser } from '../../server/src/auth/middleware';
+import { daySummary } from './daySummary';
 
 // ---------------------------------------------------------------------------
 // Plugin-owned API: /api/v1/sleep-entries
@@ -798,6 +799,8 @@ function formatSleepDuration(startedAt: string, endedAt: string): string {
 }
 
 export const server: CheckinTypeServerPlugin = {
+  daySummary,
+
   storage: 'custom',
 
   api: [
