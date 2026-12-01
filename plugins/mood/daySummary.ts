@@ -40,7 +40,7 @@ export const daySummary: PluginDaySummaryHook = {
       const s = summaryFor(out, date);
       const avg = rows.reduce((sum, r) => sum + Number(r.mood), 0) / rows.length;
       s.stats.push(
-        { key: 'avg_mood', label: 'mood', value: avg, display: moodLabel(avg), baseline: 'mean', strip: true },
+        { key: 'avg_mood', label: 'mood', value: avg, display: moodLabel(avg), baseline: 'mean', strip: true, personal: true },
         { key: 'entries', label: 'mood check-ins', value: rows.length, display: plural(rows.length, 'mood check-in') },
       );
       if (!detail) continue;

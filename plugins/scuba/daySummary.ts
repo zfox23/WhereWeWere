@@ -62,6 +62,7 @@ export const daySummary: PluginDaySummaryHook = {
           .join(' · ') || null,
         href: `/checkins/${PLUGIN_ID}/${r.id}`,
         at: iso(r.checked_in_at),
+        place: true,
       }));
       const points = rows
         .map((r, i) => ({ lat: num(data[i].latitude), lng: num(data[i].longitude), label: placeOf(data[i]), at: iso(r.checked_in_at) }))

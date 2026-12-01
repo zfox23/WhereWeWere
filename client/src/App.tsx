@@ -11,6 +11,7 @@ import { CheckinListening } from './components/CheckinListening';
 import VenueDetail from '../../plugins/location/ui/VenueDetail';
 import Profile from './pages/Profile';
 import Settings from './pages/Settings';
+import DaySummaryPage from './pages/DaySummary';
 // Media plugin pages. The search-first check-in flow is multi-step with
 // per-subtype routes, so they are registered here directly from the plugin
 // (the framework's plugin route table covers the bare /media-check-in
@@ -129,6 +130,7 @@ export default function App() {
         <Route path="/music/artist" element={<ArtistPage />} />
         <Route path="/music/genre" element={<GenrePage />} />
         <Route path="/venues/:id" element={<VenueDetail />} />
+        <Route path="/summary/:date" element={<DaySummaryPage />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/settings" element={<Settings />} />
 

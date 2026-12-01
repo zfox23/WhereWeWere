@@ -204,6 +204,8 @@ export interface DaySummaryStat {
   baseline?: 'sum' | 'mean';
   /** Show this stat on the compact timeline strip. */
   strip?: boolean;
+  /** Personal (e.g. mood): the share image leaves it out unless asked. */
+  personal?: boolean;
 }
 
 /** A notable item of the day (a place, a song, a movie...). */
@@ -218,6 +220,8 @@ export interface DaySummaryHighlight {
   at?: string | null;
   /** Personal content (notes, mood text) the share image hides by default. */
   personal?: boolean;
+  /** Names a place (venue, dive site): hidden from the share image by default. */
+  place?: boolean;
 }
 
 /** Something on the hour-by-hour strip: a point in time or a span. */

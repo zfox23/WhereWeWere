@@ -45,6 +45,7 @@ export const daySummary: PluginDaySummaryHook = {
         subtitle: [r.category, [r.city, r.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || null,
         href: `/location-checkins/${r.id}`,
         at: iso(r.checked_in_at),
+        place: true,
       }));
       s.geo = {
         points: rows
