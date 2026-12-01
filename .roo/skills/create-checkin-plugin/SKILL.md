@@ -165,6 +165,7 @@ export const server: CheckinTypeServerPlugin = {
   reflectionBranch?: () => { sql },     // "this day in previous years"; $1 user_id, $2 date
   earliestDate?: () => { sql },         // single date text col for $1 — all-time period selector
   llm?: { label, gather, toLines },     // contribute to the LLM life summary
+  daySummary?: { summarize },           // per-day stats/highlights/events/geo/charts (timeline strip + /summary/:date)
   reconcile?: PluginReconciliationHook, // timezone reconciliation tool participation
   jobs?: PluginJobDefinition[],         // background jobs: { jobType, handler(ctx) } with
                                         // ctx = { jobId, isCancelled, updateProgress }

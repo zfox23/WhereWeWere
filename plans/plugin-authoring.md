@@ -85,6 +85,7 @@ Register each side:
 | `reflectionBranch` | The "this day in previous years" panel. SQL filtered on `$1` user_id, `$2` date (core combines branches via `pluginReflectionBranches()`). |
 | `earliestDate` | The all-time period selector needs the first entry date. SQL: single `date` text column for `$1` (core collects via `earliestDateSources()`). |
 | `llm` | Contribute rows + prompt lines to the LLM life summary. |
+| `daySummary` | Contribute to the per-day summary (timeline strip under each date, `/summary/:date`, share image): `summarize(user_id, dates, detail)` returns stats (with `strip`/`baseline`/`personal` flags) and, when `detail`, highlights, hour-strip events, map geo, charts and companions. Group by the row's local date (`localDateTextSql` + `dateBounds` in `server/src/services/daySummaryHelpers.ts`). |
 | `reconcile` | Rows can have a missing/wrong timezone label and participate in reconciliation. |
 | `jobs` | Contribute background jobs (e.g. data backfills). The framework owns the jobs row lifecycle and dispatches `handler(ctx)` with `ctx = { jobId, isCancelled, updateProgress }`; handlers check `isCancelled` between work units, report progress via `updateProgress`, and must not write job status themselves (throw an error with message `'cancelled'` for user cancellations). |
 | `resetSettings` | Start-over "reset settings only" must clear user-scoped auxiliary tables. Returns rows deleted; run on the provided transaction client. Never touch `plugin_settings`. |
