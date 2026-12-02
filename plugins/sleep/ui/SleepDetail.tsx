@@ -11,6 +11,7 @@ import { AlertCircle, CalendarDays, Clock, Loader2, Moon, Pencil, Trash2 } from 
 import { BackButton } from '../../../client/src/components/BackButton';
 import Stars from '../../../client/src/components/Stars';
 import { sleepEntries } from './api';
+import { SleepNight } from './SleepNight';
 import type { SleepEntry } from './types';
 import type { CheckInDetailProps } from 'wwp-shared';
 import { normalizeTimezoneForDisplay } from '../../../client/src/utils/checkin';
@@ -182,6 +183,8 @@ export default function SleepDetail({ id }: CheckInDetailProps) {
           </button>
         </div>
       </div>
+
+      <SleepNight id={entry.id} timezone={entry.sleep_timezone} startedAt={entry.started_at} endedAt={endedAt} />
     </div>
   );
 }

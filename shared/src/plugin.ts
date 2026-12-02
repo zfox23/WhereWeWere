@@ -251,6 +251,14 @@ export type DaySummaryChart =
       max: number;
       /** Optional labels for integer values on the y axis (e.g. mood names). */
       valueLabels?: Record<string, string>;
+      /**
+       * Y-axis gridline values. Defaults to every integer from min to max,
+       * which suits small scales (mood 1-5); wide scales (heart rate) name a
+       * few levels instead.
+       */
+      ticks?: number[];
+      /** Draw a dot per point (default true). Dense series turn this off. */
+      dots?: boolean;
       points: { at: string; timezone: string | null; value: number }[];
     }
   | {
@@ -286,6 +294,40 @@ export interface PluginDaySummaryHook {
     dates: string[],
     detail: boolean,
   ) => Promise<Record<string, PluginDaySummary>>;
+}
+
+/**
+ * A batch of Health Connect records, as received from the phone. `records`
+ * maps a payload key (e.g. 'sleep') to that key's raw record objects; the
+ * shape of each is the Life Dashboard webhook payload's (see docs/health.md).
+ */
+export interface HealthRecordBatch {
+  records: Record<string, Record<string, unknown>[]>;
+  /** Records deleted in Health Connect: payload key + record uuid. */
+  deleted: { type: string; uuid: string }[];
+}
+
+/** Consumes health records of the declared payload keys. */
+export interface PluginHealthRecordsHook {
+  /** Payload keys this plugin wants, e.g. ['sleep']. */
+  types: string[];
+  /** Store what the plugin needs. Only the declared types are passed. */
+  ingest: (user_id: string, batch: HealthRecordBatch) => Promise<void>;
+}
+
+/** One point of a health series: a time window's average, min and max. */
+export interface HealthSeriesPoint {
+  /** ISO start of the window. */
+  at: string;
+  avg: number;
+  min: number;
+  max: number;
+}
+
+/** Provides health time series to other plugins. */
+export interface PluginHealthSeriesHook {
+  /** Heart rate between two moments, averaged into `stepMinutes` windows. */
+  heartRate: (user_id: string, from: Date, to: Date, stepMinutes: number) => Promise<HealthSeriesPoint[]>;
 }
 
 /** A row scanned by the timestamp reconciliation tool. */
@@ -662,6 +704,22 @@ export interface CheckinTypeServerPlugin {
 
   /** Contribute this type's data to the per-day summary. */
   daySummary?: PluginDaySummaryHook;
+
+  /**
+   * Consume health records another plugin receives (the health plugin's
+   * Health Connect webhook). Plugins never read each other's tables, so the
+   * receiving plugin hands records of the declared `types` (payload keys such
+   * as 'sleep') to every consumer through the core health bus
+   * (server/src/plugins/healthBus.ts).
+   */
+  healthRecords?: PluginHealthRecordsHook;
+
+  /**
+   * Provide health time series to other plugins (e.g. heart rate during a
+   * night of sleep). Read through the core health bus, which uses the first
+   * registered provider and returns nothing when there is none.
+   */
+  healthSeries?: PluginHealthSeriesHook;
 
   /** Participate in the timestamp reconciliation maintenance tool. */
   reconcile?: PluginReconciliationHook;

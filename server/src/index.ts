@@ -22,6 +22,24 @@ import { pluginsRouter } from './plugins/routes';
 import { allPlugins } from './plugins/registry';
 import type { PluginApiMount } from 'wwp-shared';
 
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    interface Request {
+      /** The body bytes as they arrived (inbound webhooks only), for signature checks. */
+      rawBody?: Buffer;
+    }
+  }
+}
+
+/**
+ * Keep the raw bytes of inbound webhook bodies: a sender's HMAC signature
+ * covers the bytes it sent, not JSON parsed and serialized again.
+ */
+function keepWebhookRawBody(req: Request, _res: Response, buf: Buffer): void {
+  if (req.originalUrl.startsWith('/api/v1/webhook/')) req.rawBody = buf;
+}
+
 function pluginMounts(api: PluginApiMount | PluginApiMount[] | undefined): PluginApiMount[] {
   return api ? (Array.isArray(api) ? api : [api]) : [];
 }
@@ -61,7 +79,7 @@ export function createApp() {
   // order below matters.
   // (Authenticate first, so anonymous callers can't make it parse 500 MB.)
   app.use('/api/v1/backup/import', requireAuth, express.json({ limit: '500mb' }));
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: '10mb', verify: keepWebhookRawBody }));
 
   // Container health endpoint for compose/orchestrators.
   app.get('/healthz', (_req, res) => {

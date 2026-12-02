@@ -14,6 +14,7 @@ import { isValidPluginId } from 'wwp-shared';
 //   import { client as moodClient, manifest as moodManifest } from '../../../plugins/mood/client';
 import { client as moodClient, manifest as moodManifest } from '../../../plugins/mood/client';
 import { client as sleepClient, manifest as sleepManifest } from '../../../plugins/sleep/client';
+import { client as healthClient, manifest as healthManifest } from '../../../plugins/health/client';
 import { client as tracksClient, manifest as tracksManifest } from '../../../plugins/tracks/client';
 import { client as locationClient, manifest as locationManifest } from '../../../plugins/location/client';
 import { client as mediaClient, manifest as mediaManifest } from '../../../plugins/media/client';
@@ -25,6 +26,7 @@ import { client as notesClient, manifest as notesManifest } from '../../../plugi
 const registrations: CheckinTypeClient[] = [
   { ...moodManifest, client: moodClient },
   { ...sleepManifest, client: sleepClient },
+  { ...healthManifest, client: healthClient },
   { ...tracksManifest, client: tracksClient },
   { ...locationManifest, client: locationClient },
   { ...mediaManifest, client: mediaClient },

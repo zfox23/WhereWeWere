@@ -219,7 +219,10 @@ describe('sleep plugin — backup & cleanup hooks', () => {
 
   it('deletes the user\'s sleep entries on start-over', async () => {
     queryMock.mockResolvedValueOnce({ rowCount: 2 });
-    expect(await server.deleteUserData!({ user_id: 'u1' } as any)).toBe(2);
+    queryMock.mockResolvedValueOnce({ rowCount: 1 });
+    expect(await server.deleteUserData!({ user_id: 'u1' } as any)).toBe(3);
+    expect(queryMock.mock.calls[0][0]).toContain('DELETE FROM sleep_entries');
+    expect(queryMock.mock.calls[1][0]).toContain('DELETE FROM sleep_hc_sessions');
   });
 
   it('wipes the webhook event log on start-over', async () => {

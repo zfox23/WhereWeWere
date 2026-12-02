@@ -1,0 +1,84 @@
+# Health (Galaxy Watch, Samsung Health, Health Connect)
+
+The Health plugin imports steps, heart rate, distance, calories, workouts, blood oxygen, weight and body composition from your phone automatically. Nothing is exported or imported by hand.
+
+## How the data gets here
+
+Samsung has no cloud API for personal Galaxy Watch data, so the data comes from the phone:
+
+```
+Galaxy Watch → Samsung Health (phone) → Android Health Connect (phone)
+             → Life Dashboard app (phone, every 15 minutes)
+             → POST https://<your-host>/api/v1/webhook/health/<secret>
+```
+
+[Life Dashboard](https://github.com/owen282000/life-dashboard-companion-app) is an open-source (MIT) Android app that reads Health Connect and sends it to a webhook. It is free on GitHub and F-Droid and a one-time purchase on Google Play. Any other source that writes to Health Connect (another watch, a scale, Google Fit) arrives the same way.
+
+WWW must be reachable from the phone over HTTPS. The app keeps up to about a week of unsent data, so syncs missed while the server is unreachable catch up later.
+
+## Setup
+
+1. **Samsung Health:** Settings → Health Connect. Allow Samsung Health to share everything.
+2. **Sleep stages (optional):** in Sleep as Android, Settings → Services → Health Connect, turn it on. With the watch tracking, its nights carry deep, light and REM stages, which the Sleep plugin adds to the matching sleep entry (see [below](#sleep-as-android)). This may need Sleep as Android premium.
+3. **Install Life Dashboard** and grant its Health Connect permissions.
+4. **Battery:** set Life Dashboard's battery usage to *Unrestricted*. Otherwise Samsung stops its scheduled syncs.
+5. **In WWW:** open **Settings → Health**. Copy the webhook URL, and create a signing secret.
+6. **In Life Dashboard,** add a webhook on the Health tab:
+
+   | Setting | Value |
+   |---|---|
+   | URL | The webhook URL from Settings → Health |
+   | HMAC signing secret | The signing secret from Settings → Health |
+   | What to send | Steps, distance, active and total calories, floors, heart rate, oxygen saturation, weight, body fat, lean mass, bone mass, body water, BMR, VO₂ max, exercise, sleep |
+   | Data resolution: heart rate | 1 minute |
+   | Data resolution: steps, distance, calories, floors | 15 minutes |
+   | More → Advanced → Record metadata in payload | On |
+   | Daily totals in payload | On (default) |
+   | Schedule | Every 15 minutes |
+
+7. Tap **Send test**. Settings → Health shows "Last test ping received". Then tap **Sync now**.
+8. Run a **backfill** of all data once, to bring in history Health Connect already holds.
+
+The bucket resolutions are recommendations: raw records work too, but every heart rate sample is then stored one by one.
+
+### Reverse proxy
+
+Backfill payloads can be several megabytes. Allow request bodies of at least 10 MB on `/api/v1/webhook/` (nginx: `client_max_body_size`). The bundled client nginx already allows more.
+
+## What you get
+
+- **Timeline:** each workout is an item with a detail page (duration, distance, calories, heart rate through the workout).
+- **Home strip and day summaries:** steps under each date. The `/summary/<date>` page adds distance, active calories, average and lowest heart rate, workout time, SpO₂ and weight, a heart rate chart through the day and steps by hour.
+- **Profile → Health:** trends for a week, month, 3 months, a year or all time. Shows steps per day, heart rate per day (average and range), workout minutes, weight and SpO₂.
+- **Sleep entries:** stages and the watch's overnight heart rate (see below).
+- **AI life summary:** a line per day with steps and heart rate, and one per workout.
+
+Samsung Health does not share resting heart rate, heart rate variability, skin temperature or respiratory rate with Health Connect, so those are not available. GPS routes are not imported yet. Life Dashboard does not send them; workouts with routes still appear as workouts.
+
+## Sleep as Android
+
+Sleep as Android stays the source of sleep entries (its webhook creates them as before). The Health Connect sessions it writes only add detail. Each one is matched to the sleep entry it overlaps most, whichever arrives first.
+
+- The sleep entry page shows minutes of deep, light and REM sleep and time awake, a stage chart, and heart rate through the night.
+- The day summary adds deep and REM minutes, compared with your usual night.
+
+Nights Samsung Health tracks on its own are ignored, so a night is not counted twice.
+
+## Timezones
+
+Health Connect gives records a UTC offset, not a place. Each record takes the timezone of your latest check-in at or before it, as long as that zone matches the offset the watch recorded. When they disagree (you travelled without checking in), the record keeps a fixed offset such as `Etc/GMT-2`. Data from before your first check-in uses the fallback timezone in Settings → Health.
+
+Steps per day come from Health Connect's own daily totals. Those follow the phone's local day, and Health Connect removes duplicates between the phone and the watch itself.
+
+## Security
+
+The URL contains your personal webhook token. It is shared with Sleep as Android and Plex, and regenerating it in Settings → Account changes all of them; see [accounts](accounts.md#webhook-urls). With a signing secret set, a payload without a valid `X-Signature` is refused with 401. The app keeps refused payloads and delivers them once the secret is fixed.
+
+The signing secret is stored apart from plugin settings and is not included in backups. After restoring a backup, create a new secret and enter it in the app.
+
+## Troubleshooting
+
+- **Nothing received:** check the app's Logs tab. A 404 means the URL (token) is wrong, a 401 the secret, a 413 the proxy body limit.
+- **"N payloads failed":** a payload could not be processed. Its body is kept: fix the cause, then use **Retry** in Settings → Health.
+- **Syncs stop overnight:** the battery setting (step 4 of the setup).
+- **No sleep stages:** check that Sleep as Android's Health Connect export is on, and that the night was tracked with the watch.

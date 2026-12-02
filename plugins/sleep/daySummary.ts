@@ -13,6 +13,7 @@ import {
   localDateTextSql,
   summaryFor,
 } from '../../server/src/services/daySummaryHelpers';
+import { MATCHING_HC_SESSION_SQL, hasRealStages, summarizeStages } from './services/stages';
 
 function clock(at: unknown, timezone: string | null): string {
   return new Intl.DateTimeFormat('en-US', {
@@ -25,14 +26,16 @@ function clock(at: unknown, timezone: string | null): string {
 export const daySummary: PluginDaySummaryHook = {
   summarize: async (userId, dates, detail) => {
     const result = await query(
-      `SELECT id, started_at, ended_at, sleep_timezone AS timezone, rating::float AS rating, comment,
-              EXTRACT(EPOCH FROM (ended_at - started_at))::float / 60 AS minutes,
-              ${localDateTextSql('ended_at', 'sleep_timezone')} AS date
-         FROM sleep_entries
-        WHERE user_id = $1
-          AND ended_at >= $3::date AND ended_at < $4::date
-          AND ${localDateTextSql('ended_at', 'sleep_timezone')} = ANY($2::text[])
-        ORDER BY started_at ASC`,
+      `SELECT se.id, se.started_at, se.ended_at, se.sleep_timezone AS timezone, se.rating::float AS rating, se.comment,
+              EXTRACT(EPOCH FROM (se.ended_at - se.started_at))::float / 60 AS minutes,
+              ${localDateTextSql('se.ended_at', 'se.sleep_timezone')} AS date,
+              hc.hc_stages
+         FROM sleep_entries se
+         ${MATCHING_HC_SESSION_SQL}
+        WHERE se.user_id = $1
+          AND se.ended_at >= $3::date AND se.ended_at < $4::date
+          AND ${localDateTextSql('se.ended_at', 'se.sleep_timezone')} = ANY($2::text[])
+        ORDER BY se.started_at ASC`,
       [userId, dates, ...dateBounds(dates)],
     );
     const out: Record<string, PluginDaySummary> = {};
@@ -46,6 +49,15 @@ export const daySummary: PluginDaySummaryHook = {
       if (rated.length > 0) {
         const rating = rated.reduce((sum, r) => sum + Number(r.rating), 0) / rated.length;
         s.stats.push({ key: 'rating', label: 'sleep rating', value: rating, display: `${rating.toFixed(1)} / 5`, baseline: 'mean' });
+      }
+      // Stages from Sleep as Android's Health Connect sessions (watch tracking).
+      const staged = rows.filter((r) => Array.isArray(r.hc_stages) && hasRealStages(r.hc_stages));
+      if (staged.length > 0) {
+        const totals = staged
+          .map((r) => summarizeStages(r.hc_stages))
+          .reduce((a, b) => ({ ...a, deep: a.deep + b.deep, rem: a.rem + b.rem }));
+        s.stats.push({ key: 'deep_minutes', label: 'deep sleep', value: totals.deep, display: formatMinutes(totals.deep), baseline: 'mean' });
+        s.stats.push({ key: 'rem_minutes', label: 'REM sleep', value: totals.rem, display: formatMinutes(totals.rem), baseline: 'mean' });
       }
       if (!detail) continue;
       s.events = rows.map((r) => ({ at: iso(r.started_at), end: iso(r.ended_at), timezone: r.timezone, label: `Slept ${formatMinutes(Number(r.minutes))}` }));

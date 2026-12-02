@@ -24,6 +24,8 @@ import { server as moodServer } from '../../../plugins/mood/server';
 import { manifest as moodManifest } from '../../../plugins/mood/manifest';
 import { server as sleepServer } from '../../../plugins/sleep/server';
 import { manifest as sleepManifest } from '../../../plugins/sleep/manifest';
+import { server as healthServer } from '../../../plugins/health/server';
+import { manifest as healthManifest } from '../../../plugins/health/manifest';
 import { server as tracksServer } from '../../../plugins/tracks/server';
 import { manifest as tracksManifest } from '../../../plugins/tracks/manifest';
 import { server as locationServer } from '../../../plugins/location/server';
@@ -42,6 +44,7 @@ import { manifest as notesManifest } from '../../../plugins/notes/manifest';
 const registrations: CheckinTypeServer[] = [
   { ...moodManifest, server: moodServer },
   { ...sleepManifest, server: sleepServer },
+  { ...healthManifest, server: healthServer },
   { ...tracksManifest, server: tracksServer },
   { ...locationManifest, server: locationServer },
   { ...mediaManifest, server: mediaServer },

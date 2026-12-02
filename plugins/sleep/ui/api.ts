@@ -28,7 +28,20 @@ export const sleepEntries = {
     request<SleepEntry>(`${BASE}/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id: string) =>
     request<void>(`${BASE}/${id}`, { method: 'DELETE' }),
+  /** Stages (Sleep as Android via Health Connect) and heart rate (health plugin) for the night. */
+  night: (id: string) => request<SleepNight>(`${BASE}/${id}/night`),
 };
+
+export interface SleepNight {
+  session: {
+    source: string | null;
+    started_at: string;
+    ended_at: string;
+    stages: { stage: string; start_time: string; end_time: string }[];
+    summary: { deep: number; light: number; rem: number; awake: number; other: number };
+  } | null;
+  heart_rate: { at: string; avg: number; min: number; max: number }[];
+}
 
 const STATS = `${BASE}/stats`;
 

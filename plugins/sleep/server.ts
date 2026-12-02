@@ -17,6 +17,7 @@ import { parse } from 'csv-parse/sync';
 import fs from 'fs';
 import type {
   CheckinTypeServerPlugin,
+  HealthRecordBatch,
   PluginTimelineContext,
 } from 'wwp-shared';
 import { isValidTimeZone } from 'wwp-shared';
@@ -28,7 +29,15 @@ import { allPlugins } from '../../server/src/plugins/registry';
 import { pagination } from '../../server/src/services/queryParams';
 import { currentUserId, maybeCurrentUserId, preserveUserContext } from '../../server/src/auth/context';
 import { webhookUser } from '../../server/src/auth/middleware';
+import { getHeartRateSeries } from '../../server/src/plugins/healthBus';
 import { daySummary } from './daySummary';
+import {
+  MATCHING_HC_SESSION_SQL,
+  SLEEP_AS_ANDROID_PACKAGE,
+  parseHealthConnectSleep,
+  summarizeStages,
+  type SleepStage,
+} from './services/stages';
 
 // ---------------------------------------------------------------------------
 // Plugin-owned API: /api/v1/sleep-entries
@@ -378,6 +387,42 @@ sleepEntriesRouter.get('/stats/earliest', async (_req: Request, res: Response) =
   } catch (err) {
     console.error('Error getting sleep earliest date:', err);
     res.status(500).json({ error: 'Failed to get sleep earliest date' });
+  }
+});
+
+// GET /:id/night - the night in detail: Sleep as Android's stages from
+// Health Connect (matched by time overlap) and the watch's heart rate.
+sleepEntriesRouter.get('/:id/night', async (req: Request, res: Response) => {
+  try {
+    const userId = currentUserId();
+    const result = await query(
+      `SELECT se.started_at, se.ended_at, se.is_pending, hc.*
+         FROM sleep_entries se
+         ${MATCHING_HC_SESSION_SQL}
+        WHERE se.id::text = $1 AND se.user_id = $2`,
+      [String(req.params.id), userId],
+    );
+    const row = result.rows[0];
+    if (!row) {
+      return res.status(404).json({ error: 'Sleep entry not found' });
+    }
+    const stages: SleepStage[] = Array.isArray(row.hc_stages) ? row.hc_stages : [];
+    const session = row.hc_record_uuid
+      ? {
+          source: row.hc_source,
+          started_at: row.hc_started_at,
+          ended_at: row.hc_ended_at,
+          stages,
+          summary: summarizeStages(stages),
+        }
+      : null;
+    const heartRate = row.is_pending
+      ? []
+      : await getHeartRateSeries(userId, new Date(row.started_at), new Date(row.ended_at), 5);
+    res.json({ session, heart_rate: heartRate });
+  } catch (err) {
+    console.error('Error getting sleep night detail:', err);
+    res.status(500).json({ error: 'Failed to get sleep night detail' });
   }
 });
 
@@ -798,8 +843,58 @@ function formatSleepDuration(startedAt: string, endedAt: string): string {
   return `${h}h ${m}m`;
 }
 
+/**
+ * Store Sleep as Android's Health Connect sessions (the health plugin hands
+ * them over through the core health bus). Other sources' nights (e.g.
+ * Samsung Health's own sleep tracking) are ignored: Sleep as Android stays
+ * the source of sleep entries, and these only add its stages.
+ */
+async function ingestHealthConnectSleep(userId: string, batch: HealthRecordBatch): Promise<void> {
+  for (const record of batch.records.sleep ?? []) {
+    if (record.source !== SLEEP_AS_ANDROID_PACKAGE) continue;
+    const session = parseHealthConnectSleep(record);
+    if (!session) continue;
+    await query(
+      `INSERT INTO sleep_hc_sessions AS h (user_id, record_uuid, source, started_at, ended_at, stages, last_modified)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+       ON CONFLICT (user_id, record_uuid) DO UPDATE SET
+         source = EXCLUDED.source,
+         started_at = EXCLUDED.started_at,
+         ended_at = EXCLUDED.ended_at,
+         stages = EXCLUDED.stages,
+         last_modified = EXCLUDED.last_modified,
+         received_at = NOW()
+       WHERE h.last_modified IS NULL OR EXCLUDED.last_modified IS NULL
+          OR EXCLUDED.last_modified >= h.last_modified`,
+      [userId, session.record_uuid, session.source, session.started_at, session.ended_at,
+        JSON.stringify(session.stages), session.last_modified],
+    );
+  }
+  const deleted = batch.deleted.filter((d) => d.type === 'sleep').map((d) => d.uuid);
+  if (deleted.length > 0) {
+    await query(
+      'DELETE FROM sleep_hc_sessions WHERE user_id = $1 AND record_uuid = ANY($2::text[])',
+      [userId, deleted],
+    );
+  }
+}
+
 export const server: CheckinTypeServerPlugin = {
   daySummary,
+
+  healthRecords: { types: ['sleep'], ingest: ingestHealthConnectSleep },
+
+  extraBackupTables: [
+    {
+      table: 'sleep_hc_sessions',
+      select: `SELECT record_uuid, source, started_at, ended_at, stages::text AS stages, last_modified
+                 FROM sleep_hc_sessions WHERE user_id = $1 ORDER BY started_at`,
+      insert: `INSERT INTO sleep_hc_sessions (user_id, record_uuid, source, started_at, ended_at, stages, last_modified)
+               VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+               ON CONFLICT DO NOTHING`,
+      userIdFirst: true,
+    },
+  ],
 
   storage: 'custom',
 
@@ -992,7 +1087,8 @@ export const server: CheckinTypeServerPlugin = {
       'DELETE FROM sleep_entries WHERE user_id = $1 RETURNING id',
       [user_id],
     );
-    return result.rowCount ?? 0;
+    const sessions = await run('DELETE FROM sleep_hc_sessions WHERE user_id = $1', [user_id]);
+    return (result.rowCount ?? 0) + (sessions.rowCount ?? 0);
   },
 
   // ------------------------------------------------------------------

@@ -71,15 +71,15 @@ Your own row has no actions: manage your own account in **Settings → Account**
 
 ## Webhook URLs
 
-Inbound webhooks (Sleep as Android, Plex) use per-user secret URLs of the form
+Inbound webhooks (Sleep as Android, Plex, the [Health](health.md) app) use per-user secret URLs of the form
 
 ```
 https://<your-host>/api/v1/webhook/<name>/<secret>
 ```
 
-The secret identifies whose journal the data goes into. Each user finds their own full URLs in the Sleep and Media settings tabs. The older URLs without a secret no longer work: update them in Sleep as Android and Plex.
+The secret identifies whose journal the data goes into. Each user finds their own full URLs in the Sleep, Media and Health settings tabs. The older URLs without a secret no longer work: update them in Sleep as Android and Plex.
 
-If a URL leaks, use **Settings → Account → Webhook URLs secret → Regenerate**. The old URLs stop working immediately, so paste the new ones into Sleep as Android and Plex afterwards.
+If a URL leaks, use **Settings → Account → Webhook URLs secret → Regenerate**. The old URLs stop working immediately, so paste the new ones into Sleep as Android, Plex and Life Dashboard afterwards.
 
 The music scrobbler (multi-scrobbler) uses a per-user key instead; see [Music](music.md).
 

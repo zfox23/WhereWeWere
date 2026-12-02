@@ -14,7 +14,8 @@ function LineChart({ chart, date, color }: { chart: Extract<DaySummaryChart, { k
     .map((p) => ({ ...p, m: minutesIntoDay(p.at, p.timezone, date) }))
     .filter((p) => p.m >= 0 && p.m <= MINUTES_PER_DAY)
     .sort((a, b) => a.m - b.m);
-  const levels = Array.from({ length: Math.floor(span) + 1 }, (_, i) => chart.min + i);
+  const levels = chart.ticks ?? Array.from({ length: Math.floor(span) + 1 }, (_, i) => chart.min + i);
+  const dots = chart.dots !== false;
   const line = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.m).toFixed(1)},${y(p.value).toFixed(1)}`).join(' ');
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label={chart.title}>
@@ -31,8 +32,13 @@ function LineChart({ chart, date, color }: { chart: Extract<DaySummaryChart, { k
           {hourLabel(h)}
         </text>
       ))}
-      {pts.length > 1 && <path d={line} fill="none" stroke={color} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />}
-      {pts.map((p, i) => (
+      {pts.length > 1 && (
+        <path d={line} fill="none" stroke={color} strokeWidth={dots ? 2.5 : 1.75} strokeLinejoin="round" strokeLinecap="round">
+          {!dots && <title>{chart.title}</title>}
+        </path>
+      )}
+      {pts.length === 1 && !dots && <circle cx={x(pts[0].m)} cy={y(pts[0].value)} r={2.5} fill={color} />}
+      {dots && pts.map((p, i) => (
         <circle key={i} cx={x(p.m)} cy={y(p.value)} r={4.5} fill={color} className="stroke-white dark:stroke-gray-900" strokeWidth={2}>
           <title>{`${formatClock(p.at, p.timezone)} · ${chart.valueLabels?.[String(p.value)] ?? p.value}`}</title>
         </circle>

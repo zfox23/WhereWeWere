@@ -43,6 +43,7 @@ export const PLUGIN_SECTION_KEYWORDS: Record<string, string[]> = {
   tracks: ['Activity types'],
   scuba: ['Dives', 'Dive sites'],
   sleep: [],
+  health: ['Health Connect', 'Life Dashboard', 'Samsung Health', 'Galaxy Watch', 'Webhook', 'Signing secret', 'Steps', 'Heart rate'],
 };
 
 export interface SearchableSection {
