@@ -20,7 +20,11 @@ import type { ZoneResolver } from './ingest';
 
 export { sha256Hex, signatureMatches } from './signature';
 
-/** Processed payloads older than this are forgotten (resends arrive within a week). */
+/**
+ * Processed payloads older than this are forgotten (resends arrive within a
+ * week), failed ones with their kept body included: raw health data is not
+ * held indefinitely.
+ */
 const KEEP_DAYS = 30;
 
 /** The user's signing secret, or null when none is set (unsigned payloads are then accepted). */
@@ -144,7 +148,7 @@ export function drainUser(userId: string): Promise<void> {
       }
       await query(
         `DELETE FROM health_payloads
-          WHERE user_id = $1 AND processed_at IS NOT NULL AND error IS NULL
+          WHERE user_id = $1 AND processed_at IS NOT NULL
             AND received_at < NOW() - make_interval(days => $2)`,
         [userId, KEEP_DAYS],
       );

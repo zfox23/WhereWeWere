@@ -101,10 +101,10 @@ export const daySummary: PluginDaySummaryHook = {
         stats.push({ key: 'active_kcal', label: 'active kcal', value: d.active_kcal, display: Math.round(d.active_kcal).toLocaleString('en-US'), baseline: 'sum' });
       }
       if (d.hr_avg != null) {
-        stats.push({ key: 'hr_avg', label: 'avg heart rate', value: d.hr_avg, display: `${Math.round(d.hr_avg)} bpm`, baseline: 'mean' });
+        stats.push({ key: 'hr_avg', label: 'avg heart rate', value: d.hr_avg, display: `${Math.round(d.hr_avg)} bpm`, baseline: 'mean', personal: true });
       }
       if (d.hr_low != null) {
-        stats.push({ key: 'hr_low', label: 'lowest heart rate', value: d.hr_low, display: `${Math.round(d.hr_low)} bpm`, baseline: 'mean' });
+        stats.push({ key: 'hr_low', label: 'lowest heart rate', value: d.hr_low, display: `${Math.round(d.hr_low)} bpm`, baseline: 'mean', personal: true });
       }
       if (d.workout_minutes > 0) {
         stats.push({ key: 'workout_minutes', label: 'worked out', value: d.workout_minutes, display: formatMinutes(d.workout_minutes), baseline: 'sum' });
@@ -139,7 +139,7 @@ export const daySummary: PluginDaySummaryHook = {
         const parts = [formatMinutes(minutes)];
         if (r.meters) parts.push(formatDistance(Number(r.meters), unit));
         if (r.kcal) parts.push(`${Math.round(Number(r.kcal))} kcal`);
-        return { title: workoutLabel(r), subtitle: parts.join(' · '), href: `/health/workouts/${r.id}`, at: iso(r.started_at) };
+        return { title: workoutLabel(r), subtitle: parts.join(' · '), href: `/health/workouts/${r.id}`, at: iso(r.started_at), personal: true };
       });
     }
 

@@ -440,7 +440,9 @@ export const server: CheckinTypeServerPlugin = {
   deleteUserData: async ({ user_id, client: txClient }) => {
     const run = (sql: string, values: unknown[]) => (txClient ? txClient.query(sql, values) : query(sql, values));
     let deleted = 0;
-    for (const table of ['health_workouts', 'health_daily_totals', 'health_buckets', 'health_measurements']) {
+    // health_payloads too: pending and failed payloads still hold raw health
+    // data, and would otherwise re-apply what was just deleted.
+    for (const table of ['health_workouts', 'health_daily_totals', 'health_buckets', 'health_measurements', 'health_payloads']) {
       const result = await run(`DELETE FROM ${table} WHERE user_id = $1`, [user_id]);
       deleted += result.rowCount ?? 0;
     }
@@ -455,9 +457,10 @@ export const server: CheckinTypeServerPlugin = {
     return (payloads.rowCount ?? 0) + (accounts.rowCount ?? 0);
   },
 
-  // LLM life summary: one line per day of activity, one per workout.
+  // LLM life summary: one line per day of activity (steps, distance), one per
+  // workout. No heart rate, SpO2 or body measurements.
   llm: {
-    label: 'health (steps, heart rate, workouts)',
+    label: 'activity (steps, workouts)',
     gather: async (user_id, from, to) => {
       const days = await dailyHealth(user_id, datesBetween(from, to));
       const workouts = await query(
@@ -470,11 +473,13 @@ export const server: CheckinTypeServerPlugin = {
       );
       return [
         ...days
-          .filter((d) => d.steps != null || d.hr_avg != null)
+          .filter((d) => d.steps != null || d.distance_m != null)
           .map((d) => ({
             checked_in_at: `${d.date}T${String(DAY_LINE_HOUR).padStart(2, '0')}:00:00Z`,
             timezone: null,
-            data: { kind: 'day', date: d.date, steps: d.steps, distance_m: d.distance_m, hr_avg: d.hr_avg, hr_low: d.hr_low },
+            // Heart rate is deliberately left out: it is health data the
+            // user has not opted into sending to an AI provider.
+            data: { kind: 'day', date: d.date, steps: d.steps, distance_m: d.distance_m },
           })),
         ...workouts.rows.map((w) => ({
           checked_in_at: w.started_at,
@@ -495,8 +500,6 @@ export const server: CheckinTypeServerPlugin = {
       const parts: string[] = [];
       if (d.steps != null) parts.push(`${Math.round(d.steps).toLocaleString('en-US')} steps`);
       if (d.distance_m) parts.push(`${(Number(d.distance_m) / 1000).toFixed(1)} km on foot`);
-      if (d.hr_avg != null) parts.push(`average heart rate ${Math.round(d.hr_avg)} bpm`);
-      if (d.hr_low != null) parts.push(`lowest ${Math.round(d.hr_low)} bpm`);
       return parts.length ? [`- ${d.date}: ${parts.join(', ')}`] : [];
     },
   },

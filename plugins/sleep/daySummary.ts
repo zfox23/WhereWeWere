@@ -56,8 +56,8 @@ export const daySummary: PluginDaySummaryHook = {
         const totals = staged
           .map((r) => summarizeStages(r.hc_stages))
           .reduce((a, b) => ({ ...a, deep: a.deep + b.deep, rem: a.rem + b.rem }));
-        s.stats.push({ key: 'deep_minutes', label: 'deep sleep', value: totals.deep, display: formatMinutes(totals.deep), baseline: 'mean' });
-        s.stats.push({ key: 'rem_minutes', label: 'REM sleep', value: totals.rem, display: formatMinutes(totals.rem), baseline: 'mean' });
+        s.stats.push({ key: 'deep_minutes', label: 'deep sleep', value: totals.deep, display: formatMinutes(totals.deep), baseline: 'mean', personal: true });
+        s.stats.push({ key: 'rem_minutes', label: 'REM sleep', value: totals.rem, display: formatMinutes(totals.rem), baseline: 'mean', personal: true });
       }
       if (!detail) continue;
       s.events = rows.map((r) => ({ at: iso(r.started_at), end: iso(r.ended_at), timezone: r.timezone, label: `Slept ${formatMinutes(Number(r.minutes))}` }));

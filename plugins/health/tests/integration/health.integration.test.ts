@@ -19,6 +19,7 @@ import { createTestUser } from '../../../../server/tests/helpers/auth';
 import { deletePluginData, exportPluginData, importPluginData } from '../../../../server/src/plugins/backup';
 import { pool } from '../../../../server/src/db';
 import { drainUser } from '../../services/payloads';
+import { server as healthServer } from '../../server';
 
 const app = createApp();
 const DAY = '2026-10-04';
@@ -303,6 +304,66 @@ describe('Health plugin (integration)', () => {
     });
   });
 
+  describe('privacy', () => {
+    const failedPayload = (receivedAt: string) => query(
+      `INSERT INTO health_payloads (user_id, body_sha256, body, received_at, processed_at, error)
+       VALUES ($1, md5(random()::text), '{"heart_rate": []}'::jsonb, $2, $2, 'boom')`,
+      [DEFAULT_USER_ID, receivedAt],
+    );
+
+    it('deleting health data also removes stored payloads, so nothing re-applies', async () => {
+      await send(payload({ daily_totals: [{ date: DAY, steps: 10 }] }));
+      await failedPayload(new Date().toISOString());
+      await query(
+        `INSERT INTO health_payloads (user_id, body_sha256, body) VALUES ($1, 'pending', '{"daily_totals": [{"date": "${DAY}", "steps": 99}]}'::jsonb)`,
+        [DEFAULT_USER_ID],
+      );
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await deletePluginData(client, DEFAULT_USER_ID, ['health']);
+        await client.query('COMMIT');
+      } finally {
+        client.release();
+      }
+      expect((await query('SELECT COUNT(*)::int AS n FROM health_payloads')).rows[0].n).toBe(0);
+      await drainUser(DEFAULT_USER_ID);
+      expect((await query('SELECT COUNT(*)::int AS n FROM health_daily_totals')).rows[0].n).toBe(0);
+    });
+
+    it('purges failed payloads (and their raw bodies) after 30 days', async () => {
+      await failedPayload(new Date(Date.now() - 31 * 86_400_000).toISOString());
+      await failedPayload(new Date(Date.now() - 2 * 86_400_000).toISOString());
+      await send(payload({ test: true }));
+      const left = await query(`SELECT COUNT(*)::int AS n FROM health_payloads WHERE error IS NOT NULL`);
+      expect(left.rows[0].n).toBe(1);
+    });
+
+    it('marks heart rate and workouts personal in the day summary', async () => {
+      await send(payload({
+        heart_rate: hrBuckets(`${DAY}T13:00:00Z`, [60, 70], undefined, 5),
+        exercise: [{ name: 'walking', start_time: `${DAY}T15:00:00Z`, end_time: `${DAY}T15:30:00Z`, uuid: 'ex1' }],
+      }));
+      const full = await request(app).get(`/api/v1/day-summaries/${DAY}`);
+      const health = full.body.plugins.health;
+      for (const key of ['hr_avg', 'hr_low']) {
+        expect(health.stats.find((s: { key: string }) => s.key === key).personal).toBe(true);
+      }
+      expect(health.highlights[0].personal).toBe(true);
+    });
+
+    it('leaves heart rate out of the AI summary', async () => {
+      await send(payload({
+        daily_totals: [{ date: DAY, steps: 8421, distance_meters: 6210.4 }],
+        heart_rate: hrBuckets(`${DAY}T13:00:00Z`, [60, 70], undefined, 5),
+      }));
+      const rows = await healthServer.llm!.gather(DEFAULT_USER_ID, DAY, DAY);
+      const lines = rows.flatMap((r) => healthServer.llm!.toLines(r));
+      expect(lines).toEqual([`- ${DAY}: 8,421 steps, 6.2 km on foot`]);
+      expect(JSON.stringify(rows)).not.toMatch(/hr_|heart/);
+    });
+  });
+
   describe('sleep enrichment', () => {
     async function sleepEntry() {
       const r = await query(
@@ -344,7 +405,7 @@ describe('Health plugin (integration)', () => {
 
       const day = await request(app).get(`/api/v1/day-summaries?dates=${DAY}`);
       const sleepStats = day.body.days[DAY].plugins.sleep.stats;
-      expect(sleepStats.find((s: { key: string }) => s.key === 'deep_minutes')).toMatchObject({ value: 90, display: '1h 30m' });
+      expect(sleepStats.find((s: { key: string }) => s.key === 'deep_minutes')).toMatchObject({ value: 90, display: '1h 30m', personal: true });
       expect(sleepStats.find((s: { key: string }) => s.key === 'rem_minutes')).toMatchObject({ value: 45 });
 
       // Deleted in Health Connect: the stages go away.

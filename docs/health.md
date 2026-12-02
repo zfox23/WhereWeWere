@@ -51,7 +51,7 @@ Backfill payloads can be several megabytes. Allow request bodies of at least 10 
 - **Home strip and day summaries:** steps under each date. The `/summary/<date>` page adds distance, active calories, average and lowest heart rate, workout time, SpO₂ and weight, a heart rate chart through the day and steps by hour.
 - **Profile → Health:** trends for a week, month, 3 months, a year or all time. Shows steps per day, heart rate per day (average and range), workout minutes, weight and SpO₂.
 - **Sleep entries:** stages and the watch's overnight heart rate (see below).
-- **AI life summary:** a line per day with steps and heart rate, and one per workout.
+- **AI life summary:** a line per day with steps and distance, and one per workout. Heart rate, SpO₂ and body measurements are never sent to the AI provider.
 
 Samsung Health does not share resting heart rate, heart rate variability, skin temperature or respiratory rate with Health Connect, so those are not available. GPS routes are not imported yet. Life Dashboard does not send them; workouts with routes still appear as workouts.
 
@@ -63,6 +63,12 @@ Sleep as Android stays the source of sleep entries (its webhook creates them as 
 - The day summary adds deep and REM minutes, compared with your usual night.
 
 Nights Samsung Health tracks on its own are ignored, so a night is not counted twice.
+
+## Privacy
+
+- Heart rate, SpO₂, weight, workouts and sleep stages are marked personal, so the shareable day image leaves them out unless you include them.
+- Raw payloads from the phone are kept only until they are processed. A payload that failed to process keeps its body for **Retry**, for up to 30 days.
+- Deleting health data in Settings → Data → Start over also deletes stored payloads, so nothing comes back afterwards.
 
 ## Timezones
 
