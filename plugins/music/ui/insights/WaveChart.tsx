@@ -305,7 +305,14 @@ export function WaveChart({
   useEffect(() => {
     setView(null);
   }, [domainKey]);
-  useEffect(() => setHover(null), [series, base]);
+  // Only on a change, not on mount: a press landing before the first effects
+  // flush would otherwise be wiped by this reset (React runs it first).
+  const hoverFor = useRef({ series, base });
+  useEffect(() => {
+    if (hoverFor.current.series === series && hoverFor.current.base === base) return;
+    hoverFor.current = { series, base };
+    setHover(null);
+  }, [series, base]);
 
   const t0 = view?.t0 ?? d0;
   const t1 = view?.t1 ?? d1;
