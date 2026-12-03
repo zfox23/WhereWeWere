@@ -9,7 +9,7 @@ import { Sparkles } from 'lucide-react';
 import { music } from '../api';
 import type { Discovery, DiscoveryBucket, DiscoveryBucketSize } from '../types';
 import { ChartCard } from './ChartCard';
-import { columnAt, scrubHandlers } from './scrub';
+import { columnAt, scrubHandlers } from '../../../../client/src/components/charts/scrub';
 
 // Validated pair (pink-600 / sky-600): passes CVD and contrast checks in light and dark.
 const NEW = 'fill-pink-600';

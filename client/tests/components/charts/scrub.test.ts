@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { columnAt, scrubHandlers } from '../ui/insights/scrub';
+import { columnAt, scrubHandlers } from '../../../src/components/charts/scrub';
 
 const ev = (pointerType: string, buttons = 0, clientX = 50) =>
   ({

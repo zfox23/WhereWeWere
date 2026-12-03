@@ -19,7 +19,7 @@
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { scrubHandlers } from './scrub';
+import { scrubHandlers } from '../../../../client/src/components/charts/scrub';
 import { bucketEnd, bucketLabel, bucketStart, type Bucket } from './timeline';
 
 /**

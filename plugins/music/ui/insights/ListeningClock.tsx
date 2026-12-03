@@ -9,7 +9,7 @@ import { music } from '../api';
 import { formatDuration } from '../format';
 import type { ClockCell } from '../types';
 import { ChartCard, Toggle } from './ChartCard';
-import { scrubHandlers } from './scrub';
+import { scrubHandlers } from '../../../../client/src/components/charts/scrub';
 
 /** Rows Monday first, so the weekend sits together at the bottom. */
 const DAYS = [1, 2, 3, 4, 5, 6, 0];

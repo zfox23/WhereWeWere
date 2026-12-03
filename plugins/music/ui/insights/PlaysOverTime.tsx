@@ -9,7 +9,7 @@ import { useMemo, useState } from 'react';
 import { BarChart3 } from 'lucide-react';
 import type { DayCount } from '../types';
 import { ChartCard, Toggle } from './ChartCard';
-import { scrubHandlers } from './scrub';
+import { scrubHandlers } from '../../../../client/src/components/charts/scrub';
 import { bucketize, bucketLabel, type Bucket, type BucketCount } from './timeline';
 
 const BUCKETS: { value: Bucket; label: string }[] = [
