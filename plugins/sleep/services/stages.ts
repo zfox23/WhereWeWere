@@ -209,3 +209,137 @@ export function pickNight(
     stages,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Per-night metrics and the typical night (Profile → Sleep)
+// ---------------------------------------------------------------------------
+
+const AWAKE_STAGES = new Set<SleepStageName>(['awake', 'awake_in_bed', 'out_of_bed']);
+
+/** Awake stretches shorter than this are blips, not awakenings. */
+export const AWAKENING_MIN_MINUTES = 5;
+
+export interface NightMetrics {
+  /** Minutes per stage group (the whole staged night, as on the entry page). */
+  stages: SleepStageSummary;
+  /** The sleep entry's span: Sleep as Android's start to end. */
+  in_bed_minutes: number;
+  /** Staged non-awake minutes inside the entry. */
+  asleep_minutes: number;
+  /** asleep / in bed, 0..1. */
+  efficiency: number;
+  /** Entry start to the first non-awake stage (0 when the stages start asleep before it). */
+  latency_minutes: number;
+  /** Awake stretches of at least {@link AWAKENING_MIN_MINUTES} between first falling asleep and the final wake-up. */
+  awakenings: number;
+  /** All awake time between first falling asleep and the final wake-up ("wake after sleep onset"). */
+  waso_minutes: number;
+  /** When sleep began (first non-awake stage), for the typical night. */
+  onset: string | null;
+}
+
+/**
+ * The numbers for one staged night. "In bed" is the sleep entry; asleep is
+ * any non-awake stage inside it. Awake time after falling asleep is every
+ * gap between asleep stretches: awake stages, and gaps between Samsung
+ * Health's split sessions (it splits where you woke).
+ */
+export function nightMetrics(stages: SleepStage[], entryStart: string | Date, entryEnd: string | Date): NightMetrics {
+  const from = new Date(entryStart).getTime();
+  const to = new Date(entryEnd).getTime();
+  const inBed = Math.max(0, (to - from) / 60000);
+  // Asleep stretches inside the entry, merged where they touch.
+  const asleep: [number, number][] = [];
+  for (const s of [...stages].sort((a, b) => a.start_time.localeCompare(b.start_time))) {
+    if (AWAKE_STAGES.has(s.stage)) continue;
+    const a = Math.max(from, Date.parse(s.start_time));
+    const b = Math.min(to, Date.parse(s.end_time));
+    if (b <= a) continue;
+    const last = asleep[asleep.length - 1];
+    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+    else asleep.push([a, b]);
+  }
+  const asleepMinutes = asleep.reduce((sum, [a, b]) => sum + (b - a) / 60000, 0);
+  let awakenings = 0;
+  let waso = 0;
+  for (let i = 1; i < asleep.length; i++) {
+    const gap = (asleep[i][0] - asleep[i - 1][1]) / 60000;
+    waso += gap;
+    if (gap >= AWAKENING_MIN_MINUTES) awakenings++;
+  }
+  return {
+    stages: summarizeStages(stages),
+    in_bed_minutes: inBed,
+    asleep_minutes: asleepMinutes,
+    efficiency: inBed > 0 ? Math.min(1, asleepMinutes / inBed) : 0,
+    latency_minutes: asleep.length > 0 ? Math.max(0, (asleep[0][0] - from) / 60000) : 0,
+    awakenings,
+    waso_minutes: waso,
+    onset: asleep.length > 0 ? new Date(asleep[0][0]).toISOString() : null,
+  };
+}
+
+/** One slice of the typical night: minutes per stage group across nights, from sleep onset. */
+export interface TypicalNightBin {
+  /** Minutes after falling asleep. */
+  offset_minutes: number;
+  /** Nights still in bed (staged) during this slice. */
+  nights: number;
+  deep: number;
+  light: number;
+  rem: number;
+  awake: number;
+}
+
+export const TYPICAL_BIN_MINUTES = 15;
+const TYPICAL_MAX_HOURS = 12;
+
+function stageGroup(stage: SleepStageName): 'deep' | 'light' | 'rem' | 'awake' {
+  if (stage === 'deep' || stage === 'rem') return stage;
+  return AWAKE_STAGES.has(stage) ? 'awake' : 'light';
+}
+
+/**
+ * The typical night: for each {@link TYPICAL_BIN_MINUTES} slice after falling
+ * asleep, the minutes spent in each stage group, summed over nights (the
+ * client turns them into shares). Gaps between split sessions count as
+ * awake, up to the night's last stage.
+ */
+export function typicalNight(nights: { stages: SleepStage[]; onset: string | null }[]): TypicalNightBin[] {
+  const binMs = TYPICAL_BIN_MINUTES * 60000;
+  const count = (TYPICAL_MAX_HOURS * 60) / TYPICAL_BIN_MINUTES;
+  const bins: TypicalNightBin[] = Array.from({ length: count }, (_, i) => ({
+    offset_minutes: i * TYPICAL_BIN_MINUTES, nights: 0, deep: 0, light: 0, rem: 0, awake: 0,
+  }));
+  for (const night of nights) {
+    if (!night.onset || night.stages.length === 0) continue;
+    const onset = Date.parse(night.onset);
+    const sorted = [...night.stages].sort((a, b) => a.start_time.localeCompare(b.start_time));
+    const end = Math.max(...sorted.map((s) => Date.parse(s.end_time)));
+    const covered = new Set<number>();
+    const add = (group: 'deep' | 'light' | 'rem' | 'awake', a: number, b: number) => {
+      for (let t = Math.max(a, onset); t < b; ) {
+        const i = Math.floor((t - onset) / binMs);
+        if (i >= count) break;
+        const binEnd = onset + (i + 1) * binMs;
+        const until = Math.min(b, binEnd);
+        bins[i][group] += (until - t) / 60000;
+        covered.add(i);
+        t = until;
+      }
+    };
+    let cursor = onset;
+    for (const s of sorted) {
+      const a = Date.parse(s.start_time);
+      const b = Date.parse(s.end_time);
+      if (a > cursor) add('awake', cursor, a);
+      add(stageGroup(s.stage), a, b);
+      cursor = Math.max(cursor, b);
+    }
+    if (end > onset) for (const i of covered) bins[i].nights++;
+  }
+  // Drop the empty tail.
+  let last = bins.length - 1;
+  while (last >= 0 && bins[last].nights === 0) last--;
+  return bins.slice(0, last + 1);
+}

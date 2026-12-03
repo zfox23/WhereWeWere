@@ -449,6 +449,38 @@ describe('Health plugin (integration)', () => {
       expect(sleepStats.find((s: { key: string }) => s.key === 'rem_minutes')).toMatchObject({ value: 60 });
     });
 
+    it('summarizes stages, coverage and overnight heart rate on the Profile stats', async () => {
+      const id = await sleepEntry();
+      // A night before the watch: no stages.
+      await query(
+        `INSERT INTO sleep_entries (user_id, sleep_as_android_id, sleep_timezone, started_at, ended_at)
+         VALUES ($1, 2, 'America/New_York', '2026-10-03T03:00:00Z', '2026-10-03T11:00:00Z')`,
+        [DEFAULT_USER_ID],
+      );
+      await send(payload({
+        sleep: [night(SAMSUNG, 'sh-stats')],
+        heart_rate: hrBuckets('2026-10-04T05:00:00Z', [52, 54, 50]),
+      }));
+      const res = await request(app).get('/api/v1/sleep-entries/stats/stages?from=2026-10-01&to=2026-10-31');
+      expect(res.status).toBe(200);
+      expect(res.body.coverage).toEqual({ nights: 2, staged: 1 });
+      const [older, staged] = res.body.nights;
+      expect(older.metrics).toBeNull();
+      expect(older.hr).toBeNull();
+      expect(staged).toMatchObject({ id, date: DAY, source: SAMSUNG });
+      // In bed 03:00-11:00; asleep 03:05-06:15 (light, deep, REM), then awake.
+      expect(staged.metrics).toMatchObject({
+        in_bed_minutes: 480,
+        asleep_minutes: 190,
+        latency_minutes: 5,
+        awakenings: 0,
+        stages: { deep: 90, light: 55, rem: 45, awake: 10, other: 0 },
+      });
+      expect(staged.hr.low).toBeCloseTo(52);
+      expect(res.body.typical[0]).toMatchObject({ offset_minutes: 0, nights: 1, light: 15 });
+      expect(res.body.typical_bin_minutes).toBe(15);
+    });
+
     it('carries the sessions through a sleep backup', async () => {
       await sleepEntry();
       await send(payload({ sleep: [night('com.urbandroid.sleep', 'saa-2')] }));

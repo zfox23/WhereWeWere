@@ -29,13 +29,18 @@ import { allPlugins } from '../../server/src/plugins/registry';
 import { pagination } from '../../server/src/services/queryParams';
 import { currentUserId, maybeCurrentUserId, preserveUserContext } from '../../server/src/auth/context';
 import { webhookUser } from '../../server/src/auth/middleware';
-import { getHeartRateSeries } from '../../server/src/plugins/healthBus';
+import { getHeartRateSeries, hasHealthSeriesProvider } from '../../server/src/plugins/healthBus';
 import { daySummary } from './daySummary';
 import {
   MATCHING_HC_SESSION_SQL,
+  TYPICAL_BIN_MINUTES,
+  hasRealStages,
+  nightMetrics,
   parseHealthConnectSleep,
   pickNight,
   summarizeStages,
+  typicalNight,
+  type SleepStage,
 } from './services/stages';
 
 // ---------------------------------------------------------------------------
@@ -315,6 +320,85 @@ sleepEntriesRouter.get('/stats/summary', async (req: Request, res: Response) => 
   } catch (err) {
     console.error('Error getting sleep-summary:', err);
     res.status(500).json({ error: 'Failed to get sleep summary' });
+  }
+});
+
+// GET /stats/stages - sleep stages over a date range: each night with
+// stages (Health Connect, via pickNight) with its metrics, the typical night,
+// and overnight heart rate for every night. Stage stats cover staged nights
+// only; `coverage` says how many of the period's nights that is.
+sleepEntriesRouter.get('/stats/stages', async (req: Request, res: Response) => {
+  try {
+    const { from, to } = req.query;
+    const user_id = currentUserId();
+    const hasRange = Boolean(typeof from === 'string' && typeof to === 'string' && from && to);
+    const result = await query(
+      `SELECT se.id, se.started_at, se.ended_at, se.sleep_timezone AS timezone,
+              TO_CHAR((se.ended_at AT TIME ZONE COALESCE(se.sleep_timezone, 'UTC'))::date, 'YYYY-MM-DD') AS date,
+              hc.hc_sessions
+         FROM sleep_entries se
+         ${MATCHING_HC_SESSION_SQL}
+        WHERE se.user_id = $1
+          AND se.is_pending = FALSE
+          ${hasRange ? "AND (se.ended_at AT TIME ZONE COALESCE(se.sleep_timezone, 'UTC'))::date BETWEEN $2::date AND $3::date" : ''}
+        ORDER BY se.started_at ASC`,
+      SLEEP_DATE_RANGE_PARAMS(user_id, from, to),
+    );
+
+    const nights: Record<string, unknown>[] = [];
+    const staged: { stages: SleepStage[]; onset: string | null }[] = [];
+    for (const row of result.rows) {
+      const night = pickNight(row.hc_sessions, row.started_at, row.ended_at);
+      const stages = night && hasRealStages(night.stages) ? night.stages : null;
+      const metrics = stages ? nightMetrics(stages, row.started_at, row.ended_at) : null;
+      if (stages && metrics) staged.push({ stages, onset: metrics.onset });
+      nights.push({
+        id: row.id,
+        date: row.date,
+        started_at: new Date(row.started_at).toISOString(),
+        ended_at: new Date(row.ended_at).toISOString(),
+        timezone: row.timezone,
+        source: stages ? night!.source : null,
+        metrics,
+        hr: null,
+      });
+    }
+
+    // Overnight heart rate per night (5-minute averages), a few nights at a
+    // time. One coarse probe first finds when readings begin, so years of
+    // nights from before the watch cost nothing.
+    if (hasHealthSeriesProvider() && nights.length > 0) {
+      const probe = await getHeartRateSeries(
+        user_id,
+        new Date(nights[0].started_at as string),
+        new Date(nights[nights.length - 1].ended_at as string),
+        24 * 60,
+      );
+      const firstReading = probe.length > 0 ? Math.min(...probe.map((p) => Date.parse(p.at))) : Infinity;
+      // A daily bucket may start before its first reading: allow a day.
+      const withReadings = nights.filter((n) => Date.parse(n.ended_at as string) >= firstReading - 24 * 3_600_000);
+      const CONCURRENCY = 6;
+      for (let i = 0; i < withReadings.length; i += CONCURRENCY) {
+        await Promise.all(withReadings.slice(i, i + CONCURRENCY).map(async (n) => {
+          const series = await getHeartRateSeries(user_id, new Date(n.started_at as string), new Date(n.ended_at as string), 5);
+          if (series.length === 0) return;
+          n.hr = {
+            low: Math.min(...series.map((p) => p.avg)),
+            avg: series.reduce((sum, p) => sum + p.avg, 0) / series.length,
+          };
+        }));
+      }
+    }
+
+    res.json({
+      coverage: { nights: nights.length, staged: staged.length },
+      nights,
+      typical: typicalNight(staged),
+      typical_bin_minutes: TYPICAL_BIN_MINUTES,
+    });
+  } catch (err) {
+    console.error('Error getting sleep stage stats:', err);
+    res.status(500).json({ error: 'Failed to get sleep stage stats' });
   }
 });
 

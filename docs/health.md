@@ -71,6 +71,15 @@ Sleep as Android stays the source of sleep entries, so a night is never counted 
 - The stages come from one app per night: one that has stages, preferring Samsung Health, then the one covering most of the entry. Samsung Health's split sessions are joined into one night; the gaps between them stay empty.
 - The sleep entry page shows minutes of deep, light and REM sleep and time awake, a stage chart (hypnogram) and heart rate through the night, on one time axis that covers both the entry and the stages. It says which app the stages came from.
 - The day summary adds deep and REM minutes, compared with your usual night.
+- **Profile → Sleep** adds, for the chosen period:
+  - Average deep, light, REM and awake time per night, with each one's share of the night.
+  - Sleep efficiency (time asleep ÷ time in bed, where time in bed is the Sleep as Android entry).
+  - Awakenings per night (awake 5 minutes or more after first falling asleep, including the gaps where Samsung Health split the night), and total time awake after falling asleep.
+  - Time to fall asleep: from the start of the sleep entry to the first stage that isn't awake.
+  - Charts of the stages per night, deep and REM against your usual amount, a typical night (how often you're in each stage by time after falling asleep), and overnight heart rate (lowest and average). Hover, or slide a finger, over a chart for a night's details.
+  - The nights with the most deep sleep and the most REM.
+
+  Stage stats count only nights that have stages; the page says how many of the period's nights that is.
 
 Samsung Health nights that overlap no sleep entry (for example a nap you did not track in Sleep as Android) are stored but not shown.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasRealStages, parseHealthConnectSleep, pickNight, summarizeStages, type StoredSleepSession } from '../services/stages';
+import { hasRealStages, nightMetrics, parseHealthConnectSleep, pickNight, summarizeStages, typicalNight, type SleepStage, type StoredSleepSession } from '../services/stages';
 
 describe('parseHealthConnectSleep', () => {
   it('derives the start from the end and duration, and sorts stages', () => {
@@ -90,5 +90,58 @@ describe('pickNight', () => {
     expect(staged!.source).toBe(SAA);
     const unstaged = pickNight([session('a', t(0), t(1)), session('b', t(1), t(8))], t(0), t(8));
     expect(unstaged!.source).toBe('b');
+  });
+});
+
+describe('nightMetrics', () => {
+  const t = (h: number, m = 0) => new Date(Date.UTC(2026, 9, 4, h, m)).toISOString();
+  const st = (stage: SleepStage['stage'], from: string, to: string): SleepStage => ({ stage, start_time: from, end_time: to });
+
+  it('measures efficiency, time to fall asleep and awakenings against the entry', () => {
+    // In bed 00:00-08:00; asleep from 00:20.
+    const stages = [
+      st('awake', t(0), t(0, 20)),
+      st('light', t(0, 20), t(2)),
+      st('awake', t(2), t(2, 3)), // a blip: not an awakening, but awake time
+      st('deep', t(2, 3), t(4)),
+      st('awake', t(4), t(4, 10)), // an awakening
+      st('rem', t(4, 10), t(5)),
+      // Samsung Health split the night: nothing 05:00-05:30, an awakening.
+      st('light', t(5, 30), t(7, 30)),
+      st('awake', t(7, 30), t(8)),
+    ];
+    const m = nightMetrics(stages, t(0), t(8));
+    expect(m.in_bed_minutes).toBe(480);
+    expect(m.latency_minutes).toBe(20);
+    expect(m.asleep_minutes).toBe(480 - 20 - 3 - 10 - 30 - 30);
+    expect(m.efficiency).toBeCloseTo(387 / 480);
+    expect(m.awakenings).toBe(2);
+    expect(m.waso_minutes).toBe(3 + 10 + 30);
+    expect(m.onset).toBe(t(0, 20));
+    expect(m.stages).toMatchObject({ deep: 117, rem: 50, light: 220 });
+  });
+
+  it('clips to the entry: sleep before going to bed means no wait to fall asleep', () => {
+    const m = nightMetrics([st('light', t(0), t(6))], t(1), t(5));
+    expect(m.latency_minutes).toBe(0);
+    expect(m.asleep_minutes).toBe(240);
+    expect(m.efficiency).toBe(1);
+  });
+});
+
+describe('typicalNight', () => {
+  const t = (h: number, m = 0) => new Date(Date.UTC(2026, 9, 4, h, m)).toISOString();
+
+  it('sums stage minutes per 15-minute slice from falling asleep, gaps as awake', () => {
+    const bins = typicalNight([
+      { onset: t(0), stages: [
+        { stage: 'deep', start_time: t(0), end_time: t(0, 15) },
+        { stage: 'rem', start_time: t(0, 20), end_time: t(0, 30) },
+      ] },
+      { onset: t(1), stages: [{ stage: 'deep', start_time: t(1), end_time: t(1, 30) }] },
+    ]);
+    expect(bins).toHaveLength(2);
+    expect(bins[0]).toMatchObject({ offset_minutes: 0, nights: 2, deep: 30, light: 0, rem: 0, awake: 0 });
+    expect(bins[1]).toMatchObject({ offset_minutes: 15, nights: 2, deep: 15, rem: 10, awake: 5 });
   });
 });

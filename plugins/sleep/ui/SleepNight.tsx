@@ -19,24 +19,12 @@ import {
   timeAtPointer,
 } from '../../../client/src/components/charts/TimeSeriesChart';
 import { sleepEntries, type SleepNight as SleepNightData } from './api';
+import { STAGE_ROWS, formatMinutes } from './stageColors';
 
 const CARD = 'bg-white/60 dark:bg-gray-900/60 rounded-2xl border border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3 p-6 space-y-3';
 
 /** Hypnogram rows, top to bottom. */
-const ROWS: { key: string; label: string; color: string; stages: string[] }[] = [
-  { key: 'awake', label: 'Awake', color: '#f59e0b', stages: ['awake', 'awake_in_bed', 'out_of_bed'] },
-  { key: 'rem', label: 'REM', color: '#38bdf8', stages: ['rem'] },
-  { key: 'light', label: 'Light', color: '#818cf8', stages: ['light', 'sleeping', 'unknown'] },
-  { key: 'deep', label: 'Deep', color: '#4338ca', stages: ['deep'] },
-];
-
-function formatMinutes(total: number): string {
-  const minutes = Math.round(total);
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h === 0) return `${m}m`;
-  return m === 0 ? `${h}h` : `${h}h ${m}m`;
-}
+const ROWS = STAGE_ROWS;
 
 /** Health Connect source packages, as people know them. */
 const SOURCE_NAMES: Record<string, string> = {

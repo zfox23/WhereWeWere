@@ -64,7 +64,42 @@ export const sleepStats = {
     request<SleepRatingBucket[]>(`${STATS}/rating-distribution?${rangeQp(from, to)}`),
   earliest: () =>
     request<{ date: string | null }>(`${STATS}/earliest`),
+  /** Sleep stages over the period: per-night metrics, the typical night, overnight heart rate. */
+  stages: (from?: string, to?: string) =>
+    request<SleepStageStats>(`${STATS}/stages?${rangeQp(from, to)}`),
 };
+
+export interface SleepStageMinutes { deep: number; light: number; rem: number; awake: number; other: number }
+
+export interface SleepStageNight {
+  id: string;
+  /** The night's date (the local day it ended). */
+  date: string;
+  started_at: string;
+  ended_at: string;
+  timezone: string | null;
+  source: string | null;
+  /** Null for a night without stages. */
+  metrics: {
+    stages: SleepStageMinutes;
+    in_bed_minutes: number;
+    asleep_minutes: number;
+    efficiency: number;
+    latency_minutes: number;
+    awakenings: number;
+    waso_minutes: number;
+    onset: string | null;
+  } | null;
+  /** Overnight heart rate (lowest and average of 5-minute averages); null without readings. */
+  hr: { low: number; avg: number } | null;
+}
+
+export interface SleepStageStats {
+  coverage: { nights: number; staged: number };
+  nights: SleepStageNight[];
+  typical: { offset_minutes: number; nights: number; deep: number; light: number; rem: number; awake: number }[];
+  typical_bin_minutes: number;
+}
 
 export const sleepWebhook = {
   /** Number of webhook events received for the signed-in user. */

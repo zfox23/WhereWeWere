@@ -14,6 +14,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2, Moon, Star } from 'lucide-react';
 import { sleepStats } from './api';
+import { SleepStageStats } from './SleepStageStats';
 import type { SleepDailyPoint, SleepRatingBucket, SleepSummaryStats } from './types';
 import { PeriodRangeSelector } from '../../../client/src/components/PeriodRangeSelector';
 import { StatCard } from '../../../client/src/components/Stats';
@@ -330,6 +331,8 @@ export function SleepTab(_props: PluginProfileTabProps) {
           <RatingDistribution data={ratings} avgRating={summary?.avg_rating ?? null} />
         </div>
       </div>
+
+      <SleepStageStats from={visibleRange.from || undefined} to={visibleRange.to || undefined} />
     </div>
   );
 }
