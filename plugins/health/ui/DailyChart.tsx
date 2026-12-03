@@ -1,10 +1,13 @@
 /**
  * Day-by-day charts for the Health profile tab: bars (steps), ranges (heart
  * rate low-high with the average marked) and lines (weight, SpO2). Days
- * without a value leave a gap.
+ * without a value leave a gap. Hovering (mouse) or pressing and sliding
+ * (finger, pen) shows a day's value; lines snap to the nearest measured day.
  */
 
-import { niceScale } from '../../../client/src/components/charts/TimeSeriesChart';
+import { useState, type PointerEvent } from 'react';
+import { scrubHandlers } from '../../../client/src/components/charts/scrub';
+import { POPUP_CLASS, niceScale, popupSide } from '../../../client/src/components/charts/TimeSeriesChart';
 
 export interface DailyValue {
   date: string;
@@ -61,6 +64,7 @@ export function DailyChart({
   format: (v: number) => string;
   zeroBased?: boolean;
 }) {
+  const [active, setActive] = useState<number | null>(null);
   const byDate = new Map(values.map((v) => [v.date, v]));
   const n = Math.max(1, dates.length);
   const slot = (W - PAD.left - PAD.right) / n;
@@ -93,8 +97,47 @@ export function DailyChart({
     return d.trim();
   };
 
+  // The day under the pointer; a line snaps to the nearest day with a value.
+  const dayAt = (e: PointerEvent<SVGSVGElement>): number | null => {
+    const box = e.currentTarget.getBoundingClientRect();
+    if (!box.width) return null;
+    const vx = ((e.clientX - box.left) / box.width) * W;
+    if (vx < PAD.left - 4 || vx > W - PAD.right + 4) return null;
+    const i = Math.min(n - 1, Math.max(0, Math.floor((vx - PAD.left) / slot)));
+    if (kind !== 'line') return i;
+    let best: number | null = null;
+    dates.forEach((date, k) => {
+      if (byDate.get(date)?.value == null) return;
+      if (best == null || Math.abs(k - i) < Math.abs(best - i)) best = k;
+    });
+    return best ?? i;
+  };
+  const scrub = scrubHandlers<SVGSVGElement, number>(dayAt, setActive);
+  const activeDate = active != null ? dates[active] : null;
+  const activeValue = activeDate ? byDate.get(activeDate) : undefined;
+  const describe = (d: DailyValue | undefined): string => {
+    if (!d || d.value == null || (kind === 'bars' && d.value <= 0)) return 'No data';
+    if (kind === 'range') return `Avg ${format(d.value)} · ${format(d.low ?? d.value)}–${format(d.high ?? d.value)}`;
+    return format(d.value);
+  };
+
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label={label}>
+    <div className="relative select-none">
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      className="w-full h-auto"
+      role="img"
+      aria-label={label}
+      onPointerDown={scrub.onPointerDown}
+      onPointerMove={scrub.onPointerMove}
+      onPointerLeave={scrub.onPointerLeave}
+      onPointerUp={scrub.onPointerUp}
+      onPointerCancel={scrub.onPointerCancel}
+      style={{ ...scrub.style, cursor: 'crosshair' }}
+    >
+      {active != null && (
+        <rect pointerEvents="none" x={cx(active) - slot / 2} y={PAD.top} width={slot} height={H - PAD.top - PAD.bottom} className="fill-gray-400/15 dark:fill-gray-400/20" />
+      )}
       {scale.ticks.map((v) => (
         <g key={v}>
           <line x1={PAD.left} x2={W - PAD.right} y1={y(v)} y2={y(v)} className="stroke-gray-200 dark:stroke-gray-700" strokeWidth={1} />
@@ -114,9 +157,7 @@ export function DailyChart({
         if (v == null || v <= 0) return null;
         const w = Math.max(1, slot * 0.7);
         return (
-          <rect key={date} x={cx(i) - w / 2} y={y(v)} width={w} height={Math.max(0.5, y(scale.min) - y(v))} rx={Math.min(2, w / 2)} fill={color}>
-            <title>{`${shortDate(date, true)}: ${format(v)}`}</title>
-          </rect>
+          <rect key={date} x={cx(i) - w / 2} y={y(v)} width={w} height={Math.max(0.5, y(scale.min) - y(v))} rx={Math.min(2, w / 2)} fill={color} />
         );
       })}
 
@@ -128,9 +169,7 @@ export function DailyChart({
         return (
           <g key={date}>
             <line x1={cx(i)} x2={cx(i)} y1={y(low)} y2={y(high)} stroke={color} strokeOpacity={0.35} strokeWidth={Math.max(1.5, Math.min(8, slot * 0.6))} strokeLinecap="round" />
-            <circle cx={cx(i)} cy={y(d.value)} r={Math.max(1.5, Math.min(3.5, slot * 0.35))} fill={color}>
-              <title>{`${shortDate(date, true)}: avg ${format(d.value)} (${format(low)}–${format(high)})`}</title>
-            </circle>
+            <circle cx={cx(i)} cy={y(d.value)} r={Math.max(1.5, Math.min(3.5, slot * 0.35))} fill={color} />
           </g>
         );
       })}
@@ -142,13 +181,20 @@ export function DailyChart({
             const v = byDate.get(date)?.value;
             if (v == null) return null;
             return (
-              <circle key={date} cx={cx(i)} cy={y(v)} r={2.5} fill={color}>
-                <title>{`${shortDate(date, true)}: ${format(v)}`}</title>
-              </circle>
+              <circle key={date} cx={cx(i)} cy={y(v)} r={active === i ? 4.5 : 2.5} fill={color} />
             );
           })}
         </>
       )}
     </svg>
+    {activeDate && (
+      <div role="status" className={POPUP_CLASS} style={popupSide(cx(active!) / W)}>
+        <div className="font-semibold text-gray-800 dark:text-gray-100">
+          {new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${activeDate}T00:00:00Z`))}
+        </div>
+        <div className="text-gray-800 dark:text-gray-100 tabular-nums">{describe(activeValue)}</div>
+      </div>
+    )}
+    </div>
   );
 }

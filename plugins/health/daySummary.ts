@@ -57,6 +57,7 @@ async function charts(userId: string, date: string): Promise<DaySummaryChart[]> 
       title: 'Heart rate (bpm)',
       ...scale,
       dots: false,
+      unit: 'bpm',
       points: hr.map((p) => ({ at: p.at, timezone: p.timezone, value: Math.round(p.avg) })),
     });
   }

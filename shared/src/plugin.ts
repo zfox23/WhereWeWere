@@ -259,6 +259,8 @@ export type DaySummaryChart =
       ticks?: number[];
       /** Draw a dot per point (default true). Dense series turn this off. */
       dots?: boolean;
+      /** Unit after a value in the hover / touch popup (e.g. 'bpm'). */
+      unit?: string;
       points: { at: string; timezone: string | null; value: number }[];
     }
   | {
