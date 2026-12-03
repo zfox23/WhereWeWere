@@ -28,11 +28,14 @@ export const sleepEntries = {
     request<SleepEntry>(`${BASE}/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (id: string) =>
     request<void>(`${BASE}/${id}`, { method: 'DELETE' }),
-  /** Stages (Sleep as Android via Health Connect) and heart rate (health plugin) for the night. */
+  /** Stages (Samsung Health or Sleep as Android via Health Connect) and heart rate (health plugin) for the night. */
   night: (id: string) => request<SleepNight>(`${BASE}/${id}/night`),
 };
 
 export interface SleepNight {
+  /** The span both charts share: the entry and its stages. */
+  from: string;
+  to: string | null;
   session: {
     source: string | null;
     started_at: string;

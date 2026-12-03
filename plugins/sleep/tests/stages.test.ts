@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasRealStages, parseHealthConnectSleep, summarizeStages } from '../services/stages';
+import { hasRealStages, parseHealthConnectSleep, pickNight, summarizeStages, type StoredSleepSession } from '../services/stages';
 
 describe('parseHealthConnectSleep', () => {
   it('derives the start from the end and duration, and sorts stages', () => {
@@ -46,5 +46,49 @@ describe('summarizeStages', () => {
     expect(summarizeStages(stages)).toEqual({ deep: 90, light: 90, rem: 45, awake: 20, other: 55 });
     expect(hasRealStages(stages)).toBe(true);
     expect(hasRealStages([{ stage: 'sleeping', start_time: at(0), end_time: at(1) }])).toBe(false);
+  });
+});
+
+describe('pickNight', () => {
+  const SAMSUNG = 'com.sec.android.app.shealth';
+  const SAA = 'com.urbandroid.sleep';
+  const t = (h: number, m = 0) => new Date(Date.UTC(2026, 9, 4, h, m)).toISOString();
+  const session = (source: string | null, from: string, to: string, stages: StoredSleepSession['stages'] = []): StoredSleepSession =>
+    ({ source, started_at: from, ended_at: to, stages });
+
+  it('is null without sessions overlapping the entry', () => {
+    expect(pickNight(null, t(0), t(8))).toBeNull();
+    expect(pickNight([session(SAMSUNG, t(9), t(10))], t(0), t(8))).toBeNull();
+  });
+
+  it("prefers Samsung Health's hypnogram and merges its split sessions", () => {
+    const night = pickNight([
+      // Sleep as Android, phone only: the entry's span, no real stages.
+      session(SAA, t(0), t(8), [{ stage: 'sleeping', start_time: t(0), end_time: t(8) }]),
+      // Samsung Health split the night around a wake-up.
+      session(SAMSUNG, t(4), t(7, 45), [{ stage: 'rem', start_time: t(4), end_time: t(7, 45) }]),
+      session(SAMSUNG, t(0, 20), t(3, 30), [{ stage: 'deep', start_time: t(0, 20), end_time: t(3, 30) }]),
+    ], t(0), t(8));
+    expect(night).toMatchObject({ source: SAMSUNG, started_at: t(0, 20), ended_at: t(7, 45) });
+    expect(night!.stages.map((s) => s.stage)).toEqual(['deep', 'rem']);
+  });
+
+  it('prefers Samsung Health over Sleep as Android when both have stages', () => {
+    const stages = (from: string, to: string) => [{ stage: 'light' as const, start_time: from, end_time: to }];
+    const night = pickNight([
+      session(SAA, t(0), t(8), stages(t(0), t(8))),
+      session(SAMSUNG, t(1), t(6), stages(t(1), t(6))),
+    ], t(0), t(8));
+    expect(night!.source).toBe(SAMSUNG);
+  });
+
+  it('falls back to a staged source, then to the most overlap', () => {
+    const staged = pickNight([
+      session(SAMSUNG, t(0), t(8)),
+      session(SAA, t(1), t(2), [{ stage: 'deep', start_time: t(1), end_time: t(2) }]),
+    ], t(0), t(8));
+    expect(staged!.source).toBe(SAA);
+    const unstaged = pickNight([session('a', t(0), t(1)), session('b', t(1), t(8))], t(0), t(8));
+    expect(unstaged!.source).toBe('b');
   });
 });

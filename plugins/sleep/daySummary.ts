@@ -13,7 +13,7 @@ import {
   localDateTextSql,
   summaryFor,
 } from '../../server/src/services/daySummaryHelpers';
-import { MATCHING_HC_SESSION_SQL, hasRealStages, summarizeStages } from './services/stages';
+import { MATCHING_HC_SESSION_SQL, hasRealStages, pickNight, summarizeStages } from './services/stages';
 
 function clock(at: unknown, timezone: string | null): string {
   return new Intl.DateTimeFormat('en-US', {
@@ -29,7 +29,7 @@ export const daySummary: PluginDaySummaryHook = {
       `SELECT se.id, se.started_at, se.ended_at, se.sleep_timezone AS timezone, se.rating::float AS rating, se.comment,
               EXTRACT(EPOCH FROM (se.ended_at - se.started_at))::float / 60 AS minutes,
               ${localDateTextSql('se.ended_at', 'se.sleep_timezone')} AS date,
-              hc.hc_stages
+              hc.hc_sessions
          FROM sleep_entries se
          ${MATCHING_HC_SESSION_SQL}
         WHERE se.user_id = $1
@@ -50,11 +50,13 @@ export const daySummary: PluginDaySummaryHook = {
         const rating = rated.reduce((sum, r) => sum + Number(r.rating), 0) / rated.length;
         s.stats.push({ key: 'rating', label: 'sleep rating', value: rating, display: `${rating.toFixed(1)} / 5`, baseline: 'mean' });
       }
-      // Stages from Sleep as Android's Health Connect sessions (watch tracking).
-      const staged = rows.filter((r) => Array.isArray(r.hc_stages) && hasRealStages(r.hc_stages));
+      // Stages from Health Connect (Samsung Health's or Sleep as Android's).
+      const staged = rows
+        .map((r) => pickNight(r.hc_sessions, r.started_at, r.ended_at)?.stages ?? [])
+        .filter((stages) => hasRealStages(stages));
       if (staged.length > 0) {
         const totals = staged
-          .map((r) => summarizeStages(r.hc_stages))
+          .map((stages) => summarizeStages(stages))
           .reduce((a, b) => ({ ...a, deep: a.deep + b.deep, rem: a.rem + b.rem }));
         s.stats.push({ key: 'deep_minutes', label: 'deep sleep', value: totals.deep, display: formatMinutes(totals.deep), baseline: 'mean', personal: true });
         s.stats.push({ key: 'rem_minutes', label: 'REM sleep', value: totals.rem, display: formatMinutes(totals.rem), baseline: 'mean', personal: true });

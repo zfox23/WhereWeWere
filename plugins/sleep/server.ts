@@ -33,10 +33,9 @@ import { getHeartRateSeries } from '../../server/src/plugins/healthBus';
 import { daySummary } from './daySummary';
 import {
   MATCHING_HC_SESSION_SQL,
-  SLEEP_AS_ANDROID_PACKAGE,
   parseHealthConnectSleep,
+  pickNight,
   summarizeStages,
-  type SleepStage,
 } from './services/stages';
 
 // ---------------------------------------------------------------------------
@@ -390,13 +389,15 @@ sleepEntriesRouter.get('/stats/earliest', async (_req: Request, res: Response) =
   }
 });
 
-// GET /:id/night - the night in detail: Sleep as Android's stages from
-// Health Connect (matched by time overlap) and the watch's heart rate.
+// GET /:id/night - the night in detail: sleep stages from Health Connect
+// (Samsung Health's hypnogram, or Sleep as Android's, matched by time
+// overlap) and the watch's heart rate. `from` / `to` span the entry and the
+// stages, so both charts share one time axis.
 sleepEntriesRouter.get('/:id/night', async (req: Request, res: Response) => {
   try {
     const userId = currentUserId();
     const result = await query(
-      `SELECT se.started_at, se.ended_at, se.is_pending, hc.*
+      `SELECT se.started_at, se.ended_at, se.is_pending, hc.hc_sessions
          FROM sleep_entries se
          ${MATCHING_HC_SESSION_SQL}
         WHERE se.id::text = $1 AND se.user_id = $2`,
@@ -406,20 +407,14 @@ sleepEntriesRouter.get('/:id/night', async (req: Request, res: Response) => {
     if (!row) {
       return res.status(404).json({ error: 'Sleep entry not found' });
     }
-    const stages: SleepStage[] = Array.isArray(row.hc_stages) ? row.hc_stages : [];
-    const session = row.hc_record_uuid
-      ? {
-          source: row.hc_source,
-          started_at: row.hc_started_at,
-          ended_at: row.hc_ended_at,
-          stages,
-          summary: summarizeStages(stages),
-        }
+    const night = row.ended_at ? pickNight(row.hc_sessions, row.started_at, row.ended_at) : null;
+    const session = night ? { ...night, summary: summarizeStages(night.stages) } : null;
+    const from = new Date(Math.min(new Date(row.started_at).getTime(), night ? Date.parse(night.started_at) : Infinity));
+    const to = row.ended_at
+      ? new Date(Math.max(new Date(row.ended_at).getTime(), night ? Date.parse(night.ended_at) : -Infinity))
       : null;
-    const heartRate = row.is_pending
-      ? []
-      : await getHeartRateSeries(userId, new Date(row.started_at), new Date(row.ended_at), 5);
-    res.json({ session, heart_rate: heartRate });
+    const heartRate = row.is_pending || !to ? [] : await getHeartRateSeries(userId, from, to, 5);
+    res.json({ from: from.toISOString(), to: to?.toISOString() ?? null, session, heart_rate: heartRate });
   } catch (err) {
     console.error('Error getting sleep night detail:', err);
     res.status(500).json({ error: 'Failed to get sleep night detail' });
@@ -844,14 +839,15 @@ function formatSleepDuration(startedAt: string, endedAt: string): string {
 }
 
 /**
- * Store Sleep as Android's Health Connect sessions (the health plugin hands
- * them over through the core health bus). Other sources' nights (e.g.
- * Samsung Health's own sleep tracking) are ignored: Sleep as Android stays
- * the source of sleep entries, and these only add its stages.
+ * Store Health Connect sleep sessions from every source (the health plugin
+ * hands them over through the core health bus): Samsung Health's own
+ * tracking carries the watch's hypnogram, Sleep as Android's session matches
+ * its entry. They never create sleep entries (Sleep as Android's webhook
+ * stays their source, so a night is never counted twice); they only add
+ * stages to the entry they overlap, see pickNight.
  */
 async function ingestHealthConnectSleep(userId: string, batch: HealthRecordBatch): Promise<void> {
   for (const record of batch.records.sleep ?? []) {
-    if (record.source !== SLEEP_AS_ANDROID_PACKAGE) continue;
     const session = parseHealthConnectSleep(record);
     if (!session) continue;
     await query(

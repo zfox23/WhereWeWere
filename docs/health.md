@@ -19,7 +19,7 @@ WWW must be reachable from the phone over HTTPS. The app keeps up to about a wee
 ## Setup
 
 1. **Samsung Health:** Settings → Health Connect. Allow Samsung Health to share everything.
-2. **Sleep stages (optional):** in Sleep as Android, Settings → Services → Health Connect, turn it on. With the watch tracking, its nights carry deep, light and REM stages, which the Sleep plugin adds to the matching sleep entry (see [below](#sleep-as-android)). This may need Sleep as Android premium.
+2. **Sleep stages:** wear the watch to bed with Samsung Health's sleep tracking on. Its hypnogram reaches WWW through Health Connect with no further setup (see [below](#sleep-stages)). Optionally, also turn on Sleep as Android, Settings → Services → Health Connect.
 3. **Install Life Dashboard** and grant its Health Connect permissions.
 4. **Battery:** set Life Dashboard's battery usage to *Unrestricted*. Otherwise Samsung stops its scheduled syncs.
 5. **In WWW:** open **Settings → Health**. Copy the webhook URL, and create a signing secret.
@@ -55,14 +55,24 @@ Backfill payloads can be several megabytes. Allow request bodies of at least 10 
 
 Samsung Health does not share resting heart rate, heart rate variability, skin temperature or respiratory rate with Health Connect, so those are not available. GPS routes are not imported yet. Life Dashboard does not send them; workouts with routes still appear as workouts.
 
-## Sleep as Android
+## Sleep stages
 
-Sleep as Android stays the source of sleep entries (its webhook creates them as before). The Health Connect sessions it writes only add detail. Each one is matched to the sleep entry it overlaps most, whichever arrives first.
+Two apps track the same night, and both write it to Health Connect:
 
-- The sleep entry page shows minutes of deep, light and REM sleep and time awake, a stage chart, and heart rate through the night.
+| | Sleep as Android | Samsung Health |
+|---|---|---|
+| Starts and ends the night | When you start and stop tracking | When the watch detects sleep and waking |
+| Sessions per night | One | Often several, split where you woke up |
+| Stages | Only when it tracked with a watch | Awake, REM, light and deep from the watch |
+| Creates WWW sleep entries | Yes (its webhook) | No |
+
+Sleep as Android stays the source of sleep entries, so a night is never counted twice. Health Connect sessions from both apps only add detail to the entry they overlap, whichever arrives first:
+
+- The stages come from one app per night: one that has stages, preferring Samsung Health, then the one covering most of the entry. Samsung Health's split sessions are joined into one night; the gaps between them stay empty.
+- The sleep entry page shows minutes of deep, light and REM sleep and time awake, a stage chart (hypnogram) and heart rate through the night, on one time axis that covers both the entry and the stages. It says which app the stages came from.
 - The day summary adds deep and REM minutes, compared with your usual night.
 
-Nights Samsung Health tracks on its own are ignored, so a night is not counted twice.
+Samsung Health nights that overlap no sleep entry (for example a nap you did not track in Sleep as Android) are stored but not shown.
 
 ## Privacy
 
@@ -87,4 +97,4 @@ The signing secret is stored apart from plugin settings and is not included in b
 - **Nothing received:** check the app's Logs tab. A 404 means the URL (token) is wrong, a 401 the secret, a 413 the proxy body limit.
 - **"N payloads failed":** a payload could not be processed. Its body is kept: fix the cause, then use **Retry** in Settings → Health.
 - **Syncs stop overnight:** the battery setting (step 4 of the setup).
-- **No sleep stages:** check that Sleep as Android's Health Connect export is on, and that the night was tracked with the watch.
+- **No sleep stages:** check that sleep is among the data types Life Dashboard sends, and that Samsung Health shares sleep with Health Connect. Nights received before stages from Samsung Health were kept (December 2026) need a backfill in Life Dashboard to show them.

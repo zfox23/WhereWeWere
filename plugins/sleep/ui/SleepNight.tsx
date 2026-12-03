@@ -1,8 +1,9 @@
 /**
- * The night in detail on the sleep entry page: Sleep as Android's stages
- * (from Health Connect, when it tracked with the watch) as a hypnogram with
- * minutes per stage, and the watch's heart rate through the night (from the
- * health plugin). Renders nothing when neither is available.
+ * The night in detail on the sleep entry page: sleep stages from Health
+ * Connect (Samsung Health's hypnogram from the watch, or Sleep as Android's)
+ * with minutes per stage, and the watch's heart rate through the night (from
+ * the health plugin), on one shared time axis. Renders nothing when neither
+ * is available.
  */
 
 import { useEffect, useState } from 'react';
@@ -29,6 +30,14 @@ function formatMinutes(total: number): string {
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
+/** Health Connect source packages, as people know them. */
+const SOURCE_NAMES: Record<string, string> = {
+  'com.sec.android.app.shealth': 'Samsung Health',
+  'com.urbandroid.sleep': 'Sleep as Android',
+  'com.google.android.apps.fitness': 'Google Fit',
+  'com.fitbit.FitbitMobile': 'Fitbit',
+};
+
 function clock(ms: number, timezone: string): string {
   const zone = normalizeTimezoneForDisplay(timezone) ?? undefined;
   try {
@@ -38,13 +47,13 @@ function clock(ms: number, timezone: string): string {
   }
 }
 
-function Hypnogram({ night, timezone }: { night: NonNullable<SleepNightData['session']>; timezone: string }) {
+function Hypnogram({ night, timezone, from, to }: { night: NonNullable<SleepNightData['session']>; timezone: string; from: string; to: string }) {
   const W = 600;
   const rowH = 22;
   const PAD = { left: 48, right: 10, top: 4, bottom: 22 };
   const H = PAD.top + ROWS.length * rowH + PAD.bottom;
-  const start = Date.parse(night.started_at);
-  const end = Date.parse(night.ended_at);
+  const start = Date.parse(from);
+  const end = Date.parse(to);
   const span = Math.max(1, end - start);
   const x = (t: number) => PAD.left + ((Math.min(Math.max(t, start), end) - start) / span) * (W - PAD.left - PAD.right);
   const rowOf = (stage: string) => Math.max(0, ROWS.findIndex((r) => r.stages.includes(stage)));
@@ -87,6 +96,9 @@ export function SleepNight({ id, timezone, startedAt, endedAt }: { id: string; t
   if (!night || !endedAt) return null;
   const session = night.session && night.session.stages.length > 0 ? night.session : null;
   if (!session && night.heart_rate.length === 0) return null;
+  const from = night.from ?? startedAt;
+  const to = night.to ?? endedAt;
+  const sourceName = session?.source ? SOURCE_NAMES[session.source] ?? session.source : 'another app';
 
   return (
     <>
@@ -109,8 +121,8 @@ export function SleepNight({ id, timezone, startedAt, endedAt }: { id: string; t
               );
             })}
           </div>
-          <Hypnogram night={session} timezone={timezone} />
-          <p className="text-xs text-gray-400 dark:text-gray-500">From Sleep as Android via Health Connect.</p>
+          <Hypnogram night={session} timezone={timezone} from={from} to={to} />
+          <p className="text-xs text-gray-400 dark:text-gray-500">From {sourceName} via Health Connect.</p>
         </div>
       )}
 
@@ -121,8 +133,8 @@ export function SleepNight({ id, timezone, startedAt, endedAt }: { id: string; t
           </h2>
           <TimeSeriesChart
             points={night.heart_rate.map((p) => ({ at: p.at, value: p.avg, min: p.min, max: p.max }))}
-            from={startedAt}
-            to={endedAt}
+            from={from}
+            to={to}
             timezone={timezone}
             color="#ef4444"
             unit="bpm"

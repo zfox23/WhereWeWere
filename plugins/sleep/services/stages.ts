@@ -1,10 +1,14 @@
 /**
  * Sleep stages from Health Connect (pure helpers).
  *
- * Sleep as Android, tracking with a watch, writes each night to Health
- * Connect with its stages; the health plugin forwards those sessions here
- * (as Life Dashboard sends them: `session_end_time`, `duration_seconds` and
- * `stages` of `{ stage, start_time, end_time }`).
+ * Several apps write sleep sessions to Health Connect for the same night:
+ * Samsung Health (the Galaxy Watch's own sleep tracking, with its
+ * deep / light / REM / awake hypnogram) and Sleep as Android (whose session
+ * matches the sleep entry its webhook created, with stages only when it
+ * tracked with a watch). The health plugin forwards every session here (as
+ * Life Dashboard sends them: `session_end_time`, `duration_seconds` and
+ * `stages` of `{ stage, start_time, end_time }`); {@link pickNight} chooses
+ * which of them describes a sleep entry.
  */
 
 /** Health Connect stage names. */
@@ -36,6 +40,16 @@ export interface SleepStageSummary {
 
 /** The package Sleep as Android writes to Health Connect under. */
 export const SLEEP_AS_ANDROID_PACKAGE = 'com.urbandroid.sleep';
+
+/** The package Samsung Health writes to Health Connect under. */
+export const SAMSUNG_HEALTH_PACKAGE = 'com.sec.android.app.shealth';
+
+/**
+ * Sources whose stages win when several have them for the same night, best
+ * first: Samsung Health's hypnogram is the watch's own staging (and what the
+ * Samsung Health app shows).
+ */
+const PREFERRED_SOURCES = [SAMSUNG_HEALTH_PACKAGE, SLEEP_AS_ANDROID_PACKAGE];
 
 const STAGES = new Set<SleepStageName>(['unknown', 'awake', 'sleeping', 'out_of_bed', 'light', 'deep', 'rem', 'awake_in_bed']);
 
@@ -106,16 +120,92 @@ export function hasRealStages(stages: SleepStage[]): boolean {
 }
 
 /**
- * The Health Connect session matching a sleep entry, as a LATERAL join on
- * `sleep_entries se`: the session overlapping the entry the longest.
+ * Every Health Connect session overlapping a sleep entry, as a LATERAL join
+ * on `sleep_entries se`: `hc_sessions` is a JSON array of
+ * {@link StoredSleepSession} (null when there is none); {@link pickNight}
+ * turns it into the night.
  */
 export const MATCHING_HC_SESSION_SQL = `
   LEFT JOIN LATERAL (
-    SELECT h.record_uuid AS hc_record_uuid, h.source AS hc_source, h.started_at AS hc_started_at,
-           h.ended_at AS hc_ended_at, h.stages AS hc_stages
+    SELECT jsonb_agg(jsonb_build_object(
+             'source', h.source, 'started_at', h.started_at, 'ended_at', h.ended_at, 'stages', h.stages
+           ) ORDER BY h.started_at) AS hc_sessions
       FROM sleep_hc_sessions h
      WHERE h.user_id = se.user_id
        AND h.started_at < se.ended_at AND h.ended_at > se.started_at
-     ORDER BY LEAST(h.ended_at, se.ended_at) - GREATEST(h.started_at, se.started_at) DESC
-     LIMIT 1
   ) hc ON NOT se.is_pending`;
+
+/** A stored session as {@link MATCHING_HC_SESSION_SQL} returns it. */
+export interface StoredSleepSession {
+  source: string | null;
+  started_at: string;
+  ended_at: string;
+  stages: SleepStage[];
+}
+
+/** The night of a sleep entry: one source's sessions, merged. */
+export interface SleepNightSession {
+  source: string | null;
+  started_at: string;
+  ended_at: string;
+  stages: SleepStage[];
+}
+
+function overlapMs(s: StoredSleepSession, from: number, to: number): number {
+  return Math.max(0, Math.min(Date.parse(s.ended_at), to) - Math.max(Date.parse(s.started_at), from));
+}
+
+function sourceRank(source: string | null): number {
+  const i = source ? PREFERRED_SOURCES.indexOf(source) : -1;
+  return i === -1 ? PREFERRED_SOURCES.length : i;
+}
+
+/**
+ * Choose the source describing a sleep entry and merge its sessions.
+ *
+ * The apps disagree on the night: Sleep as Android's session spans the sleep
+ * entry (it created it), while Samsung Health detects sleep on its own and
+ * splits a night into several sessions when you wake up. So sessions are
+ * grouped by source, and the chosen source is the one that has real stages,
+ * then the preferred one (Samsung Health), then the one covering most of the
+ * entry. All of that source's sessions overlapping the entry make the night.
+ */
+export function pickNight(
+  sessions: StoredSleepSession[] | null | undefined,
+  entryStart: string | Date,
+  entryEnd: string | Date,
+): SleepNightSession | null {
+  if (!Array.isArray(sessions) || sessions.length === 0) return null;
+  const from = new Date(entryStart).getTime();
+  const to = new Date(entryEnd).getTime();
+  const bySource = new Map<string | null, StoredSleepSession[]>();
+  for (const s of sessions) {
+    if (overlapMs(s, from, to) <= 0) continue;
+    const list = bySource.get(s.source) ?? [];
+    list.push(s);
+    bySource.set(s.source, list);
+  }
+  const groups = [...bySource.entries()].map(([source, list]) => ({
+    source,
+    list,
+    staged: list.some((s) => Array.isArray(s.stages) && hasRealStages(s.stages)),
+    overlap: list.reduce((sum, s) => sum + overlapMs(s, from, to), 0),
+  }));
+  if (groups.length === 0) return null;
+  groups.sort((a, b) =>
+    Number(b.staged) - Number(a.staged)
+    || sourceRank(a.source) - sourceRank(b.source)
+    || b.overlap - a.overlap);
+  const best = groups[0];
+  const iso = (v: string) => new Date(v).toISOString();
+  const stages = best.list
+    .flatMap((s) => (Array.isArray(s.stages) ? s.stages : []))
+    .map((st) => ({ stage: st.stage, start_time: iso(st.start_time), end_time: iso(st.end_time) }))
+    .sort((a, b) => a.start_time.localeCompare(b.start_time));
+  return {
+    source: best.source,
+    started_at: iso(best.list.reduce((m, s) => (Date.parse(s.started_at) < Date.parse(m) ? s.started_at : m), best.list[0].started_at)),
+    ended_at: iso(best.list.reduce((m, s) => (Date.parse(s.ended_at) > Date.parse(m) ? s.ended_at : m), best.list[0].ended_at)),
+    stages,
+  };
+}

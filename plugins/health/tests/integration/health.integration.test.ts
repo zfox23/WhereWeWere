@@ -390,14 +390,16 @@ describe('Health plugin (integration)', () => {
     it('attaches Sleep as Android stages and overnight heart rate to the matching entry', async () => {
       const id = await sleepEntry();
       await send(payload({
-        sleep: [night('com.urbandroid.sleep', 'saa-1'), night(SAMSUNG, 'samsung-1')],
+        sleep: [night('com.urbandroid.sleep', 'saa-1')],
         heart_rate: hrBuckets('2026-10-04T05:00:00Z', [52, 54, 50]),
       }));
-      const sessions = await query('SELECT record_uuid FROM sleep_hc_sessions');
-      expect(sessions.rows).toEqual([{ record_uuid: 'saa-1' }]);
 
       const res = await request(app).get(`/api/v1/sleep-entries/${id}/night`);
       expect(res.status).toBe(200);
+      expect(res.body.session.source).toBe('com.urbandroid.sleep');
+      // Both charts span the entry and the stages.
+      expect(res.body.from).toBe('2026-10-04T03:00:00.000Z');
+      expect(res.body.to).toBe('2026-10-04T11:05:00.000Z');
       expect(res.body.session.summary).toEqual({ deep: 90, light: 55, rem: 45, awake: 10, other: 0 });
       expect(res.body.session.stages).toHaveLength(4);
       expect(res.body.heart_rate).toHaveLength(1);
@@ -412,6 +414,39 @@ describe('Health plugin (integration)', () => {
       await send(payload({ deleted_records: [{ type: 'sleep', uuid: 'saa-1' }] }));
       const after = await request(app).get(`/api/v1/sleep-entries/${id}/night`);
       expect(after.body.session).toBeNull();
+    });
+
+    it("shows Samsung Health's hypnogram, merged across its split sessions, over Sleep as Android's unstaged night", async () => {
+      const id = await sleepEntry();
+      const at = (hm: string) => `2026-10-04T${hm}:00Z`;
+      await send(payload({
+        sleep: [
+          { session_end_time: at('11:00'), duration_seconds: 8 * 3600, uuid: 'saa-3', source: 'com.urbandroid.sleep',
+            stages: [{ stage: 'sleeping', start_time: at('03:00'), end_time: at('11:00') }] },
+          { session_end_time: at('06:00'), duration_seconds: 2.5 * 3600, uuid: 'sh-a', source: SAMSUNG,
+            stages: [
+              { stage: 'light', start_time: at('03:30'), end_time: at('04:30') },
+              { stage: 'deep', start_time: at('04:30'), end_time: at('06:00') },
+            ] },
+          { session_end_time: at('10:30'), duration_seconds: 4 * 3600, uuid: 'sh-b', source: SAMSUNG,
+            stages: [
+              { stage: 'rem', start_time: at('06:30'), end_time: at('07:30') },
+              { stage: 'awake', start_time: at('07:30'), end_time: at('07:45') },
+              { stage: 'light', start_time: at('07:45'), end_time: at('10:30') },
+            ] },
+        ],
+      }));
+      const stored = await query('SELECT record_uuid FROM sleep_hc_sessions ORDER BY record_uuid');
+      expect(stored.rows.map((r) => r.record_uuid)).toEqual(['saa-3', 'sh-a', 'sh-b']);
+
+      const res = await request(app).get(`/api/v1/sleep-entries/${id}/night`);
+      expect(res.body.session).toMatchObject({ source: SAMSUNG, started_at: at('03:30').replace('Z', '.000Z'), ended_at: at('10:30').replace('Z', '.000Z') });
+      expect(res.body.session.stages.map((s: { stage: string }) => s.stage)).toEqual(['light', 'deep', 'rem', 'awake', 'light']);
+      expect(res.body.session.summary).toEqual({ deep: 90, light: 225, rem: 60, awake: 15, other: 0 });
+
+      const day = await request(app).get(`/api/v1/day-summaries?dates=${DAY}`);
+      const sleepStats = day.body.days[DAY].plugins.sleep.stats;
+      expect(sleepStats.find((s: { key: string }) => s.key === 'rem_minutes')).toMatchObject({ value: 60 });
     });
 
     it('carries the sessions through a sleep backup', async () => {
