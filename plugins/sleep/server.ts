@@ -34,10 +34,9 @@ import { daySummary } from './daySummary';
 import {
   MATCHING_HC_SESSION_SQL,
   TYPICAL_BIN_MINUTES,
-  hasRealStages,
-  nightMetrics,
   parseHealthConnectSleep,
   pickNight,
+  stagesForStats,
   summarizeStages,
   typicalNight,
   type SleepStage,
@@ -326,7 +325,8 @@ sleepEntriesRouter.get('/stats/summary', async (req: Request, res: Response) => 
 // GET /stats/stages - sleep stages over a date range: each night with
 // stages (Health Connect, via pickNight) with its metrics, the typical night,
 // and overnight heart rate for every night. Stage stats cover staged nights
-// only; `coverage` says how many of the period's nights that is.
+// whose stages are plausible (see implausibleReasons); `coverage` says how
+// many of the period's nights that is, and how many were left out.
 sleepEntriesRouter.get('/stats/stages', async (req: Request, res: Response) => {
   try {
     const { from, to } = req.query;
@@ -347,19 +347,23 @@ sleepEntriesRouter.get('/stats/stages', async (req: Request, res: Response) => {
 
     const nights: Record<string, unknown>[] = [];
     const staged: { stages: SleepStage[]; onset: string | null }[] = [];
+    let implausible = 0;
     for (const row of result.rows) {
       const night = pickNight(row.hc_sessions, row.started_at, row.ended_at);
-      const stages = night && hasRealStages(night.stages) ? night.stages : null;
-      const metrics = stages ? nightMetrics(stages, row.started_at, row.ended_at) : null;
-      if (stages && metrics) staged.push({ stages, onset: metrics.onset });
+      const picked = stagesForStats(night, row.started_at, row.ended_at);
+      const metrics = picked.stages ? picked.metrics : null;
+      if (picked.stages) staged.push({ stages: picked.stages, onset: picked.metrics.onset });
+      const reasons = picked.stages ? null : picked.reasons;
+      if (reasons) implausible++;
       nights.push({
         id: row.id,
         date: row.date,
         started_at: new Date(row.started_at).toISOString(),
         ended_at: new Date(row.ended_at).toISOString(),
         timezone: row.timezone,
-        source: stages ? night!.source : null,
+        source: night && (picked.stages || reasons) ? night.source : null,
         metrics,
+        implausible: reasons,
         hr: null,
       });
     }
@@ -391,7 +395,7 @@ sleepEntriesRouter.get('/stats/stages', async (req: Request, res: Response) => {
     }
 
     res.json({
-      coverage: { nights: nights.length, staged: staged.length },
+      coverage: { nights: nights.length, staged: staged.length, implausible },
       nights,
       typical: typicalNight(staged),
       typical_bin_minutes: TYPICAL_BIN_MINUTES,

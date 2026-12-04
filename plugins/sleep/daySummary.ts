@@ -13,7 +13,7 @@ import {
   localDateTextSql,
   summaryFor,
 } from '../../server/src/services/daySummaryHelpers';
-import { MATCHING_HC_SESSION_SQL, hasRealStages, pickNight, summarizeStages } from './services/stages';
+import { MATCHING_HC_SESSION_SQL, pickNight, stagesForStats, summarizeStages } from './services/stages';
 
 function clock(at: unknown, timezone: string | null): string {
   return new Intl.DateTimeFormat('en-US', {
@@ -50,10 +50,11 @@ export const daySummary: PluginDaySummaryHook = {
         const rating = rated.reduce((sum, r) => sum + Number(r.rating), 0) / rated.length;
         s.stats.push({ key: 'rating', label: 'sleep rating', value: rating, display: `${rating.toFixed(1)} / 5`, baseline: 'mean' });
       }
-      // Stages from Health Connect (Samsung Health's or Sleep as Android's).
+      // Stages from Health Connect (Samsung Health's or Sleep as Android's),
+      // when plausible: these feed the personal baseline.
       const staged = rows
-        .map((r) => pickNight(r.hc_sessions, r.started_at, r.ended_at)?.stages ?? [])
-        .filter((stages) => hasRealStages(stages));
+        .map((r) => stagesForStats(pickNight(r.hc_sessions, r.started_at, r.ended_at), r.started_at, r.ended_at).stages)
+        .filter((stages): stages is NonNullable<typeof stages> => stages != null);
       if (staged.length > 0) {
         const totals = staged
           .map((stages) => summarizeStages(stages))

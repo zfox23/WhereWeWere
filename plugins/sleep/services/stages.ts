@@ -343,3 +343,143 @@ export function typicalNight(nights: { stages: SleepStage[]; onset: string | nul
   while (last >= 0 && bins[last].nights === 0) last--;
   return bins.slice(0, last + 1);
 }
+
+// ---------------------------------------------------------------------------
+// Plausibility: is a night's hypnogram fit for stage statistics?
+// ---------------------------------------------------------------------------
+
+/**
+ * Stages that are kept for display but left out of stage statistics when
+ * they fail any of these checks. Phone-based tracking (Sleep as Android with
+ * the phone off the bed) produces hypnograms no real night has: hours of
+ * unbroken "deep" sleep, half the night in REM, REM right after falling
+ * asleep, or almost no stage changes. The checks look at the stages
+ * themselves, whatever their source.
+ */
+export const PLAUSIBILITY = {
+  /** Share checks and the stage-change check need a full night: naps can be all deep. */
+  minAsleepMinutes: 180,
+  /** Shares of staged sleep (deep + light + REM). Adults: deep ~13-23%, REM ~20-25%, light ~50%. */
+  maxDeepShare: 0.4,
+  maxRemShare: 0.4,
+  minLightShare: 0.25,
+  /** Longest unbroken deep or REM stretch, minutes. Real cycles run ~90 minutes in all. */
+  maxDeepRunMinutes: 90,
+  maxRemRunMinutes: 90,
+  /** REM this soon after falling asleep (minutes)... */
+  earlyRemWindowMinutes: 30,
+  /** ...for at least this long counts as sleep-onset REM, which healthy nights rarely have. */
+  earlyRemMinMinutes: 10,
+  /** Stage changes per hour asleep. Watches record several per hour. */
+  minChangesPerHour: 2,
+} as const;
+
+export type ImplausibleCode =
+  | 'deep_share'
+  | 'rem_share'
+  | 'light_share'
+  | 'long_deep'
+  | 'long_rem'
+  | 'early_rem'
+  | 'few_changes';
+
+export interface ImplausibleReason {
+  code: ImplausibleCode;
+  /** Plain words for the UI, e.g. "Deep sleep is 55% of the night (over 40%)". */
+  message: string;
+}
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+/** Longest stretch of one stage, merging back-to-back segments (minutes). */
+function longestRun(sorted: SleepStage[], stage: SleepStageName): number {
+  let best = 0;
+  let runStart = -1;
+  let runEnd = -1;
+  for (const s of sorted) {
+    const a = Date.parse(s.start_time);
+    const b = Date.parse(s.end_time);
+    if (s.stage !== stage) { runStart = -1; continue; }
+    if (runStart >= 0 && a <= runEnd + 60_000) runEnd = Math.max(runEnd, b);
+    else { runStart = a; runEnd = b; }
+    best = Math.max(best, (runEnd - runStart) / 60000);
+  }
+  return best;
+}
+
+/**
+ * Why a night's stages are implausible (empty when they look like a real
+ * night). `metrics` is {@link nightMetrics} for the same stages.
+ */
+export function implausibleReasons(stages: SleepStage[], metrics: NightMetrics): ImplausibleReason[] {
+  const P = PLAUSIBILITY;
+  const out: ImplausibleReason[] = [];
+  const sorted = [...stages].sort((a, b) => a.start_time.localeCompare(b.start_time));
+  const { deep, light, rem } = metrics.stages;
+  const total = deep + light + rem;
+  const fullNight = metrics.asleep_minutes >= P.minAsleepMinutes;
+
+  if (fullNight && total > 0) {
+    if (deep / total > P.maxDeepShare) {
+      out.push({ code: 'deep_share', message: `Deep sleep is ${pct(deep / total)} of the night (over ${pct(P.maxDeepShare)})` });
+    }
+    if (rem / total > P.maxRemShare) {
+      out.push({ code: 'rem_share', message: `REM is ${pct(rem / total)} of the night (over ${pct(P.maxRemShare)})` });
+    }
+    if (light / total < P.minLightShare) {
+      out.push({ code: 'light_share', message: `Light sleep is only ${pct(light / total)} of the night (under ${pct(P.minLightShare)})` });
+    }
+  }
+
+  const deepRun = longestRun(sorted, 'deep');
+  if (deepRun > P.maxDeepRunMinutes) {
+    out.push({ code: 'long_deep', message: `${Math.round(deepRun)} minutes of unbroken deep sleep (over ${P.maxDeepRunMinutes})` });
+  }
+  const remRun = longestRun(sorted, 'rem');
+  if (remRun > P.maxRemRunMinutes) {
+    out.push({ code: 'long_rem', message: `${Math.round(remRun)} minutes of unbroken REM (over ${P.maxRemRunMinutes})` });
+  }
+
+  if (metrics.onset) {
+    const onset = Date.parse(metrics.onset);
+    const windowEnd = onset + P.earlyRemWindowMinutes * 60000;
+    const earlyRem = sorted
+      .filter((s) => s.stage === 'rem')
+      .reduce((sum, s) => sum + Math.max(0, Math.min(Date.parse(s.end_time), windowEnd) - Math.max(Date.parse(s.start_time), onset)) / 60000, 0);
+    if (earlyRem >= P.earlyRemMinMinutes) {
+      out.push({ code: 'early_rem', message: `${Math.round(earlyRem)} minutes of REM in the first ${P.earlyRemWindowMinutes} minutes asleep` });
+    }
+  }
+
+  if (fullNight) {
+    let changes = 0;
+    for (let i = 1; i < sorted.length; i++) if (sorted[i].stage !== sorted[i - 1].stage) changes++;
+    const perHour = changes / (metrics.asleep_minutes / 60);
+    if (perHour < P.minChangesPerHour) {
+      out.push({ code: 'few_changes', message: `${changes} stage change${changes === 1 ? '' : 's'} in ${formatHours(metrics.asleep_minutes)} asleep (under ${P.minChangesPerHour} an hour)` });
+    }
+  }
+  return out;
+}
+
+function formatHours(minutes: number): string {
+  const total = Math.round(minutes);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
+
+/**
+ * A night's stages for statistics: its metrics when it has real stages that
+ * pass {@link implausibleReasons}, else why not.
+ */
+export function stagesForStats(
+  night: SleepNightSession | null,
+  entryStart: string | Date,
+  entryEnd: string | Date,
+): { stages: SleepStage[]; metrics: NightMetrics } | { stages: null; reasons: ImplausibleReason[] | null } {
+  if (!night || !hasRealStages(night.stages)) return { stages: null, reasons: null };
+  const metrics = nightMetrics(night.stages, entryStart, entryEnd);
+  const reasons = implausibleReasons(night.stages, metrics);
+  return reasons.length > 0 ? { stages: null, reasons } : { stages: night.stages, metrics };
+}

@@ -387,6 +387,20 @@ describe('Health plugin (integration)', () => {
       ],
     });
 
+    // A watch-like night: in bed 03:00-11:00, asleep from 03:10 for five
+    // 90-minute cycles (light 30, deep 20, light 15, REM 20, light 5), then awake.
+    const realNight = (source: string, uuid: string) => {
+      const stages: { stage: string; start_time: string; end_time: string }[] = [];
+      let t = Date.parse('2026-10-04T03:10:00Z');
+      const push = (stage: string, minutes: number) => {
+        stages.push({ stage, start_time: new Date(t).toISOString(), end_time: new Date(t + minutes * 60000).toISOString() });
+        t += minutes * 60000;
+      };
+      for (let i = 0; i < 5; i++) { push('light', 30); push('deep', 20); push('light', 15); push('rem', 20); push('light', 5); }
+      push('awake', 10);
+      return { session_end_time: '2026-10-04T10:50:00Z', duration_seconds: 460 * 60, uuid, source, stages };
+    };
+
     it('attaches Sleep as Android stages and overnight heart rate to the matching entry', async () => {
       const id = await sleepEntry();
       await send(payload({
@@ -407,8 +421,10 @@ describe('Health plugin (integration)', () => {
 
       const day = await request(app).get(`/api/v1/day-summaries?dates=${DAY}`);
       const sleepStats = day.body.days[DAY].plugins.sleep.stats;
-      expect(sleepStats.find((s: { key: string }) => s.key === 'deep_minutes')).toMatchObject({ value: 90, display: '1h 30m', personal: true });
-      expect(sleepStats.find((s: { key: string }) => s.key === 'rem_minutes')).toMatchObject({ value: 45 });
+      // Shown on the entry, but 47% deep with 3 stage changes is no real
+      // night: left out of the day's stage stats.
+      expect(sleepStats.find((s: { key: string }) => s.key === 'minutes')).toBeTruthy();
+      expect(sleepStats.find((s: { key: string }) => s.key === 'deep_minutes')).toBeUndefined();
 
       // Deleted in Health Connect: the stages go away.
       await send(payload({ deleted_records: [{ type: 'sleep', uuid: 'saa-1' }] }));
@@ -446,39 +462,55 @@ describe('Health plugin (integration)', () => {
 
       const day = await request(app).get(`/api/v1/day-summaries?dates=${DAY}`);
       const sleepStats = day.body.days[DAY].plugins.sleep.stats;
-      expect(sleepStats.find((s: { key: string }) => s.key === 'rem_minutes')).toMatchObject({ value: 60 });
+      // Too few stage changes for a real night: left out of the stats.
+      expect(sleepStats.find((s: { key: string }) => s.key === 'rem_minutes')).toBeUndefined();
     });
 
-    it('summarizes stages, coverage and overnight heart rate on the Profile stats', async () => {
+    it('summarizes stages, coverage and overnight heart rate on the Profile stats, leaving out implausible stages', async () => {
       const id = await sleepEntry();
-      // A night before the watch: no stages.
-      await query(
+      // The night before: Sleep as Android with the phone off the bed, near
+      // seven hours of "deep" sleep.
+      const older = await query(
         `INSERT INTO sleep_entries (user_id, sleep_as_android_id, sleep_timezone, started_at, ended_at)
-         VALUES ($1, 2, 'America/New_York', '2026-10-03T03:00:00Z', '2026-10-03T11:00:00Z')`,
+         VALUES ($1, 2, 'America/New_York', '2026-10-03T03:00:00Z', '2026-10-03T11:00:00Z') RETURNING id`,
         [DEFAULT_USER_ID],
       );
       await send(payload({
-        sleep: [night(SAMSUNG, 'sh-stats')],
+        sleep: [
+          realNight(SAMSUNG, 'sh-stats'),
+          { session_end_time: '2026-10-03T11:00:00Z', duration_seconds: 8 * 3600, uuid: 'saa-phone', source: 'com.urbandroid.sleep',
+            stages: [
+              { stage: 'light', start_time: '2026-10-03T03:00:00Z', end_time: '2026-10-03T03:30:00Z' },
+              { stage: 'deep', start_time: '2026-10-03T03:30:00Z', end_time: '2026-10-03T10:20:00Z' },
+              { stage: 'rem', start_time: '2026-10-03T10:20:00Z', end_time: '2026-10-03T11:00:00Z' },
+            ] },
+        ],
         heart_rate: hrBuckets('2026-10-04T05:00:00Z', [52, 54, 50]),
       }));
       const res = await request(app).get('/api/v1/sleep-entries/stats/stages?from=2026-10-01&to=2026-10-31');
       expect(res.status).toBe(200);
-      expect(res.body.coverage).toEqual({ nights: 2, staged: 1 });
-      const [older, staged] = res.body.nights;
-      expect(older.metrics).toBeNull();
-      expect(older.hr).toBeNull();
-      expect(staged).toMatchObject({ id, date: DAY, source: SAMSUNG });
-      // In bed 03:00-11:00; asleep 03:05-06:15 (light, deep, REM), then awake.
+      expect(res.body.coverage).toEqual({ nights: 2, staged: 1, implausible: 1 });
+      const [phone, staged] = res.body.nights;
+      expect(phone).toMatchObject({ id: older.rows[0].id, source: 'com.urbandroid.sleep', metrics: null, hr: null });
+      expect(phone.implausible.map((r: { code: string }) => r.code)).toEqual(['deep_share', 'light_share', 'long_deep', 'few_changes']);
+      expect(staged).toMatchObject({ id, date: DAY, source: SAMSUNG, implausible: null });
+      // In bed 03:00-11:00; asleep 03:10-10:40 (five cycles), then awake.
       expect(staged.metrics).toMatchObject({
         in_bed_minutes: 480,
-        asleep_minutes: 190,
-        latency_minutes: 5,
+        asleep_minutes: 450,
+        latency_minutes: 10,
         awakenings: 0,
-        stages: { deep: 90, light: 55, rem: 45, awake: 10, other: 0 },
+        stages: { deep: 100, light: 250, rem: 100, awake: 10, other: 0 },
       });
       expect(staged.hr.low).toBeCloseTo(52);
       expect(res.body.typical[0]).toMatchObject({ offset_minutes: 0, nights: 1, light: 15 });
       expect(res.body.typical_bin_minutes).toBe(15);
+
+      // The day summary's stage stats (and their baseline) follow the same rule.
+      const days = await request(app).get(`/api/v1/day-summaries?dates=2026-10-03,${DAY}`);
+      const statsOf = (date: string) => days.body.days[date].plugins.sleep.stats as { key: string; value: number }[];
+      expect(statsOf(DAY).find((s) => s.key === 'deep_minutes')).toMatchObject({ value: 100, personal: true });
+      expect(statsOf('2026-10-03').find((s) => s.key === 'deep_minutes')).toBeUndefined();
     });
 
     it('carries the sessions through a sleep backup', async () => {

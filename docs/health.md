@@ -81,6 +81,8 @@ Sleep as Android stays the source of sleep entries, so a night is never counted 
 
   Stage stats count only nights that have stages; the page says how many of the period's nights that is.
 
+  Stages that don't look like a real night are left out of the stats (and out of the day summary's deep and REM numbers), whatever app they came from. Mostly this is Sleep as Android tracking with the phone, which often stages nonsense when the phone isn't on the bed; its sleep duration still counts. A night with at least 3 hours asleep is left out when deep sleep or REM is over 40% of it, light sleep under 25%, or it has fewer than 2 stage changes an hour. Any night is left out with more than 90 minutes of unbroken deep sleep or REM, or 10+ minutes of REM in the first 30 minutes asleep. The page lists the nights left out and why; the sleep entry still shows their hypnogram. The thresholds are in `PLAUSIBILITY` in `plugins/sleep/services/stages.ts`.
+
 Samsung Health nights that overlap no sleep entry (for example a nap you did not track in Sleep as Android) are stored but not shown.
 
 ## Privacy

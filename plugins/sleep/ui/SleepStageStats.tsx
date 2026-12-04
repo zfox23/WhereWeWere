@@ -9,8 +9,9 @@
  *   night's details, like the other charts.
  * - The nights with the most deep sleep and the most REM.
  *
- * Stage stats cover only nights with stages (older nights have none); a note
- * says how many. Renders nothing when no night in the period has stages or
+ * Stage stats cover only nights with plausible stages (older nights have
+ * none; phone-tracked ones are often nonsense, see implausibleReasons); a
+ * note says how many, and lists the nights left out and why. Renders nothing when no night in the period has stages or
  * heart rate.
  */
 
@@ -216,6 +217,30 @@ function TopNights({ title, nights, value, color }: { title: string; nights: Sta
   );
 }
 
+/**
+ * Nights whose stages failed the plausibility checks (phone tracking off the
+ * bed, mostly), collapsed: each with why, linked to its hypnogram.
+ */
+function LeftOutNights({ nights }: { nights: SleepStageNight[] }) {
+  const out = nights.filter((n) => n.implausible && n.implausible.length > 0);
+  if (out.length === 0) return null;
+  return (
+    <details className="text-xs text-gray-500 dark:text-gray-400 -mt-2">
+      <summary className="cursor-pointer select-none">
+        {out.length} night{out.length === 1 ? '' : 's'} left out: stages that don't look like a real night
+      </summary>
+      <ul className="mt-2 space-y-1.5">
+        {[...out].reverse().map((n) => (
+          <li key={n.id} className="flex gap-2">
+            <Link to={`/sleep-entries/${n.id}`} className="hover:text-primary-600 w-24 shrink-0">{n.date}</Link>
+            <span>{n.implausible!.map((r) => r.message).join(' · ')}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 // ---- The section -------------------------------------------------------------
 
 export function SleepStageStats({ from, to }: { from?: string; to?: string }) {
@@ -261,7 +286,7 @@ export function SleepStageStats({ from, to }: { from?: string; to?: string }) {
     return { staged, withHr, first, days, byDay, hrByDay, avg };
   }, [data, from, to]);
 
-  if (!data || !view || (view.staged.length === 0 && view.withHr.length === 0)) return null;
+  if (!data || !view || (view.staged.length === 0 && view.withHr.length === 0 && !data.coverage.implausible)) return null;
   const { staged, withHr, first, days, byDay, hrByDay, avg } = view;
   const ticks = dayTicks(first, days);
   const dayLabel = (i: number) => longDate(dateOf(first + i));
@@ -297,10 +322,12 @@ export function SleepStageStats({ from, to }: { from?: string; to?: string }) {
         </h2>
         <p className="text-xs text-gray-500 dark:text-gray-400">
           {staged.length === 0
-            ? 'No nights with stages in this period.'
+            ? 'No nights with usable stages in this period.'
             : `Stages from ${staged.length} of ${data.coverage.nights} night${data.coverage.nights === 1 ? '' : 's'}`}
         </p>
       </div>
+
+      <LeftOutNights nights={data.nights} />
 
       {staged.length > 0 && (
         <>

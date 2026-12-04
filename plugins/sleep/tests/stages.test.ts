@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasRealStages, nightMetrics, parseHealthConnectSleep, pickNight, summarizeStages, typicalNight, type SleepStage, type StoredSleepSession } from '../services/stages';
+import { hasRealStages, implausibleReasons, nightMetrics, parseHealthConnectSleep, pickNight, stagesForStats, summarizeStages, typicalNight, type SleepStage, type StoredSleepSession } from '../services/stages';
 
 describe('parseHealthConnectSleep', () => {
   it('derives the start from the end and duration, and sorts stages', () => {
@@ -143,5 +143,59 @@ describe('typicalNight', () => {
     expect(bins).toHaveLength(2);
     expect(bins[0]).toMatchObject({ offset_minutes: 0, nights: 2, deep: 30, light: 0, rem: 0, awake: 0 });
     expect(bins[1]).toMatchObject({ offset_minutes: 15, nights: 2, deep: 15, rem: 10, awake: 5 });
+  });
+});
+
+describe('implausibleReasons', () => {
+  const base = Date.UTC(2026, 9, 4, 0, 0);
+  const at = (min: number) => new Date(base + min * 60000).toISOString();
+  /** Back-to-back stages from 00:00, as [stage, minutes]. */
+  const seq = (...parts: [SleepStage['stage'], number][]) => {
+    let t = 0;
+    return parts.map(([stage, minutes]) => {
+      const s = { stage, start_time: at(t), end_time: at(t + minutes) };
+      t += minutes;
+      return s;
+    });
+  };
+  const codes = (stages: SleepStage[]) =>
+    implausibleReasons(stages, nightMetrics(stages, at(0), at(stages.length ? (Date.parse(stages[stages.length - 1].end_time) - base) / 60000 : 0))).map((r) => r.code);
+  // A watch-like night: five 90-minute cycles (light, deep, light, REM, light).
+  const cycle: [SleepStage['stage'], number][] = [['light', 30], ['deep', 20], ['light', 15], ['rem', 20], ['light', 5]];
+  const realNight = seq(...cycle, ...cycle, ...cycle, ...cycle, ...cycle);
+
+  it('passes a night that looks real', () => {
+    expect(codes(realNight)).toEqual([]);
+  });
+
+  it('flags a phone on the nightstand: hours of unbroken deep sleep, few changes', () => {
+    const night = seq(['light', 20], ['deep', 200], ['light', 60], ['rem', 30], ['light', 40], ['deep', 100]);
+    expect(codes(night)).toEqual(expect.arrayContaining(['deep_share', 'long_deep', 'few_changes']));
+  });
+
+  it('flags too much REM, too little light, and REM straight after falling asleep', () => {
+    const c: [SleepStage['stage'], number][] = [['rem', 25], ['light', 5], ['deep', 20], ['light', 5], ['rem', 25], ['deep', 10]];
+    const night = seq(...c, ...c, ...c, ...c);
+    expect(codes(night)).toEqual(['rem_share', 'light_share', 'early_rem']);
+  });
+
+  it('flags a long unbroken REM stretch, merging back-to-back segments', () => {
+    const night = seq(...cycle, ...cycle, ...cycle, ['rem', 50], ['rem', 50], ['light', 30]);
+    expect(codes(night)).toContain('long_rem');
+  });
+
+  it('skips the share and change checks for a nap', () => {
+    expect(codes(seq(['light', 10], ['deep', 60]))).toEqual([]);
+  });
+
+  it('stagesForStats keeps plausible nights and says why others are left out', () => {
+    const night = (stages: SleepStage[]) => ({ source: 'com.urbandroid.sleep', started_at: stages[0].start_time, ended_at: stages[stages.length - 1].end_time, stages });
+    const good = stagesForStats(night(realNight), realNight[0].start_time, realNight[realNight.length - 1].end_time);
+    expect(good.stages).toHaveLength(realNight.length);
+    const flat = seq(['deep', 400]);
+    const bad = stagesForStats(night(flat), at(0), at(400));
+    expect(bad.stages).toBeNull();
+    expect(bad.stages === null && bad.reasons?.map((r) => r.message)).toContain('400 minutes of unbroken deep sleep (over 90)');
+    expect(stagesForStats(null, at(0), at(400))).toEqual({ stages: null, reasons: null });
   });
 });

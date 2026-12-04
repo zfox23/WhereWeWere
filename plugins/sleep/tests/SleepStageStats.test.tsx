@@ -110,6 +110,32 @@ describe('SleepStageStats', () => {
     expect([...remList.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['2026-10-04', '2026-10-02']);
   });
 
+  it('lists the nights left out as implausible, with why, linked to each night', async () => {
+    const leftOut = {
+      ...night('d', '2026-10-03', null, null),
+      source: 'com.urbandroid.sleep',
+      implausible: [
+        { code: 'deep_share', message: 'Deep sleep is 62% of the night (over 40%)' },
+        { code: 'long_deep', message: '210 minutes of unbroken deep sleep (over 90)' },
+      ],
+    };
+    stagesMock.mockResolvedValue({ ...DATA, coverage: { nights: 4, staged: 2, implausible: 1 }, nights: [...DATA.nights, leftOut] });
+    render(<MemoryRouter><SleepStageStats from="2026-10-01" to="2026-10-04" /></MemoryRouter>);
+    expect(await screen.findByText('Stages from 2 of 4 nights')).toBeTruthy();
+    const summary = screen.getByText("1 night left out: stages that don't look like a real night");
+    const list = summary.closest('details')!;
+    expect(list.textContent).toContain('Deep sleep is 62% of the night (over 40%) · 210 minutes of unbroken deep sleep (over 90)');
+    expect(list.querySelector('a')!.getAttribute('href')).toBe('/sleep-entries/d');
+  });
+
+  it('still says why when every night was left out', async () => {
+    const leftOut = { ...night('d', '2026-10-03', null, null), implausible: [{ code: 'few_changes', message: '2 stage changes in 7h asleep (under 2 an hour)' }] };
+    stagesMock.mockResolvedValue({ ...DATA, coverage: { nights: 1, staged: 0, implausible: 1 }, nights: [leftOut], typical: [] });
+    render(<MemoryRouter><SleepStageStats from="2026-10-01" to="2026-10-04" /></MemoryRouter>);
+    expect(await screen.findByText('No nights with usable stages in this period.')).toBeTruthy();
+    expect(screen.getByText(/2 stage changes in 7h asleep/)).toBeTruthy();
+  });
+
   it('renders nothing without stages or heart rate', async () => {
     stagesMock.mockResolvedValue({ ...DATA, coverage: { nights: 1, staged: 0 }, nights: [night('a', '2026-10-01', null, null)], typical: [] });
     const { container } = render(<MemoryRouter><SleepStageStats from="2026-10-01" to="2026-10-04" /></MemoryRouter>);

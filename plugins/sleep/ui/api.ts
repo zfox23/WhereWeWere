@@ -79,7 +79,7 @@ export interface SleepStageNight {
   ended_at: string;
   timezone: string | null;
   source: string | null;
-  /** Null for a night without stages. */
+  /** Null for a night without stages, or with implausible ones. */
   metrics: {
     stages: SleepStageMinutes;
     in_bed_minutes: number;
@@ -90,12 +90,14 @@ export interface SleepStageNight {
     waso_minutes: number;
     onset: string | null;
   } | null;
+  /** Why the night's stages were left out of the stats; null when used or absent. */
+  implausible: { code: string; message: string }[] | null;
   /** Overnight heart rate (lowest and average of 5-minute averages); null without readings. */
   hr: { low: number; avg: number } | null;
 }
 
 export interface SleepStageStats {
-  coverage: { nights: number; staged: number };
+  coverage: { nights: number; staged: number; implausible: number };
   nights: SleepStageNight[];
   typical: { offset_minutes: number; nights: number; deep: number; light: number; rem: number; awake: number }[];
   typical_bin_minutes: number;
