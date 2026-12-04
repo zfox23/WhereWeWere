@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { CalendarDays, ExternalLink, List, Loader2, Minus, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { Activity, CalendarDays, ExternalLink, Image as ImageIcon, List, Loader2, Minus, Plus, SlidersHorizontal, X } from 'lucide-react';
 import { settings as settingsApi, immich as immichApi } from '../../api/client';
 import type { ImmichAsset, TimelineItem } from '../../types';
 import type { PluginTimelineEntry } from 'wwp-shared';
@@ -24,6 +24,8 @@ import { useLaneVisibility } from './laneVisibility';
 import { LaneLegend, type LegendLane } from './LaneLegend';
 import { FilterPanel, filterParamNames } from './FilterPanel';
 import ExpandableFAB from '../../components/ExpandableFAB';
+import { HEART_LANE, PHOTO_LANE, useTrackExtras } from './useTrackExtras';
+import { DAY_MS } from './timeScale';
 
 /** True when the browser can draw WebGL. */
 export function webglAvailable(): boolean {
@@ -38,6 +40,8 @@ export function webglAvailable(): boolean {
 /** Reload the newest week this often while the page is open. */
 const REFRESH_MS = 5 * 60_000;
 const PLUGIN_IDS = allClientPlugins().map((p) => p.id);
+const HEART_COLOR = '#ef4444';
+const PHOTO_COLOR = '#a3e635';
 
 const HEADER_DATE = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 
@@ -67,6 +71,8 @@ export default function Timeline3D() {
   const [integrations, setIntegrations] = useState<Record<string, string | null>>({});
   const [pluginSettings, setPluginSettings] = useState<Record<string, Record<string, unknown>>>({});
   const [photosMap, setPhotosMap] = useState<Record<string, ImmichAsset[]>>({});
+  const [distanceUnit, setDistanceUnit] = useState<'metric' | 'imperial'>('metric');
+  const [range, setRange] = useState<{ from: number; to: number } | null>(null);
 
   const windows = useTimelineWindows(filters);
   const setCameraRef = useRef(windows.setCamera);
@@ -76,17 +82,22 @@ export default function Timeline3D() {
   const dateInputRef = useRef<HTMLInputElement>(null);
 
   const colors = usePluginColors(PLUGIN_IDS, '#9ca3af');
+  const photosEnabled = Boolean(integrations.immich_url);
   const legendLanes: LegendLane[] = useMemo(
-    () =>
-      allClientPlugins().map((p) => ({
+    () => [
+      ...allClientPlugins().map((p) => ({
         id: p.id,
         title: p.strings.title,
         color: colors[p.id] ?? '#9ca3af',
         icon: p.client.icon as LegendLane['icon'],
       })),
-    [colors],
+      { id: HEART_LANE, title: 'Heart rate', color: HEART_COLOR, icon: Activity },
+      ...(photosEnabled ? [{ id: PHOTO_LANE, title: 'Photos', color: PHOTO_COLOR, icon: ImageIcon }] : []),
+    ],
+    [colors, photosEnabled],
   );
-  const laneVisibility = useLaneVisibility(PLUGIN_IDS, PLUGIN_IDS);
+  const allLaneIds = useMemo(() => legendLanes.map((l) => l.id), [legendLanes]);
+  const laneVisibility = useLaneVisibility(allLaneIds, PLUGIN_IDS);
   const lanes: LaneSpec[] = useMemo(
     () =>
       legendLanes
@@ -108,7 +119,9 @@ export default function Timeline3D() {
         setCameraTime(ms);
         const { aheadMs, behindMs } = scene.visibleRange();
         setCameraRef.current(ms, aheadMs, behindMs);
+        setRange({ from: ms - behindMs, to: ms + aheadMs });
       },
+      dayCaption: (dayStart) => captionRef.current(dayStart),
     });
     sceneRef.current = scene;
     return () => {
@@ -127,11 +140,33 @@ export default function Timeline3D() {
     return map;
   }, [windows.items]);
 
-  useEffect(() => {
+  const trackItems = useMemo(() => {
     const now = Date.now();
-    const trackItems = windows.items.map((it) => toTrackItem(it, now)).filter((t) => t !== null);
-    sceneRef.current?.setItems(trackItems);
+    return windows.items.map((it) => toTrackItem(it, now)).filter((t) => t !== null);
   }, [windows.items]);
+  useEffect(() => {
+    sceneRef.current?.setItems(trackItems);
+  }, [trackItems]);
+
+  const sleepItems = useMemo(() => trackItems.filter((t) => t.type === 'sleep'), [trackItems]);
+  const extras = useTrackExtras({
+    range,
+    sleepItems,
+    showHeart: !laneVisibility.hidden.has(HEART_LANE),
+    showPhotos: photosEnabled && !laneVisibility.hidden.has(PHOTO_LANE),
+    distanceUnit,
+  });
+  const captionRef = useRef(extras.caption);
+  captionRef.current = extras.caption;
+  useEffect(() => {
+    sceneRef.current?.setExtras(extras.extras);
+  }, [extras.extras]);
+  useEffect(() => {
+    if (extras.version) sceneRef.current?.refreshExtras();
+  }, [extras.version]);
+  useEffect(() => {
+    if (extras.weatherVersion) sceneRef.current?.refreshDayCaptions();
+  }, [extras.weatherVersion]);
 
   // Integration URLs and plugin settings, for the detail cards.
   useEffect(() => {
@@ -142,6 +177,7 @@ export default function Timeline3D() {
           immich_url: s.immich_url ? s.immich_url.replace(/\/+$/, '') : null,
           dawarich_url: s.dawarich_url ? s.dawarich_url.replace(/\/+$/, '') : null,
         });
+        if (s.distance_unit === 'imperial') setDistanceUnit('imperial');
       })
       .catch(() => {});
     Promise.all(
@@ -155,6 +191,10 @@ export default function Timeline3D() {
     ).then((entries) => setPluginSettings(Object.fromEntries(entries)));
   }, []);
 
+  const pickedPhotos = useMemo(
+    () => (picked?.keys ?? []).filter((k) => k.startsWith('photo:')).map((k) => k.slice('photo:'.length)),
+    [picked],
+  );
   const pickedItems = useMemo(
     () => (picked?.keys ?? []).map((k) => byKey.get(k)).filter((it): it is TimelineItem => Boolean(it)),
     [picked, byKey],
@@ -308,6 +348,48 @@ export default function Timeline3D() {
       {showFilters && <FilterPanel lanes={laneVisibility} onClose={() => setShowFilters(false)} />}
 
       {/* Detail card */}
+      {picked && pickedPhotos.length > 0 && (
+        <div
+          role="dialog"
+          aria-label="Photos"
+          className="absolute inset-x-2 bottom-2 md:inset-x-auto md:right-4 md:top-16 md:bottom-4 md:w-[26rem] max-h-[70%] md:max-h-none flex flex-col rounded-2xl border border-white/15 bg-white/95 dark:bg-gray-900/95 shadow-2xl"
+        >
+          <div className="flex items-center justify-between px-3 py-2 border-b border-gray-200/70 dark:border-gray-700/70">
+            <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">
+              {pickedPhotos.length === 1 ? 'Photo' : `${pickedPhotos.length} photos`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPicked(null)}
+              className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+              aria-label="Close"
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <div className="overflow-y-auto p-2 grid grid-cols-2 gap-2">
+            {pickedPhotos.map((id) => {
+              const meta = extras.photo(id);
+              const img = (
+                <img
+                  src={immichApi.thumbnailUrl(id, 'preview')}
+                  alt={meta?.originalFileName ?? 'Photo'}
+                  loading="lazy"
+                  className="w-full aspect-square object-cover rounded-xl bg-gray-100 dark:bg-gray-800"
+                />
+              );
+              return integrations.immich_url ? (
+                <a key={id} href={`${integrations.immich_url}/photos/${id}`} target="_blank" rel="noreferrer">
+                  {img}
+                </a>
+              ) : (
+                <div key={id}>{img}</div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {picked && pickedItems.length > 0 && (
         <div
           role="dialog"

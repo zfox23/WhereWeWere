@@ -139,8 +139,10 @@ function sampleTimesFine(t0: number, t1: number, unitsPerHour: number): number[]
 }
 
 /**
- * A line ribbon standing up from the track: a waveform whose height at each
- * sample is `heightAt(t)` (0..1 of `maxHeight`). Gaps (null) break the line.
+ * A waveform: a narrow flat ribbon raised above the lane to `v` (0..1) of
+ * `maxHeight` at each sample. A flat ribbon reads well from the camera,
+ * which sits behind and above; a vertical wall would be seen edge-on. Null
+ * values break the line.
  */
 export function waveGeometry(
   samples: { t: number; v: number | null }[],
@@ -148,7 +150,7 @@ export function waveGeometry(
   unitsPerHour: number,
   offset: number,
   maxHeight: number,
-  thickness: number,
+  halfWidth: number,
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const index: number[] = [];
@@ -159,12 +161,12 @@ export function waveGeometry(
       continue;
     }
     const f = trackFrame(s.t, zeroMs, unitsPerHour);
-    const h = Math.max(0, Math.min(1, s.v)) * maxHeight;
-    const bottom = pointOnTrack(f, offset, 0.03 + h - thickness / 2);
-    const top = pointOnTrack(f, offset, 0.03 + h + thickness / 2);
+    const lift = 0.05 + Math.max(0, Math.min(1, s.v)) * maxHeight;
+    const l = pointOnTrack(f, offset - halfWidth, lift);
+    const r = pointOnTrack(f, offset + halfWidth, lift);
     const i = positions.length / 3;
-    positions.push(bottom.x, bottom.y, bottom.z, top.x, top.y, top.z);
-    if (prev >= 0) index.push(prev, i, prev + 1, prev + 1, i, i + 1);
+    positions.push(l.x, l.y, l.z, r.x, r.y, r.z);
+    if (prev >= 0) index.push(prev, prev + 1, i, prev + 1, i + 1, i);
     prev = i;
   }
   const g = new THREE.BufferGeometry();

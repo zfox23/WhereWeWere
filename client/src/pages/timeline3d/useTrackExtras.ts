@@ -1,0 +1,318 @@
+/**
+ * Data for the 3D timeline beyond check-ins: the heart rate lane, the photo
+ * lane, sleep stage colors and the weather at each day marker. Loaded for
+ * the stretch of time around the camera and kept for the visit.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { daySummaries, immich as immichApi, weather as weatherApi, type DayPhoto } from '../../api/client';
+import { health as healthApi } from '../../../../plugins/health/ui/api';
+import { sleepEntries, type SleepNight } from '../../../../plugins/sleep/ui/api';
+import { STAGE_ROWS } from '../../../../plugins/sleep/ui/stageColors';
+import { describeWeather, formatTemp, type WeatherSummary } from '../../../../plugins/location/ui/weatherFormat';
+import { clusterMoments } from './cluster';
+import { DAY_MS, HOUR_MS } from './timeScale';
+import { laneOffset, pointOnTrack, trackFrame } from './track';
+import { waveGeometry } from './scene/geometry';
+import type { SceneExtras } from './scene/extras';
+import type { TrackItem } from './items';
+import { windowKey, windowRange } from './windows';
+
+export const HEART_LANE = 'heart_rate';
+export const PHOTO_LANE = 'photos';
+
+/** Heart rate mapped to the lane's height: this range fills it. */
+const BPM_LOW = 40;
+const BPM_HIGH = 170;
+/** A gap longer than this between readings breaks the line. */
+const HR_GAP_MS = 20 * 60_000;
+const PHOTO_SIZE = 0.62;
+/** Below this zoom (units per hour), photo cards are plain tiles, not thumbnails. */
+const THUMBNAIL_MIN_ZOOM = 1;
+/** Rebuild the scene at most this often while data streams in. */
+const BUMP_DELAY_MS = 300;
+
+/** Local calendar date (YYYY-MM-DD) of a moment, in the browser's timezone. */
+export function localDate(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * When a photo was taken. Immich's localDateTime is the wall-clock time
+ * written as if it were UTC, so read its digits as local time.
+ */
+export function photoTime(localDateTime: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(localDateTime);
+  if (!m) return Number.NaN;
+  return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
+}
+
+/** Short weather text for a day marker, e.g. "Rain 12°/7°". */
+export function weatherCaption(w: WeatherSummary | undefined, unit: 'metric' | 'imperial'): string | null {
+  if (!w || (w.code == null && w.tmax == null)) return null;
+  const { label } = describeWeather(w.code);
+  const temps = w.tmax != null ? ` ${formatTemp(w.tmax, unit)}/${formatTemp(w.tmin, unit)}` : '';
+  return `${label}${temps}`;
+}
+
+const STAGE_GROUP = new Map<string, string>();
+for (const row of STAGE_ROWS) for (const s of row.stages) STAGE_GROUP.set(s, row.color);
+
+interface Range {
+  from: number;
+  to: number;
+}
+
+export interface TrackExtras {
+  extras: SceneExtras;
+  /** Bumps when heart rate, photos or sleep stages arrive. */
+  version: number;
+  /** Bumps when weather arrives. */
+  weatherVersion: number;
+  caption: (dayStart: number) => string | null;
+  photo: (id: string) => DayPhoto | undefined;
+}
+
+export function useTrackExtras(opts: {
+  range: Range | null;
+  sleepItems: TrackItem[];
+  showHeart: boolean;
+  showPhotos: boolean;
+  distanceUnit: 'metric' | 'imperial';
+}): TrackExtras {
+  const { range, sleepItems, showHeart, showPhotos, distanceUnit } = opts;
+  const heart = useRef(new Map<number, { t: number; bpm: number }[]>());
+  const nights = useRef(new Map<string, SleepNight['session']>());
+  const photos = useRef(new Map<string, DayPhoto[]>());
+  const photoById = useRef(new Map<string, DayPhoto>());
+  const weather = useRef(new Map<string, WeatherSummary>());
+  const requested = useRef({
+    heart: new Set<number>(),
+    nights: new Set<string>(),
+    photos: new Set<string>(),
+    weather: new Set<string>(),
+  });
+  const photosOff = useRef(false);
+  const weatherOff = useRef(false);
+  const [version, setVersion] = useState(0);
+  const [weatherVersion, setWeatherVersion] = useState(0);
+  const bumpTimer = useRef<number | null>(null);
+
+  const bump = useCallback(() => {
+    if (bumpTimer.current !== null) return;
+    bumpTimer.current = window.setTimeout(() => {
+      bumpTimer.current = null;
+      setVersion((v) => v + 1);
+    }, BUMP_DELAY_MS);
+  }, []);
+  useEffect(() => () => {
+    if (bumpTimer.current !== null) window.clearTimeout(bumpTimer.current);
+  }, []);
+
+  // Days and weeks around the camera (never after today).
+  const rangeKey = range ? `${localDate(range.from)}|${localDate(Math.min(range.to, Date.now()))}` : '';
+  const days = useMemo(() => {
+    if (!range) return [] as string[];
+    const out: string[] = [];
+    const end = Math.min(range.to, Date.now());
+    for (let t = range.from; t <= end + DAY_MS / 2; t += DAY_MS) out.push(localDate(t));
+    return [...new Set(out)];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rangeKey]);
+
+  // Heart rate, a week at a time.
+  useEffect(() => {
+    if (!showHeart || !range) return;
+    for (let k = windowKey(range.from); k <= windowKey(Math.min(range.to, Date.now())); k++) {
+      if (requested.current.heart.has(k)) continue;
+      requested.current.heart.add(k);
+      const { start, end } = windowRange(k);
+      healthApi
+        .series('heart_rate', new Date(start).toISOString(), new Date(Math.min(end, Date.now() + HOUR_MS)).toISOString(), 5)
+        .then(({ points }) => {
+          heart.current.set(
+            k,
+            points
+              .map((p) => ({ t: Date.parse(p.at), bpm: p.avg }))
+              .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.bpm))
+              .sort((a, b) => a.t - b.t),
+          );
+          if (points.length) bump();
+        })
+        .catch(() => requested.current.heart.delete(k));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showHeart, rangeKey, bump]);
+
+  // Photos and weather, a day at a time.
+  useEffect(() => {
+    if (showPhotos && !photosOff.current) {
+      for (const date of days) {
+        if (requested.current.photos.has(date)) continue;
+        requested.current.photos.add(date);
+        daySummaries
+          .photos(date)
+          .then(({ enabled, assets }) => {
+            if (!enabled) {
+              photosOff.current = true;
+              return;
+            }
+            photos.current.set(date, assets);
+            for (const a of assets) photoById.current.set(a.id, a);
+            if (assets.length) bump();
+          })
+          .catch(() => requested.current.photos.delete(date));
+      }
+    }
+    if (!weatherOff.current) {
+      const fresh = days.filter((d) => !requested.current.weather.has(d));
+      if (fresh.length) {
+        for (const d of fresh) requested.current.weather.add(d);
+        weatherApi
+          .forDates(fresh)
+          .then(({ enabled, days: got }) => {
+            if (enabled === false) {
+              weatherOff.current = true;
+              return;
+            }
+            let any = false;
+            for (const [d, w] of Object.entries(got ?? {})) {
+              weather.current.set(d, w);
+              any = true;
+            }
+            if (any) setWeatherVersion((v) => v + 1);
+          })
+          .catch(() => fresh.forEach((d) => requested.current.weather.delete(d)));
+      }
+    }
+  }, [days, showPhotos, bump]);
+
+  // Sleep stages for nights around the camera.
+  useEffect(() => {
+    if (!range) return;
+    for (const item of sleepItems) {
+      if (item.ongoing || item.end === null) continue;
+      if (item.end < range.from - DAY_MS || item.start > range.to) continue;
+      const id = item.item.id;
+      if (requested.current.nights.has(id)) continue;
+      requested.current.nights.add(id);
+      sleepEntries
+        .night(id)
+        .then((night) => {
+          nights.current.set(id, night.session);
+          if (night.session?.stages.length) bump();
+        })
+        .catch(() => requested.current.nights.delete(id));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sleepItems, rangeKey, bump]);
+
+  const unitRef = useRef(distanceUnit);
+  unitRef.current = distanceUnit;
+  const caption = useCallback(
+    (dayStart: number) => weatherCaption(weather.current.get(localDate(dayStart)), unitRef.current),
+    [],
+  );
+
+  const extras = useMemo<SceneExtras>(
+    () => ({
+      spanColor: (item) => {
+        if (item.type !== 'sleep') return null;
+        const session = nights.current.get(item.item.id);
+        if (!session?.stages.length) return null;
+        const stages = session.stages.map((s) => ({
+          start: Date.parse(s.start_time),
+          end: Date.parse(s.end_time),
+          color: new THREE.Color(STAGE_GROUP.get(s.stage) ?? STAGE_ROWS[2].color),
+        }));
+        const fallback = new THREE.Color(STAGE_ROWS[2].color).multiplyScalar(0.6);
+        return (t: number) => stages.find((s) => s.start <= t && t < s.end)?.color ?? fallback;
+      },
+      buildDay: (group, dayStart, dayEnd, ctx) => {
+        const geometries: THREE.BufferGeometry[] = [];
+        const materials: THREE.Material[] = [];
+        const textures: THREE.Texture[] = [];
+        const U = ctx.unitsPerHour;
+
+        const heartLane = ctx.laneIndex(HEART_LANE);
+        if (heartLane >= 0) {
+          const samples: { t: number; v: number | null }[] = [];
+          let last = -Infinity;
+          for (let k = windowKey(dayStart - HOUR_MS); k <= windowKey(dayEnd + HOUR_MS); k++) {
+            for (const p of heart.current.get(k) ?? []) {
+              if (p.t < dayStart - 10 * 60_000 || p.t > dayEnd + 10 * 60_000) continue;
+              if (p.t - last > HR_GAP_MS) samples.push({ t: p.t, v: null });
+              samples.push({ t: p.t, v: (p.bpm - BPM_LOW) / (BPM_HIGH - BPM_LOW) });
+              last = p.t;
+            }
+          }
+          if (samples.length > 1) {
+            const g = waveGeometry(samples, dayStart, U, laneOffset(heartLane, ctx.laneCount), 1.4, 0.05);
+            const color = ctx.laneColor(HEART_LANE) ?? new THREE.Color('#ef4444');
+            const m = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+            geometries.push(g);
+            materials.push(m);
+            group.add(new THREE.Mesh(g, m));
+          }
+        }
+
+        const photoLane = ctx.laneIndex(PHOTO_LANE);
+        const dayPhotos = photoLane >= 0 ? photos.current.get(localDate(dayStart + HOUR_MS)) ?? [] : [];
+        if (dayPhotos.length) {
+          const moments = dayPhotos
+            .map((p) => ({ key: p.id, type: PHOTO_LANE, start: photoTime(p.localDateTime) }))
+            .filter((p) => Number.isFinite(p.start) && p.start >= dayStart && p.start < dayEnd);
+          const clusters = clusterMoments(moments, (PHOTO_SIZE / U) * HOUR_MS);
+          const plane = new THREE.PlaneGeometry(PHOTO_SIZE, PHOTO_SIZE);
+          geometries.push(plane);
+          const tileColor = ctx.laneColor(PHOTO_LANE) ?? new THREE.Color('#a3e635');
+          const thumbs = U >= THUMBNAIL_MIN_ZOOM;
+          const loader = new THREE.TextureLoader();
+          for (const c of clusters) {
+            const frame = trackFrame(c.at, dayStart, U);
+            const lift = 0.5 + Math.min(4, c.members.length - 1) * 0.04;
+            const p = pointOnTrack(frame, laneOffset(photoLane, ctx.laneCount), lift);
+            let material: THREE.MeshBasicMaterial;
+            if (thumbs) {
+              const texture = loader.load(immichApi.thumbnailUrl(c.members[0].key));
+              texture.colorSpace = THREE.SRGBColorSpace;
+              textures.push(texture);
+              material = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide });
+            } else {
+              material = new THREE.MeshBasicMaterial({ color: tileColor, side: THREE.DoubleSide });
+            }
+            materials.push(material);
+            const mesh = new THREE.Mesh(plane, material);
+            mesh.position.set(p.x, p.y, p.z);
+            mesh.userData.keys = c.members.map((m) => `photo:${m.key}`);
+            group.add(mesh);
+            if (c.members.length > 1) {
+              // A second card peeking out behind: more than one photo here.
+              const back = new THREE.MeshBasicMaterial({ color: tileColor, side: THREE.DoubleSide });
+              materials.push(back);
+              const under = new THREE.Mesh(plane, back);
+              under.position.set(p.x + 0.07, p.y + 0.07, p.z - 0.02);
+              under.userData.keys = mesh.userData.keys;
+              group.add(under);
+            }
+          }
+        }
+
+        return {
+          dispose: () => {
+            for (const g of geometries) g.dispose();
+            for (const m of materials) m.dispose();
+            for (const t of textures) t.dispose();
+          },
+        };
+      },
+    }),
+    [],
+  );
+
+  const photo = useCallback((id: string) => photoById.current.get(id), []);
+
+  return { extras, version, weatherVersion, caption, photo };
+}

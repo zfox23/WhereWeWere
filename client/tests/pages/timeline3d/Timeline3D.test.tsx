@@ -23,6 +23,9 @@ const { timelineListMock, sceneInstances, FakeScene } = vi.hoisted(() => {
     setItems(i: unknown[]) {
       this.items = i;
     }
+    setExtras() {}
+    refreshExtras() {}
+    refreshDayCaptions() {}
     visibleRange() {
       return { aheadMs: 3 * 86_400_000, behindMs: 86_400_000 };
     }
@@ -37,8 +40,13 @@ vi.mock('../../../src/api/client', async (importOriginal) => {
     ...actual,
     timeline: { ...actual.timeline, list: (...args: unknown[]) => timelineListMock(...args) },
     settings: { ...actual.settings, get: () => Promise.resolve({}), update: () => Promise.resolve({}) },
+    weather: { ...actual.weather, forDates: () => Promise.resolve({ enabled: false, days: {} }) },
+    daySummaries: { ...actual.daySummaries, photos: () => Promise.resolve({ enabled: false, assets: [] }) },
   };
 });
+vi.mock('../../../../plugins/health/ui/api', () => ({
+  health: { series: () => Promise.resolve({ metric: 'heart_rate', kind: 'measured', points: [] }) },
+}));
 vi.mock('../../../src/plugins/api', () => ({
   plugins: { settings: { get: () => Promise.resolve({}) } },
 }));
@@ -143,7 +151,7 @@ describe('Timeline3D', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
     const panel = screen.getByRole('dialog', { name: 'Filters' });
     fireEvent.click(within(panel).getByRole('button', { name: /Sleep/ }));
-    expect((sceneInstances[0].lanes as { id: string }[]).map((l) => l.id)).toEqual(['sleep']);
+    expect((sceneInstances[0].lanes as { id: string }[]).map((l) => l.id)).toEqual(['sleep', 'heart_rate']);
     fireEvent.click(within(panel).getByRole('button', { name: 'All' }));
     expect(sceneInstances[0].lanes.length).toBeGreaterThan(5);
   });

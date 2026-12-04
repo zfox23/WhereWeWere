@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { crossbarGeometry, ribbonGeometry, slabGeometry } from '../../../src/pages/timeline3d/scene/geometry';
+import { crossbarGeometry, ribbonGeometry, slabGeometry, waveGeometry } from '../../../src/pages/timeline3d/scene/geometry';
 import { ItemLayer } from '../../../src/pages/timeline3d/scene/itemLayer';
 import { HOUR_MS } from '../../../src/pages/timeline3d/timeScale';
 import type { TrackItem } from '../../../src/pages/timeline3d/items';
@@ -57,6 +57,33 @@ function track(type: string, id: string, startH: number, endH: number | null): T
     item: { type, id } as TimelineItem,
   };
 }
+
+describe('waveGeometry', () => {
+  it('raises the line with the value, faces up, and breaks at gaps', () => {
+    const t = (h: number) => DAY + h * HOUR_MS;
+    const g = waveGeometry(
+      [
+        { t: t(0), v: 0 },
+        { t: t(1), v: 1 },
+        { t: t(2), v: null },
+        { t: t(3), v: 0.5 },
+        { t: t(4), v: 0.5 },
+      ],
+      DAY,
+      2,
+      0,
+      1.4,
+      0.05,
+    );
+    // 4 points with values -> 8 vertices; segments 0-1 and 3-4 only -> 4 triangles.
+    expect(g.getAttribute('position').count).toBe(8);
+    expect(g.getIndex()!.count).toBe(12);
+    expect(normalY(g)).toBeGreaterThan(0);
+    const ys = g.getAttribute('position').array as Float32Array;
+    // Vertex 2 is the left edge at v = 1, vertex 0 at v = 0 (hills move y by under 0.2 in an hour).
+    expect(ys[2 * 3 + 1] - ys[0 * 3 + 1]).toBeGreaterThan(1.2);
+  });
+});
 
 describe('ItemLayer', () => {
   const lanes = [

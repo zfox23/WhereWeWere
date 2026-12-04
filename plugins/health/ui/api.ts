@@ -63,6 +63,11 @@ export interface Workout {
 }
 
 export const health = {
+  /** A measured series between two moments, e.g. heart rate in `step`-minute buckets. */
+  series: (metric: string, from: string, to: string, step = 5) =>
+    request<{ metric: string; kind: string; points: HealthSeriesPoint[] }>(
+      `/health/series?${new URLSearchParams({ metric, from, to, step: String(step) })}`,
+    ),
   status: () => request<HealthStatus>('/health/status'),
   secret: () => request<{ secret: string | null }>('/health/secret'),
   regenerateSecret: () => request<{ secret: string }>('/health/secret', { method: 'POST' }),
