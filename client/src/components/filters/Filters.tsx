@@ -227,6 +227,8 @@ export interface FiltersProps {
   onInvertPluginFilters?: () => void;
   /** `sheet` drops the card chrome (mobile bottom sheet). */
   variant?: 'inline' | 'sheet';
+  /** Show the date range section (default true; the 3D timeline has its own date jump). */
+  showDateRange?: boolean;
 }
 
 export default function Filters({
@@ -239,6 +241,7 @@ export default function Filters({
   onSelectAllTypes,
   onInvertPluginFilters,
   variant = 'inline',
+  showDateRange = true,
 }: FiltersProps) {
   const included = pluginFilterSpecs.filter((s) => s.included);
   const allIncluded = included.length === pluginFilterSpecs.length;
@@ -309,7 +312,7 @@ export default function Filters({
         </section>
       )}
 
-      <DateSection fromDate={fromDate} toDate={toDate} onSetDateRange={onSetDateRange} />
+      {showDateRange && <DateSection fromDate={fromDate} toDate={toDate} onSetDateRange={onSetDateRange} />}
 
       {hasActiveFilters && (
         <div className="pt-1">

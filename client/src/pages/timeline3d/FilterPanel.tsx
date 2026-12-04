@@ -1,0 +1,133 @@
+/**
+ * Search and filters for the 3D timeline: the same search, companion and
+ * per-type refinements as Home (kept in the URL, so they carry over between
+ * the two views). Type chips show and hide lanes.
+ */
+
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Search, X } from 'lucide-react';
+import Filters, { type PluginFilterSpec } from '../../components/filters/Filters';
+import { allClientPlugins } from '../../plugins/registry';
+import type { LaneVisibility } from './laneVisibility';
+
+const PLUGINS = allClientPlugins();
+
+export function filterParamNames(): string[] {
+  return ['q', 'companion', ...PLUGINS.flatMap((p) => p.filterParams ?? [])];
+}
+
+export function FilterPanel({ lanes, onClose }: { lanes: LaneVisibility; onClose: () => void }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const q = searchParams.get('q') ?? '';
+  const companion = searchParams.get('companion') ?? '';
+  const [searchInput, setSearchInput] = useState(q);
+  useEffect(() => setSearchInput(q), [q]);
+
+  const setParam = (name: string, value: string) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value) next.set(name, value);
+        else next.delete(name);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
+  // The type whose refinement is active pins the timeline to that type.
+  const activeRefinement = PLUGINS.find((p) => (p.filterParams ?? []).some((n) => searchParams.get(n)));
+  const specs: PluginFilterSpec[] = PLUGINS.map((plugin) => {
+    const included = !lanes.hidden.has(plugin.id);
+    const blocked = Boolean(activeRefinement && activeRefinement.id !== plugin.id);
+    return {
+      plugin,
+      included,
+      filtersDisabled: blocked || !included,
+      sectionDisabled: blocked || !included,
+      typeToggleDisabled: false,
+      params: Object.fromEntries((plugin.filterParams ?? []).flatMap((n) => {
+        const v = searchParams.get(n);
+        return v ? [[n, v]] : [];
+      })),
+      onToggleIncluded: () => lanes.select(plugin.id),
+      onSetParam: (name, value) => setParam(name, value),
+    };
+  });
+
+  const hasActive =
+    Boolean(q || companion || activeRefinement) || PLUGINS.some((p) => lanes.hidden.has(p.id));
+
+  const clearAll = () => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        for (const n of filterParamNames()) next.delete(n);
+        return next;
+      },
+      { replace: true },
+    );
+    lanes.showAll();
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-label="Filters"
+      className="absolute inset-x-0 bottom-0 max-h-[80%] md:inset-x-auto md:left-4 md:top-16 md:bottom-4 md:max-h-none md:w-[24rem] overflow-y-auto overscroll-contain rounded-t-2xl md:rounded-2xl bg-white dark:bg-gray-900 shadow-2xl p-4 space-y-4"
+    >
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-primary-400" />
+          <input
+            type="text"
+            value={searchInput}
+            onChange={(e) => {
+              setSearchInput(e.target.value);
+              setParam('q', e.target.value);
+            }}
+            placeholder="Search check-ins..."
+            aria-label="Search check-ins"
+            className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm dark:text-gray-100 outline-none focus:ring-2 focus:ring-primary-500"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+          aria-label="Close filters"
+        >
+          <X size={18} />
+        </button>
+      </div>
+
+      {companion && (
+        <div className="flex">
+          <button
+            type="button"
+            onClick={() => setParam('companion', '')}
+            className="inline-flex items-center gap-1.5 rounded-full border border-primary-500 bg-primary-50 dark:bg-primary-900/30 px-3 py-1.5 text-xs font-medium text-primary-700 dark:text-primary-300"
+            aria-label={`Stop filtering by ${companion}`}
+          >
+            With {companion}
+            <X size={12} />
+          </button>
+        </div>
+      )}
+
+      <Filters
+        variant="sheet"
+        showDateRange={false}
+        hasActiveFilters={hasActive}
+        fromDate=""
+        toDate=""
+        onSetDateRange={() => {}}
+        onClearAll={clearAll}
+        pluginFilterSpecs={specs}
+        onSelectAllTypes={lanes.showAll}
+        onInvertPluginFilters={lanes.invert}
+      />
+    </div>
+  );
+}

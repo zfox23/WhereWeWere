@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SceneOptions } from '../../../src/pages/timeline3d/scene/TimelineScene';
@@ -11,6 +11,7 @@ const { timelineListMock, sceneInstances, FakeScene } = vi.hoisted(() => {
     lanes: unknown[] = [];
     zoomBy = vi.fn();
     goNow = vi.fn();
+    goTo = vi.fn();
     dispose = vi.fn();
     constructor(_host: HTMLElement, opts: SceneOptions) {
       this.opts = opts;
@@ -76,6 +77,7 @@ const location = {
 describe('Timeline3D', () => {
   let getContext: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
+    localStorage.clear();
     sceneInstances.length = 0;
     timelineListMock.mockReset();
     timelineListMock.mockResolvedValue([location]);
@@ -121,6 +123,49 @@ describe('Timeline3D', () => {
     renderPage('/timeline-3d?q=coffee');
     fireEvent.click(screen.getByRole('link', { name: 'Switch to the list timeline' }));
     expect(screen.getByTestId('path').textContent).toBe('/?q=coffee');
+  });
+
+  it('the legend hides a lane and remembers it', () => {
+    renderPage();
+    const all = sceneInstances[0].lanes.length;
+    const legend = screen.getByRole('group', { name: 'Lanes' });
+    fireEvent.click(within(legend).getByRole('button', { name: /Mood/ }));
+    expect(sceneInstances[0].lanes).toHaveLength(all - 1);
+    expect(JSON.parse(localStorage.getItem('timeline3d.hiddenLanes')!)).toEqual(['mood']);
+    cleanup();
+    sceneInstances.length = 0;
+    renderPage();
+    expect(sceneInstances[0].lanes).toHaveLength(all - 1);
+  });
+
+  it('filter chips work like Home: from all, one chip shows only that lane', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    const panel = screen.getByRole('dialog', { name: 'Filters' });
+    fireEvent.click(within(panel).getByRole('button', { name: /Sleep/ }));
+    expect((sceneInstances[0].lanes as { id: string }[]).map((l) => l.id)).toEqual(['sleep']);
+    fireEvent.click(within(panel).getByRole('button', { name: 'All' }));
+    expect(sceneInstances[0].lanes.length).toBeGreaterThan(5);
+  });
+
+  it('search in the filter panel goes in the URL and the timeline request', async () => {
+    renderPage();
+    act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 6 * 3_600_000));
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    fireEvent.change(screen.getByLabelText('Search check-ins'), { target: { value: 'tacos' } });
+    expect(screen.getByTestId('path').textContent).toBe('/timeline-3d?q=tacos');
+    await waitFor(() => expect(timelineListMock.mock.calls.at(-1)?.[0]).toMatchObject({ q: 'tacos' }));
+  });
+
+  it('reloads the newest week when the tab comes back into view', async () => {
+    renderPage();
+    act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 6 * 3_600_000));
+    await waitFor(() => expect(timelineListMock).toHaveBeenCalled());
+    const before = timelineListMock.mock.calls.length;
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(timelineListMock.mock.calls.length).toBe(before + 1));
   });
 
   it('falls back to a link when WebGL is unavailable', () => {

@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { ExternalLink, List, Loader2, Minus, Plus, X } from 'lucide-react';
+import { CalendarDays, ExternalLink, List, Loader2, Minus, Plus, SlidersHorizontal, X } from 'lucide-react';
 import { settings as settingsApi, immich as immichApi } from '../../api/client';
 import type { ImmichAsset, TimelineItem } from '../../types';
 import type { PluginTimelineEntry } from 'wwp-shared';
@@ -20,6 +20,10 @@ import { prefersReducedMotion } from '../../appearance';
 import { TimelineScene, type LaneSpec, type PickResult } from './scene/TimelineScene';
 import { toTrackItem } from './items';
 import { useTimelineWindows } from './useTimelineWindows';
+import { useLaneVisibility } from './laneVisibility';
+import { LaneLegend, type LegendLane } from './LaneLegend';
+import { FilterPanel, filterParamNames } from './FilterPanel';
+import ExpandableFAB from '../../components/ExpandableFAB';
 
 /** True when the browser can draw WebGL. */
 export function webglAvailable(): boolean {
@@ -31,13 +35,16 @@ export function webglAvailable(): boolean {
   }
 }
 
+/** Reload the newest week this often while the page is open. */
+const REFRESH_MS = 5 * 60_000;
+const PLUGIN_IDS = allClientPlugins().map((p) => p.id);
+
 const HEADER_DATE = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 
 /** Timeline query params carried over from Home's filters (not the date range). */
 function filterParams(searchParams: URLSearchParams): Record<string, string> {
   const out: Record<string, string> = {};
-  const names = ['q', 'companion', ...allClientPlugins().flatMap((p) => p.filterParams ?? [])];
-  for (const name of names) {
+  for (const name of filterParamNames()) {
     const v = searchParams.get(name);
     if (v) out[name] = v;
   }
@@ -65,13 +72,30 @@ export default function Timeline3D() {
   const setCameraRef = useRef(windows.setCamera);
   setCameraRef.current = windows.setCamera;
 
-  const plugins = allClientPlugins();
-  const colors = usePluginColors(plugins.map((p) => p.id), '#9ca3af');
-  const lanes: LaneSpec[] = useMemo(
-    () => plugins.map((p) => ({ id: p.id, color: colors[p.id] ?? '#9ca3af', title: p.strings.title })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const [showFilters, setShowFilters] = useState(false);
+  const dateInputRef = useRef<HTMLInputElement>(null);
+
+  const colors = usePluginColors(PLUGIN_IDS, '#9ca3af');
+  const legendLanes: LegendLane[] = useMemo(
+    () =>
+      allClientPlugins().map((p) => ({
+        id: p.id,
+        title: p.strings.title,
+        color: colors[p.id] ?? '#9ca3af',
+        icon: p.client.icon as LegendLane['icon'],
+      })),
     [colors],
   );
+  const laneVisibility = useLaneVisibility(PLUGIN_IDS, PLUGIN_IDS);
+  const lanes: LaneSpec[] = useMemo(
+    () =>
+      legendLanes
+        .filter((l) => !laneVisibility.hidden.has(l.id))
+        .map((l) => ({ id: l.id, color: l.color, title: l.title })),
+    [legendLanes, laneVisibility.hidden],
+  );
+  const activeFilterCount =
+    Object.keys(filters).length + PLUGIN_IDS.filter((id) => laneVisibility.hidden.has(id)).length;
 
   // Create the scene once.
   useEffect(() => {
@@ -157,6 +181,44 @@ export default function Timeline3D() {
     return () => window.removeEventListener('keydown', onKey);
   }, [picked]);
 
+  // Keep the present up to date: reload the newest week when the tab comes
+  // back into view, and every few minutes while it is open.
+  const refreshNewest = windows.refreshNewest;
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshNewest();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    const timer = window.setInterval(onVisible, REFRESH_MS);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+      window.clearInterval(timer);
+    };
+  }, [refreshNewest]);
+
+  const jumpToDate = useCallback((value: string) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (!m) return;
+    // Midday puts the whole day on the near stretch of track.
+    sceneRef.current?.goTo(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12).getTime());
+  }, []);
+
+  const openDatePicker = useCallback(() => {
+    const input = dateInputRef.current;
+    if (!input) return;
+    if (cameraTime !== null) {
+      const d = new Date(cameraTime);
+      input.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    try {
+      input.showPicker();
+    } catch {
+      input.focus();
+    }
+  }, [cameraTime]);
+
   const zoomBy = useCallback((f: number) => sceneRef.current?.zoomBy(f), []);
   const goNow = useCallback(() => sceneRef.current?.goNow(), []);
 
@@ -188,11 +250,36 @@ export default function Timeline3D() {
           <List size={16} />
           <span className="hidden sm:inline">2D</span>
         </Link>
+        <button
+          type="button"
+          onClick={() => setShowFilters((v) => !v)}
+          className={`${toolbarButton} pointer-events-auto relative`}
+          aria-label={activeFilterCount > 0 ? `Filters (${activeFilterCount} active)` : 'Filters'}
+          aria-expanded={showFilters}
+        >
+          <SlidersHorizontal size={16} />
+          {activeFilterCount > 0 && (
+            <span className="absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 rounded-full bg-primary-600 text-white text-[10px] font-semibold leading-4 text-center tabular-nums">
+              {activeFilterCount}
+            </span>
+          )}
+        </button>
         <div className="flex-1 text-center text-sm font-semibold text-gray-100 drop-shadow tabular-nums" aria-live="polite">
           {cameraTime !== null ? HEADER_DATE.format(cameraTime) : ''}
           {windows.loading && <Loader2 size={14} className="inline ml-2 animate-spin text-gray-400" aria-label="Loading" />}
         </div>
         <div className="flex items-center gap-1.5 pointer-events-auto">
+          <button type="button" className={`${toolbarButton} relative`} onClick={openDatePicker} aria-label="Jump to a date">
+            <CalendarDays size={16} />
+            <input
+              ref={dateInputRef}
+              type="date"
+              tabIndex={-1}
+              aria-hidden="true"
+              className="absolute inset-0 opacity-0 pointer-events-none"
+              onChange={(e) => jumpToDate(e.target.value)}
+            />
+          </button>
           <button type="button" className={toolbarButton} onClick={() => zoomBy(1 / 1.5)} aria-label="Zoom out">
             <Minus size={16} />
           </button>
@@ -210,6 +297,15 @@ export default function Timeline3D() {
           {windows.error}
         </div>
       )}
+
+      {/* Lane legend */}
+      <div className="absolute bottom-2 left-2 right-20 md:right-24">
+        <LaneLegend lanes={legendLanes} hidden={laneVisibility.hidden} onToggle={laneVisibility.toggle} />
+      </div>
+
+      <ExpandableFAB />
+
+      {showFilters && <FilterPanel lanes={laneVisibility} onClose={() => setShowFilters(false)} />}
 
       {/* Detail card */}
       {picked && pickedItems.length > 0 && (
