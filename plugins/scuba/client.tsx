@@ -37,6 +37,12 @@ export const client: CheckinTypeClientPlugin = {
   detailPage: () => <ScubaDetailPage />,
 
   timelineCard: (props: CheckinCardProps) => <ScubaCard {...props} />,
+  timelineSpan: (item) => {
+    const minutes = Number(item.data?.bottom_time);
+    if (!item.checked_in_at || !Number.isFinite(minutes) || minutes <= 0) return null;
+    return { start: item.checked_in_at, end: new Date(Date.parse(item.checked_in_at) + minutes * 60_000).toISOString() };
+  },
+  timelineLabel: (item) => (typeof item.data?.place === 'string' && item.data.place ? item.data.place : null),
   profileTab: (props: PluginProfileTabProps) => <ScubaTab {...props} />,
   reflectionCard: (props: PluginReflectionCardProps) => <ScubaReflectionCard {...props} />,
 

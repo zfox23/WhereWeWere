@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, type ChangeEvent, type CSSProperties } from 'react';
 import { Link, useSearchParams, useNavigate, useLocation } from 'react-router-dom';
-import { Search, SlidersHorizontal, Plus, Loader2, MapPin, X, AlignJustify, Rows3 } from 'lucide-react';
+import { Search, SlidersHorizontal, Plus, Loader2, MapPin, X, AlignJustify, Rows3, Box } from 'lucide-react';
 import { timeline as timelineApi, settings, immich as immichApi, musicListening, weather as weatherApi } from '../api/client';
 import { ImmichAsset, ListeningBefore, TimelineItem } from '../types';
 import type { PluginTimelineEntry } from 'wwp-shared';
@@ -930,6 +930,14 @@ export default function Home() {
             className="w-full pl-10 pr-4 py-3 bg-white/70 dark:bg-gray-900/70 border border-white/40 dark:border-gray-700/40 rounded-2xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none shadow-sm shadow-black/3 dark:text-gray-100"
           />
         </div>
+        <Link
+          to={{ pathname: '/timeline-3d', search: location.search }}
+          className="px-3 py-3 rounded-2xl border transition-all bg-white/70 dark:bg-gray-900/70 border-white/40 dark:border-gray-700/40 text-gray-600 dark:text-gray-400 hover:bg-white/90 dark:hover:bg-gray-800/90 shadow-sm shadow-black/3"
+          title="3D timeline"
+          aria-label="Switch to the 3D timeline"
+        >
+          <Box size={18} />
+        </Link>
         <button
           onClick={toggleTimelineDensity}
           className={`px-3 py-3 rounded-2xl border transition-all ${

@@ -15,6 +15,7 @@ import type {
 } from 'wwp-shared';
 import { Music } from 'lucide-react';
 import { manifest } from './manifest';
+import { spanFromData } from 'wwp-shared';
 import { MusicCard } from './ui/MusicCard';
 import { MusicTab } from './ui/MusicTab';
 import { MusicSettings } from './ui/MusicSettings';
@@ -29,6 +30,11 @@ export const client: CheckinTypeClientPlugin = {
   checkInForm: MusicCheckInForm,
 
   timelineCard: (props: CheckinCardProps) => <MusicCard {...props} />,
+  timelineSpan: spanFromData,
+  timelineLabel: (item) => {
+    const artists = Array.isArray(item.data?.top_artists) ? (item.data.top_artists as unknown[]).filter((a): a is string => typeof a === 'string') : [];
+    return artists.length ? artists.slice(0, 2).join(', ') : null;
+  },
   profileTab: (props: PluginProfileTabProps) => <MusicTab {...props} />,
 
   settings: MusicSettings,

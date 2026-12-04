@@ -1,0 +1,132 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SceneOptions } from '../../../src/pages/timeline3d/scene/TimelineScene';
+
+const { timelineListMock, sceneInstances, FakeScene } = vi.hoisted(() => {
+  const instances: { opts: SceneOptions; items: unknown[]; lanes: unknown[]; zoomBy: ReturnType<typeof vi.fn>; goNow: ReturnType<typeof vi.fn> }[] = [];
+  class Fake {
+    opts: SceneOptions;
+    items: unknown[] = [];
+    lanes: unknown[] = [];
+    zoomBy = vi.fn();
+    goNow = vi.fn();
+    dispose = vi.fn();
+    constructor(_host: HTMLElement, opts: SceneOptions) {
+      this.opts = opts;
+      instances.push(this);
+    }
+    setLanes(l: unknown[]) {
+      this.lanes = l;
+    }
+    setItems(i: unknown[]) {
+      this.items = i;
+    }
+    visibleRange() {
+      return { aheadMs: 3 * 86_400_000, behindMs: 86_400_000 };
+    }
+  }
+  return { timelineListMock: vi.fn(), sceneInstances: instances, FakeScene: Fake };
+});
+
+vi.mock('../../../src/pages/timeline3d/scene/TimelineScene', () => ({ TimelineScene: FakeScene }));
+vi.mock('../../../src/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/api/client')>();
+  return {
+    ...actual,
+    timeline: { ...actual.timeline, list: (...args: unknown[]) => timelineListMock(...args) },
+    settings: { ...actual.settings, get: () => Promise.resolve({}), update: () => Promise.resolve({}) },
+  };
+});
+vi.mock('../../../src/plugins/api', () => ({
+  plugins: { settings: { get: () => Promise.resolve({}) } },
+}));
+
+import Timeline3D from '../../../src/pages/timeline3d/Timeline3D';
+
+function Probe() {
+  const loc = useLocation();
+  return <div data-testid="path">{loc.pathname}{loc.search}</div>;
+}
+
+function renderPage(url = '/timeline-3d') {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <Probe />
+      <Routes>
+        <Route path="/timeline-3d" element={<Timeline3D />} />
+        <Route path="*" element={<div>other page</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+const location = {
+  type: 'location',
+  id: 'c1',
+  user_id: 'u',
+  checked_in_at: new Date(Date.now() - 3_600_000).toISOString(),
+  created_at: new Date().toISOString(),
+  notes: null,
+  timezone: 'UTC',
+  venue_name: 'Corner Café',
+  data: null,
+};
+
+describe('Timeline3D', () => {
+  let getContext: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    sceneInstances.length = 0;
+    timelineListMock.mockReset();
+    timelineListMock.mockResolvedValue([location]);
+    getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(((kind: string) => (kind.startsWith('webgl') ? {} : null)) as never);
+  });
+  afterEach(() => {
+    cleanup();
+    getContext.mockRestore();
+  });
+
+  it('loads check-ins around the camera and hands them to the scene', async () => {
+    renderPage('/timeline-3d?q=coffee');
+    expect(sceneInstances).toHaveLength(1);
+    act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 6 * 3_600_000));
+    await waitFor(() => expect(timelineListMock).toHaveBeenCalled());
+    expect(timelineListMock.mock.calls[0][0]).toMatchObject({ q: 'coffee', limit: '500' });
+    await waitFor(() => expect(sceneInstances[0].items).toHaveLength(1));
+    expect(sceneInstances[0].lanes.length).toBeGreaterThan(5);
+  });
+
+  it('opens a detail card for a picked check-in and closes it', async () => {
+    renderPage();
+    act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 6 * 3_600_000));
+    await waitFor(() => expect(sceneInstances[0].items).toHaveLength(1));
+    act(() => sceneInstances[0].opts.onPick?.({ keys: ['location:c1'], x: 10, y: 10 }));
+    expect(await screen.findByRole('dialog', { name: 'Check-in details' })).toBeTruthy();
+    expect(screen.getAllByText('Corner Café').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('zoom and Now buttons drive the scene', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Now' }));
+    expect(sceneInstances[0].zoomBy).toHaveBeenCalledWith(1.5);
+    expect(sceneInstances[0].goNow).toHaveBeenCalled();
+  });
+
+  it('the 2D toggle goes back to Home keeping the filters', () => {
+    renderPage('/timeline-3d?q=coffee');
+    fireEvent.click(screen.getByRole('link', { name: 'Switch to the list timeline' }));
+    expect(screen.getByTestId('path').textContent).toBe('/?q=coffee');
+  });
+
+  it('falls back to a link when WebGL is unavailable', () => {
+    getContext.mockImplementation((() => null) as never);
+    renderPage();
+    expect(sceneInstances).toHaveLength(0);
+    expect(screen.getByText(/can't show the 3D timeline/)).toBeTruthy();
+  });
+});

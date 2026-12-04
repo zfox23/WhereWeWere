@@ -31,6 +31,7 @@ import type {
   PluginFilterClause,
   PluginTimelineEntry,
   ReflectionEntry,
+  TimelineSpan,
 } from './timeline';
 
 /**
@@ -889,6 +890,15 @@ export interface CheckinTypeClientPlugin {
   detailPage?: AnyComponent<CheckInDetailProps>;
   /** Timeline card UI. Omit to get AutoCheckInCard generated from `fields`. */
   timelineCard?: AnyComponent<CheckinCardProps>;
+  /**
+   * Start and end of a timeline item that lasts a while (sleep, a workout, a
+   * listening session), for drawing it as a bar on the 3D timeline. `end` is
+   * null while the item is still going on. Omit, or return null, for items
+   * that happen at one moment (`checked_in_at`).
+   */
+  timelineSpan?: (item: PluginTimelineEntry) => TimelineSpan | null;
+  /** Short name for the item on the 3D timeline (a venue, a song, a dish). */
+  timelineLabel?: (item: PluginTimelineEntry) => string | null;
   /**
    * Home timeline filter section. Omit to get the default type toggle only.
    */

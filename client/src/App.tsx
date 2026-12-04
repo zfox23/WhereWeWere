@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Routes, Route, useNavigate, useParams } from 'react-router-dom';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { AuthProvider } from './contexts/AuthContext';
@@ -26,6 +27,9 @@ import PlayPage from '../../plugins/music/ui/pages/PlayPage';
 import SongPage from '../../plugins/music/ui/pages/SongPage';
 import ArtistPage from '../../plugins/music/ui/pages/ArtistPage';
 import GenrePage from '../../plugins/music/ui/pages/GenrePage';
+
+// three.js is large: the 3D timeline loads in its own chunk on first visit.
+const Timeline3D = lazy(() => import('./pages/timeline3d/Timeline3D'));
 
 /** Check-in page for a specific plugin (create + edit via ?edit=<id>). */
 function PluginCheckInPage({ pluginId }: { pluginId: string }) {
@@ -103,6 +107,14 @@ export default function App() {
     <Layout>
       <Routes>
         <Route path="/" element={<Home />} />
+        <Route
+          path="/timeline-3d"
+          element={
+            <Suspense fallback={<div className="py-16 text-center text-sm text-gray-500">Loading the 3D timeline…</div>}>
+              <Timeline3D />
+            </Suspense>
+          }
+        />
 
         {/* Media check-in flow (the bare /media-check-in landing comes from
             the plugin route table via checkInPath) */}

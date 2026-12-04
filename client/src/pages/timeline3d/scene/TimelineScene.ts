@@ -1,0 +1,689 @@
+/**
+ * The 3D timeline scene: renderer, camera, the curved track built a day at
+ * a time, input (wheel, drag, pinch) and picking.
+ *
+ * Floating origin: the camera always sits near z = 0. Each day's geometry
+ * is built relative to that day's midnight and its group is moved every
+ * frame to where that midnight is relative to the camera's moment, so
+ * vertex numbers stay small however far back you scroll.
+ */
+
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import {
+  clampZoom,
+  DAY_MS,
+  DEFAULT_UNITS_PER_HOUR,
+  HOUR_MS,
+  NEAR_UNITS,
+  nearHours,
+} from '../timeScale';
+import { laneOffset, LANE_WIDTH, pointOnTrack, trackFrame, trackWidth } from '../track';
+import { msPerPixel, TimeScroller } from '../scrollPhysics';
+import { crossbarGeometry, ribbonGeometry } from './geometry';
+import { cssToColor, disposeLabel, makeLabel } from './labels';
+import { QualityGovernor } from './quality';
+import { ItemLayer, type ItemLayerContext } from './itemLayer';
+import type { TrackItem } from '../items';
+import type { SceneExtras } from './extras';
+
+export interface LaneSpec {
+  id: string;
+  /** CSS color of the lane. */
+  color: string;
+  title: string;
+}
+
+export interface PickResult {
+  keys: string[];
+  /** Screen position (CSS pixels, relative to the canvas) of the pick. */
+  x: number;
+  y: number;
+}
+
+export interface SceneOptions {
+  reducedMotion?: boolean;
+  /** A check-in (or cluster) was clicked or tapped; null for empty space. */
+  onPick?: (pick: PickResult | null) => void;
+  /** The camera's moment, reported a few times a second while it moves. */
+  onCameraTime?: (ms: number) => void;
+  /** The zoom changed (units per hour). */
+  onZoom?: (unitsPerHour: number) => void;
+  /** Weather and other per-day text for the day markers. */
+  dayCaption?: (dayStartMs: number) => string | null;
+}
+
+const BACKGROUND = 0x05060f;
+const VERTICAL_FOV = 55;
+/** How far ahead (in time) the camera may see at most, so chunk counts stay bounded. */
+const MAX_AHEAD_MS = 21 * DAY_MS;
+/** Hours between hour ticks. */
+const TICK_HOURS = 3;
+
+export function startOfLocalDay(ms: number): number {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+export function nextLocalDay(dayStart: number): number {
+  const d = new Date(dayStart);
+  d.setDate(d.getDate() + 1);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+const DAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const DAY_YEAR_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+const HOUR_FORMAT = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
+
+interface Chunk {
+  start: number;
+  end: number;
+  /** Track: lanes, day line, hour ticks. Rebuilt on lane or zoom changes. */
+  track: THREE.Group;
+  /** Check-ins and extras. Rebuilt when the items change. */
+  items: THREE.Group;
+  /** Zoom the track and items were built at (they stretch until rebuilt). */
+  trackUnitsPerHour: number;
+  itemsUnitsPerHour: number;
+  trackVersion: number;
+  itemsVersion: number;
+  hourLabels: { sprite: THREE.Sprite; at: number }[];
+  geometries: THREE.BufferGeometry[];
+  sprites: THREE.Sprite[];
+}
+
+export class TimelineScene {
+  private host: HTMLElement;
+  private opts: SceneOptions;
+  private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer;
+  private bloom: UnrealBloomPass;
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private scroller: TimeScroller;
+  private quality: QualityGovernor;
+  private unitsPerHour = DEFAULT_UNITS_PER_HOUR;
+  private lanes: LaneSpec[] = [];
+  private laneColors = new Map<string, THREE.Color>();
+  private chunks = new Map<number, Chunk>();
+  private trackVersion = 0;
+  private itemsVersion = 0;
+  private zoomRebuildAt = 0;
+  private items: ItemLayer;
+  private extras: SceneExtras | null = null;
+  private nowGroup = new THREE.Group();
+  private nowBuiltAt = 0;
+  private nowGeometries: THREE.BufferGeometry[] = [];
+  private nowLabel: THREE.Sprite | null = null;
+  private materials: Record<string, THREE.Material> = {};
+  private laneMaterials = new Map<string, { fill: THREE.MeshBasicMaterial; edge: THREE.MeshBasicMaterial }>();
+  private raf = 0;
+  private lastFrame = 0;
+  private lastReported = 0;
+  private reportedTime = Number.NaN;
+  private resizeObserver: ResizeObserver;
+  private width = 1;
+  private labelScale = 1;
+  private height = 1;
+  private disposed = false;
+  // Input state.
+  private pointers = new Map<number, { x: number; y: number; startX: number; startY: number; at: number }>();
+  private pinchDistance = 0;
+  private raycaster = new THREE.Raycaster();
+
+  constructor(host: HTMLElement, opts: SceneOptions = {}) {
+    this.host = host;
+    this.opts = opts;
+    const now = Date.now();
+    this.scroller = new TimeScroller(now - nearHours(this.unitsPerHour) * HOUR_MS * 0.55, HOUR_MS / 2, {
+      reducedMotion: opts.reducedMotion,
+    });
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setClearColor(BACKGROUND);
+    this.renderer.domElement.style.touchAction = 'none';
+    this.renderer.domElement.style.display = 'block';
+    host.appendChild(this.renderer.domElement);
+
+    this.camera = new THREE.PerspectiveCamera(VERTICAL_FOV, 1, 0.1, 400);
+    this.scene.background = new THREE.Color(BACKGROUND);
+    this.scene.fog = new THREE.Fog(BACKGROUND, 40, 200);
+    this.scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x10121f, 1.4));
+    const key = new THREE.DirectionalLight(0xffffff, 1.6);
+    key.position.set(-3, 8, 4);
+    this.camera.add(key);
+    this.scene.add(this.camera);
+    this.scene.add(this.nowGroup);
+
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.85, 0.55, 0.18);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+
+    this.quality = new QualityGovernor((level) => this.applyQuality(level));
+    this.applyQuality(this.quality.level);
+
+    this.items = new ItemLayer();
+
+    this.materials.dayLine = new THREE.MeshBasicMaterial({ color: 0xdbe4ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+    this.materials.tick = new THREE.MeshBasicMaterial({ color: 0x8b93b8, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
+    this.materials.now = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(host);
+    this.resize();
+    this.attachInput();
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
+  // ---------------------------------------------------------------------
+  // Public API
+  // ---------------------------------------------------------------------
+
+  setLanes(lanes: LaneSpec[]) {
+    this.lanes = lanes;
+    this.laneColors = new Map(lanes.map((l) => [l.id, cssToColor(l.color)]));
+    for (const m of this.laneMaterials.values()) {
+      m.fill.dispose();
+      m.edge.dispose();
+    }
+    this.laneMaterials.clear();
+    for (const [id, color] of this.laneColors) {
+      this.laneMaterials.set(id, {
+        fill: new THREE.MeshBasicMaterial({
+          color: color.clone().multiplyScalar(0.16),
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+        }),
+        edge: new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(1.1), side: THREE.DoubleSide }),
+      });
+    }
+    this.items.setLaneColors(this.laneColors);
+    this.trackVersion++;
+    this.itemsVersion++;
+    this.nowBuiltAt = 0;
+    this.resize();
+  }
+
+  setItems(items: TrackItem[]) {
+    this.items.setItems(items);
+    this.itemsVersion++;
+  }
+
+  /** Heart rate, photos and weather: anything drawn per day beyond check-ins. */
+  setExtras(extras: SceneExtras | null) {
+    this.extras = extras;
+    this.itemsVersion++;
+  }
+
+  /** Something the extras depend on changed (e.g. new heart rate data). */
+  refreshExtras() {
+    this.itemsVersion++;
+  }
+
+  /** Redraw day markers (e.g. after weather loads). */
+  refreshDayCaptions() {
+    this.trackVersion++;
+  }
+
+  get cameraTime(): number {
+    return this.scroller.current;
+  }
+
+  get zoom(): number {
+    return this.unitsPerHour;
+  }
+
+  /** Time ahead of and behind the camera that is on screen. */
+  visibleRange(): { aheadMs: number; behindMs: number } {
+    return { aheadMs: this.aheadMs(), behindMs: DAY_MS };
+  }
+
+  zoomBy(factor: number) {
+    this.setZoom(this.unitsPerHour * factor);
+  }
+
+  setZoom(unitsPerHour: number) {
+    const next = clampZoom(unitsPerHour);
+    if (next === this.unitsPerHour) return;
+    this.unitsPerHour = next;
+    // Rebuild once the gesture settles; until then days are stretched.
+    this.zoomRebuildAt = performance.now() + 180;
+    this.updateFog();
+    this.opts.onZoom?.(next);
+  }
+
+  goNow() {
+    const now = Date.now();
+    this.scroller.goTo(now - nearHours(this.unitsPerHour) * HOUR_MS * 0.55, now);
+  }
+
+  goTo(ms: number) {
+    this.scroller.goTo(ms, Date.now());
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.resizeObserver.disconnect();
+    this.detachInput();
+    for (const chunk of this.chunks.values()) this.disposeChunk(chunk);
+    this.chunks.clear();
+    this.clearNow();
+    this.items.dispose();
+    for (const m of Object.values(this.materials)) m.dispose();
+    for (const m of this.laneMaterials.values()) {
+      m.fill.dispose();
+      m.edge.dispose();
+    }
+    this.composer.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+
+  // ---------------------------------------------------------------------
+  // Layout
+  // ---------------------------------------------------------------------
+
+  private resize() {
+    const rect = this.host.getBoundingClientRect();
+    this.width = Math.max(1, Math.round(rect.width));
+    this.height = Math.max(1, Math.round(rect.height));
+    this.renderer.setSize(this.width, this.height, false);
+    this.renderer.domElement.style.width = `${this.width}px`;
+    this.renderer.domElement.style.height = `${this.height}px`;
+    this.composer.setSize(this.width, this.height);
+    this.camera.aspect = this.width / this.height;
+    this.camera.updateProjectionMatrix();
+    this.updateFog();
+    // Bigger text when the camera has to sit further back to fit the lanes.
+    const scale = Math.max(1, this.fitDistance() / 8.5);
+    if (Math.abs(scale - this.labelScale) / this.labelScale > 0.1) {
+      this.labelScale = scale;
+      this.trackVersion++;
+      this.itemsVersion++;
+      this.nowBuiltAt = 0;
+    }
+  }
+
+  private applyQuality(level: { pixelRatio: number; bloom: boolean }) {
+    const ratio = Math.min(window.devicePixelRatio || 1, level.pixelRatio);
+    this.renderer.setPixelRatio(ratio);
+    this.composer.setPixelRatio(ratio);
+    this.bloom.enabled = level.bloom;
+    if (this.width > 1) this.resize();
+  }
+
+  /** Distance from the camera to the near point that fits every lane across the screen. */
+  private fitDistance(): number {
+    const width = trackWidth(this.lanes.length) + 1.4;
+    const vfov = THREE.MathUtils.degToRad(VERTICAL_FOV);
+    const hHalf = Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
+    return Math.max(6, (width / 2 / Math.tan(hHalf)) * 1.05);
+  }
+
+  private aheadMs(): number {
+    const fog = this.scene.fog as THREE.Fog;
+    return Math.min(MAX_AHEAD_MS, (fog.far / this.unitsPerHour) * HOUR_MS);
+  }
+
+  private updateFog() {
+    const fog = this.scene.fog as THREE.Fog;
+    const d = this.fitDistance();
+    fog.near = d + NEAR_UNITS * 0.6;
+    fog.far = d + NEAR_UNITS * 3.2;
+    this.camera.far = fog.far + 20;
+    this.camera.updateProjectionMatrix();
+  }
+
+  // ---------------------------------------------------------------------
+  // Frame loop
+  // ---------------------------------------------------------------------
+
+  private frame = (t: number) => {
+    if (this.disposed) return;
+    this.raf = requestAnimationFrame(this.frame);
+    const dt = this.lastFrame ? Math.min(0.1, (t - this.lastFrame) / 1000) : 1 / 60;
+    this.lastFrame = t;
+    const now = Date.now();
+    this.scroller.step(dt, now);
+    const camTime = this.scroller.current;
+
+    if (this.zoomRebuildAt && t >= this.zoomRebuildAt) {
+      this.zoomRebuildAt = 0;
+      this.trackVersion++;
+      this.itemsVersion++;
+      this.nowBuiltAt = 0;
+    }
+
+    this.placeCamera(camTime);
+    this.updateChunks(camTime, now);
+    this.updateNow(camTime, now);
+    this.items.updateLabels(camTime, this.unitsPerHour, this.layerContext());
+
+    if (t - this.lastReported > 200 && this.reportedTime !== camTime) {
+      this.lastReported = t;
+      this.reportedTime = camTime;
+      this.opts.onCameraTime?.(camTime);
+    }
+
+    this.composer.render(dt);
+    this.quality.sample(dt);
+  };
+
+  private placeCamera(camTime: number) {
+    const U = this.unitsPerHour;
+    const d = this.fitDistance();
+    const back = d * 0.62;
+    const height = d * 0.5;
+    const behind = trackFrame(camTime - (back / U) * HOUR_MS, camTime, U);
+    const pos = pointOnTrack(behind, 0, height);
+    const ahead = trackFrame(camTime + ((d * 0.55) / U) * HOUR_MS, camTime, U);
+    this.camera.position.set(pos.x, pos.y, pos.z);
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(ahead.pos.x, ahead.pos.y, ahead.pos.z);
+  }
+
+  private layerContext(): ItemLayerContext {
+    return {
+      lanes: this.lanes,
+      laneIndex: (id: string) => this.lanes.findIndex((l) => l.id === id),
+      unitsPerHour: this.unitsPerHour,
+      extras: this.extras,
+      labelScale: this.labelScale,
+    };
+  }
+
+  private updateChunks(camTime: number, now: number) {
+    const from = startOfLocalDay(camTime - DAY_MS);
+    const to = Math.min(camTime + this.aheadMs(), nextLocalDay(startOfLocalDay(now)));
+    const wanted = new Set<number>();
+    for (let day = from; day < to; day = nextLocalDay(day)) wanted.add(day);
+
+    for (const [start, chunk] of this.chunks) {
+      if (!wanted.has(start)) {
+        this.disposeChunk(chunk);
+        this.chunks.delete(start);
+      }
+    }
+
+    // Build a few days per frame at most, nearest first, so scrolling fast
+    // or zooming never stalls a frame for long.
+    let budget = 3;
+    const ordered = [...wanted].sort((a, b) => Math.abs(a - camTime) - Math.abs(b - camTime));
+    for (const start of ordered) {
+      let chunk = this.chunks.get(start);
+      if (!chunk) {
+        if (budget <= 0) continue;
+        budget--;
+        chunk = this.createChunk(start);
+        this.chunks.set(start, chunk);
+      }
+      if (chunk.trackVersion !== this.trackVersion && !this.zoomRebuildAt && budget > 0) {
+        budget--;
+        this.buildTrack(chunk);
+      }
+      if (chunk.itemsVersion !== this.itemsVersion && !this.zoomRebuildAt && budget > 0) {
+        budget--;
+        this.buildItems(chunk, now);
+      }
+      if (this.items.needsTick(chunk.items, now)) this.buildItems(chunk, now);
+    }
+
+    const U = this.unitsPerHour;
+    for (const chunk of this.chunks.values()) {
+      const z = -((chunk.start - camTime) / HOUR_MS) * U;
+      chunk.track.position.z = z;
+      chunk.track.scale.z = U / chunk.trackUnitsPerHour;
+      chunk.items.position.z = z;
+      chunk.items.scale.z = U / chunk.itemsUnitsPerHour;
+      // Hour labels only close to the camera.
+      for (const { sprite, at } of chunk.hourLabels) {
+        const ahead = ((at - camTime) / HOUR_MS) * U;
+        sprite.visible = ahead > -4 && ahead < NEAR_UNITS * 0.9;
+      }
+    }
+  }
+
+  private createChunk(start: number): Chunk {
+    const chunk: Chunk = {
+      start,
+      end: nextLocalDay(start),
+      track: new THREE.Group(),
+      items: new THREE.Group(),
+      trackUnitsPerHour: this.unitsPerHour,
+      itemsUnitsPerHour: this.unitsPerHour,
+      trackVersion: -1,
+      itemsVersion: -1,
+      hourLabels: [],
+      geometries: [],
+      sprites: [],
+    };
+    this.scene.add(chunk.track, chunk.items);
+    this.buildTrack(chunk);
+    return chunk;
+  }
+
+  private clearTrack(chunk: Chunk) {
+    chunk.track.clear();
+    for (const g of chunk.geometries) g.dispose();
+    for (const s of chunk.sprites) disposeLabel(s);
+    chunk.geometries = [];
+    chunk.sprites = [];
+    chunk.hourLabels = [];
+  }
+
+  private buildTrack(chunk: Chunk) {
+    this.clearTrack(chunk);
+    const U = this.unitsPerHour;
+    chunk.trackUnitsPerHour = U;
+    chunk.trackVersion = this.trackVersion;
+    const n = this.lanes.length;
+    const add = (g: THREE.BufferGeometry, m: THREE.Material) => {
+      chunk.geometries.push(g);
+      chunk.track.add(new THREE.Mesh(g, m));
+    };
+
+    this.lanes.forEach((lane, i) => {
+      const mats = this.laneMaterials.get(lane.id);
+      if (!mats) return;
+      const off = laneOffset(i, n);
+      add(ribbonGeometry(chunk.start, chunk.end, chunk.start, U, off, LANE_WIDTH / 2), mats.fill);
+      add(ribbonGeometry(chunk.start, chunk.end, chunk.start, U, off - LANE_WIDTH / 2 + 0.02, 0.02, 0.01), mats.edge);
+      add(ribbonGeometry(chunk.start, chunk.end, chunk.start, U, off + LANE_WIDTH / 2 - 0.02, 0.02, 0.01), mats.edge);
+    });
+
+    const half = trackWidth(n) / 2 + 0.25;
+    // Day line at midnight with the date.
+    add(crossbarGeometry(chunk.start, chunk.start, U, half, 0.1, 0.02), this.materials.dayLine);
+    const startFrame = trackFrame(chunk.start, chunk.start, U);
+    const sameYear = new Date(chunk.start).getFullYear() === new Date().getFullYear();
+    const caption = this.opts.dayCaption?.(chunk.start);
+    const dayText = (sameYear ? DAY_FORMAT : DAY_YEAR_FORMAT).format(chunk.start) + (caption ? `  ·  ${caption}` : '');
+    const dayLabel = makeLabel(dayText, { color: '#f1f5ff', fontPx: 56, weight: 700, height: 0.62 * this.labelScale, anchorX: 0 });
+    const p = pointOnTrack(startFrame, -half + 0.1, 0.75);
+    dayLabel.position.set(p.x, p.y, p.z);
+    chunk.sprites.push(dayLabel);
+    chunk.track.add(dayLabel);
+
+    // Hour ticks.
+    for (let h = TICK_HOURS; h < 24; h += TICK_HOURS) {
+      const d = new Date(chunk.start);
+      d.setHours(h, 0, 0, 0);
+      const at = d.getTime();
+      if (at >= chunk.end) break;
+      add(crossbarGeometry(at, chunk.start, U, half - 0.2, 0.035), this.materials.tick);
+      const label = makeLabel(HOUR_FORMAT.format(at), { color: '#9aa3c7', fontPx: 40, weight: 500, height: 0.36 * this.labelScale, anchorX: 0 });
+      const lp = pointOnTrack(trackFrame(at, chunk.start, U), -half + 0.1, 0.3);
+      label.position.set(lp.x, lp.y, lp.z);
+      chunk.sprites.push(label);
+      chunk.hourLabels.push({ sprite: label, at });
+      chunk.track.add(label);
+    }
+  }
+
+  private buildItems(chunk: Chunk, now: number) {
+    chunk.itemsVersion = this.itemsVersion;
+    chunk.itemsUnitsPerHour = this.unitsPerHour;
+    this.items.buildChunk(chunk.items, chunk.start, chunk.end, now, this.layerContext());
+  }
+
+  private disposeChunk(chunk: Chunk) {
+    this.clearTrack(chunk);
+    this.items.clearChunk(chunk.items);
+    this.scene.remove(chunk.track, chunk.items);
+  }
+
+  private clearNow() {
+    this.nowGroup.clear();
+    for (const g of this.nowGeometries) g.dispose();
+    this.nowGeometries = [];
+    if (this.nowLabel) disposeLabel(this.nowLabel);
+    this.nowLabel = null;
+  }
+
+  /** The glowing line at the present, rebuilt every few seconds as it advances. */
+  private updateNow(camTime: number, now: number) {
+    const U = this.unitsPerHour;
+    if (!this.nowBuiltAt || now - this.nowBuiltAt > 10_000) {
+      this.clearNow();
+      this.nowBuiltAt = now;
+      const half = trackWidth(this.lanes.length) / 2 + 0.6;
+      const g = crossbarGeometry(now, now, U, half, 0.16, 0.05);
+      this.nowGeometries.push(g);
+      this.nowGroup.add(new THREE.Mesh(g, this.materials.now));
+      this.nowLabel = makeLabel('Now', { color: '#05060f', background: '#ffffff', fontPx: 44, weight: 700, height: 0.5 * this.labelScale });
+      const p = pointOnTrack(trackFrame(now, now, U), 0, 0.75);
+      this.nowLabel.position.set(p.x, p.y, p.z);
+      this.nowGroup.add(this.nowLabel);
+    }
+    this.nowGroup.position.z = -((this.nowBuiltAt - camTime) / HOUR_MS) * U;
+  }
+
+  // ---------------------------------------------------------------------
+  // Input
+  // ---------------------------------------------------------------------
+
+  private attachInput() {
+    const el = this.renderer.domElement;
+    el.addEventListener('wheel', this.onWheel, { passive: false });
+    el.addEventListener('pointerdown', this.onPointerDown);
+    el.addEventListener('pointermove', this.onPointerMove);
+    el.addEventListener('pointerup', this.onPointerUp);
+    el.addEventListener('pointercancel', this.onPointerCancel);
+  }
+
+  private detachInput() {
+    const el = this.renderer.domElement;
+    el.removeEventListener('wheel', this.onWheel);
+    el.removeEventListener('pointerdown', this.onPointerDown);
+    el.removeEventListener('pointermove', this.onPointerMove);
+    el.removeEventListener('pointerup', this.onPointerUp);
+    el.removeEventListener('pointercancel', this.onPointerCancel);
+  }
+
+  private msPerPixel(): number {
+    return msPerPixel(nearHours(this.unitsPerHour), this.height);
+  }
+
+  private onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    const scale = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? this.height : 1;
+    if (e.ctrlKey || e.metaKey) {
+      // Pinch on a trackpad arrives as ctrl+wheel.
+      this.zoomBy(Math.exp(-e.deltaY * scale * 0.004));
+      return;
+    }
+    this.scroller.wheel(e.deltaY * scale, this.msPerPixel(), Date.now());
+  };
+
+  private localPoint(e: PointerEvent) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  private onPointerDown = (e: PointerEvent) => {
+    const p = this.localPoint(e);
+    this.renderer.domElement.setPointerCapture?.(e.pointerId);
+    this.pointers.set(e.pointerId, { ...p, startX: p.x, startY: p.y, at: performance.now() });
+    if (this.pointers.size === 1) {
+      this.scroller.dragStart(p.y, performance.now());
+    } else if (this.pointers.size === 2) {
+      this.scroller.dragEnd(performance.now(), Date.now());
+      this.pinchDistance = this.currentPinchDistance();
+    }
+  };
+
+  private currentPinchDistance(): number {
+    const [a, b] = [...this.pointers.values()];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  }
+
+  private onPointerMove = (e: PointerEvent) => {
+    const p = this.localPoint(e);
+    const tracked = this.pointers.get(e.pointerId);
+    if (!tracked) {
+      // Hover (mouse without buttons): show a pointer over check-ins.
+      if (e.pointerType === 'mouse') {
+        this.renderer.domElement.style.cursor = this.pickAt(p.x, p.y) ? 'pointer' : 'grab';
+      }
+      return;
+    }
+    tracked.x = p.x;
+    tracked.y = p.y;
+    if (this.pointers.size === 2) {
+      const dist = this.currentPinchDistance();
+      if (this.pinchDistance > 0 && dist > 0) this.zoomBy(dist / this.pinchDistance);
+      this.pinchDistance = dist;
+      return;
+    }
+    if (this.pointers.size === 1) {
+      this.scroller.dragMove(p.y, performance.now(), this.msPerPixel(), Date.now());
+    }
+  };
+
+  private onPointerUp = (e: PointerEvent) => {
+    const tracked = this.pointers.get(e.pointerId);
+    this.pointers.delete(e.pointerId);
+    if (!tracked) return;
+    if (this.pointers.size === 0) {
+      this.scroller.dragEnd(performance.now(), Date.now());
+      const moved = Math.hypot(tracked.x - tracked.startX, tracked.y - tracked.startY);
+      if (moved < 8 && performance.now() - tracked.at < 600) {
+        const keys = this.pickAt(tracked.x, tracked.y);
+        this.opts.onPick?.(keys ? { keys, x: tracked.x, y: tracked.y } : null);
+      }
+    } else if (this.pointers.size === 1) {
+      // One finger left after a pinch: continue as a drag from here.
+      const [rest] = [...this.pointers.values()];
+      this.scroller.dragStart(rest.y, performance.now());
+      this.pinchDistance = 0;
+    }
+  };
+
+  private onPointerCancel = (e: PointerEvent) => {
+    this.pointers.delete(e.pointerId);
+    if (this.pointers.size === 0) this.scroller.dragEnd(performance.now(), Date.now());
+  };
+
+  /** Keys of the check-in(s) under a screen point, or null. */
+  private pickAt(x: number, y: number): string[] | null {
+    const ndc = new THREE.Vector2((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const targets: THREE.Object3D[] = [];
+    for (const chunk of this.chunks.values()) targets.push(chunk.items);
+    const hits = this.raycaster.intersectObjects(targets, true);
+    for (const hit of hits) {
+      const keys = this.items.keysForHit(hit);
+      if (keys) return keys;
+    }
+    return null;
+  }
+}

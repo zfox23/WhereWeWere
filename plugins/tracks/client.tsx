@@ -40,6 +40,15 @@ export const client: CheckinTypeClientPlugin = {
   detailPage: (props: CheckInDetailProps) => <TrackDetailPage {...props} />,
 
   timelineCard: (props: CheckinCardProps) => <TrackCard {...props} />,
+  timelineSpan: (item) => {
+    const row = item as unknown as { track_started_at?: string | null; track_ended_at?: string | null };
+    const start = row.track_started_at || item.checked_in_at;
+    return start ? { start, end: row.track_ended_at ?? start } : null;
+  },
+  timelineLabel: (item) => {
+    const name = (item as unknown as { track_name?: string | null }).track_name;
+    return name || null;
+  },
   filterSection: (props: PluginFilterSectionProps) => <TrackFilter {...props} />,
   profileTab: (props: PluginProfileTabProps) => <TracksTab {...props} />,
   settings: TracksSettings,

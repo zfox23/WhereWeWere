@@ -9,6 +9,7 @@
 import type { CheckinTypeClientPlugin, CheckinCardProps, CheckInDetailProps, PluginProfileTabProps } from 'wwp-shared';
 import { HeartPulse } from 'lucide-react';
 import { manifest } from './manifest';
+import { spanFromData } from 'wwp-shared';
 import { HealthCard } from './ui/HealthCard';
 import WorkoutDetail from './ui/WorkoutDetail';
 import { HealthTab } from './ui/HealthTab';
@@ -24,6 +25,12 @@ export const client: CheckinTypeClientPlugin = {
 
   detailPage: (props: CheckInDetailProps) => <WorkoutDetail {...props} />,
   timelineCard: (props: CheckinCardProps) => <HealthCard {...props} />,
+  timelineSpan: spanFromData,
+  timelineLabel: (item) => {
+    const d = item.data ?? {};
+    const name = typeof d.title === 'string' && d.title ? d.title : d.name;
+    return typeof name === 'string' && name ? name : null;
+  },
   profileTab: (props: PluginProfileTabProps) => <HealthTab {...props} />,
 
   settings: HealthSettings,

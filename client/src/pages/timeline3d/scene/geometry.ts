@@ -1,0 +1,174 @@
+/**
+ * Geometry swept along the curved track: lane ribbons, markers and the
+ * slabs that stand for spans.
+ */
+
+import * as THREE from 'three';
+import { HOUR_MS } from '../timeScale';
+import { pointOnTrack, trackFrame } from '../track';
+
+/** Distance between samples along the track, in world units. */
+const STEP_UNITS = 0.5;
+const MAX_SAMPLES = 600;
+
+function sampleTimes(t0: number, t1: number, unitsPerHour: number): number[] {
+  const lengthUnits = ((t1 - t0) / HOUR_MS) * unitsPerHour;
+  const n = Math.min(MAX_SAMPLES, Math.max(1, Math.ceil(lengthUnits / STEP_UNITS)));
+  const out: number[] = [];
+  for (let i = 0; i <= n; i++) out.push(t0 + ((t1 - t0) * i) / n);
+  return out;
+}
+
+/**
+ * A flat strip on the track from `t0` to `t1`, `offset` to the right of the
+ * centreline, `halfWidth` either side, `lift` above the surface. Positions
+ * are relative to `zeroMs` (see trackFrame).
+ */
+export function ribbonGeometry(
+  t0: number,
+  t1: number,
+  zeroMs: number,
+  unitsPerHour: number,
+  offset: number,
+  halfWidth: number,
+  lift = 0,
+): THREE.BufferGeometry {
+  const times = sampleTimes(t0, t1, unitsPerHour);
+  const positions = new Float32Array(times.length * 6);
+  times.forEach((t, i) => {
+    const f = trackFrame(t, zeroMs, unitsPerHour);
+    const l = pointOnTrack(f, offset - halfWidth, lift);
+    const r = pointOnTrack(f, offset + halfWidth, lift);
+    positions.set([l.x, l.y, l.z, r.x, r.y, r.z], i * 6);
+  });
+  const index: number[] = [];
+  for (let i = 0; i < times.length - 1; i++) {
+    const a = i * 2;
+    // Counter-clockwise seen from above, so the strip faces up.
+    index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  g.setIndex(index);
+  return g;
+}
+
+/**
+ * A thin strip across the track at moment `at` (an hour tick or a day
+ * line): `thickness` world units along the track.
+ */
+export function crossbarGeometry(
+  at: number,
+  zeroMs: number,
+  unitsPerHour: number,
+  halfWidth: number,
+  thickness: number,
+  lift = 0.01,
+): THREE.BufferGeometry {
+  const dt = (thickness / unitsPerHour) * HOUR_MS;
+  return ribbonGeometry(at - dt / 2, at + dt / 2, zeroMs, unitsPerHour, 0, halfWidth, lift);
+}
+
+/**
+ * A raised bar from `t0` to `t1` in one lane: a top face and two sides.
+ * `colorAt` gives an optional per-sample color (e.g. sleep stages).
+ */
+export function slabGeometry(
+  t0: number,
+  t1: number,
+  zeroMs: number,
+  unitsPerHour: number,
+  offset: number,
+  halfWidth: number,
+  height: number,
+  colorAt?: (t: number) => THREE.Color,
+): THREE.BufferGeometry {
+  // A span shorter than a sliver still gets a visible length.
+  const minMs = (0.12 / unitsPerHour) * HOUR_MS;
+  if (t1 - t0 < minMs) {
+    const mid = (t0 + t1) / 2;
+    t0 = mid - minMs / 2;
+    t1 = mid + minMs / 2;
+  }
+  const times = colorAt ? sampleTimesFine(t0, t1, unitsPerHour) : sampleTimes(t0, t1, unitsPerHour);
+  const lift = 0.04;
+  // 4 vertices per sample: left-bottom, left-top, right-top, right-bottom.
+  const positions = new Float32Array(times.length * 12);
+  const colors = colorAt ? new Float32Array(times.length * 12) : null;
+  times.forEach((t, i) => {
+    const f = trackFrame(t, zeroMs, unitsPerHour);
+    const lb = pointOnTrack(f, offset - halfWidth, lift);
+    const lt = pointOnTrack(f, offset - halfWidth, lift + height);
+    const rt = pointOnTrack(f, offset + halfWidth, lift + height);
+    const rb = pointOnTrack(f, offset + halfWidth, lift);
+    positions.set([lb.x, lb.y, lb.z, lt.x, lt.y, lt.z, rt.x, rt.y, rt.z, rb.x, rb.y, rb.z], i * 12);
+    if (colors && colorAt) {
+      const c = colorAt(t);
+      for (let v = 0; v < 4; v++) colors.set([c.r, c.g, c.b], i * 12 + v * 3);
+    }
+  });
+  const index: number[] = [];
+  for (let i = 0; i < times.length - 1; i++) {
+    const a = i * 4;
+    const b = a + 4;
+    // left side, top, right side
+    index.push(a, b, a + 1, a + 1, b, b + 1);
+    index.push(a + 1, b + 1, a + 2, a + 2, b + 1, b + 2);
+    index.push(a + 2, b + 2, a + 3, a + 3, b + 2, b + 3);
+  }
+  // End caps.
+  const last = (times.length - 1) * 4;
+  index.push(0, 1, 2, 0, 2, 3);
+  index.push(last, last + 2, last + 1, last, last + 3, last + 2);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  if (colors) g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Samples at least every minute, so stage colors change at the right place. */
+function sampleTimesFine(t0: number, t1: number, unitsPerHour: number): number[] {
+  const coarse = sampleTimes(t0, t1, unitsPerHour);
+  const minutes = Math.ceil((t1 - t0) / 60_000);
+  if (minutes <= coarse.length || minutes > 1440) return coarse;
+  const out: number[] = [];
+  for (let i = 0; i <= minutes; i++) out.push(t0 + ((t1 - t0) * i) / minutes);
+  return out;
+}
+
+/**
+ * A line ribbon standing up from the track: a waveform whose height at each
+ * sample is `heightAt(t)` (0..1 of `maxHeight`). Gaps (null) break the line.
+ */
+export function waveGeometry(
+  samples: { t: number; v: number | null }[],
+  zeroMs: number,
+  unitsPerHour: number,
+  offset: number,
+  maxHeight: number,
+  thickness: number,
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const index: number[] = [];
+  let prev = -1;
+  for (const s of samples) {
+    if (s.v === null) {
+      prev = -1;
+      continue;
+    }
+    const f = trackFrame(s.t, zeroMs, unitsPerHour);
+    const h = Math.max(0, Math.min(1, s.v)) * maxHeight;
+    const bottom = pointOnTrack(f, offset, 0.03 + h - thickness / 2);
+    const top = pointOnTrack(f, offset, 0.03 + h + thickness / 2);
+    const i = positions.length / 3;
+    positions.push(bottom.x, bottom.y, bottom.z, top.x, top.y, top.z);
+    if (prev >= 0) index.push(prev, i, prev + 1, prev + 1, i, i + 1);
+    prev = i;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setIndex(index);
+  return g;
+}

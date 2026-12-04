@@ -21,6 +21,7 @@ import type {
 } from 'wwp-shared';
 import { Moon } from 'lucide-react';
 import { manifest } from './manifest';
+import { spanFromData } from 'wwp-shared';
 import SleepCheckInPage from './ui/SleepCheckIn';
 import SleepDetailPage from './ui/SleepDetail';
 import { SleepCard } from './ui/SleepCard';
@@ -41,6 +42,7 @@ export const client: CheckinTypeClientPlugin = {
   detailPage: (props: CheckInDetailProps) => <SleepDetailPage {...props} />,
 
   timelineCard: (props: CheckinCardProps) => <SleepCard {...props} />,
+  timelineSpan: spanFromData,
   filterSection: (props: PluginFilterSectionProps) => <SleepFilter {...props} />,
   profileTab: (props: PluginProfileTabProps) => <SleepTab {...props} />,
   reflectionCard: (props: PluginReflectionCardProps) => <SleepReflectionCard {...props} />,

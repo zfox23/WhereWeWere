@@ -1,0 +1,104 @@
+import * as THREE from 'three';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { crossbarGeometry, ribbonGeometry, slabGeometry } from '../../../src/pages/timeline3d/scene/geometry';
+import { ItemLayer } from '../../../src/pages/timeline3d/scene/itemLayer';
+import { HOUR_MS } from '../../../src/pages/timeline3d/timeScale';
+import type { TrackItem } from '../../../src/pages/timeline3d/items';
+import type { TimelineItem } from '../../../src/types';
+
+const DAY = Date.UTC(2026, 11, 3);
+
+// jsdom has no 2D canvas; labels draw nothing but still build.
+let spy: ReturnType<typeof vi.spyOn>;
+beforeAll(() => {
+  spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+});
+afterAll(() => spy.mockRestore());
+
+function normalY(g: THREE.BufferGeometry): number {
+  const pos = g.getAttribute('position');
+  const idx = g.getIndex()!;
+  const v = (i: number) => new THREE.Vector3().fromBufferAttribute(pos, idx.getX(i));
+  const [a, b, c] = [v(0), v(1), v(2)];
+  return new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).y;
+}
+
+describe('track geometry', () => {
+  it('ribbons face up and run toward -z', () => {
+    const g = ribbonGeometry(DAY, DAY + 6 * HOUR_MS, DAY, 2, 0, 0.5);
+    expect(normalY(g)).toBeGreaterThan(0);
+    g.computeBoundingBox();
+    expect(g.boundingBox!.min.z).toBeCloseTo(-12, 0);
+    expect(g.boundingBox!.max.z).toBeCloseTo(0, 0);
+  });
+
+  it('crossbars and slabs build without NaNs', () => {
+    for (const g of [
+      crossbarGeometry(DAY, DAY, 2, 6, 0.1),
+      slabGeometry(DAY, DAY + 8 * HOUR_MS, DAY, 2, 1, 0.3, 0.1),
+      slabGeometry(DAY, DAY, DAY, 2, 1, 0.3, 0.1),
+      slabGeometry(DAY, DAY + HOUR_MS, DAY, 2, 1, 0.3, 0.1, () => new THREE.Color(1, 0, 0)),
+    ]) {
+      const arr = g.getAttribute('position').array as Float32Array;
+      expect(arr.length).toBeGreaterThan(0);
+      expect([...arr].every(Number.isFinite)).toBe(true);
+    }
+  });
+});
+
+function track(type: string, id: string, startH: number, endH: number | null): TrackItem {
+  return {
+    key: `${type}:${id}`,
+    type,
+    start: DAY + startH * HOUR_MS,
+    end: endH === null ? null : DAY + endH * HOUR_MS,
+    ongoing: false,
+    label: id,
+    item: { type, id } as TimelineItem,
+  };
+}
+
+describe('ItemLayer', () => {
+  const lanes = [
+    { id: 'location', color: '#f97316', title: 'Location' },
+    { id: 'sleep', color: '#6366f1', title: 'Sleep' },
+  ];
+  const ctx = {
+    lanes,
+    laneIndex: (id: string) => lanes.findIndex((l) => l.id === id),
+    unitsPerHour: 2,
+    extras: null,
+    labelScale: 1,
+  };
+
+  it('builds gems (clustered) and span bars for a day, and maps hits back to keys', () => {
+    const layer = new ItemLayer();
+    layer.setLaneColors(new Map(lanes.map((l) => [l.id, new THREE.Color(l.color)])));
+    layer.setItems([
+      track('location', 'a', 9, null),
+      track('location', 'b', 9.05, null),
+      track('location', 'c', 15, null),
+      track('sleep', 's', 1, 7),
+      track('mood', 'hidden', 10, null), // no lane: skipped
+      track('location', 'tomorrow', 30, null), // another day
+    ]);
+    const group = new THREE.Group();
+    layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, ctx);
+    const gems = group.children.find((c) => (c as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh;
+    expect(gems.count).toBe(2);
+    expect(gems.userData.clusterKeys).toEqual([['location:a', 'location:b'], ['location:c']]);
+    const bar = group.children.find((c) => c.userData.keys) as THREE.Mesh;
+    expect(layer.keysForHit({ object: bar } as THREE.Intersection)).toEqual(['sleep:s']);
+    expect(layer.keysForHit({ object: gems, instanceId: 0 } as THREE.Intersection)).toEqual(['location:a', 'location:b']);
+
+    // Labels appear for items near the camera only.
+    layer.updateLabels(DAY + 8 * HOUR_MS, 2, ctx);
+    expect(group.children.filter((c) => (c as THREE.Sprite).isSprite).length).toBeGreaterThan(0);
+    layer.updateLabels(DAY - 30 * 24 * HOUR_MS, 2, ctx);
+    expect(group.children.filter((c) => (c as THREE.Sprite).isSprite)).toHaveLength(0);
+
+    layer.clearChunk(group);
+    expect(group.children).toHaveLength(0);
+    layer.dispose();
+  });
+});

@@ -90,3 +90,22 @@ export interface PluginFilterClause {
    */
   label?: string | null;
 }
+
+/** When a timeline item that lasts a while began and ended (ISO strings). */
+export interface TimelineSpan {
+  start: string;
+  /** Null while the item is still going on. */
+  end: string | null;
+}
+
+/**
+ * Span from `data.started_at` / `data.ended_at`, the shape the sleep, health
+ * and music timeline branches emit. Null when there is no start.
+ */
+export function spanFromData(item: Pick<PluginTimelineEntry, 'data'>): TimelineSpan | null {
+  const data = item.data ?? {};
+  const start = typeof data.started_at === 'string' ? data.started_at : null;
+  if (!start) return null;
+  const end = typeof data.ended_at === 'string' ? data.ended_at : null;
+  return { start, end };
+}
