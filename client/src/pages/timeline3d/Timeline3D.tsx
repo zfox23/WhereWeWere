@@ -43,6 +43,7 @@ const PLUGIN_IDS = allClientPlugins().map((p) => p.id);
 const HEART_COLOR = '#ef4444';
 const PHOTO_COLOR = '#a3e635';
 
+const SHORT_DATE = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: '2-digit' });
 const HEADER_DATE = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 
 /** Timeline query params carried over from Home's filters (not the date range). */
@@ -211,15 +212,37 @@ export default function Timeline3D() {
       .catch(() => {});
   }, [pickedItems, integrations.immich_url, photosMap]);
 
-  // Close the card with Escape.
+  // Keyboard: Escape closes the card or the filters; arrows and Page keys
+  // move through time, Home goes back to now, +/- zoom.
   useEffect(() => {
-    if (!picked) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPicked(null);
+      const target = e.target instanceof Element ? e.target : null;
+      if (target && (target.closest('input, textarea, select, [contenteditable="true"]') || e.metaKey || e.ctrlKey || e.altKey)) return;
+      if (e.key === 'Escape') {
+        if (picked) setPicked(null);
+        else if (showFilters) setShowFilters(false);
+        return;
+      }
+      // Space on a focused button presses it.
+      if (e.key === ' ' && target?.closest('button, a')) return;
+      const scene = sceneRef.current;
+      if (!scene) return;
+      const step: Record<string, number> = { ArrowDown: 0.15, ArrowUp: -0.15, PageDown: 0.9, PageUp: -0.9, ' ': e.shiftKey ? -0.9 : 0.9 };
+      if (e.key in step) {
+        e.preventDefault();
+        scene.scrollBy(step[e.key]);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        scene.goNow();
+      } else if (e.key === '+' || e.key === '=') {
+        scene.zoomBy(1.5);
+      } else if (e.key === '-' || e.key === '_') {
+        scene.zoomBy(1 / 1.5);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [picked]);
+  }, [picked, showFilters]);
 
   // Keep the present up to date: reload the newest week when the tab comes
   // back into view, and every few minutes while it is open.
@@ -305,7 +328,12 @@ export default function Timeline3D() {
           )}
         </button>
         <div className="flex-1 text-center text-sm font-semibold text-gray-100 drop-shadow tabular-nums" aria-live="polite">
-          {cameraTime !== null ? HEADER_DATE.format(cameraTime) : ''}
+          {cameraTime !== null && (
+            <>
+              <span className="sm:hidden">{SHORT_DATE.format(cameraTime)}</span>
+              <span className="max-sm:hidden">{HEADER_DATE.format(cameraTime)}</span>
+            </>
+          )}
           {windows.loading && <Loader2 size={14} className="inline ml-2 animate-spin text-gray-400" aria-label="Loading" />}
         </div>
         <div className="flex items-center gap-1.5 pointer-events-auto">
@@ -320,10 +348,10 @@ export default function Timeline3D() {
               onChange={(e) => jumpToDate(e.target.value)}
             />
           </button>
-          <button type="button" className={toolbarButton} onClick={() => zoomBy(1 / 1.5)} aria-label="Zoom out">
+          <button type="button" className={`${toolbarButton} max-sm:hidden`} onClick={() => zoomBy(1 / 1.5)} aria-label="Zoom out">
             <Minus size={16} />
           </button>
-          <button type="button" className={toolbarButton} onClick={() => zoomBy(1.5)} aria-label="Zoom in">
+          <button type="button" className={`${toolbarButton} max-sm:hidden`} onClick={() => zoomBy(1.5)} aria-label="Zoom in">
             <Plus size={16} />
           </button>
           <button type="button" className={toolbarButton} onClick={goNow}>

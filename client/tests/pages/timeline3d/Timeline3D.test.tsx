@@ -12,6 +12,7 @@ const { timelineListMock, sceneInstances, FakeScene } = vi.hoisted(() => {
     zoomBy = vi.fn();
     goNow = vi.fn();
     goTo = vi.fn();
+    scrollBy = vi.fn();
     dispose = vi.fn();
     constructor(_host: HTMLElement, opts: SceneOptions) {
       this.opts = opts;
@@ -174,6 +175,22 @@ describe('Timeline3D', () => {
       window.dispatchEvent(new Event('focus'));
     });
     await waitFor(() => expect(timelineListMock.mock.calls.length).toBe(before + 1));
+  });
+
+  it('keyboard moves through time and Escape closes the filters', () => {
+    renderPage();
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    fireEvent.keyDown(window, { key: 'PageUp' });
+    fireEvent.keyDown(window, { key: 'Home' });
+    const scene = sceneInstances[0] as unknown as { scrollBy: ReturnType<typeof vi.fn>; goNow: ReturnType<typeof vi.fn> };
+    expect(scene.scrollBy.mock.calls).toEqual([[0.15], [-0.9]]);
+    expect(scene.goNow).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    // Typing in the search box doesn't scroll.
+    fireEvent.keyDown(screen.getByLabelText('Search check-ins'), { key: 'ArrowDown' });
+    expect(scene.scrollBy).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Filters' })).toBeNull();
   });
 
   it('falls back to a link when WebGL is unavailable', () => {

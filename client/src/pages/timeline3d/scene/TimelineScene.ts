@@ -265,6 +265,11 @@ export class TimelineScene {
     this.scroller.goTo(now - nearHours(this.unitsPerHour) * HOUR_MS * 0.55, now);
   }
 
+  /** Move by a fraction of the near stretch: positive goes back in time (like scrolling down). */
+  scrollBy(fraction: number) {
+    this.scroller.wheel(fraction * this.height, this.msPerPixel(), Date.now());
+  }
+
   goTo(ms: number) {
     this.scroller.goTo(ms, Date.now());
   }
@@ -610,6 +615,8 @@ export class TimelineScene {
   }
 
   private onPointerDown = (e: PointerEvent) => {
+    // Only the main mouse button drags and picks.
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     const p = this.localPoint(e);
     this.renderer.domElement.setPointerCapture?.(e.pointerId);
     this.pointers.set(e.pointerId, { ...p, startX: p.x, startY: p.y, at: performance.now() });
