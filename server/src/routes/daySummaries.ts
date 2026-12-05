@@ -16,7 +16,8 @@ import { allPlugins } from '../plugins/registry';
 import { callLlm, getLlmSettings } from '../services/llmClient';
 import { buildChronologicalEntries } from '../services/llmCompaction';
 import { compareWithBaseline, gatherDaySummaries, type DaySummaries } from '../services/daySummary';
-import { BASELINE_DAYS, datesBefore, isValidDate, parseDateList } from '../services/daySummaryHelpers';
+import { addDays, BASELINE_DAYS, datesBefore, isValidDate, parseDateList } from '../services/daySummaryHelpers';
+import { dayEnergies, ENERGY_BASELINE_DAYS } from '../services/dayEnergy';
 
 const router = Router();
 
@@ -47,6 +48,34 @@ router.get('/', async (req: Request, res: Response) => {
   } catch (err) {
     console.error('Error getting day summaries:', err);
     res.status(500).json({ error: 'Failed to get day summaries' });
+  }
+});
+
+/** Most days one energy request may cover. */
+const MAX_ENERGY_DAYS = 120;
+
+/**
+ * GET /energy?from=YYYY-MM-DD&to=YYYY-MM-DD — each day's energy (0..1)
+ * against the user's previous 90 days; shapes the 3D timeline's turns.
+ */
+router.get('/energy', async (req: Request, res: Response) => {
+  try {
+    const from = String(req.query.from ?? '');
+    const to = String(req.query.to ?? '');
+    if (!isValidDate(from) || !isValidDate(to) || to < from) {
+      return res.status(400).json({ error: 'from and to must be YYYY-MM-DD, from <= to' });
+    }
+    const dates: string[] = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      dates.push(d);
+      if (dates.length > MAX_ENERGY_DAYS) return res.status(400).json({ error: 'Range too long' });
+    }
+    const userId = currentUserId();
+    const summaries = await gatherDaySummaries(userId, [...datesBefore(from, ENERGY_BASELINE_DAYS), ...dates], false);
+    res.json({ days: dayEnergies(summaries, dates) });
+  } catch (err) {
+    console.error('Error getting day energy:', err);
+    res.status(500).json({ error: 'Failed to get day energy' });
   }
 });
 

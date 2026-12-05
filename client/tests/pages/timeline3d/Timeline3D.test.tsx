@@ -25,6 +25,7 @@ const { timelineListMock, sceneInstances, FakeScene } = vi.hoisted(() => {
       this.items = i;
     }
     setExtras() {}
+    setEnergy = vi.fn();
     refreshExtras() {}
     refreshDayCaptions() {}
     visibleRange() {
@@ -42,7 +43,11 @@ vi.mock('../../../src/api/client', async (importOriginal) => {
     timeline: { ...actual.timeline, list: (...args: unknown[]) => timelineListMock(...args) },
     settings: { ...actual.settings, get: () => Promise.resolve({}), update: () => Promise.resolve({}) },
     weather: { ...actual.weather, forDates: () => Promise.resolve({ enabled: false, days: {} }) },
-    daySummaries: { ...actual.daySummaries, photos: () => Promise.resolve({ enabled: false, assets: [] }) },
+    daySummaries: {
+      ...actual.daySummaries,
+      photos: () => Promise.resolve({ enabled: false, assets: [] }),
+      energy: () => Promise.resolve({ days: { '2026-12-03': { score: 0.9, parts: {} } } }),
+    },
   };
 });
 vi.mock('../../../../plugins/health/ui/api', () => ({
@@ -175,6 +180,14 @@ describe('Timeline3D', () => {
       window.dispatchEvent(new Event('focus'));
     });
     await waitFor(() => expect(timelineListMock.mock.calls.length).toBe(before + 1));
+  });
+
+  it('hands day energy to the scene once it loads', async () => {
+    renderPage();
+    act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 6 * 3_600_000));
+    const scene = sceneInstances[0] as unknown as { setEnergy: ReturnType<typeof vi.fn> };
+    await waitFor(() => expect(scene.setEnergy).toHaveBeenCalled());
+    expect(typeof scene.setEnergy.mock.calls[0][0]).toBe('function');
   });
 
   it('keyboard moves through time and Escape closes the filters', () => {

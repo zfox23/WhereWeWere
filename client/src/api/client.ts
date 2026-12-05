@@ -137,6 +137,11 @@ export const daySummaries = {
   narrate: (date: string) =>
     request<{ text: string; generated_at: string }>(`/day-summaries/${date}/narrative`, { method: 'POST' }),
   photos: (date: string) => request<{ enabled: boolean; assets: DayPhoto[] }>(`/immich/day/${date}`),
+  /** Each day's energy (0..1) against the previous 90 days, for the 3D timeline's turns. */
+  energy: (from: string, to: string) =>
+    request<{ days: Record<string, { score: number | null; parts: Record<string, number> }> }>(
+      `/day-summaries/energy?from=${from}&to=${to}`,
+    ),
 };
 
 // Companions (core, shared by every check-in type that implements them)

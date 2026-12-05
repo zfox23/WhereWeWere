@@ -21,10 +21,11 @@ import {
   NEAR_UNITS,
   nearHours,
 } from '../timeScale';
-import { laneOffset, LANE_WIDTH, pointOnTrack, trackFrame, trackWidth } from '../track';
+import { laneOffset, LANE_WIDTH, pointOnTrack, setTrackEnergy, trackFrame, trackWidth } from '../track';
+import type { EnergyFn } from '../energy';
 import { msPerPixel, TimeScroller } from '../scrollPhysics';
 import { crossbarGeometry, ribbonGeometry } from './geometry';
-import { cssToColor, disposeLabel, makeLabel } from './labels';
+import { cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import { QualityGovernor } from './quality';
 import { ItemLayer, type ItemLayerContext } from './itemLayer';
 import type { TrackItem } from '../items';
@@ -62,6 +63,30 @@ const VERTICAL_FOV = 55;
 const MAX_AHEAD_MS = 21 * DAY_MS;
 /** Hours between hour ticks. */
 const TICK_HOURS = 3;
+
+/**
+ * Draws only the text layer on top of what's already rendered (after the
+ * bloom, so text doesn't glow), depth-tested against the scene.
+ */
+class LabelPass extends RenderPass {
+  constructor(scene: THREE.Scene, camera: THREE.Camera) {
+    super(scene, camera);
+    this.clear = false;
+    this.needsSwap = false;
+  }
+
+  render(...args: Parameters<RenderPass['render']>) {
+    const camera = this.camera;
+    const scene = this.scene;
+    const layers = camera.layers.mask;
+    const background = scene.background;
+    camera.layers.set(LABEL_LAYER);
+    scene.background = null;
+    super.render(...args);
+    camera.layers.mask = layers;
+    scene.background = background;
+  }
+}
 
 export function startOfLocalDay(ms: number): number {
   const d = new Date(ms);
@@ -164,6 +189,7 @@ export class TimelineScene {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.85, 0.55, 0.18);
     this.composer.addPass(this.bloom);
+    this.composer.addPass(new LabelPass(this.scene, this.camera));
     this.composer.addPass(new OutputPass());
 
     this.quality = new QualityGovernor((level) => this.applyQuality(level));
@@ -228,6 +254,14 @@ export class TimelineScene {
     this.itemsVersion++;
   }
 
+  /** How energetic each day was: shapes the track's turns and hills. */
+  setEnergy(fn: EnergyFn | null) {
+    setTrackEnergy(fn);
+    this.trackVersion++;
+    this.itemsVersion++;
+    this.nowBuiltAt = 0;
+  }
+
   /** Redraw day markers (e.g. after weather loads). */
   refreshDayCaptions() {
     this.trackVersion++;
@@ -277,6 +311,7 @@ export class TimelineScene {
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    setTrackEnergy(null);
     this.resizeObserver.disconnect();
     this.detachInput();
     for (const chunk of this.chunks.values()) this.disposeChunk(chunk);

@@ -9,7 +9,8 @@ import {
   nearHours,
   timeAt,
 } from '../../../src/pages/timeline3d/timeScale';
-import { bendScale, centreAt, laneOffset, trackFrame, trackWidth } from '../../../src/pages/timeline3d/track';
+import { centreAt, laneOffset, setTrackEnergy, trackFrame, trackWidth } from '../../../src/pages/timeline3d/track';
+import { energyCurve, NEUTRAL_ENERGY } from '../../../src/pages/timeline3d/energy';
 import { clusterMoments } from '../../../src/pages/timeline3d/cluster';
 import {
   windowDateParams,
@@ -68,15 +69,73 @@ describe('track', () => {
     expect(f.up.y).toBeGreaterThan(0.8);
   });
 
-  it('straightens when zoomed far out', () => {
-    expect(bendScale(DEFAULT_UNITS_PER_HOUR)).toBe(1);
-    expect(bendScale(MIN_UNITS_PER_HOUR)).toBeLessThan(0.2);
+  /** Largest sideways swing over a stretch of hours. */
+  function swing(from: number, hours: number, U: number): number {
+    let max = 0;
+    for (let h = 0; h < hours; h += 0.25) max = Math.max(max, Math.abs(centreAt(from + h * HOUR_MS, U).x));
+    return max;
+  }
+
+  it('energetic days swing wider than quiet ones', () => {
+    const t = Date.UTC(2026, 0, 1);
+    setTrackEnergy(() => 0);
+    const quiet = swing(t, 120, DEFAULT_UNITS_PER_HOUR);
+    setTrackEnergy(() => 1);
+    const busy = swing(t, 120, DEFAULT_UNITS_PER_HOUR);
+    setTrackEnergy(null);
+    expect(quiet).toBeLessThan(1);
+    expect(busy).toBeGreaterThan(5);
+  });
+
+  it('flattens when zoomed far out', () => {
+    setTrackEnergy(() => 1);
+    expect(swing(Date.UTC(2026, 0, 1), 24 * 14, MIN_UNITS_PER_HOUR)).toBeLessThan(0.3);
+    setTrackEnergy(null);
+  });
+
+  it('never bends tighter than half the widest track, however energy swings', () => {
+    const half = trackWidth(12) / 2;
+    // Worst cases: alternating quiet and huge days, and a sudden jump.
+    const days = new Map<string, number | null>();
+    for (let d = 1; d <= 28; d++) days.set(`2026-02-${String(d).padStart(2, '0')}`, d % 2 ? 0 : 1);
+    for (let d = 1; d <= 28; d++) days.set(`2026-03-${String(d).padStart(2, '0')}`, d < 14 ? 0 : 1);
+    setTrackEnergy(energyCurve(days, 0));
+    for (const U of [MIN_UNITS_PER_HOUR, 0.5, 1, DEFAULT_UNITS_PER_HOUR, 4, 8, MAX_UNITS_PER_HOUR]) {
+      const ds = 0.25; // world units
+      const dtMs = (ds / U) * HOUR_MS;
+      let worst = 0;
+      for (let t = Date.UTC(2026, 1, 1); t < Date.UTC(2026, 2, 29); t += dtMs * 7) {
+        const a = centreAt(t - dtMs, U).x;
+        const b = centreAt(t, U).x;
+        const c = centreAt(t + dtMs, U).x;
+        const d1 = (c - a) / (2 * ds);
+        const d2 = (c - 2 * b + a) / (ds * ds);
+        worst = Math.max(worst, Math.abs(d2) / Math.pow(1 + d1 * d1, 1.5));
+      }
+      expect(worst * half, `zoom ${U}`).toBeLessThan(0.9);
+    }
+    setTrackEnergy(null);
   });
 
   it('centres lanes', () => {
     expect(laneOffset(0, 1)).toBe(0);
     expect(laneOffset(0, 3)).toBeCloseTo(-laneOffset(2, 3));
     expect(trackWidth(3)).toBeGreaterThan(3);
+  });
+});
+
+describe('energyCurve', () => {
+  it('passes near each day\'s score at noon and eases between days', () => {
+    const f = energyCurve(new Map([['2026-01-01', 0], ['2026-01-02', 1], ['2026-01-03', 0], ['2026-01-04', null]]), 0);
+    const noon = (d: number) => Date.UTC(2026, 0, d, 12);
+    // Softened toward neighbours: 0.25*0 + 0.5*1 + 0.25*0.
+    expect(f(noon(2))).toBeCloseTo(0.5);
+    expect(f(noon(1))).toBeLessThan(f(noon(2)));
+    // Continuous across midnight and between noons.
+    expect(Math.abs(f(Date.UTC(2026, 0, 2) - 1) - f(Date.UTC(2026, 0, 2)))).toBeLessThan(0.001);
+    // Unknown days are neutral; null means no signal (0).
+    expect(f(noon(20))).toBeCloseTo(NEUTRAL_ENERGY);
+    expect(f(noon(4))).toBeCloseTo(0.25 * 0 + 0.5 * 0 + 0.25 * NEUTRAL_ENERGY);
   });
 });
 

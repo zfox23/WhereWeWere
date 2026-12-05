@@ -20,6 +20,7 @@ import { prefersReducedMotion } from '../../appearance';
 import { TimelineScene, type LaneSpec, type PickResult } from './scene/TimelineScene';
 import { toTrackItem } from './items';
 import { useTimelineWindows } from './useTimelineWindows';
+import { useDayEnergy } from './useDayEnergy';
 import { useLaneVisibility } from './laneVisibility';
 import { LaneLegend, type LegendLane } from './LaneLegend';
 import { FilterPanel, filterParamNames } from './FilterPanel';
@@ -162,6 +163,10 @@ export default function Timeline3D() {
   useEffect(() => {
     sceneRef.current?.setExtras(extras.extras);
   }, [extras.extras]);
+  const energy = useDayEnergy(range);
+  useEffect(() => {
+    if (energy) sceneRef.current?.setEnergy(energy);
+  }, [energy]);
   useEffect(() => {
     if (extras.version) sceneRef.current?.refreshExtras();
   }, [extras.version]);

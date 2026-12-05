@@ -147,6 +147,29 @@ describe('Day summaries (integration)', () => {
     expect(day.mood.stats[0].value).toBe(1);
   });
 
+  it('scores each day\'s energy against the previous 90 days', async () => {
+    const res = await request(app).get(`/api/v1/day-summaries/energy?from=2026-03-13&to=${DAY}`);
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body.days).sort()).toEqual(['2026-03-13', DAY]);
+    // DAY is the busiest day on record: places, check-ins and listening rank
+    // at the top. Movement is only the dive, and with no earlier dives to
+    // compare it with it sits in the middle.
+    const day = res.body.days[DAY];
+    expect(day.parts).toEqual({ movement: 0.5, places: 1, checkins: 1, listening: 1 });
+    expect(day.score).toBe(0.875);
+    expect(Object.keys(day.parts).sort()).toEqual(['checkins', 'listening', 'movement', 'places']);
+    // The day before had nothing logged.
+    expect(res.body.days['2026-03-13'].score).toBe(0);
+  });
+
+  it('keeps energy to the signed-in user and checks its range', async () => {
+    const res = await request(app).get(`/api/v1/day-summaries/energy?from=${DAY}&to=${DAY}`).set('Cookie', b.cookie);
+    expect(res.status).toBe(200);
+    expect(res.body.days[DAY].parts.listening).toBe(0);
+    expect((await request(app).get('/api/v1/day-summaries/energy?from=2026-03-14&to=2026-03-01')).status).toBe(400);
+    expect((await request(app).get('/api/v1/day-summaries/energy?from=2025-01-01&to=2026-03-01')).status).toBe(400);
+  });
+
   it('rejects an invalid date', async () => {
     expect((await request(app).get('/api/v1/day-summaries/2026-02-30')).status).toBe(400);
   });

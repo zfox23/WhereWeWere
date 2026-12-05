@@ -18,6 +18,12 @@ export interface LabelStyle {
   anchorX?: number;
 }
 
+/**
+ * Render layer for text. The scene draws it after the bloom pass, so text
+ * stays crisp instead of glowing.
+ */
+export const LABEL_LAYER = 1;
+
 const FONT_FAMILY = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 /** A text sprite that always faces the camera. Dispose with disposeLabel. */
@@ -57,6 +63,7 @@ export function makeLabel(text: string, style: LabelStyle = {}): THREE.Sprite {
   const height = style.height ?? 0.5;
   sprite.scale.set((height * canvas.width) / canvas.height, height, 1);
   sprite.center.set(style.anchorX ?? 0.5, 0.5);
+  sprite.layers.set(LABEL_LAYER);
   return sprite;
 }
 
