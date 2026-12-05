@@ -10,6 +10,7 @@ import { pointOnTrack, trackFrame, type Vec3 } from '../track';
 import type { Interval, LaneLayout } from '../laneLayout';
 import { slabGeometry } from './geometry';
 import { disposeLabel, LABEL_LAYER, makeLabel } from './labels';
+import { LABEL_CLASS } from './declutter';
 import type { TrackItem } from '../items';
 import type { LaneSpec } from './TimelineScene';
 import type { SceneExtras } from './extras';
@@ -359,6 +360,8 @@ export class ItemLayer {
             height: 0.34 * ctx.labelScale,
           });
           entry.sprite.position.set(entry.pos.x, entry.pos.y, entry.pos.z);
+          entry.sprite.userData.labelClass = LABEL_CLASS.item;
+          entry.sprite.userData.labelKey = `item:${entry.key}`;
           group.add(entry.sprite);
         }
       } else if (entry.sprite) {
@@ -367,6 +370,13 @@ export class ItemLayer {
         entry.sprite = null;
       }
     });
+  }
+
+  /** The item name sprites currently in the scene. */
+  labelSprites(): THREE.Sprite[] {
+    const out: THREE.Sprite[] = [];
+    for (const state of this.days.values()) for (const l of state.labels) if (l.sprite) out.push(l.sprite);
+    return out;
   }
 
   /** Item keys behind a raycast hit, or null when it isn't a check-in. */

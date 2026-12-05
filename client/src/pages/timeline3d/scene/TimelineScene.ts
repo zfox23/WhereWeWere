@@ -28,6 +28,7 @@ import { msPerPixel, TimeScroller } from '../scrollPhysics';
 import { crossbarGeometry, stripGeometry } from './geometry';
 import { cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import { QualityGovernor } from './quality';
+import { chooseLabels, LABEL_CLASS, spriteRect, type LabelCandidate } from './declutter';
 import { ItemLayer, type ItemLayerContext } from './itemLayer';
 import type { TrackItem } from '../items';
 import type { SceneExtras } from './extras';
@@ -66,6 +67,10 @@ const MAX_AHEAD_MS = 21 * DAY_MS;
 const EDGE = 0.035;
 /** Hours between hour ticks. */
 const TICK_HOURS = 3;
+/** Hours whose tick gets a label. */
+const LABELLED_HOURS = new Set([6, 12, 18]);
+/** How quickly labels fade in and out (per second). */
+const LABEL_FADE_RATE = 10;
 
 /**
  * Draws only the text layer on top of what's already rendered (after the
@@ -163,6 +168,9 @@ export class TimelineScene {
   private pointers = new Map<number, { x: number; y: number; startX: number; startY: number; at: number }>();
   private pinchDistance = 0;
   private raycaster = new THREE.Raycaster();
+  private scratch = new THREE.Vector3();
+  /** Fade state by label identity, so a label rebuilt with its day keeps its opacity. */
+  private labelFade = new Map<string, { alpha: number; shown: boolean }>();
   private layout: LaneLayout = emptyLayout(0, DEFAULT_UNITS_PER_HOUR);
 
   constructor(host: HTMLElement, opts: SceneOptions = {}) {
@@ -428,6 +436,7 @@ export class TimelineScene {
     this.updateChunks(camTime, now);
     this.updateNow(camTime, now);
     this.items.updateLabels(camTime, this.unitsPerHour, this.layerContext());
+    this.declutter(dt);
 
     if (t - this.lastReported > 200 && this.reportedTime !== camTime) {
       this.lastReported = t;
@@ -450,6 +459,46 @@ export class TimelineScene {
     this.camera.position.set(pos.x, pos.y, pos.z);
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(ahead.pos.x, ahead.pos.y, ahead.pos.z);
+  }
+
+  /**
+   * Show only labels that don't overlap a more important one on screen
+   * (see declutter.ts), fading them in and out.
+   */
+  private declutter(dt: number) {
+    this.camera.updateMatrixWorld();
+    this.scene.updateMatrixWorld();
+    const sprites: THREE.Sprite[] = [];
+    if (this.nowLabel) sprites.push(this.nowLabel);
+    for (const chunk of this.chunks.values()) sprites.push(...chunk.sprites);
+    sprites.push(...this.items.labelSprites());
+
+    const candidates: LabelCandidate[] = [];
+    sprites.forEach((sprite, id) => {
+      if (sprite.userData.inRange === false) return;
+      const placed = spriteRect(sprite, this.camera, this.width, this.height, this.scratch);
+      if (!placed) return;
+      candidates.push({
+        id,
+        cls: sprite.userData.labelClass ?? LABEL_CLASS.item,
+        depth: placed.depth,
+        rect: placed.rect,
+        shown: this.labelFade.get(sprite.userData.labelKey ?? sprite.uuid)?.shown ?? false,
+      });
+    });
+    const chosen = chooseLabels(candidates);
+    const k = this.scroller.reducedMotion ? 1 : Math.min(1, dt * LABEL_FADE_RATE);
+    const seen = new Map<string, { alpha: number; shown: boolean }>();
+    sprites.forEach((sprite, id) => {
+      const key: string = sprite.userData.labelKey ?? sprite.uuid;
+      const show = chosen.has(id);
+      const alpha = this.labelFade.get(key)?.alpha ?? 0;
+      const next = alpha + ((show ? 1 : 0) - alpha) * k;
+      seen.set(key, { alpha: next, shown: show });
+      sprite.material.opacity = next;
+      sprite.visible = next > 0.02;
+    });
+    this.labelFade = seen;
   }
 
   private layerContext(): ItemLayerContext {
@@ -509,7 +558,7 @@ export class TimelineScene {
       // Hour labels only close to the camera.
       for (const { sprite, at } of chunk.hourLabels) {
         const ahead = ((at - camTime) / HOUR_MS) * U;
-        sprite.visible = ahead > -4 && ahead < NEAR_UNITS * 0.9;
+        sprite.userData.inRange = ahead > -4 && ahead < NEAR_UNITS * 0.9;
       }
     }
   }
@@ -574,6 +623,8 @@ export class TimelineScene {
     const dayLabel = makeLabel(dayText, { color: '#f1f5ff', fontPx: 56, weight: 700, height: 0.62 * this.labelScale, anchorX: 0 });
     const p = pointOnTrack(startFrame, -half + 0.1, 0.75);
     dayLabel.position.set(p.x, p.y, p.z);
+    dayLabel.userData.labelClass = LABEL_CLASS.day;
+    dayLabel.userData.labelKey = `day:${chunk.start}`;
     chunk.sprites.push(dayLabel);
     chunk.track.add(dayLabel);
 
@@ -585,9 +636,12 @@ export class TimelineScene {
       if (at >= chunk.end) break;
       const tickHalf = layout.half(at) + 0.25;
       add(crossbarGeometry(at, chunk.start, U, tickHalf - 0.2, 0.035), this.materials.tick);
+      if (!LABELLED_HOURS.has(h)) continue;
       const label = makeLabel(HOUR_FORMAT.format(at), { color: '#9aa3c7', fontPx: 40, weight: 500, height: 0.36 * this.labelScale, anchorX: 0 });
       const lp = pointOnTrack(trackFrame(at, chunk.start, U), -tickHalf + 0.1, 0.3);
       label.position.set(lp.x, lp.y, lp.z);
+      label.userData.labelClass = LABEL_CLASS.hour;
+      label.userData.labelKey = `hour:${at}`;
       chunk.sprites.push(label);
       chunk.hourLabels.push({ sprite: label, at });
       chunk.track.add(label);
@@ -627,6 +681,8 @@ export class TimelineScene {
       this.nowLabel = makeLabel('Now', { color: '#05060f', background: '#ffffff', fontPx: 44, weight: 700, height: 0.5 * this.labelScale });
       const p = pointOnTrack(trackFrame(now, now, U), 0, 0.75);
       this.nowLabel.position.set(p.x, p.y, p.z);
+      this.nowLabel.userData.labelClass = LABEL_CLASS.now;
+      this.nowLabel.userData.labelKey = 'now';
       this.nowGroup.add(this.nowLabel);
     }
     this.nowGroup.position.z = -((this.nowBuiltAt - camTime) / HOUR_MS) * U;
