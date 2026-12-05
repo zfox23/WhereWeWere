@@ -15,6 +15,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   clampZoom,
+  nextLocalDay,
+  startOfLocalDay,
   DAY_MS,
   DEFAULT_UNITS_PER_HOUR,
   HOUR_MS,
@@ -55,8 +57,6 @@ export interface SceneOptions {
   onCameraTime?: (ms: number) => void;
   /** The zoom changed (units per hour). */
   onZoom?: (unitsPerHour: number) => void;
-  /** Weather and other per-day text for the day markers. */
-  dayCaption?: (dayStartMs: number) => string | null;
 }
 
 const BACKGROUND = 0x05060f;
@@ -96,21 +96,7 @@ class LabelPass extends RenderPass {
   }
 }
 
-export function startOfLocalDay(ms: number): number {
-  const d = new Date(ms);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-}
 
-export function nextLocalDay(dayStart: number): number {
-  const d = new Date(dayStart);
-  d.setDate(d.getDate() + 1);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-}
-
-const DAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-const DAY_YEAR_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 const HOUR_FORMAT = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
 
 interface Chunk {
@@ -290,11 +276,6 @@ export class TimelineScene {
     this.trackVersion++;
     this.itemsVersion++;
     this.nowBuiltAt = 0;
-  }
-
-  /** Redraw day markers (e.g. after weather loads). */
-  refreshDayCaptions() {
-    this.trackVersion++;
   }
 
   get cameraTime(): number {
@@ -614,19 +595,8 @@ export class TimelineScene {
     });
 
     const half = layout.half(chunk.start) + 0.25;
-    // Day line at midnight with the date.
+    // Day line at midnight (the date and weather are in the page's top bar).
     add(crossbarGeometry(chunk.start, chunk.start, U, half, 0.1, 0.02), this.materials.dayLine);
-    const startFrame = trackFrame(chunk.start, chunk.start, U);
-    const sameYear = new Date(chunk.start).getFullYear() === new Date().getFullYear();
-    const caption = this.opts.dayCaption?.(chunk.start);
-    const dayText = (sameYear ? DAY_FORMAT : DAY_YEAR_FORMAT).format(chunk.start) + (caption ? `  ·  ${caption}` : '');
-    const dayLabel = makeLabel(dayText, { color: '#f1f5ff', fontPx: 56, weight: 700, height: 0.62 * this.labelScale, anchorX: 0 });
-    const p = pointOnTrack(startFrame, -half + 0.1, 0.75);
-    dayLabel.position.set(p.x, p.y, p.z);
-    dayLabel.userData.labelClass = LABEL_CLASS.day;
-    dayLabel.userData.labelKey = `day:${chunk.start}`;
-    chunk.sprites.push(dayLabel);
-    chunk.track.add(dayLabel);
 
     // Hour ticks.
     for (let h = TICK_HOURS; h < 24; h += TICK_HOURS) {

@@ -42,7 +42,19 @@ vi.mock('../../../src/api/client', async (importOriginal) => {
     ...actual,
     timeline: { ...actual.timeline, list: (...args: unknown[]) => timelineListMock(...args) },
     settings: { ...actual.settings, get: () => Promise.resolve({}), update: () => Promise.resolve({}) },
-    weather: { ...actual.weather, forDates: () => Promise.resolve({ enabled: false, days: {} }) },
+    weather: {
+      ...actual.weather,
+      forDates: (dates: string[]) =>
+        Promise.resolve({
+          enabled: true,
+          days: Object.fromEntries(
+            dates.map((d) => [d, {
+              final: true, code: 61, tmax: 12, tmin: 7, precip: 1, rain: 1, snow: 0, wind_max: null,
+              gust_max: null, humidity_mean: null, sunrise: null, sunset: null, uv_max: null,
+            }]),
+          ),
+        }),
+    },
     daySummaries: {
       ...actual.daySummaries,
       photos: () => Promise.resolve({ enabled: false, assets: [] }),
@@ -188,6 +200,12 @@ describe('Timeline3D', () => {
     const scene = sceneInstances[0] as unknown as { setEnergy: ReturnType<typeof vi.fn> };
     await waitFor(() => expect(scene.setEnergy).toHaveBeenCalled());
     expect(typeof scene.setEnergy.mock.calls[0][0]).toBe('function');
+  });
+
+  it("shows the camera day's weather beside the date in the top bar", async () => {
+    renderPage();
+    act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 6 * 3_600_000));
+    expect(await screen.findByText('· Rain 12°/7°')).toBeTruthy();
   });
 
   it('keyboard moves through time and Escape closes the filters', () => {

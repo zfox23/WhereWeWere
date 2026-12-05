@@ -26,7 +26,7 @@ import { LaneLegend, type LegendLane } from './LaneLegend';
 import { FilterPanel, filterParamNames } from './FilterPanel';
 import ExpandableFAB from '../../components/ExpandableFAB';
 import { HEART_LANE, PHOTO_LANE, useTrackExtras } from './useTrackExtras';
-import { DAY_MS } from './timeScale';
+import { DAY_MS, startOfLocalDay } from './timeScale';
 
 /** True when the browser can draw WebGL. */
 export function webglAvailable(): boolean {
@@ -123,7 +123,6 @@ export default function Timeline3D() {
         setCameraRef.current(ms, aheadMs, behindMs);
         setRange({ from: ms - behindMs, to: ms + aheadMs });
       },
-      dayCaption: (dayStart) => captionRef.current(dayStart),
     });
     sceneRef.current = scene;
     return () => {
@@ -158,8 +157,6 @@ export default function Timeline3D() {
     showPhotos: photosEnabled && !laneVisibility.hidden.has(PHOTO_LANE),
     distanceUnit,
   });
-  const captionRef = useRef(extras.caption);
-  captionRef.current = extras.caption;
   useEffect(() => {
     sceneRef.current?.setExtras(extras.extras);
   }, [extras.extras]);
@@ -170,9 +167,6 @@ export default function Timeline3D() {
   useEffect(() => {
     if (extras.version) sceneRef.current?.refreshExtras();
   }, [extras.version]);
-  useEffect(() => {
-    if (extras.weatherVersion) sceneRef.current?.refreshDayCaptions();
-  }, [extras.weatherVersion]);
 
   // Integration URLs and plugin settings, for the detail cards.
   useEffect(() => {
@@ -288,6 +282,9 @@ export default function Timeline3D() {
   }, [cameraTime]);
 
   const zoomBy = useCallback((f: number) => sceneRef.current?.zoomBy(f), []);
+  // The day at the camera's weather, beside the date in the top bar
+  // (extras.weatherVersion re-renders this when weather arrives).
+  const weatherText = cameraTime !== null ? extras.caption(startOfLocalDay(cameraTime)) : null;
   const goNow = useCallback(() => sceneRef.current?.goNow(), []);
 
   if (!supported) {
@@ -337,6 +334,7 @@ export default function Timeline3D() {
             <>
               <span className="sm:hidden">{SHORT_DATE.format(cameraTime)}</span>
               <span className="max-sm:hidden">{HEADER_DATE.format(cameraTime)}</span>
+              {weatherText && <span className="ml-1.5 font-normal text-gray-300">· {weatherText}</span>}
             </>
           )}
           {windows.loading && <Loader2 size={14} className="inline ml-2 animate-spin text-gray-400" aria-label="Loading" />}

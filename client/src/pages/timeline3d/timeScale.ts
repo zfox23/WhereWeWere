@@ -38,3 +38,18 @@ export function timeAt(s: number, originMs: number, unitsPerHour: number): numbe
 export function nearHours(unitsPerHour: number): number {
   return NEAR_UNITS / unitsPerHour;
 }
+
+/** Local midnight (browser timezone) at or before `ms`. */
+export function startOfLocalDay(ms: number): number {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/** The local midnight after `dayStart`. */
+export function nextLocalDay(dayStart: number): number {
+  const d = new Date(dayStart);
+  d.setDate(d.getDate() + 1);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
