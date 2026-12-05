@@ -77,6 +77,14 @@ export const client: CheckinTypeClientPlugin = {
   checkInForm: MediaCheckInPage,
 
   timelineCard: MediaCardAdapter,
+  timelineImage: (entry) => {
+    const item = entry as unknown as TimelineItem;
+    if (!item.media_image_url) return null;
+    // Our own uploads are already same-origin; outside covers go through
+    // the server so WebGL can use them as textures.
+    if (item.media_image_url.startsWith('/')) return item.media_image_url;
+    return item.media_item_id ? `/api/v1/media/items/${item.media_item_id}/image` : null;
+  },
   filterSection: MediaFilterSection,
   profileTab: MediaProfileTab,
   reflectionCard: (props: PluginReflectionCardProps) => <MediaReflectionCard {...props} />,

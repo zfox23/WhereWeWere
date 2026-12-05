@@ -6,9 +6,10 @@
 import * as THREE from 'three';
 import { clusterMoments, type Cluster } from '../cluster';
 import { HOUR_MS, NEAR_UNITS } from '../timeScale';
-import { laneOffset, pointOnTrack, trackFrame, type Vec3 } from '../track';
+import { pointOnTrack, trackFrame, type Vec3 } from '../track';
+import type { Interval, LaneLayout } from '../laneLayout';
 import { slabGeometry } from './geometry';
-import { disposeLabel, makeLabel } from './labels';
+import { disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import type { TrackItem } from '../items';
 import type { LaneSpec } from './TimelineScene';
 import type { SceneExtras } from './extras';
@@ -20,6 +21,8 @@ export interface ItemLayerContext {
   extras: SceneExtras | null;
   /** Text size multiplier, larger when the camera sits further back (narrow screens). */
   labelScale: number;
+  /** Lane widths and centres along the track. */
+  layout: LaneLayout;
 }
 
 /** Gem length in world units; moments closer than this merge. */
@@ -32,6 +35,46 @@ const LABEL_RANGE = NEAR_UNITS * 0.6;
 const MAX_LABELS = 36;
 /** Rebuild a day holding an ongoing span this often, so it grows toward now. */
 const ONGOING_TICK_MS = 60_000;
+/** Poster card size (2:3, like a film poster) and thickness. */
+const POSTER_W = 0.5;
+const POSTER_H = 0.75;
+const POSTER_D = 0.05;
+
+/**
+ * Textures shared between days, loaded once per URL and freed when the
+ * last day using one is dropped.
+ */
+class TextureCache {
+  private loader = new THREE.TextureLoader();
+  private entries = new Map<string, { texture: THREE.Texture; users: number }>();
+
+  acquire(url: string): THREE.Texture {
+    let entry = this.entries.get(url);
+    if (!entry) {
+      const texture = this.loader.load(url);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      entry = { texture, users: 0 };
+      this.entries.set(url, entry);
+    }
+    entry.users++;
+    return entry.texture;
+  }
+
+  release(url: string) {
+    const entry = this.entries.get(url);
+    if (!entry) return;
+    entry.users--;
+    if (entry.users <= 0) {
+      entry.texture.dispose();
+      this.entries.delete(url);
+    }
+  }
+
+  dispose() {
+    for (const e of this.entries.values()) e.texture.dispose();
+    this.entries.clear();
+  }
+}
 
 function gemGeometries(): THREE.BufferGeometry[] {
   return [
@@ -80,6 +123,8 @@ export class ItemLayer {
   private gemMaterials = new Map<string, THREE.MeshStandardMaterial>();
   private spanMaterials = new Map<string, THREE.MeshBasicMaterial>();
   private stageMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  private posterGeometry = new THREE.BoxGeometry(POSTER_W, POSTER_H, POSTER_D);
+  private textures = new TextureCache();
   private days = new Map<THREE.Group, DayState>();
 
   setItems(items: TrackItem[]) {
@@ -98,14 +143,30 @@ export class ItemLayer {
         new THREE.MeshStandardMaterial({
           color,
           emissive: color,
-          emissiveIntensity: 0.6,
+          emissiveIntensity: 0.3,
           roughness: 0.3,
           metalness: 0.25,
           flatShading: true,
         }),
       );
-      this.spanMaterials.set(id, new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(1.05), side: THREE.DoubleSide }));
+      this.spanMaterials.set(id, new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(0.8), side: THREE.DoubleSide }));
     }
+  }
+
+  /**
+   * Busy stretches per lane (for the lane layout): each moment, and each
+   * span from start to end. An ongoing span stays busy into the future.
+   */
+  busyIntervals(laneIds: string[], now: number): Interval[][] {
+    const index = new Map(laneIds.map((id, i) => [id, i]));
+    const out: Interval[][] = laneIds.map(() => []);
+    for (const item of this.items) {
+      const i = index.get(item.type);
+      if (i === undefined) continue;
+      const end = item.ongoing ? now + 24 * HOUR_MS : item.end ?? item.start;
+      out[i].push({ start: item.start, end });
+    }
+    return out;
   }
 
   /** Items starting in [start, end): binary search on the sorted list. */
@@ -140,7 +201,7 @@ export class ItemLayer {
   buildChunk(group: THREE.Group, start: number, end: number, now: number, ctx: ItemLayerContext) {
     this.clearChunk(group);
     const U = ctx.unitsPerHour;
-    const n = ctx.lanes.length;
+    const layout = ctx.layout;
     const state: DayState = { disposables: [], labels: [], ongoing: false, builtAt: now, start };
     this.days.set(group, state);
 
@@ -164,29 +225,62 @@ export class ItemLayer {
       const lane = ctx.laneIndex(type);
       const material = this.gemMaterials.get(type);
       if (!material) continue;
-      const mesh = new THREE.InstancedMesh(this.gems[lane % this.gems.length], material, list.length);
-      list.forEach((c, i) => {
+      // Clusters with an image (a poster, a cover) become picture cards;
+      // the rest share one instanced mesh of gems.
+      const plain: Cluster<TrackItem>[] = [];
+      for (const c of list) {
+        const size = 1 + 0.22 * Math.log2(c.members.length);
+        const frame = trackFrame(c.at, start, U);
+        const centre = layout.centre(lane, c.at);
+        const first = c.members[0];
+        const image = c.members.find((m) => m.image)?.image ?? null;
+        let top: number;
+        if (image) {
+          const texture = this.textures.acquire(image);
+          state.disposables.push({ dispose: () => this.textures.release(image) });
+          const front = new THREE.MeshBasicMaterial({ map: texture });
+          state.disposables.push(front);
+          // Picture on the front and back; the edges in the lane's colour.
+          // (Unlit edge material: this pass draws without the scene's lights.)
+          const edge = this.spanMaterials.get(type) ?? material;
+          const mesh = new THREE.Mesh(this.posterGeometry, [edge, edge, edge, edge, front, front]);
+          const lift = POSTER_H / 2 + 0.12;
+          const p = pointOnTrack(frame, centre, lift);
+          mesh.position.set(p.x, p.y, p.z);
+          mesh.scale.setScalar(size);
+          mesh.userData.keys = c.members.map((m) => m.key);
+          // Drawn with the text, after the glow, so the picture stays true.
+          mesh.layers.set(LABEL_LAYER);
+          group.add(mesh);
+          top = lift + (POSTER_H / 2) * size + 0.2;
+        } else {
+          plain.push(c);
+          top = GEM_LIFT * size + 0.55 * size;
+        }
+        state.labels.push({
+          key: first.key,
+          text: c.members.length > 1 ? `${first.label} +${c.members.length - 1}` : first.label,
+          at: c.at,
+          pos: pointOnTrack(frame, centre, top),
+          color: '#f8fafc',
+          sprite: null,
+        });
+      }
+      if (plain.length === 0) continue;
+      const mesh = new THREE.InstancedMesh(this.gems[lane % this.gems.length], material, plain.length);
+      plain.forEach((c, i) => {
         const frame = trackFrame(c.at, start, U);
         const size = 1 + 0.22 * Math.log2(c.members.length);
-        const p = pointOnTrack(frame, laneOffset(lane, n), GEM_LIFT * size);
+        const p = pointOnTrack(frame, layout.centre(lane, c.at), GEM_LIFT * size);
         const twist = hash(c.members[0].key);
         euler.set(0.35, twist * Math.PI * 2, 0.15);
         quat.setFromEuler(euler);
         matrix.compose(new THREE.Vector3(p.x, p.y, p.z), quat, new THREE.Vector3(size, size, size));
         mesh.setMatrixAt(i, matrix);
-        const first = c.members[0];
-        state.labels.push({
-          key: first.key,
-          text: c.members.length > 1 ? `${first.label} +${c.members.length - 1}` : first.label,
-          at: c.at,
-          pos: pointOnTrack(frame, laneOffset(lane, n), GEM_LIFT * size + 0.55 * size),
-          color: '#f8fafc',
-          sprite: null,
-        });
       });
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
-      mesh.userData.clusterKeys = list.map((c) => c.members.map((m) => m.key));
+      mesh.userData.clusterKeys = plain.map((c) => c.members.map((m) => m.key));
       group.add(mesh);
       state.disposables.push(mesh);
     }
@@ -199,7 +293,16 @@ export class ItemLayer {
       const colorAt = ctx.extras?.spanColor?.(item) ?? null;
       const material = colorAt ? this.stageMaterial : this.spanMaterials.get(item.type);
       if (!material) continue;
-      const geometry = slabGeometry(item.start, endMs, start, U, laneOffset(lane, n), SPAN_HALF_WIDTH, SPAN_HEIGHT, colorAt ?? undefined);
+      const geometry = slabGeometry(
+        item.start,
+        endMs,
+        start,
+        U,
+        (t) => layout.centre(lane, t),
+        (t) => Math.max(0.03, Math.min(SPAN_HALF_WIDTH, layout.width(lane, t) / 2 - 0.08)),
+        SPAN_HEIGHT,
+        colorAt ?? undefined,
+      );
       state.disposables.push(geometry);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.userData.keys = [item.key];
@@ -209,7 +312,7 @@ export class ItemLayer {
         key: item.key,
         text: item.label,
         at: labelAt,
-        pos: pointOnTrack(trackFrame(labelAt, start, U), laneOffset(lane, n), 0.55),
+        pos: pointOnTrack(trackFrame(labelAt, start, U), layout.centre(lane, labelAt), 0.55),
         color: '#f8fafc',
         sprite: null,
       });
@@ -219,7 +322,7 @@ export class ItemLayer {
       state.disposables.push(
         ctx.extras.buildDay(group, start, end, {
           laneIndex: ctx.laneIndex,
-          laneCount: n,
+          layout,
           unitsPerHour: U,
           laneColor: (id) => this.laneColors.get(id),
         }),
@@ -280,6 +383,8 @@ export class ItemLayer {
   dispose() {
     for (const group of [...this.days.keys()]) this.clearChunk(group);
     for (const g of this.gems) g.dispose();
+    this.posterGeometry.dispose();
+    this.textures.dispose();
     for (const m of this.gemMaterials.values()) m.dispose();
     for (const m of this.spanMaterials.values()) m.dispose();
     this.stageMaterial.dispose();

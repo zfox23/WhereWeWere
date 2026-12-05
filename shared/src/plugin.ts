@@ -900,6 +900,11 @@ export interface CheckinTypeClientPlugin {
   /** Short name for the item on the 3D timeline (a venue, a song, a dish). */
   timelineLabel?: (item: PluginTimelineEntry) => string | null;
   /**
+   * An image for the item on the 3D timeline (e.g. a poster or cover),
+   * drawn as a WebGL texture: it must be same-origin (or send CORS headers).
+   */
+  timelineImage?: (item: PluginTimelineEntry) => string | null;
+  /**
    * Home timeline filter section. Omit to get the default type toggle only.
    */
   filterSection?: AnyComponent<PluginFilterSectionProps>;

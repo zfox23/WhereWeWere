@@ -21,10 +21,11 @@ import {
   NEAR_UNITS,
   nearHours,
 } from '../timeScale';
-import { laneOffset, LANE_WIDTH, pointOnTrack, setTrackEnergy, trackFrame, trackWidth } from '../track';
+import { pointOnTrack, setTrackEnergy, trackFrame, trackWidth } from '../track';
+import { emptyLayout, LaneLayout } from '../laneLayout';
 import type { EnergyFn } from '../energy';
 import { msPerPixel, TimeScroller } from '../scrollPhysics';
-import { crossbarGeometry, ribbonGeometry } from './geometry';
+import { crossbarGeometry, stripGeometry } from './geometry';
 import { cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import { QualityGovernor } from './quality';
 import { ItemLayer, type ItemLayerContext } from './itemLayer';
@@ -61,6 +62,8 @@ const BACKGROUND = 0x05060f;
 const VERTICAL_FOV = 55;
 /** How far ahead (in time) the camera may see at most, so chunk counts stay bounded. */
 const MAX_AHEAD_MS = 21 * DAY_MS;
+/** Width of the bright line along each lane edge. */
+const EDGE = 0.035;
 /** Hours between hour ticks. */
 const TICK_HOURS = 3;
 
@@ -160,6 +163,7 @@ export class TimelineScene {
   private pointers = new Map<number, { x: number; y: number; startX: number; startY: number; at: number }>();
   private pinchDistance = 0;
   private raycaster = new THREE.Raycaster();
+  private layout: LaneLayout = emptyLayout(0, DEFAULT_UNITS_PER_HOUR);
 
   constructor(host: HTMLElement, opts: SceneOptions = {}) {
     this.host = host;
@@ -187,7 +191,10 @@ export class TimelineScene {
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.85, 0.55, 0.18);
+    // A soft glow on the brightest things only (lane edges, the now line).
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.3, 0.5);
+    // Picture cards are drawn on the text layer; they must still be clickable.
+    this.raycaster.layers.enableAll();
     this.composer.addPass(this.bloom);
     this.composer.addPass(new LabelPass(this.scene, this.camera));
     this.composer.addPass(new OutputPass());
@@ -228,30 +235,45 @@ export class TimelineScene {
           opacity: 0.9,
           side: THREE.DoubleSide,
         }),
-        edge: new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(1.1), side: THREE.DoubleSide }),
+        edge: new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(0.9), side: THREE.DoubleSide }),
       });
     }
     this.items.setLaneColors(this.laneColors);
-    this.trackVersion++;
-    this.itemsVersion++;
-    this.nowBuiltAt = 0;
+    this.relayout();
     this.resize();
   }
 
   setItems(items: TrackItem[]) {
     this.items.setItems(items);
-    this.itemsVersion++;
+    this.relayout();
   }
 
   /** Heart rate, photos and weather: anything drawn per day beyond check-ins. */
   setExtras(extras: SceneExtras | null) {
     this.extras = extras;
-    this.itemsVersion++;
+    this.relayout();
   }
 
   /** Something the extras depend on changed (e.g. new heart rate data). */
   refreshExtras() {
+    this.relayout();
+  }
+
+  /**
+   * Work out lane widths again (lanes swell around their check-ins) and
+   * rebuild everything that sits on the lanes.
+   */
+  private relayout() {
+    const ids = this.lanes.map((l) => l.id);
+    const busy = this.items.busyIntervals(ids, Date.now());
+    ids.forEach((id, i) => {
+      const extra = this.extras?.laneIntervals?.(id);
+      if (extra) busy[i].push(...extra);
+    });
+    this.layout = new LaneLayout(busy, this.unitsPerHour);
+    this.trackVersion++;
     this.itemsVersion++;
+    this.nowBuiltAt = 0;
   }
 
   /** How energetic each day was: shapes the track's turns and hills. */
@@ -398,9 +420,8 @@ export class TimelineScene {
 
     if (this.zoomRebuildAt && t >= this.zoomRebuildAt) {
       this.zoomRebuildAt = 0;
-      this.trackVersion++;
-      this.itemsVersion++;
-      this.nowBuiltAt = 0;
+      // Lane widths hold and ease over track lengths, so they depend on zoom.
+      this.relayout();
     }
 
     this.placeCamera(camTime);
@@ -438,6 +459,7 @@ export class TimelineScene {
       unitsPerHour: this.unitsPerHour,
       extras: this.extras,
       labelScale: this.labelScale,
+      layout: this.layout,
     };
   }
 
@@ -525,7 +547,7 @@ export class TimelineScene {
     const U = this.unitsPerHour;
     chunk.trackUnitsPerHour = U;
     chunk.trackVersion = this.trackVersion;
-    const n = this.lanes.length;
+    const layout = this.layout;
     const add = (g: THREE.BufferGeometry, m: THREE.Material) => {
       chunk.geometries.push(g);
       chunk.track.add(new THREE.Mesh(g, m));
@@ -534,13 +556,15 @@ export class TimelineScene {
     this.lanes.forEach((lane, i) => {
       const mats = this.laneMaterials.get(lane.id);
       if (!mats) return;
-      const off = laneOffset(i, n);
-      add(ribbonGeometry(chunk.start, chunk.end, chunk.start, U, off, LANE_WIDTH / 2), mats.fill);
-      add(ribbonGeometry(chunk.start, chunk.end, chunk.start, U, off - LANE_WIDTH / 2 + 0.02, 0.02, 0.01), mats.edge);
-      add(ribbonGeometry(chunk.start, chunk.end, chunk.start, U, off + LANE_WIDTH / 2 - 0.02, 0.02, 0.01), mats.edge);
+      // The lane's width follows its check-ins (see LaneLayout).
+      const left = (t: number) => layout.centre(i, t) - layout.width(i, t) / 2;
+      const right = (t: number) => layout.centre(i, t) + layout.width(i, t) / 2;
+      add(stripGeometry(chunk.start, chunk.end, chunk.start, U, left, right), mats.fill);
+      add(stripGeometry(chunk.start, chunk.end, chunk.start, U, left, (t) => left(t) + EDGE, 0.01), mats.edge);
+      add(stripGeometry(chunk.start, chunk.end, chunk.start, U, (t) => right(t) - EDGE, right, 0.01), mats.edge);
     });
 
-    const half = trackWidth(n) / 2 + 0.25;
+    const half = layout.half(chunk.start) + 0.25;
     // Day line at midnight with the date.
     add(crossbarGeometry(chunk.start, chunk.start, U, half, 0.1, 0.02), this.materials.dayLine);
     const startFrame = trackFrame(chunk.start, chunk.start, U);
@@ -559,9 +583,10 @@ export class TimelineScene {
       d.setHours(h, 0, 0, 0);
       const at = d.getTime();
       if (at >= chunk.end) break;
-      add(crossbarGeometry(at, chunk.start, U, half - 0.2, 0.035), this.materials.tick);
+      const tickHalf = layout.half(at) + 0.25;
+      add(crossbarGeometry(at, chunk.start, U, tickHalf - 0.2, 0.035), this.materials.tick);
       const label = makeLabel(HOUR_FORMAT.format(at), { color: '#9aa3c7', fontPx: 40, weight: 500, height: 0.36 * this.labelScale, anchorX: 0 });
-      const lp = pointOnTrack(trackFrame(at, chunk.start, U), -half + 0.1, 0.3);
+      const lp = pointOnTrack(trackFrame(at, chunk.start, U), -tickHalf + 0.1, 0.3);
       label.position.set(lp.x, lp.y, lp.z);
       chunk.sprites.push(label);
       chunk.hourLabels.push({ sprite: label, at });
@@ -595,7 +620,7 @@ export class TimelineScene {
     if (!this.nowBuiltAt || now - this.nowBuiltAt > 10_000) {
       this.clearNow();
       this.nowBuiltAt = now;
-      const half = trackWidth(this.lanes.length) / 2 + 0.6;
+      const half = this.layout.half(now) + 0.6;
       const g = crossbarGeometry(now, now, U, half, 0.16, 0.05);
       this.nowGeometries.push(g);
       this.nowGroup.add(new THREE.Mesh(g, this.materials.now));

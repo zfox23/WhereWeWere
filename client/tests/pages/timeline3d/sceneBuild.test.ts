@@ -4,6 +4,8 @@ import { crossbarGeometry, ribbonGeometry, slabGeometry, waveGeometry } from '..
 import { ItemLayer } from '../../../src/pages/timeline3d/scene/itemLayer';
 import { HOUR_MS } from '../../../src/pages/timeline3d/timeScale';
 import type { TrackItem } from '../../../src/pages/timeline3d/items';
+import { LaneLayout } from '../../../src/pages/timeline3d/laneLayout';
+import { LABEL_LAYER } from '../../../src/pages/timeline3d/scene/labels';
 import type { TimelineItem } from '../../../src/types';
 
 const DAY = Date.UTC(2026, 11, 3);
@@ -46,8 +48,9 @@ describe('track geometry', () => {
   });
 });
 
-function track(type: string, id: string, startH: number, endH: number | null): TrackItem {
+function track(type: string, id: string, startH: number, endH: number | null, image: string | null = null): TrackItem {
   return {
+    image,
     key: `${type}:${id}`,
     type,
     start: DAY + startH * HOUR_MS,
@@ -96,6 +99,7 @@ describe('ItemLayer', () => {
     unitsPerHour: 2,
     extras: null,
     labelScale: 1,
+    layout: new LaneLayout([[], []], 2),
   };
 
   it('builds gems (clustered) and span bars for a day, and maps hits back to keys', () => {
@@ -127,5 +131,30 @@ describe('ItemLayer', () => {
     layer.clearChunk(group);
     expect(group.children).toHaveLength(0);
     layer.dispose();
+  });
+
+  it('shows an item\'s image as a picture card, clickable and drawn without the glow', () => {
+    const layer = new ItemLayer();
+    layer.setLaneColors(new Map(lanes.map((l) => [l.id, new THREE.Color(l.color)])));
+    layer.setItems([track('location', 'poster', 12, null, '/api/v1/media/items/m1/image'), track('location', 'plain', 18, null)]);
+    const group = new THREE.Group();
+    layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, ctx);
+    const card = group.children.find((c) => c.userData.keys?.[0] === 'location:poster') as THREE.Mesh;
+    expect(card).toBeTruthy();
+    expect(card.layers.mask).toBe(1 << LABEL_LAYER);
+    const front = (card.material as THREE.Material[])[4] as THREE.MeshBasicMaterial;
+    expect(front.map).toBeTruthy();
+    const gems = group.children.find((c) => (c as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh;
+    expect(gems.userData.clusterKeys).toEqual([['location:plain']]);
+    layer.dispose();
+  });
+
+  it('reports busy stretches per lane for the layout', () => {
+    const layer = new ItemLayer();
+    layer.setItems([track('location', 'a', 9, null), track('sleep', 's', 1, 7)]);
+    const busy = layer.busyIntervals(['location', 'sleep', 'mood'], DAY);
+    expect(busy[0]).toEqual([{ start: DAY + 9 * HOUR_MS, end: DAY + 9 * HOUR_MS }]);
+    expect(busy[1]).toEqual([{ start: DAY + HOUR_MS, end: DAY + 7 * HOUR_MS }]);
+    expect(busy[2]).toEqual([]);
   });
 });

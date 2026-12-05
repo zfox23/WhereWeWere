@@ -13,7 +13,8 @@ import { STAGE_ROWS } from '../../../../plugins/sleep/ui/stageColors';
 import { describeWeather, formatTemp, type WeatherSummary } from '../../../../plugins/location/ui/weatherFormat';
 import { clusterMoments } from './cluster';
 import { DAY_MS, HOUR_MS } from './timeScale';
-import { laneOffset, pointOnTrack, trackFrame } from './track';
+import { pointOnTrack, trackFrame } from './track';
+import type { Interval } from './laneLayout';
 import { waveGeometry } from './scene/geometry';
 import type { SceneExtras } from './scene/extras';
 import type { TrackItem } from './items';
@@ -218,6 +219,32 @@ export function useTrackExtras(opts: {
 
   const extras = useMemo<SceneExtras>(
     () => ({
+      // The heart rate lane is busy wherever there are readings; the photo
+      // lane around each photo.
+      laneIntervals: (laneId) => {
+        const out: Interval[] = [];
+        if (laneId === HEART_LANE) {
+          for (const points of heart.current.values()) {
+            let run: Interval | null = null;
+            for (const p of points) {
+              if (run && p.t - run.end <= HR_GAP_MS) run.end = p.t;
+              else {
+                if (run) out.push(run);
+                run = { start: p.t, end: p.t };
+              }
+            }
+            if (run) out.push(run);
+          }
+        } else if (laneId === PHOTO_LANE) {
+          for (const list of photos.current.values()) {
+            for (const p of list) {
+              const t = photoTime(p.localDateTime);
+              if (Number.isFinite(t)) out.push({ start: t, end: t });
+            }
+          }
+        }
+        return out;
+      },
       spanColor: (item) => {
         if (item.type !== 'sleep') return null;
         const session = nights.current.get(item.item.id);
@@ -249,7 +276,7 @@ export function useTrackExtras(opts: {
             }
           }
           if (samples.length > 1) {
-            const g = waveGeometry(samples, dayStart, U, laneOffset(heartLane, ctx.laneCount), 1.4, 0.05);
+            const g = waveGeometry(samples, dayStart, U, (t) => ctx.layout.centre(heartLane, t), 1.4, 0.05);
             const color = ctx.laneColor(HEART_LANE) ?? new THREE.Color('#ef4444');
             const m = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
             geometries.push(g);
@@ -273,7 +300,7 @@ export function useTrackExtras(opts: {
           for (const c of clusters) {
             const frame = trackFrame(c.at, dayStart, U);
             const lift = 0.5 + Math.min(4, c.members.length - 1) * 0.04;
-            const p = pointOnTrack(frame, laneOffset(photoLane, ctx.laneCount), lift);
+            const p = pointOnTrack(frame, ctx.layout.centre(photoLane, c.at), lift);
             let material: THREE.MeshBasicMaterial;
             if (thumbs) {
               const texture = loader.load(immichApi.thumbnailUrl(c.members[0].key));

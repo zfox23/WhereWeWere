@@ -41,6 +41,10 @@ import { webhookUser } from '../../server/src/auth/middleware';
 import { createListKit, cleanName, nameTakenOrThrow, listError } from '../../server/src/services/lists';
 import { likeText, orderBy, pageResult, parseLibraryParams } from '../../server/src/services/libraryQuery';
 import { mountRankRoutes } from '../../server/src/services/lists/routes';
+import { fetchPublic } from '../../server/src/services/publicFetch';
+
+/** Largest cover the image route passes through. */
+const COVER_MAX_BYTES = 8 * 1024 * 1024;
 
 import { tmdb } from './services/tmdb';
 import { parsePlexGuids, splitTitleYear, resolvePlexMovie, resolvePlexShow, type PlexExternalIds, type ResolvedTmdbItem } from './services/plexResolve';
@@ -1100,6 +1104,33 @@ router.get('/items/:id', async (req: Request, res: Response) => {
   } catch (err) {
     console.error('Error getting media item:', err);
     res.status(500).json({ error: 'Failed to get media item' });
+  }
+});
+
+// GET /items/:id/image - the item's cover, served from this origin. The 3D
+// timeline draws covers as WebGL textures, which need same-origin (or CORS)
+// images, and cover hosts don't all send CORS headers. Only the URL stored
+// on the user's own item is fetched, and only from a public host.
+router.get('/items/:id/image', async (req: Request, res: Response) => {
+  try {
+    const result = await query(
+      `SELECT image_url FROM media_items WHERE id::text = $1 AND user_id = $2`,
+      [String(req.params.id), currentUserId()],
+    );
+    const url = result.rows[0]?.image_url as string | null | undefined;
+    if (!url) return res.status(404).json({ error: 'No image' });
+    let image;
+    try {
+      image = await fetchPublic(url, { typePrefix: 'image/', maxBytes: COVER_MAX_BYTES });
+    } catch {
+      return res.status(502).json({ error: 'Image unavailable' });
+    }
+    res.setHeader('Content-Type', image.contentType);
+    res.setHeader('Cache-Control', 'private, max-age=604800');
+    res.send(image.body);
+  } catch (err) {
+    console.error('Error getting media cover:', err);
+    res.status(500).json({ error: 'Failed to get the cover' });
   }
 });
 

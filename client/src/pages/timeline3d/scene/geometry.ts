@@ -19,26 +19,33 @@ function sampleTimes(t0: number, t1: number, unitsPerHour: number): number[] {
   return out;
 }
 
+/** A value that may vary along the track. */
+export type Along = number | ((t: number) => number);
+
+function along(v: Along, t: number): number {
+  return typeof v === 'number' ? v : v(t);
+}
+
 /**
- * A flat strip on the track from `t0` to `t1`, `offset` to the right of the
- * centreline, `halfWidth` either side, `lift` above the surface. Positions
- * are relative to `zeroMs` (see trackFrame).
+ * A flat strip on the track from `t0` to `t1` between two sideways offsets
+ * from the centreline (`left`, `right`, either may vary with time), `lift`
+ * above the surface. Positions are relative to `zeroMs` (see trackFrame).
  */
-export function ribbonGeometry(
+export function stripGeometry(
   t0: number,
   t1: number,
   zeroMs: number,
   unitsPerHour: number,
-  offset: number,
-  halfWidth: number,
+  left: Along,
+  right: Along,
   lift = 0,
 ): THREE.BufferGeometry {
   const times = sampleTimes(t0, t1, unitsPerHour);
   const positions = new Float32Array(times.length * 6);
   times.forEach((t, i) => {
     const f = trackFrame(t, zeroMs, unitsPerHour);
-    const l = pointOnTrack(f, offset - halfWidth, lift);
-    const r = pointOnTrack(f, offset + halfWidth, lift);
+    const l = pointOnTrack(f, along(left, t), lift);
+    const r = pointOnTrack(f, along(right, t), lift);
     positions.set([l.x, l.y, l.z, r.x, r.y, r.z], i * 6);
   });
   const index: number[] = [];
@@ -51,6 +58,27 @@ export function ribbonGeometry(
   g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   g.setIndex(index);
   return g;
+}
+
+/** A strip of constant width `halfWidth` either side of `offset`. */
+export function ribbonGeometry(
+  t0: number,
+  t1: number,
+  zeroMs: number,
+  unitsPerHour: number,
+  offset: Along,
+  halfWidth: Along,
+  lift = 0,
+): THREE.BufferGeometry {
+  return stripGeometry(
+    t0,
+    t1,
+    zeroMs,
+    unitsPerHour,
+    (t) => along(offset, t) - along(halfWidth, t),
+    (t) => along(offset, t) + along(halfWidth, t),
+    lift,
+  );
 }
 
 /**
@@ -78,8 +106,8 @@ export function slabGeometry(
   t1: number,
   zeroMs: number,
   unitsPerHour: number,
-  offset: number,
-  halfWidth: number,
+  offset: Along,
+  halfWidth: Along,
   height: number,
   colorAt?: (t: number) => THREE.Color,
 ): THREE.BufferGeometry {
@@ -97,10 +125,12 @@ export function slabGeometry(
   const colors = colorAt ? new Float32Array(times.length * 12) : null;
   times.forEach((t, i) => {
     const f = trackFrame(t, zeroMs, unitsPerHour);
-    const lb = pointOnTrack(f, offset - halfWidth, lift);
-    const lt = pointOnTrack(f, offset - halfWidth, lift + height);
-    const rt = pointOnTrack(f, offset + halfWidth, lift + height);
-    const rb = pointOnTrack(f, offset + halfWidth, lift);
+    const c = along(offset, t);
+    const hw = along(halfWidth, t);
+    const lb = pointOnTrack(f, c - hw, lift);
+    const lt = pointOnTrack(f, c - hw, lift + height);
+    const rt = pointOnTrack(f, c + hw, lift + height);
+    const rb = pointOnTrack(f, c + hw, lift);
     positions.set([lb.x, lb.y, lb.z, lt.x, lt.y, lt.z, rt.x, rt.y, rt.z, rb.x, rb.y, rb.z], i * 12);
     if (colors && colorAt) {
       const c = colorAt(t);
@@ -148,7 +178,7 @@ export function waveGeometry(
   samples: { t: number; v: number | null }[],
   zeroMs: number,
   unitsPerHour: number,
-  offset: number,
+  offset: Along,
   maxHeight: number,
   halfWidth: number,
 ): THREE.BufferGeometry {
@@ -162,8 +192,9 @@ export function waveGeometry(
     }
     const f = trackFrame(s.t, zeroMs, unitsPerHour);
     const lift = 0.05 + Math.max(0, Math.min(1, s.v)) * maxHeight;
-    const l = pointOnTrack(f, offset - halfWidth, lift);
-    const r = pointOnTrack(f, offset + halfWidth, lift);
+    const c = along(offset, s.t);
+    const l = pointOnTrack(f, c - halfWidth, lift);
+    const r = pointOnTrack(f, c + halfWidth, lift);
     const i = positions.length / 3;
     positions.push(l.x, l.y, l.z, r.x, r.y, r.z);
     if (prev >= 0) index.push(prev, prev + 1, i, prev + 1, i + 1, i);

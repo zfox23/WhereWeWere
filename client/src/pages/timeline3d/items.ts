@@ -19,6 +19,8 @@ export interface TrackItem {
   /** True for a span that is still going on (it grows up to now). */
   ongoing: boolean;
   label: string;
+  /** Same-origin image to show on the gem (a poster or cover), if any. */
+  image: string | null;
   item: TimelineItem;
 }
 
@@ -72,5 +74,6 @@ export function toTrackItem(item: TimelineItem, nowMs: number): TrackItem | null
     }
   }
   if (!Number.isFinite(start)) return null;
-  return { key: `${item.type}:${item.id}`, type: item.type, start, end, ongoing, label: itemLabel(item), item };
+  const image = plugin?.client.timelineImage?.(item as unknown as PluginTimelineEntry) ?? null;
+  return { key: `${item.type}:${item.id}`, type: item.type, start, end, ongoing, label: itemLabel(item), image, item };
 }

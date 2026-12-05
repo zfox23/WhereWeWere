@@ -6,11 +6,13 @@
 
 import type * as THREE from 'three';
 import type { TrackItem } from '../items';
+import type { Interval, LaneLayout } from '../laneLayout';
 
 export interface ExtrasContext {
   /** Index of a lane (by id) among the shown lanes, or -1 when hidden. */
   laneIndex: (id: string) => number;
-  laneCount: number;
+  /** Lane widths and centres along the track. */
+  layout: LaneLayout;
   unitsPerHour: number;
   laneColor: (id: string) => THREE.Color | undefined;
 }
@@ -22,6 +24,8 @@ export interface SceneExtras {
    * Returns what to dispose when the day is rebuilt or dropped.
    */
   buildDay?: (group: THREE.Group, dayStart: number, dayEnd: number, ctx: ExtrasContext) => { dispose: () => void };
+  /** Busy stretches for an extra lane (e.g. when there is heart rate data), so it widens there. */
+  laneIntervals?: (laneId: string) => Interval[];
   /** Per-moment color for a span's bar (e.g. sleep stages), or null for the lane color. */
   spanColor?: (item: TrackItem) => ((t: number) => THREE.Color) | null;
 }
