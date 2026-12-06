@@ -10,6 +10,8 @@ import { daySummaries, immich as immichApi, weather as weatherApi, type DayPhoto
 import { health as healthApi } from '../../../../plugins/health/ui/api';
 import { sleepEntries, type SleepNight } from '../../../../plugins/sleep/ui/api';
 import { STAGE_ROWS } from '../../../../plugins/sleep/ui/stageColors';
+import { albumArtUrl, music as musicApi } from '../../../../plugins/music/ui/api';
+import { albumStretches, type AlbumStretch } from './records';
 import { describeWeather, formatTemp, type WeatherSummary } from '../../../../plugins/location/ui/weatherFormat';
 import { clusterMoments } from './cluster';
 import { DAY_MS, HOUR_MS } from './timeScale';
@@ -111,19 +113,23 @@ export interface TrackExtras {
 export function useTrackExtras(opts: {
   range: Range | null;
   sleepItems: TrackItem[];
+  /** Music sessions, whose album covers go on their bars. */
+  musicItems: TrackItem[];
   showHeart: boolean;
   showPhotos: boolean;
   distanceUnit: 'metric' | 'imperial';
 }): TrackExtras {
-  const { range, sleepItems, showHeart, showPhotos, distanceUnit } = opts;
+  const { range, sleepItems, musicItems, showHeart, showPhotos, distanceUnit } = opts;
   const heart = useRef(new Map<number, { t: number; bpm: number }[]>());
   const nights = useRef(new Map<string, SleepNight['session']>());
+  const sessionAlbums = useRef(new Map<string, AlbumStretch[]>());
   const photos = useRef(new Map<string, DayPhoto[]>());
   const photoById = useRef(new Map<string, DayPhoto>());
   const weather = useRef(new Map<string, WeatherSummary>());
   const requested = useRef({
     heart: new Set<number>(),
     nights: new Set<string>(),
+    sessions: new Set<string>(),
     photos: new Set<string>(),
     weather: new Set<string>(),
   });
@@ -242,6 +248,27 @@ export function useTrackExtras(opts: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sleepItems, rangeKey, bump]);
 
+  // Album runs for music sessions around the camera.
+  useEffect(() => {
+    if (!range) return;
+    for (const item of musicItems) {
+      const end = item.end ?? item.start;
+      if (end < range.from - DAY_MS || item.start > range.to) continue;
+      const id = item.item.id;
+      if (requested.current.sessions.has(id)) continue;
+      requested.current.sessions.add(id);
+      musicApi
+        .sessionTracks(id)
+        .then((plays) => {
+          const stretches = albumStretches(plays);
+          sessionAlbums.current.set(id, stretches);
+          if (stretches.some((s) => s.artId)) bump();
+        })
+        .catch(() => requested.current.sessions.delete(id));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [musicItems, rangeKey, bump]);
+
   const unitRef = useRef(distanceUnit);
   unitRef.current = distanceUnit;
   const caption = useCallback(
@@ -264,6 +291,12 @@ export function useTrackExtras(opts: {
           }
         }
         return out;
+      },
+      recordsFor: (item) => {
+        if (item.type !== 'music') return null;
+        const stretches = sessionAlbums.current.get(item.item.id);
+        if (!stretches) return null;
+        return stretches.map((s) => ({ start: s.start, end: s.end, image: s.artId ? albumArtUrl(s.artId) : null }));
       },
       spanColor: (item) => {
         if (item.type !== 'sleep') return null;

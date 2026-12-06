@@ -26,6 +26,11 @@ export interface SceneExtras {
   buildDay?: (group: THREE.Group, dayStart: number, dayEnd: number, ctx: ExtrasContext) => { dispose: () => void };
   /** Busy stretches for an extra lane (e.g. when there is heart rate data), so it widens there. */
   laneIntervals?: (laneId: string) => Interval[];
+  /**
+   * Album covers along a music session's bar: one record per run of plays
+   * from one album (see records.ts), with a same-origin image or null.
+   */
+  recordsFor?: (item: TrackItem) => { start: number; end: number; image: string | null }[] | null;
   /** Per-moment color for a span's bar (e.g. sleep stages), or null for the lane color. */
   spanColor?: (item: TrackItem) => ((t: number) => THREE.Color) | null;
 }

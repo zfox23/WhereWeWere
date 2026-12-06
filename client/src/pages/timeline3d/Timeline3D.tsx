@@ -194,9 +194,11 @@ export default function Timeline3D() {
   }, [trackItems]);
 
   const sleepItems = useMemo(() => trackItems.filter((t) => t.type === 'sleep'), [trackItems]);
+  const musicItems = useMemo(() => trackItems.filter((t) => t.type === 'music'), [trackItems]);
   const extras = useTrackExtras({
     range,
     sleepItems,
+    musicItems,
     showHeart: !laneVisibility.hidden.has(HEART_LANE),
     showPhotos: photosEnabled && !laneVisibility.hidden.has(PHOTO_LANE),
     distanceUnit,

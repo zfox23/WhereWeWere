@@ -249,6 +249,33 @@ describe('ItemLayer', () => {
     expect(layer.tintFor('location')).toBeNull();
   });
 
+  it('puts album records on a music bar that tilt up at the reading spot', () => {
+    const layer = new ItemLayer();
+    layer.setLaneColors(new Map(lanes.map((l) => [l.id, new THREE.Color(l.color)])));
+    layer.setItems([track('sleep', 'session', 20, 22)]);
+    const extras = {
+      recordsFor: () => [
+        { start: DAY + 20 * HOUR_MS, end: DAY + 21.5 * HOUR_MS, image: '/api/v1/music/albums/a/art' },
+        { start: DAY + 21.5 * HOUR_MS, end: DAY + 21.6 * HOUR_MS, image: null },
+      ],
+    };
+    const group = new THREE.Group();
+    layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, { ...ctx, extras });
+    const pictured = group.children.filter((c) => c.userData.keys?.[0] === 'sleep:session') as THREE.Mesh[];
+    // The bar, one record (the coverless run has none), and its cover laid along the rest of its 1.5 h run.
+    expect(pictured).toHaveLength(3);
+    const record = pictured.find((m) => m.geometry.type === 'PlaneGeometry')!;
+    expect(record.layers.mask).toBe(1 << LABEL_LAYER);
+    const faceUp = () => new THREE.Vector3(0, 0, 1).applyQuaternion(record.quaternion).y;
+    expect(faceUp()).toBeGreaterThan(0.9); // flat
+    // Camera at 19:00, reading spot 2 units ahead: the record at 20:00 (2 units ahead at 2 u/h) stands up.
+    layer.updateRecords(DAY + 19 * HOUR_MS, 2, 2);
+    expect(faceUp()).toBeLessThan(0.1);
+    layer.updateRecords(DAY + 10 * HOUR_MS, 2, 2);
+    expect(faceUp()).toBeGreaterThan(0.9);
+    layer.dispose();
+  });
+
   it('reports busy stretches per lane for the layout', () => {
     const layer = new ItemLayer();
     layer.setItems([track('location', 'a', 9, null), track('sleep', 's', 1, 7)]);

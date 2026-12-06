@@ -8,6 +8,8 @@ import { clusterMoments, type Cluster } from '../cluster';
 import { HOUR_MS, NEAR_UNITS } from '../timeScale';
 import { pointOnTrack, trackFrame, type Vec3 } from '../track';
 import type { Interval, LaneLayout } from '../laneLayout';
+import { recordAngle, recordQuaternion } from '../records';
+import type { TrackFrame } from '../track';
 import { SLAB_LIFT, slabGeometry, stripGeometry } from './geometry';
 import { cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import { LABEL_CLASS } from './declutter';
@@ -119,7 +121,16 @@ interface LabelEntry {
   sprite: THREE.Sprite | null;
 }
 
+/** An album cover on a music bar that tilts up as it passes the reading spot. */
+interface RecordEntry {
+  mesh: THREE.Mesh;
+  /** When its run of plays started (where it's hinged). */
+  at: number;
+  frame: TrackFrame;
+}
+
 interface DayState {
+  records: RecordEntry[];
   disposables: { dispose: () => void }[];
   labels: LabelEntry[];
   ongoing: boolean;
@@ -142,6 +153,9 @@ export class ItemLayer {
   private spanMaterials = new Map<string, THREE.MeshBasicMaterial>();
   private stageMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   private posterGeometry = new THREE.BoxGeometry(POSTER_W, POSTER_H, POSTER_D);
+  /** A record: a square as wide as a bar, hinged on its bottom edge. */
+  private recordGeometry = new THREE.PlaneGeometry(SPAN_HALF_WIDTH * 2, SPAN_HALF_WIDTH * 2).translate(0, SPAN_HALF_WIDTH, 0);
+  private scratchQuat = new THREE.Quaternion();
   private textures = new TextureCache();
   private days = new Map<THREE.Group, DayState>();
 
@@ -246,7 +260,7 @@ export class ItemLayer {
     this.clearChunk(group);
     const U = ctx.unitsPerHour;
     const layout = ctx.layout;
-    const state: DayState = { disposables: [], labels: [], ongoing: false, builtAt: now, start };
+    const state: DayState = { records: [], disposables: [], labels: [], ongoing: false, builtAt: now, start };
     this.days.set(group, state);
 
     const dayItems = this.itemsIn(start, end).filter((it) => ctx.laneIndex(it.type) >= 0);
@@ -390,6 +404,48 @@ export class ItemLayer {
         picture.layers.set(LABEL_LAYER);
         group.add(picture);
       }
+      // Album covers along a music session's bar, like records in a crate.
+      const records = ctx.extras?.recordsFor?.(item) ?? null;
+      if (records) {
+        const size = SPAN_HALF_WIDTH * 2;
+        const sizeMs = (size / U) * HOUR_MS;
+        const topLift = SLAB_LIFT + SPAN_HEIGHT + 0.006;
+        records.forEach((rec, idx) => {
+          if (!rec.image) return;
+          const image = rec.image;
+          const recFrame = trackFrame(rec.start, start, U);
+          // The record itself, hinged where the run of plays starts. Each
+          // sits a hair above the one before, so stacked records don't fight.
+          const texture = this.textures.acquire(image);
+          state.disposables.push({ dispose: () => this.textures.release(image) });
+          const face = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide });
+          state.disposables.push(face);
+          const record = new THREE.Mesh(this.recordGeometry, face);
+          const p = pointOnTrack(recFrame, centre(rec.start), topLift + idx * 0.002);
+          record.position.set(p.x, p.y, p.z);
+          record.quaternion.copy(recordQuaternion(recFrame, 0));
+          record.renderOrder = idx;
+          record.userData.keys = [item.key];
+          record.layers.set(LABEL_LAYER);
+          group.add(record);
+          state.records.push({ mesh: record, at: rec.start, frame: recFrame });
+          // A run longer than the record goes on showing its cover flat.
+          const restFrom = rec.start + sizeMs;
+          const restTo = Math.min(rec.end, endMs);
+          if (restTo - restFrom > sizeMs * 0.25) {
+            const tiled = this.textures.acquire(image, true);
+            state.disposables.push({ dispose: () => this.textures.release(image, true) });
+            const strip = stripGeometry(restFrom, restTo, start, U, (t) => centre(t) - halfWidth(t), (t) => centre(t) + halfWidth(t), SLAB_LIFT + SPAN_HEIGHT + 0.004, true);
+            const stripFace = new THREE.MeshBasicMaterial({ map: tiled });
+            state.disposables.push(strip, stripFace);
+            const rest = new THREE.Mesh(strip, stripFace);
+            rest.userData.keys = [item.key];
+            rest.layers.set(LABEL_LAYER);
+            group.add(rest);
+          }
+        });
+      }
+
       const labelAt = item.start;
       if (item.label) {
         state.labels.push({
@@ -456,6 +512,20 @@ export class ItemLayer {
     });
   }
 
+  /**
+   * Tilt each record by how near it is to the reading spot (`spotAhead`
+   * world units ahead of the camera's moment): flat away from it, upright at
+   * it. Follows the scroll exactly.
+   */
+  updateRecords(camTime: number, unitsPerHour: number, spotAhead: number) {
+    for (const state of this.days.values()) {
+      for (const rec of state.records) {
+        const ahead = ((rec.at - camTime) / HOUR_MS) * unitsPerHour;
+        rec.mesh.quaternion.copy(recordQuaternion(rec.frame, recordAngle(ahead, spotAhead), this.scratchQuat));
+      }
+    }
+  }
+
   /** The item name sprites currently in the scene. */
   labelSprites(): THREE.Sprite[] {
     const out: THREE.Sprite[] = [];
@@ -478,6 +548,7 @@ export class ItemLayer {
     for (const group of [...this.days.keys()]) this.clearChunk(group);
     for (const g of this.gems) g.dispose();
     this.posterGeometry.dispose();
+    this.recordGeometry.dispose();
     this.textures.dispose();
     for (const m of this.gemMaterials.values()) m.dispose();
     for (const m of this.spanMaterials.values()) m.dispose();

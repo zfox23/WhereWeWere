@@ -72,6 +72,8 @@ const FUTURE_FILL_ORDER = 10;
 const FUTURE_EDGE_ORDER = 20;
 /** How bright a tinted lane's surface is, as a share of its colour (plain lanes use 0.16). */
 const TINT_FILL = 0.22;
+/** Where album covers stand upright: a third of the way up the screen (normalised device coordinates). */
+const READING_SPOT_NDC = new THREE.Vector2(0, -1 / 3);
 /** Width of the heart rate line's future thread. */
 const HEART_THREAD_WIDTH = 0.14;
 /** Width of the bright line along each lane edge. */
@@ -167,6 +169,7 @@ export class TimelineScene {
   private pinchDistance = 0;
   private raycaster = new THREE.Raycaster();
   private scratch = new THREE.Vector3();
+  private spotRay = new THREE.Raycaster();
   /** Fade state by label identity, so a label rebuilt with its day keeps its opacity. */
   private labelFade = new Map<string, { alpha: number; shown: boolean }>();
   private layout: LaneLayout = emptyLayout(0, DEFAULT_UNITS_PER_HOUR);
@@ -386,6 +389,23 @@ export class TimelineScene {
     this.updateFog();
   }
 
+  /**
+   * How far ahead of the camera's moment (world units along the track) the
+   * point a third of the way up the screen lands: where album covers stand
+   * fully upright. Found by casting a ray from the screen onto the track's
+   * level near the camera.
+   */
+  private readingSpotAhead(camTime: number): number {
+    this.camera.updateMatrixWorld();
+    this.spotRay.setFromCamera(READING_SPOT_NDC, this.camera);
+    const level = trackFrame(camTime, camTime, this.unitsPerHour).pos.y;
+    const ray = this.spotRay.ray;
+    if (Math.abs(ray.direction.y) < 1e-6) return 4;
+    const k = (level - ray.origin.y) / ray.direction.y;
+    if (!(k > 0)) return 4;
+    return -(ray.origin.z + ray.direction.z * k);
+  }
+
   /** Text size multiplier: bigger when the camera sits further back. */
   private labelScale(): number {
     return Math.max(1, this.fitDistance() / 8.5);
@@ -456,6 +476,7 @@ export class TimelineScene {
     this.updateChunks(camTime, now);
     this.updateNow(camTime, now);
     this.items.updateLabels(camTime, this.unitsPerHour, this.layerContext());
+    this.items.updateRecords(camTime, this.unitsPerHour, this.readingSpotAhead(camTime));
     this.declutter(dt);
 
     if (t - this.lastReported > 200 && this.reportedTime !== camTime) {
