@@ -188,13 +188,9 @@ export default function MediaDetail({ subtype }: MediaDetailProps) {
   };
 
   const deleteCheckin = async (checkinId: string) => {
-    try {
-      await media.deleteCheckin(checkinId);
-      setCheckins((prev) => prev.filter((c) => c.id !== checkinId));
-      if (item) setItem(await media.getItem(item.id));
-    } catch {
-      // ignore
-    }
+    await media.deleteCheckin(checkinId);
+    setCheckins((prev) => prev.filter((c) => c.id !== checkinId));
+    if (item) setItem(await media.getItem(item.id));
   };
 
   const handleAddToTimeline = () => {
@@ -1038,7 +1034,7 @@ export default function MediaDetail({ subtype }: MediaDetailProps) {
                 highlighted={highlightedCheckinId === c.id}
                 homeUrl={homeDateUrl(c)}
                 onUpdate={(patch) => updateCheckin(c.id, patch)}
-                onDelete={() => void deleteCheckin(c.id)}
+                onDelete={() => deleteCheckin(c.id)}
               />
             ))}
           </ul>

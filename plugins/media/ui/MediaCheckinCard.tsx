@@ -35,10 +35,11 @@ interface MediaCheckinCardProps {
   homeUrl: string;
   /** Persist a partial change; rejects with an Error on failure. */
   onUpdate: (patch: CheckinPatch) => Promise<void>;
-  onDelete: () => void;
+  /** Delete the check-in; rejects with an Error on failure. */
+  onDelete: () => Promise<void>;
 }
 
-type OpenField = 'date' | 'episode' | 'time' | 'companions' | 'notes' | null;
+type OpenField = 'delete' | 'date' | 'episode' | 'time' | 'companions' | 'notes' | null;
 
 const TYPE_PILL: Record<MediaCheckIn['checkin_type'], string> = {
   completed: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300',
@@ -127,9 +128,7 @@ export default function MediaCheckinCard({
           </a>
           <button
             type="button"
-            onClick={() => {
-              if (window.confirm('Delete this check-in? This cannot be undone.')) onDelete();
-            }}
+            onClick={() => toggle('delete')}
             className="p-1.5 text-gray-300 hover:text-red-500 dark:text-gray-600 dark:hover:text-red-400"
             title="Delete check-in"
           >
@@ -137,6 +136,34 @@ export default function MediaCheckinCard({
           </button>
         </div>
       </div>
+      {open === 'delete' && (
+        <div className="mt-2 p-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-900/40 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <p className="text-sm text-gray-700 dark:text-gray-200">Delete this check-in? This cannot be undone.</p>
+          <div className="flex items-center gap-2 sm:ml-auto justify-end">
+            <button type="button" onClick={() => setOpen(null)} disabled={busy} className="btn-secondary text-xs px-3 py-1.5">
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setError(null);
+                try {
+                  await onDelete();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Failed to delete');
+                  setBusy(false);
+                }
+              }}
+              className="btn-danger text-xs px-3 py-1.5"
+            >
+              {busy ? <Loader2 size={12} className="animate-spin mr-1" /> : <Trash2 size={12} className="mr-1" />}
+              Delete
+            </button>
+          </div>
+        </div>
+      )}
       {open === 'date' && (
         <DateEditor checkin={c} busy={busy} onCancel={() => setOpen(null)} onSave={(p) => void save(p)} />
       )}

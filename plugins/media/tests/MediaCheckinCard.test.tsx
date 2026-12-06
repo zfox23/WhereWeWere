@@ -36,7 +36,7 @@ function checkin(overrides: Partial<MediaCheckIn> = {}): MediaCheckIn {
 
 function renderCard(c: MediaCheckIn, subtype: 'movie' | 'tv_show' | 'game' = 'movie') {
   const onUpdate = vi.fn().mockResolvedValue(undefined);
-  const onDelete = vi.fn();
+  const onDelete = vi.fn().mockResolvedValue(undefined);
   render(
     <ul>
       <MediaCheckinCard checkin={c} subtype={subtype} homeUrl="/" onUpdate={onUpdate} onDelete={onDelete} />
@@ -125,5 +125,32 @@ describe('MediaCheckinCard', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Server said no')).toBeTruthy();
     expect(screen.getByLabelText('Notes')).toBeTruthy();
+  });
+
+  it('confirms on the card before deleting', async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    const { onDelete } = renderCard(checkin());
+    await user.click(screen.getByTitle('Delete check-in'));
+    expect(screen.getByText(/Delete this check-in\?/)).toBeTruthy();
+    expect(onDelete).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText(/Delete this check-in\?/)).toBeNull();
+
+    await user.click(screen.getByTitle('Delete check-in'));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(confirmSpy).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  it('shows the error when deleting fails', async () => {
+    const user = userEvent.setup();
+    const { onDelete } = renderCard(checkin());
+    onDelete.mockRejectedValueOnce(new Error('Could not delete'));
+    await user.click(screen.getByTitle('Delete check-in'));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Could not delete')).toBeTruthy();
   });
 });
