@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { albumStretches, RECORD_WINDOW, recordAngle, recordQuaternion } from '../../../src/pages/timeline3d/records';
+import { albumStretches, RECORD_WINDOW, RESTING_ANGLE, recordAngle, recordQuaternion } from '../../../src/pages/timeline3d/records';
 import { trackFrame } from '../../../src/pages/timeline3d/track';
 
 const T = Date.parse('2026-12-05T20:00:00Z');
@@ -42,13 +42,21 @@ describe('albumStretches', () => {
 });
 
 describe('record pose', () => {
-  it('is upright at the reading spot and flat away from it', () => {
+  it('lies flat ahead of the reading spot, stands up at it, and stays propped up once past', () => {
     expect(recordAngle(5, 5)).toBeCloseTo(Math.PI / 2);
+    // Still to come: flat, rising as it nears the spot.
     expect(recordAngle(5 + RECORD_WINDOW, 5)).toBeCloseTo(0);
-    expect(recordAngle(5 - RECORD_WINDOW * 2, 5)).toBe(0);
-    const half = recordAngle(5 + RECORD_WINDOW / 2, 5);
-    expect(half).toBeGreaterThan(0.3);
-    expect(half).toBeLessThan(Math.PI / 2 - 0.3);
+    expect(recordAngle(5 + RECORD_WINDOW * 3, 5)).toBe(0);
+    const rising = recordAngle(5 + RECORD_WINDOW / 2, 5);
+    expect(rising).toBeGreaterThan(0.3);
+    expect(rising).toBeLessThan(Math.PI / 2 - 0.3);
+    // Passed: settles to the resting lean and stays there.
+    expect(recordAngle(4, 5)).toBeCloseTo(RESTING_ANGLE);
+    expect(recordAngle(-20, 5)).toBeCloseTo(RESTING_ANGLE);
+    expect(recordAngle(4.8, 5)).toBeGreaterThan(RESTING_ANGLE);
+    // Mostly upright, leaning forward.
+    expect(RESTING_ANGLE).toBeGreaterThan(Math.PI / 3);
+    expect(RESTING_ANGLE).toBeLessThan(Math.PI / 2);
   });
 
   it('faces up when flat and back toward the camera when upright', () => {

@@ -271,8 +271,13 @@ describe('ItemLayer', () => {
     // Camera at 19:00, reading spot 2 units ahead: the record at 20:00 (2 units ahead at 2 u/h) stands up.
     layer.updateRecords(DAY + 19 * HOUR_MS, 2, 2);
     expect(faceUp()).toBeLessThan(0.1);
+    // Camera well before it (record 20 units ahead, spot at 2): still flat.
     layer.updateRecords(DAY + 10 * HOUR_MS, 2, 2);
     expect(faceUp()).toBeGreaterThan(0.9);
+    // Camera past it (record behind the spot): stays propped up, leaning.
+    layer.updateRecords(DAY + 21 * HOUR_MS, 2, 2);
+    expect(faceUp()).toBeGreaterThan(0.2);
+    expect(faceUp()).toBeLessThan(0.5);
     layer.dispose();
   });
 

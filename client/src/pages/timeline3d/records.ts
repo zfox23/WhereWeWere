@@ -2,10 +2,11 @@
  * Album covers on a music session's bar, like flicking through records in a
  * crate. Each run of consecutive plays from one album is a record standing
  * at the time the run started, as wide as the bar and hinged on its near
- * edge. Away from the reading spot (a third of the way up the screen) it
+ * edge. Ahead of the reading spot (a third of the way up the screen) it
  * lies flat on the bar, cover up; as it nears the spot it tilts up until it
- * stands facing the camera, then lies back down as it moves on. The angle
- * follows the scroll exactly.
+ * stands facing the camera, and once past it stays propped up at a resting
+ * lean, like flicked-through sleeves in a crate. The angle follows the
+ * scroll exactly.
  */
 
 import * as THREE from 'three';
@@ -56,8 +57,16 @@ export function albumStretches(plays: SessionPlay[]): AlbumStretch[] {
   return out.map(({ start, end, artId }) => ({ start, end, artId }));
 }
 
-/** World units either side of the reading spot over which a record rises and falls. */
+/** World units ahead of the reading spot over which a record rises. */
 export const RECORD_WINDOW = 1.6;
+/** World units past the spot over which it settles back to its resting lean. */
+const SETTLE_WINDOW = 0.5;
+/**
+ * The angle a record rests at once it has passed the reading spot: mostly
+ * propped up, leaning about 20° forward like a sleeve in a crate, so records
+ * you've flicked past stand as a stack instead of piling up flat.
+ */
+export const RESTING_ANGLE = (70 * Math.PI) / 180;
 
 function smoothstep(x: number): number {
   const t = Math.max(0, Math.min(1, x));
@@ -67,10 +76,14 @@ function smoothstep(x: number): number {
 /**
  * How far a record is raised (0 = flat, π/2 = upright), from how far ahead of
  * the camera it is and where the reading spot is (both in world units).
+ * Ahead of the spot (still to come as you scroll toward the present) it lies
+ * flat and rises as it nears the spot; past the spot it settles back to the
+ * resting lean and stays propped up.
  */
 export function recordAngle(ahead: number, spotAhead: number): number {
-  const d = Math.abs(ahead - spotAhead) / RECORD_WINDOW;
-  return (Math.PI / 2) * (1 - smoothstep(d));
+  const d = ahead - spotAhead;
+  if (d >= 0) return (Math.PI / 2) * (1 - smoothstep(d / RECORD_WINDOW));
+  return Math.PI / 2 - (Math.PI / 2 - RESTING_ANGLE) * smoothstep(-d / SETTLE_WINDOW);
 }
 
 const basis = new THREE.Matrix4();
