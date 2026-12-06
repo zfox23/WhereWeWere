@@ -67,6 +67,9 @@ const BACKGROUND = 0x05060f;
 const VERTICAL_FOV = 55;
 /** How far ahead (in time) the camera may see at most, so chunk counts stay bounded. */
 const MAX_AHEAD_MS = 21 * DAY_MS;
+/** Drawing order of the future paths' fills and edges (see buildFuture). */
+const FUTURE_FILL_ORDER = 10;
+const FUTURE_EDGE_ORDER = 20;
 /** Width of the heart rate line's future thread. */
 const HEART_THREAD_WIDTH = 0.14;
 /** Width of the bright line along each lane edge. */
@@ -716,19 +719,27 @@ export class TimelineScene {
         this.layout.width(i, now),
         lane.bare ? HEART_THREAD_WIDTH : LANE_WIDTH,
       );
-      const add = (g: THREE.BufferGeometry, m: THREE.Material) => {
+      // Near Now the paths overlap while they peel apart. They're
+      // see-through, and see-through things are re-sorted by distance every
+      // frame, so overlaps flickered as the camera moved. A fixed drawing
+      // order (all fills, then all edges, lane by lane) and a hair of height
+      // per lane keep every overlap blending the same way.
+      const lift = i * 0.002;
+      const add = (g: THREE.BufferGeometry, m: THREE.Material, order: number) => {
         this.nowGeometries.push(g);
-        this.nowGroup.add(new THREE.Mesh(g, m));
+        const mesh = new THREE.Mesh(g, m);
+        mesh.renderOrder = order + i / 100;
+        this.nowGroup.add(mesh);
       };
       if (lane.bare) {
         // The heart rate line goes on as a thin thread in its colour.
-        add(futureStripGeometry(spec, frame, -1, 1, color, 0.05), this.materials.futureLine);
+        add(futureStripGeometry(spec, frame, -1, 1, color, 0.05 + lift), this.materials.futureLine, FUTURE_EDGE_ORDER);
         return;
       }
-      add(futureStripGeometry(spec, frame, -1, 1, color.clone().multiplyScalar(0.16)), this.materials.futureFill);
+      add(futureStripGeometry(spec, frame, -1, 1, color.clone().multiplyScalar(0.16), lift), this.materials.futureFill, FUTURE_FILL_ORDER);
       const edge = color.clone().multiplyScalar(0.9);
-      add(futureStripGeometry(spec, frame, -1, -0.86, edge, 0.01), this.materials.futureLine);
-      add(futureStripGeometry(spec, frame, 0.86, 1, edge, 0.01), this.materials.futureLine);
+      add(futureStripGeometry(spec, frame, -1, -0.86, edge, 0.01 + lift), this.materials.futureLine, FUTURE_EDGE_ORDER);
+      add(futureStripGeometry(spec, frame, 0.86, 1, edge, 0.01 + lift), this.materials.futureLine, FUTURE_EDGE_ORDER);
     });
   }
 
