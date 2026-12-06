@@ -10,6 +10,7 @@ import { Search, X } from 'lucide-react';
 import Filters, { type PluginFilterSpec } from '../../components/filters/Filters';
 import { allClientPlugins } from '../../plugins/registry';
 import type { LaneVisibility } from './laneVisibility';
+import type { LegendLane } from './Timeline3D';
 
 const PLUGINS = allClientPlugins();
 
@@ -17,7 +18,16 @@ export function filterParamNames(): string[] {
   return ['q', 'companion', ...PLUGINS.flatMap((p) => p.filterParams ?? [])];
 }
 
-export function FilterPanel({ lanes, onClose }: { lanes: LaneVisibility; onClose: () => void }) {
+export function FilterPanel({
+  lanes,
+  extraLanes = [],
+  onClose,
+}: {
+  lanes: LaneVisibility;
+  /** Lanes that aren't check-in types (heart rate, photos): shown and hidden here. */
+  extraLanes?: LegendLane[];
+  onClose: () => void;
+}) {
   const [searchParams, setSearchParams] = useSearchParams();
   const q = searchParams.get('q') ?? '';
   const companion = searchParams.get('companion') ?? '';
@@ -114,6 +124,34 @@ export function FilterPanel({ lanes, onClose }: { lanes: LaneVisibility; onClose
             <X size={12} />
           </button>
         </div>
+      )}
+
+      {extraLanes.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Also show</h3>
+          <div className="flex flex-wrap gap-1.5">
+            {extraLanes.map((lane) => {
+              const shown = !lanes.hidden.has(lane.id);
+              const Icon = lane.icon;
+              return (
+                <button
+                  key={lane.id}
+                  type="button"
+                  aria-pressed={shown}
+                  onClick={() => lanes.toggle(lane.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    shown
+                      ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300'
+                      : 'border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-gray-800/60 text-gray-600 dark:text-gray-300'
+                  }`}
+                >
+                  <Icon size={14} style={{ color: shown ? lane.color : undefined }} />
+                  {lane.title}
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       <Filters

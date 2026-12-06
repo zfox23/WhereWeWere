@@ -22,7 +22,7 @@ import { toTrackItem } from './items';
 import { useTimelineWindows } from './useTimelineWindows';
 import { useDayEnergy } from './useDayEnergy';
 import { useLaneVisibility } from './laneVisibility';
-import { LaneLegend, type LegendLane } from './LaneLegend';
+import type { ComponentType, CSSProperties } from 'react';
 import { FilterPanel, filterParamNames } from './FilterPanel';
 import ExpandableFAB from '../../components/ExpandableFAB';
 import WeatherModal from '../../../../plugins/location/ui/WeatherModal';
@@ -44,6 +44,14 @@ export function webglAvailable(): boolean {
 const REFRESH_MS = 5 * 60_000;
 const PLUGIN_IDS = allClientPlugins().map((p) => p.id);
 const HEART_COLOR = '#ef4444';
+
+/** A lane: a check-in type, or the heart rate line or the photos. */
+export interface LegendLane {
+  id: string;
+  title: string;
+  color: string;
+  icon: ComponentType<{ size?: number; className?: string; style?: CSSProperties }>;
+}
 const PHOTO_COLOR = '#a3e635';
 
 const MODAL_DATE = new Intl.DateTimeFormat(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
@@ -421,11 +429,6 @@ export default function Timeline3D() {
         </div>
       )}
 
-      {/* Lane legend */}
-      <div className="absolute bottom-2 left-2 right-20 md:right-24">
-        <LaneLegend lanes={legendLanes} hidden={laneVisibility.hidden} onToggle={laneVisibility.toggle} />
-      </div>
-
       <ExpandableFAB />
 
       {weatherModalDay !== null && (
@@ -437,7 +440,13 @@ export default function Timeline3D() {
         />
       )}
 
-      {showFilters && <FilterPanel lanes={laneVisibility} onClose={() => setShowFilters(false)} />}
+      {showFilters && (
+        <FilterPanel
+          lanes={laneVisibility}
+          extraLanes={legendLanes.filter((l) => !PLUGIN_IDS.includes(l.id))}
+          onClose={() => setShowFilters(false)}
+        />
+      )}
 
       {/* Detail card */}
       {picked && pickedPhotos.length > 0 && (

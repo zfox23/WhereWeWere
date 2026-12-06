@@ -164,13 +164,16 @@ describe('Timeline3D', () => {
     expect(lanes.filter((l) => l.bare)).toHaveLength(1);
   });
 
-  it('the legend hides a lane and remembers it', () => {
+  it('has no lane chips along the bottom; the filter panel shows and hides lanes, remembered', () => {
     renderPage();
+    expect(screen.queryByRole('group', { name: 'Lanes' })).toBeNull();
     const all = sceneInstances[0].lanes.length;
-    const legend = screen.getByRole('group', { name: 'Lanes' });
-    fireEvent.click(within(legend).getByRole('button', { name: /Mood/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    const panel = screen.getByRole('dialog', { name: 'Filters' });
+    // The heart rate line isn't a check-in type: it has its own toggle.
+    fireEvent.click(within(panel).getByRole('button', { name: /Heart rate/ }));
     expect(sceneInstances[0].lanes).toHaveLength(all - 1);
-    expect(JSON.parse(localStorage.getItem('timeline3d.hiddenLanes')!)).toEqual(['mood']);
+    expect(JSON.parse(localStorage.getItem('timeline3d.hiddenLanes')!)).toEqual(['heart_rate']);
     cleanup();
     sceneInstances.length = 0;
     renderPage();
