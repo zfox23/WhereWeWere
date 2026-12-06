@@ -23,11 +23,12 @@ import {
   NEAR_UNITS,
   nearHours,
 } from '../timeScale';
-import { pointOnTrack, setTrackEnergy, trackFrame, trackWidth } from '../track';
+import { LANE_WIDTH, pointOnTrack, setTrackEnergy, trackFrame, trackWidth } from '../track';
 import { emptyLayout, LaneLayout } from '../laneLayout';
 import type { EnergyFn } from '../energy';
 import { msPerPixel, TimeScroller } from '../scrollPhysics';
 import { crossbarGeometry, stripGeometry } from './geometry';
+import { futurePathSpec, futureStripGeometry } from './futurePaths';
 import { cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import { QualityGovernor } from './quality';
 import { framedWidthTarget, stepFramedWidth } from './framing';
@@ -66,6 +67,8 @@ const BACKGROUND = 0x05060f;
 const VERTICAL_FOV = 55;
 /** How far ahead (in time) the camera may see at most, so chunk counts stay bounded. */
 const MAX_AHEAD_MS = 21 * DAY_MS;
+/** Width of the heart rate line's future thread. */
+const HEART_THREAD_WIDTH = 0.14;
 /** Width of the bright line along each lane edge. */
 const EDGE = 0.035;
 /** Hours between hour ticks. */
@@ -205,6 +208,10 @@ export class TimelineScene {
     this.materials.dayLine = new THREE.MeshBasicMaterial({ color: 0xdbe4ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
     this.materials.tick = new THREE.MeshBasicMaterial({ color: 0x8b93b8, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
     this.materials.now = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+    // Future paths: colour and fade come from the vertices.
+    const future = { vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide } as const;
+    this.materials.futureFill = new THREE.MeshBasicMaterial({ ...future, opacity: 0.9 });
+    this.materials.futureLine = new THREE.MeshBasicMaterial(future);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(host);
@@ -607,16 +614,18 @@ export class TimelineScene {
       chunk.geometries.push(g);
       chunk.track.add(new THREE.Mesh(g, m));
     };
+    // Lanes stop at Now; past it they become the future paths (see updateNow).
+    const laneEnd = Math.min(chunk.end, this.nowBuiltAt || Date.now());
 
     this.lanes.forEach((lane, i) => {
       const mats = this.laneMaterials.get(lane.id);
-      if (!mats || lane.bare) return;
+      if (!mats || lane.bare || laneEnd <= chunk.start) return;
       // The lane's width follows its check-ins (see LaneLayout).
       const left = (t: number) => layout.centre(i, t) - layout.width(i, t) / 2;
       const right = (t: number) => layout.centre(i, t) + layout.width(i, t) / 2;
-      add(stripGeometry(chunk.start, chunk.end, chunk.start, U, left, right), mats.fill);
-      add(stripGeometry(chunk.start, chunk.end, chunk.start, U, left, (t) => left(t) + EDGE, 0.01), mats.edge);
-      add(stripGeometry(chunk.start, chunk.end, chunk.start, U, (t) => right(t) - EDGE, right, 0.01), mats.edge);
+      add(stripGeometry(chunk.start, laneEnd, chunk.start, U, left, right), mats.fill);
+      add(stripGeometry(chunk.start, laneEnd, chunk.start, U, left, (t) => left(t) + EDGE, 0.01), mats.edge);
+      add(stripGeometry(chunk.start, laneEnd, chunk.start, U, (t) => right(t) - EDGE, right, 0.01), mats.edge);
     });
 
     const half = layout.half(chunk.start) + 0.25;
@@ -628,7 +637,8 @@ export class TimelineScene {
       const d = new Date(chunk.start);
       d.setHours(h, 0, 0, 0);
       const at = d.getTime();
-      if (at >= chunk.end) break;
+      // No hour lines in the future: it isn't measured time.
+      if (at >= laneEnd) break;
       const tickHalf = layout.half(at) + 0.25;
       add(crossbarGeometry(at, chunk.start, U, tickHalf - 0.2, 0.035), this.materials.tick);
       if (!LABELLED_HOURS.has(h)) continue;
@@ -679,8 +689,47 @@ export class TimelineScene {
       this.nowLabel.userData.labelClass = LABEL_CLASS.now;
       this.nowLabel.userData.labelKey = 'now';
       this.nowGroup.add(this.nowLabel);
+      this.buildFuture(now);
+      // Today's lanes end at Now: rebuild them to meet the paths.
+      const today = this.chunks.get(startOfLocalDay(now));
+      if (today) today.trackVersion = -1;
     }
     this.nowGroup.position.z = -((this.nowBuiltAt - camTime) / HOUR_MS) * U;
+  }
+
+  /**
+   * Past Now each lane fans out and wanders off on its own path, fading
+   * into the distance (see futurePaths.ts). Built in the Now group's space.
+   */
+  private buildFuture(now: number) {
+    const frame = trackFrame(now, now, this.unitsPerHour);
+    const seedDay = new Date(now).toDateString();
+    const n = this.lanes.length;
+    this.lanes.forEach((lane, i) => {
+      const color = this.laneColors.get(lane.id);
+      if (!color) return;
+      const spec = futurePathSpec(
+        `${lane.id}:${seedDay}`,
+        i,
+        n,
+        this.layout.centre(i, now),
+        this.layout.width(i, now),
+        lane.bare ? HEART_THREAD_WIDTH : LANE_WIDTH,
+      );
+      const add = (g: THREE.BufferGeometry, m: THREE.Material) => {
+        this.nowGeometries.push(g);
+        this.nowGroup.add(new THREE.Mesh(g, m));
+      };
+      if (lane.bare) {
+        // The heart rate line goes on as a thin thread in its colour.
+        add(futureStripGeometry(spec, frame, -1, 1, color, 0.05), this.materials.futureLine);
+        return;
+      }
+      add(futureStripGeometry(spec, frame, -1, 1, color.clone().multiplyScalar(0.16)), this.materials.futureFill);
+      const edge = color.clone().multiplyScalar(0.9);
+      add(futureStripGeometry(spec, frame, -1, -0.86, edge, 0.01), this.materials.futureLine);
+      add(futureStripGeometry(spec, frame, 0.86, 1, edge, 0.01), this.materials.futureLine);
+    });
   }
 
   // ---------------------------------------------------------------------
