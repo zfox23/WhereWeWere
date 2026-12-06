@@ -31,10 +31,6 @@ export const client: CheckinTypeClientPlugin = {
 
   timelineCard: (props: CheckinCardProps) => <MusicCard {...props} />,
   timelineSpan: spanFromData,
-  timelineLabel: (item) => {
-    const artists = Array.isArray(item.data?.top_artists) ? (item.data.top_artists as unknown[]).filter((a): a is string => typeof a === 'string') : [];
-    return artists.length ? artists.slice(0, 2).join(', ') : null;
-  },
   profileTab: (props: PluginProfileTabProps) => <MusicTab {...props} />,
 
   settings: MusicSettings,

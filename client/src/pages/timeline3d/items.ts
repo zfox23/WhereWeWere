@@ -92,5 +92,7 @@ export function toTrackItem(item: TimelineItem, nowMs: number, settings?: Record
   const icon = itemIcon(plugin, entry, settings);
   const tintClass = plugin?.client.timelineTint?.(entry) ?? null;
   const tint = tintClass ? resolveTextColor(tintClass, '') || null : null;
-  return { key: `${item.type}:${item.id}`, type: item.type, start, end, ongoing, label: itemLabel(item), image, icon, tint, item };
+  // An item with its cover art needs no name on the track: the art says it.
+  const label = image ? null : itemLabel(item);
+  return { key: `${item.type}:${item.id}`, type: item.type, start, end, ongoing, label, image, icon, tint, item };
 }

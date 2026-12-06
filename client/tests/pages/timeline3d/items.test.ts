@@ -67,6 +67,12 @@ describe('toTrackItem spans', () => {
     expect(toTrackItem(item('media', { media_type: 'movie', data: { runtime_minutes: null } }), NOW)!.end).toBeNull();
   });
 
+  it('media with cover art has no text label; without art it keeps its title', () => {
+    const withArt = toTrackItem(item('media', { media_title: 'Arrival', media_item_id: 'm1', media_image_url: 'https://x/y.jpg' }), NOW)!;
+    expect(withArt.label).toBeNull();
+    expect(toTrackItem(item('media', { media_title: 'Arrival' }), NOW)!.label).toBe('Arrival');
+  });
+
   it('media images come through the same-origin cover route', () => {
     const t = toTrackItem(item('media', { media_type: 'movie', media_item_id: 'm1', media_image_url: 'https://image.tmdb.org/x.jpg' }), NOW)!;
     expect(t.image).toBe('/api/v1/media/items/m1/image');
@@ -88,7 +94,8 @@ describe('itemLabel', () => {
   it('uses the venue, title or data fields, and never just the type', () => {
     expect(itemLabel(item('location', { venue_name: 'Blue Bottle' }))).toBe('Blue Bottle');
     expect(itemLabel(item('food', { data: { recipe_name: 'Ramen' } }))).toBe('Ramen');
-    expect(itemLabel(item('music', { data: { top_artists: ['Björk', 'Low', 'Can'] } }))).toBe('Björk, Low');
+    // Music sessions show album covers, not names.
+    expect(itemLabel(item('music', { data: { top_artists: ['Björk', 'Low', 'Can'] } }))).toBeNull();
     // "Mood" or "Sleep" on the track would only repeat the lane: no label.
     expect(itemLabel(item('mood', { data: { mood: 4 } }))).toBeNull();
     expect(itemLabel(item('sleep', { data: { started_at: '2026-12-02T23:00:00Z' } }))).toBeNull();
