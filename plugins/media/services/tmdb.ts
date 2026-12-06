@@ -34,6 +34,8 @@ export interface TmdbMovieDetails {
   title: string;
   releaseYear: number | null;
   imageUrl: string | null;
+  /** Running time in minutes, when TMDB has it. */
+  runtimeMinutes: number | null;
 }
 
 /** Fresh metadata for a single TV show, fetched by TMDB id (for sync). */
@@ -41,6 +43,14 @@ export interface TmdbTvDetails {
   title: string;
   releaseYear: number | null;
   imageUrl: string | null;
+  /** A typical episode's running time in minutes, when TMDB has it. */
+  runtimeMinutes: number | null;
+}
+
+/** A positive whole number of minutes, or null. */
+function positiveMinutes(v: unknown): number | null {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
 }
 
 interface TmdbMovieDetailsRow {
@@ -48,6 +58,7 @@ interface TmdbMovieDetailsRow {
   title?: string | null;
   release_date?: string | null;
   poster_path?: string | null;
+  runtime?: number | null;
 }
 
 interface TmdbTvDetailsRow {
@@ -55,6 +66,8 @@ interface TmdbTvDetailsRow {
   name?: string | null;
   first_air_date?: string | null;
   poster_path?: string | null;
+  episode_run_time?: number[] | null;
+  last_episode_to_air?: { runtime?: number | null } | null;
 }
 
 export interface TmdbEpisodeInfo {
@@ -228,6 +241,7 @@ export const tmdb = {
           title: data.title,
           releaseYear: yearFromDate(data.release_date ?? null),
           imageUrl: data.poster_path ? `${TMDB_IMAGE_BASE}${data.poster_path}` : null,
+          runtimeMinutes: positiveMinutes(data.runtime),
         };
       },
       null,
@@ -249,6 +263,9 @@ export const tmdb = {
           title: data.name,
           releaseYear: yearFromDate(data.first_air_date ?? null),
           imageUrl: data.poster_path ? `${TMDB_IMAGE_BASE}${data.poster_path}` : null,
+          // episode_run_time is often empty for newer shows; the latest
+          // episode's runtime is the next best guess.
+          runtimeMinutes: positiveMinutes(data.episode_run_time?.[0]) ?? positiveMinutes(data.last_episode_to_air?.runtime),
         };
       },
       null,

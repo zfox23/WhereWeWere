@@ -8,7 +8,7 @@ import { clusterMoments, type Cluster } from '../cluster';
 import { HOUR_MS, NEAR_UNITS } from '../timeScale';
 import { pointOnTrack, trackFrame, type Vec3 } from '../track';
 import type { Interval, LaneLayout } from '../laneLayout';
-import { slabGeometry } from './geometry';
+import { SLAB_LIFT, slabGeometry, stripGeometry } from './geometry';
 import { disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import { LABEL_CLASS } from './declutter';
 import type { TrackItem } from '../items';
@@ -47,25 +47,42 @@ class TextureCache {
   private loader = new THREE.TextureLoader();
   private entries = new Map<string, { texture: THREE.Texture; users: number }>();
 
-  acquire(url: string): THREE.Texture {
-    let entry = this.entries.get(url);
+  /**
+   * `tiled` textures repeat along a bar: v counts the bar's length in
+   * widths, so one copy spans (height / width) of the image's own shape,
+   * set once the image has loaded.
+   */
+  acquire(url: string, tiled = false): THREE.Texture {
+    const key = `${tiled ? 'tiled' : 'card'}:${url}`;
+    let entry = this.entries.get(key);
     if (!entry) {
-      const texture = this.loader.load(url);
+      const texture = this.loader.load(url, (t) => {
+        if (!tiled) return;
+        const img = t.image as { width?: number; height?: number } | undefined;
+        if (img?.width && img.height) t.repeat.set(1, img.width / img.height);
+      });
       texture.colorSpace = THREE.SRGBColorSpace;
+      if (tiled) {
+        texture.wrapS = THREE.ClampToEdgeWrapping;
+        texture.wrapT = THREE.RepeatWrapping;
+        // Until it loads, assume a 2:3 poster.
+        texture.repeat.set(1, 2 / 3);
+      }
       entry = { texture, users: 0 };
-      this.entries.set(url, entry);
+      this.entries.set(key, entry);
     }
     entry.users++;
     return entry.texture;
   }
 
-  release(url: string) {
-    const entry = this.entries.get(url);
+  release(url: string, tiled = false) {
+    const key = `${tiled ? 'tiled' : 'card'}:${url}`;
+    const entry = this.entries.get(key);
     if (!entry) return;
     entry.users--;
     if (entry.users <= 0) {
       entry.texture.dispose();
-      this.entries.delete(url);
+      this.entries.delete(key);
     }
   }
 
@@ -292,20 +309,37 @@ export class ItemLayer {
       const colorAt = ctx.extras?.spanColor?.(item) ?? null;
       const material = colorAt ? this.stageMaterial : this.spanMaterials.get(item.type);
       if (!material) continue;
-      const geometry = slabGeometry(
-        item.start,
-        endMs,
-        start,
-        U,
-        (t) => layout.centre(lane, t),
-        (t) => Math.max(0.03, Math.min(SPAN_HALF_WIDTH, layout.width(lane, t) / 2 - 0.08)),
-        SPAN_HEIGHT,
-        colorAt ?? undefined,
-      );
+      const centre = (t: number) => layout.centre(lane, t);
+      const halfWidth = (t: number) => Math.max(0.03, Math.min(SPAN_HALF_WIDTH, layout.width(lane, t) / 2 - 0.08));
+      const geometry = slabGeometry(item.start, endMs, start, U, centre, halfWidth, SPAN_HEIGHT, colorAt ?? undefined);
       state.disposables.push(geometry);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.userData.keys = [item.key];
       group.add(mesh);
+      if (item.image) {
+        // The image lies flat on the bar's top, repeating along it at its own
+        // shape, upright as seen from the camera (its top toward the present).
+        const image = item.image;
+        const texture = this.textures.acquire(image, true);
+        state.disposables.push({ dispose: () => this.textures.release(image, true) });
+        const top = stripGeometry(
+          item.start,
+          endMs,
+          start,
+          U,
+          (t) => centre(t) - halfWidth(t),
+          (t) => centre(t) + halfWidth(t),
+          SLAB_LIFT + SPAN_HEIGHT + 0.004,
+          true,
+        );
+        const face = new THREE.MeshBasicMaterial({ map: texture });
+        state.disposables.push(top, face);
+        const picture = new THREE.Mesh(top, face);
+        picture.userData.keys = [item.key];
+        // Drawn with the text, after the glow, so the picture stays true.
+        picture.layers.set(LABEL_LAYER);
+        group.add(picture);
+      }
       const labelAt = item.start;
       state.labels.push({
         key: item.key,

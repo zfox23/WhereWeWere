@@ -53,6 +53,7 @@ import { normalizeTitle, titleRelation } from './services/titleMatch';
 import { hardcover } from './services/hardcover';
 import { mountSteamRoutes } from './steamRoutes';
 import { runSteamSync, startSteamAutoSync, STEAM_SYNC_JOB } from './services/steamSync';
+import { fillRuntimesSoon, startRuntimeFill } from './services/runtimeFill';
 import {
   normalizeCompanions,
   getCompanions,
@@ -619,6 +620,7 @@ router.post('/items', async (req: Request, res: Response) => {
       'SELECT id, media_type, external_source, external_id, title, author, release_year, image_url, external_url, platform, overview, content_rating, players, coop, genres, developers, publishers, page_count, series_name, series_position, series_count, rating, raw_score, notes, time_played_minutes, status, steam_appid, created_at FROM media_items WHERE id = $1 AND user_id = $2',
       [id, currentUserId()]
     );
+    if (media_type === 'movie' || media_type === 'tv_show') fillRuntimesSoon(currentUserId());
     res.status(201).json(item.rows[0]);
   } catch (err) {
     console.error('Error creating media item:', err);
@@ -2581,7 +2583,10 @@ export const server: CheckinTypeServerPlugin = {
     },
   ],
 
-  onServerStart: () => startSteamAutoSync(),
+  onServerStart: () => {
+    startSteamAutoSync();
+    startRuntimeFill();
+  },
 
   // ------------------------------------------------------------------
   // Unified timeline (branch moved verbatim from the core timeline route's
@@ -2610,6 +2615,12 @@ export const server: CheckinTypeServerPlugin = {
         media_timezone: 'mmc.checkin_timezone',
         timezone: 'mmc.checkin_timezone',
         companions: `(${companionNamesSql('media', 'mmc.id')})`,
+        // How long it lasted, for the 3D timeline's bars: this session's
+        // playtime, or the film's / an episode's runtime.
+        data: `jsonb_build_object(
+          'time_played_minutes', mmc.time_played_minutes,
+          'runtime_minutes', NULLIF(mi.runtime_minutes, 0)
+        )`,
       })}
       FROM media_checkins mmc
       JOIN media_items mi ON mmc.media_item_id = mi.id AND mi.user_id = mmc.user_id

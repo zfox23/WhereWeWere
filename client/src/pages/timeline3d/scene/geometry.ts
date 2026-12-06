@@ -39,14 +39,28 @@ export function stripGeometry(
   left: Along,
   right: Along,
   lift = 0,
+  withUv = false,
 ): THREE.BufferGeometry {
   const times = sampleTimes(t0, t1, unitsPerHour);
   const positions = new Float32Array(times.length * 6);
+  // Texture coordinates for laying an image flat along the strip: u runs
+  // left to right across it, v along it in units of its width (so an image
+  // keeps its shape; the texture's repeat sets how long one copy is).
+  const uvs = withUv ? new Float32Array(times.length * 4) : null;
+  let v = 0;
+  let prev: { x: number; y: number; z: number; w: number } | null = null;
   times.forEach((t, i) => {
     const f = trackFrame(t, zeroMs, unitsPerHour);
     const l = pointOnTrack(f, along(left, t), lift);
     const r = pointOnTrack(f, along(right, t), lift);
     positions.set([l.x, l.y, l.z, r.x, r.y, r.z], i * 6);
+    if (uvs) {
+      const mid = { x: (l.x + r.x) / 2, y: (l.y + r.y) / 2, z: (l.z + r.z) / 2 };
+      const w = Math.max(1e-3, Math.hypot(r.x - l.x, r.y - l.y, r.z - l.z));
+      if (prev) v += Math.hypot(mid.x - prev.x, mid.y - prev.y, mid.z - prev.z) / ((w + prev.w) / 2);
+      prev = { ...mid, w };
+      uvs.set([0, v, 1, v], i * 4);
+    }
   });
   const index: number[] = [];
   for (let i = 0; i < times.length - 1; i++) {
@@ -56,6 +70,7 @@ export function stripGeometry(
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  if (uvs) g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   g.setIndex(index);
   return g;
 }
@@ -97,6 +112,9 @@ export function crossbarGeometry(
   return ribbonGeometry(at - dt / 2, at + dt / 2, zeroMs, unitsPerHour, 0, halfWidth, lift);
 }
 
+/** How far a bar's underside sits above the lane. */
+export const SLAB_LIFT = 0.04;
+
 /**
  * A raised bar from `t0` to `t1` in one lane: a top face and two sides.
  * `colorAt` gives an optional per-sample color (e.g. sleep stages).
@@ -119,7 +137,7 @@ export function slabGeometry(
     t1 = mid + minMs / 2;
   }
   const times = colorAt ? sampleTimesFine(t0, t1, unitsPerHour) : sampleTimes(t0, t1, unitsPerHour);
-  const lift = 0.04;
+  const lift = SLAB_LIFT;
   // 4 vertices per sample: left-bottom, left-top, right-top, right-bottom.
   const positions = new Float32Array(times.length * 12);
   const colors = colorAt ? new Float32Array(times.length * 12) : null;

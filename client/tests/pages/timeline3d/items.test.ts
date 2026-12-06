@@ -54,8 +54,28 @@ describe('toTrackItem spans', () => {
     expect(toTrackItem(item('scuba', { data: { bottom_time: null } }), NOW)!.end).toBeNull();
   });
 
+  it('media: a session with playtime, or a film/episode with a runtime, is a bar ending at the check-in', () => {
+    const end = Date.parse('2026-12-03T10:00:00Z');
+    const game = toTrackItem(item('media', { media_type: 'game', data: { time_played_minutes: 95, runtime_minutes: null } }), NOW)!;
+    expect([game.start, game.end]).toEqual([end - 95 * 60_000, end]);
+    const film = toTrackItem(item('media', { media_type: 'movie', data: { time_played_minutes: null, runtime_minutes: 121 } }), NOW)!;
+    expect(film.end! - film.start).toBe(121 * 60_000);
+    const episode = toTrackItem(item('media', { media_type: 'tv_show', data: { runtime_minutes: 44 } }), NOW)!;
+    expect(episode.end! - episode.start).toBe(44 * 60_000);
+    // Books have no runtime; a film without one is a moment.
+    expect(toTrackItem(item('media', { media_type: 'book', data: { runtime_minutes: 300 } }), NOW)!.end).toBeNull();
+    expect(toTrackItem(item('media', { media_type: 'movie', data: { runtime_minutes: null } }), NOW)!.end).toBeNull();
+  });
+
+  it('media images come through the same-origin cover route', () => {
+    const t = toTrackItem(item('media', { media_type: 'movie', media_item_id: 'm1', media_image_url: 'https://image.tmdb.org/x.jpg' }), NOW)!;
+    expect(t.image).toBe('/api/v1/media/items/m1/image');
+    expect(toTrackItem(item('media', { media_image_url: '/uploads/cover.jpg' }), NOW)!.image).toBe('/uploads/cover.jpg');
+    expect(toTrackItem(item('location'), NOW)!.image).toBeNull();
+  });
+
   it('other types are moments at checked_in_at', () => {
-    for (const type of ['location', 'mood', 'food', 'notes', 'media']) {
+    for (const type of ['location', 'mood', 'food', 'notes']) {
       const t = toTrackItem(item(type), NOW)!;
       expect(t.start).toBe(Date.parse('2026-12-03T10:00:00Z'));
       expect(t.end).toBeNull();

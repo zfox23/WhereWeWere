@@ -77,6 +77,20 @@ export const client: CheckinTypeClientPlugin = {
   checkInForm: MediaCheckInPage,
 
   timelineCard: MediaCardAdapter,
+  // A session with playtime (Steam logs these when a session ends), or a
+  // watch of a film or episode with a known runtime, is a bar ending at
+  // the check-in.
+  timelineSpan: (entry) => {
+    const item = entry as unknown as TimelineItem;
+    const data = (entry.data ?? {}) as { time_played_minutes?: number | null; runtime_minutes?: number | null };
+    let minutes = Number(data.time_played_minutes) || 0;
+    if (minutes <= 0 && (item.media_type === 'movie' || item.media_type === 'tv_show')) {
+      minutes = Number(data.runtime_minutes) || 0;
+    }
+    const end = Date.parse(item.checked_in_at);
+    if (minutes <= 0 || !Number.isFinite(end)) return null;
+    return { start: new Date(end - minutes * 60_000).toISOString(), end: item.checked_in_at };
+  },
   timelineImage: (entry) => {
     const item = entry as unknown as TimelineItem;
     if (!item.media_image_url) return null;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { crossbarGeometry, ribbonGeometry, slabGeometry, waveGeometry } from '../../../src/pages/timeline3d/scene/geometry';
+import { crossbarGeometry, ribbonGeometry, slabGeometry, stripGeometry, waveGeometry } from '../../../src/pages/timeline3d/scene/geometry';
 import { ItemLayer } from '../../../src/pages/timeline3d/scene/itemLayer';
 import { HOUR_MS } from '../../../src/pages/timeline3d/timeScale';
 import type { TrackItem } from '../../../src/pages/timeline3d/items';
@@ -32,6 +32,18 @@ describe('track geometry', () => {
     g.computeBoundingBox();
     expect(g.boundingBox!.min.z).toBeCloseTo(-12, 0);
     expect(g.boundingBox!.max.z).toBeCloseTo(0, 0);
+  });
+
+  it('strips can carry texture coordinates: across 0..1, along in widths', () => {
+    // 2 units wide, 6 hours at 2 units/hour = 12 units long: v reaches about 6.
+    const g = stripGeometry(DAY, DAY + 6 * HOUR_MS, DAY, 8, -1, 1, 0, true);
+    const uv = g.getAttribute('uv');
+    expect(uv.getX(0)).toBe(0);
+    expect(uv.getX(1)).toBe(1);
+    expect(uv.getY(0)).toBe(0);
+    expect(uv.getY(uv.count - 1)).toBeGreaterThan(23);
+    expect(uv.getY(uv.count - 1)).toBeLessThan(26);
+    expect(ribbonGeometry(DAY, DAY + HOUR_MS, DAY, 2, 0, 0.5).getAttribute('uv')).toBeUndefined();
   });
 
   it('crossbars and slabs build without NaNs', () => {
@@ -145,6 +157,25 @@ describe('ItemLayer', () => {
     expect(front.map).toBeTruthy();
     const gems = group.children.find((c) => (c as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh;
     expect(gems.userData.clusterKeys).toEqual([['location:plain']]);
+    layer.dispose();
+  });
+
+  it('lays an image flat along a bar, not on a card', () => {
+    const layer = new ItemLayer();
+    layer.setLaneColors(new Map(lanes.map((l) => [l.id, new THREE.Color(l.color)])));
+    layer.setItems([track('sleep', 'film', 20, 22, '/api/v1/media/items/m1/image')]);
+    const group = new THREE.Group();
+    layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, ctx);
+    const meshes = group.children.filter((c) => c.userData.keys?.[0] === 'sleep:film') as THREE.Mesh[];
+    expect(meshes).toHaveLength(2); // the bar and the picture on top
+    const picture = meshes.find((m) => (m.material as THREE.MeshBasicMaterial).map)!;
+    expect(picture.layers.mask).toBe(1 << LABEL_LAYER);
+    expect(picture.geometry.getAttribute('uv')).toBeTruthy();
+    const map = (picture.material as THREE.MeshBasicMaterial).map!;
+    expect(map.wrapT).toBe(THREE.RepeatWrapping);
+    // Flat: every vertex is at the same height above the (gently curving) track.
+    picture.geometry.computeBoundingBox();
+    expect(picture.geometry.boundingBox!.max.y - picture.geometry.boundingBox!.min.y).toBeLessThan(1);
     layer.dispose();
   });
 
