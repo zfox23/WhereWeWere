@@ -501,6 +501,7 @@ export class ItemLayer {
           layout,
           unitsPerHour: U,
           laneColor: (id) => this.laneColors.get(id),
+          addRecord: (mesh, at, frame) => state.records.push({ mesh, at, frame }),
         }),
       );
     }

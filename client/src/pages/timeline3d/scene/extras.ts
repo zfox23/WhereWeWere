@@ -7,6 +7,7 @@
 import type * as THREE from 'three';
 import type { TrackItem } from '../items';
 import type { Interval, LaneLayout } from '../laneLayout';
+import type { TrackFrame } from '../track';
 
 export interface ExtrasContext {
   /** Index of a lane (by id) among the shown lanes, or -1 when hidden. */
@@ -15,6 +16,12 @@ export interface ExtrasContext {
   layout: LaneLayout;
   unitsPerHour: number;
   laneColor: (id: string) => THREE.Color | undefined;
+  /**
+   * Make a mesh a record (see records.ts): hinged at `at` on the track at
+   * `frame`, it lies flat until the reading spot and then eases up to a
+   * propped lean. Its geometry must be hinged on its bottom edge.
+   */
+  addRecord: (mesh: THREE.Mesh, at: number, frame: TrackFrame) => void;
 }
 
 export interface SceneExtras {

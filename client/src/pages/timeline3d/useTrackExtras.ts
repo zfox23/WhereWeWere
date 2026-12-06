@@ -11,7 +11,8 @@ import { health as healthApi } from '../../../../plugins/health/ui/api';
 import { sleepEntries, type SleepNight } from '../../../../plugins/sleep/ui/api';
 import { STAGE_ROWS } from '../../../../plugins/sleep/ui/stageColors';
 import { albumArtUrl, music as musicApi } from '../../../../plugins/music/ui/api';
-import { albumStretches, type AlbumStretch } from './records';
+import { albumStretches, recordQuaternion, type AlbumStretch } from './records';
+import { LABEL_LAYER } from './scene/labels';
 import { describeWeather, formatTemp, type WeatherSummary } from '../../../../plugins/location/ui/weatherFormat';
 import { clusterMoments } from './cluster';
 import { DAY_MS, HOUR_MS } from './timeScale';
@@ -344,38 +345,42 @@ export function useTrackExtras(opts: {
           const moments = dayPhotos
             .map((p) => ({ key: p.id, type: PHOTO_LANE, start: photoTime(p.localDateTime) }))
             .filter((p) => Number.isFinite(p.start) && p.start >= dayStart && p.start < dayEnd);
-          const clusters = clusterMoments(moments, (PHOTO_SIZE / U) * HOUR_MS);
-          const plane = new THREE.PlaneGeometry(PHOTO_SIZE, PHOTO_SIZE);
+          // Each photo is a record, like the music albums: flat on its lane
+          // until it reaches the reading spot, then easing up to a propped
+          // lean (the scene tilts it every frame). Tapping one opens the
+          // burst it belongs to (photos within a card's length of each other).
+          const bursts = clusterMoments(moments, (PHOTO_SIZE / U) * HOUR_MS);
+          const plane = new THREE.PlaneGeometry(PHOTO_SIZE, PHOTO_SIZE).translate(0, PHOTO_SIZE / 2, 0);
           geometries.push(plane);
           const tileColor = ctx.laneColor(PHOTO_LANE) ?? new THREE.Color('#a3e635');
           const thumbs = U >= THUMBNAIL_MIN_ZOOM;
           const loader = new THREE.TextureLoader();
-          for (const c of clusters) {
-            const frame = trackFrame(c.at, dayStart, U);
-            const lift = 0.5 + Math.min(4, c.members.length - 1) * 0.04;
-            const p = pointOnTrack(frame, ctx.layout.centre(photoLane, c.at), lift);
-            let material: THREE.MeshBasicMaterial;
-            if (thumbs) {
-              const texture = loader.load(immichApi.thumbnailUrl(c.members[0].key));
-              texture.colorSpace = THREE.SRGBColorSpace;
-              textures.push(texture);
-              material = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide });
-            } else {
-              material = new THREE.MeshBasicMaterial({ color: tileColor, side: THREE.DoubleSide });
-            }
-            materials.push(material);
-            const mesh = new THREE.Mesh(plane, material);
-            mesh.position.set(p.x, p.y, p.z);
-            mesh.userData.keys = c.members.map((m) => `photo:${m.key}`);
-            group.add(mesh);
-            if (c.members.length > 1) {
-              // A second card peeking out behind: more than one photo here.
-              const back = new THREE.MeshBasicMaterial({ color: tileColor, side: THREE.DoubleSide });
-              materials.push(back);
-              const under = new THREE.Mesh(plane, back);
-              under.position.set(p.x + 0.07, p.y + 0.07, p.z - 0.02);
-              under.userData.keys = mesh.userData.keys;
-              group.add(under);
+          const tile = new THREE.MeshBasicMaterial({ color: tileColor, side: THREE.DoubleSide });
+          materials.push(tile);
+          let index = 0;
+          for (const burst of bursts) {
+            const keys = burst.members.map((m) => `photo:${m.key}`);
+            for (const photo of [...burst.members].sort((a, b) => a.start - b.start)) {
+              const frame = trackFrame(photo.start, dayStart, U);
+              const p = pointOnTrack(frame, ctx.layout.centre(photoLane, photo.start), 0.03 + index * 0.002);
+              let material = tile;
+              if (thumbs) {
+                const texture = loader.load(immichApi.thumbnailUrl(photo.key));
+                texture.colorSpace = THREE.SRGBColorSpace;
+                textures.push(texture);
+                material = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide });
+                materials.push(material);
+              }
+              const mesh = new THREE.Mesh(plane, material);
+              mesh.position.set(p.x, p.y, p.z);
+              mesh.quaternion.copy(recordQuaternion(frame, 0));
+              mesh.renderOrder = index;
+              mesh.userData.keys = keys;
+              // Drawn after the glow, in the photo's true colours.
+              mesh.layers.set(LABEL_LAYER);
+              group.add(mesh);
+              ctx.addRecord(mesh, photo.start, frame);
+              index++;
             }
           }
         }

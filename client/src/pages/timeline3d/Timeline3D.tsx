@@ -28,7 +28,8 @@ import ExpandableFAB from '../../components/ExpandableFAB';
 import WeatherModal from '../../../../plugins/location/ui/WeatherModal';
 import { describeWeather, formatTemp } from '../../../../plugins/location/ui/weatherFormat';
 import { HEART_LANE, PHOTO_LANE, useTrackExtras } from './useTrackExtras';
-import { DAY_MS, startOfLocalDay } from './timeScale';
+import { DAY_MS, DEFAULT_UNITS_PER_HOUR, startOfLocalDay } from './timeScale';
+import { dayParam, parseAt, parseZoom, viewParams, withoutViewParams } from './viewParams';
 
 /** True when the browser can draw WebGL. */
 export function webglAvailable(): boolean {
@@ -40,6 +41,8 @@ export function webglAvailable(): boolean {
   }
 }
 
+/** Wait this long after the camera settles before writing its place into the URL. */
+const VIEW_URL_DELAY_MS = 500;
 /** Reload the newest week this often while the page is open. */
 const REFRESH_MS = 5 * 60_000;
 const PLUGIN_IDS = allClientPlugins().map((p) => p.id);
@@ -55,11 +58,6 @@ export interface LegendLane {
 const PHOTO_COLOR = '#a3e635';
 
 const MODAL_DATE = new Intl.DateTimeFormat(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-
-function localDateKey(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 
 /** The day's weather icon and high/low in the top bar (like the list timeline's badge); opens the details. */
 function WeatherButton({
@@ -107,7 +105,10 @@ const toolbarButton =
 export default function Timeline3D() {
   usePageTitle('Timeline');
   const location = useLocation();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Where to open: the place kept in the URL (coming back, or a permalink).
+  const initialView = useRef({ at: parseAt(searchParams.get('at')), zoom: parseZoom(searchParams.get('zoom')) });
+  const [zoomLevel, setZoomLevel] = useState<number>(initialView.current.zoom ?? DEFAULT_UNITS_PER_HOUR);
   const filters = useMemo(() => filterParams(searchParams), [searchParams]);
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<TimelineScene | null>(null);
@@ -168,6 +169,9 @@ export default function Timeline3D() {
     if (!host || !supported) return;
     const scene = new TimelineScene(host, {
       reducedMotion: prefersReducedMotion(),
+      initialTime: initialView.current.at ?? undefined,
+      initialZoom: initialView.current.zoom ?? undefined,
+      onZoom: setZoomLevel,
       onPick: setPicked,
       onCameraTime: (ms) => {
         setCameraTime(ms);
@@ -338,6 +342,28 @@ export default function Timeline3D() {
   }, [cameraTime]);
 
   const zoomBy = useCallback((f: number) => sceneRef.current?.zoomBy(f), []);
+
+  // Keep the place in the URL (replacing, not adding history), once the
+  // camera settles: the back button then returns here, and the address is
+  // a permalink to this view.
+  useEffect(() => {
+    if (cameraTime === null) return;
+    const timer = window.setTimeout(() => {
+      const { at, zoom } = viewParams(cameraTime, zoomLevel);
+      setSearchParams(
+        (prev) => {
+          if (prev.get('at') === at && prev.get('zoom') === zoom) return prev;
+          const next = new URLSearchParams(prev);
+          next.set('at', at);
+          if (zoom) next.set('zoom', zoom);
+          else next.delete('zoom');
+          return next;
+        },
+        { replace: true },
+      );
+    }, VIEW_URL_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [cameraTime, zoomLevel, setSearchParams]);
   // The weather for the day at the camera, beside the date in the top bar
   // (extras.weatherVersion re-renders this when weather arrives). Tapping it
   // opens the same weather details as the list timeline.
@@ -349,7 +375,7 @@ export default function Timeline3D() {
     return (
       <div className="py-16 text-center space-y-3">
         <p className="text-sm text-gray-600 dark:text-gray-400">This browser can't show the 3D timeline (WebGL is off or unavailable).</p>
-        <Link to={{ pathname: '/', search: location.search }} className="text-sm font-medium text-primary-600 dark:text-primary-400">
+        <Link to={{ pathname: '/', search: withoutViewParams(location.search) }} className="text-sm font-medium text-primary-600 dark:text-primary-400">
           Back to the timeline
         </Link>
       </div>
@@ -365,7 +391,7 @@ export default function Timeline3D() {
       {/* Top bar */}
       <div className="absolute top-3 inset-x-3 flex items-center gap-2 pointer-events-none">
         <Link
-          to={{ pathname: '/', search: location.search }}
+          to={{ pathname: '/', search: withoutViewParams(location.search) }}
           className={`${toolbarButton} pointer-events-auto`}
           aria-label="Switch to the list timeline"
           title="List timeline"
@@ -390,8 +416,14 @@ export default function Timeline3D() {
         <div className="flex-1 text-center text-sm font-semibold text-gray-100 drop-shadow tabular-nums" aria-live="polite">
           {cameraTime !== null && (
             <>
-              <span className="sm:hidden">{SHORT_DATE.format(cameraTime)}</span>
-              <span className="max-sm:hidden">{HEADER_DATE.format(cameraTime)}</span>
+              <Link
+                to={`/summary/${dayParam(cameraTime)}`}
+                className="pointer-events-auto hover:underline underline-offset-4"
+                title="This day's summary"
+              >
+                <span className="sm:hidden">{SHORT_DATE.format(cameraTime)}</span>
+                <span className="max-sm:hidden">{HEADER_DATE.format(cameraTime)}</span>
+              </Link>
               {dayWeather && cameraDay !== null && (dayWeather.code != null || dayWeather.tmax != null) && (
                 <WeatherButton weather={dayWeather} unit={distanceUnit} onClick={() => setWeatherModalDay(cameraDay)} />
               )}
@@ -433,7 +465,7 @@ export default function Timeline3D() {
 
       {weatherModalDay !== null && (
         <WeatherModal
-          date={localDateKey(weatherModalDay)}
+          date={dayParam(weatherModalDay)}
           dateLabel={MODAL_DATE.format(weatherModalDay)}
           unit={distanceUnit}
           onClose={() => setWeatherModalDay(null)}

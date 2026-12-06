@@ -150,10 +150,26 @@ describe('Timeline3D', () => {
     expect(sceneInstances[0].goNow).toHaveBeenCalled();
   });
 
-  it('the 2D toggle goes back to Home keeping the filters', () => {
-    renderPage('/timeline-3d?q=coffee');
+  it('the 2D toggle goes back to Home keeping the filters, not the 3D place', () => {
+    renderPage('/timeline-3d?q=coffee&at=2026-12-03T14:05&zoom=4');
     fireEvent.click(screen.getByRole('link', { name: 'Switch to the list timeline' }));
     expect(screen.getByTestId('path').textContent).toBe('/?q=coffee');
+  });
+
+  it('opens at the place in the URL, and keeps the place in the URL as the camera moves', async () => {
+    renderPage('/timeline-3d?at=2026-12-03&zoom=4');
+    expect(sceneInstances[0].opts.initialTime).toBe(new Date(2026, 11, 3, 12, 0).getTime());
+    expect(sceneInstances[0].opts.initialZoom).toBe(4);
+    const t = new Date(2026, 10, 20, 8, 30).getTime();
+    act(() => sceneInstances[0].opts.onCameraTime?.(t));
+    await waitFor(() => expect(screen.getByTestId('path').textContent).toBe('/timeline-3d?at=2026-11-20T08%3A30&zoom=4'));
+  });
+
+  it('the date in the top bar links to that day\'s summary', () => {
+    renderPage();
+    act(() => sceneInstances[0].opts.onCameraTime?.(new Date(2026, 10, 20, 8, 30).getTime()));
+    fireEvent.click(screen.getByRole('link', { name: /Nov 20/ }));
+    expect(screen.getByTestId('path').textContent).toBe('/summary/2026-11-20');
   });
 
   it('orders lanes with sleep beside the heart rate line at the far right', () => {

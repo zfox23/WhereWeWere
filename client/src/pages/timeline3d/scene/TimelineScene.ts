@@ -55,6 +55,10 @@ export interface PickResult {
 
 export interface SceneOptions {
   reducedMotion?: boolean;
+  /** Where to open: the camera's moment (default: just before now). */
+  initialTime?: number;
+  /** Zoom to open at, in units per hour (default: about a day near the camera). */
+  initialZoom?: number;
   /** A check-in (or cluster) was clicked or tapped; null for empty space. */
   onPick?: (pick: PickResult | null) => void;
   /** The camera's moment, reported a few times a second while it moves. */
@@ -180,9 +184,14 @@ export class TimelineScene {
     this.host = host;
     this.opts = opts;
     const now = Date.now();
-    this.scroller = new TimeScroller(now - nearHours(this.unitsPerHour) * HOUR_MS * 0.55, HOUR_MS / 2, {
+    if (opts.initialZoom !== undefined) this.unitsPerHour = clampZoom(opts.initialZoom);
+    const start = opts.initialTime ?? now - nearHours(this.unitsPerHour) * HOUR_MS * 0.55;
+    this.scroller = new TimeScroller(start, HOUR_MS / 2, {
       reducedMotion: opts.reducedMotion,
     });
+    // Never open past the present.
+    this.scroller.goTo(start, now);
+    this.scroller.current = this.scroller.target;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setClearColor(BACKGROUND);

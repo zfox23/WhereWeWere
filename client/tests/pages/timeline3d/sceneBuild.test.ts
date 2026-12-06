@@ -5,6 +5,7 @@ import { ItemLayer } from '../../../src/pages/timeline3d/scene/itemLayer';
 import { HOUR_MS } from '../../../src/pages/timeline3d/timeScale';
 import type { TrackItem } from '../../../src/pages/timeline3d/items';
 import { LaneLayout } from '../../../src/pages/timeline3d/laneLayout';
+import { trackFrame } from '../../../src/pages/timeline3d/track';
 import { LABEL_LAYER } from '../../../src/pages/timeline3d/scene/labels';
 import type { TimelineItem } from '../../../src/types';
 
@@ -298,6 +299,27 @@ describe('ItemLayer', () => {
     expect(head.position.y).toBeGreaterThan(stem.position.y);
     expect(group.children.some((c) => (c as THREE.InstancedMesh).isInstancedMesh)).toBe(false);
     expect(layer.keysForHit({ object: head } as THREE.Intersection)).toEqual(['location:cafe']);
+    layer.dispose();
+  });
+
+  it('lets extras (photos) register records that tilt like albums', () => {
+    const layer = new ItemLayer();
+    const photo = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6).translate(0, 0.3, 0));
+    const extras = {
+      buildDay: (group: THREE.Group, dayStart: number, _end: number, ectx: { unitsPerHour: number; addRecord: (m: THREE.Mesh, at: number, f: ReturnType<typeof trackFrame>) => void }) => {
+        group.add(photo);
+        const at = DAY + 20 * HOUR_MS;
+        ectx.addRecord(photo, at, trackFrame(at, dayStart, ectx.unitsPerHour));
+        return { dispose: () => {} };
+      },
+    };
+    const group = new THREE.Group();
+    layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, { ...ctx, extras: extras as never });
+    const faceUp = () => new THREE.Vector3(0, 0, 1).applyQuaternion(photo.quaternion).y;
+    layer.updateRecords(DAY + 10 * HOUR_MS, 2, 2); // far ahead: flat
+    expect(faceUp()).toBeGreaterThan(0.9);
+    layer.updateRecords(DAY + 20 * HOUR_MS, 2, 2); // past the spot: propped up
+    expect(faceUp()).toBeLessThan(0.5);
     layer.dispose();
   });
 
