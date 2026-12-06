@@ -32,6 +32,8 @@ const GEM_SIZE = 0.55;
 const GEM_LIFT = 0.42;
 const SPAN_HALF_WIDTH = 0.34;
 const SPAN_HEIGHT = 0.14;
+/** The soft dark outline round label text (the track's background colour). */
+const LABEL_HALO = 'rgba(5, 6, 15, 0.85)';
 /** Names show for items this far ahead of the camera (world units). */
 const LABEL_RANGE = NEAR_UNITS * 0.6;
 const MAX_LABELS = 36;
@@ -527,10 +529,9 @@ export class ItemLayer {
         if (!entry.sprite) {
           entry.sprite = makeLabel(entry.text, {
             color: entry.color,
-            background: 'rgba(5, 6, 15, 0.6)',
-            fontPx: 40,
-            weight: 600,
-            height: 0.34,
+            halo: LABEL_HALO,
+            weight: 500,
+            height: 0.29,
           });
           entry.sprite.position.set(entry.pos.x, entry.pos.y, entry.pos.z);
           entry.sprite.userData.labelClass = LABEL_CLASS.item;

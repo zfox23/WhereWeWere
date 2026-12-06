@@ -103,7 +103,8 @@ describe('itemLabel', () => {
   });
 
   it('truncates long text', () => {
-    expect(itemLabel(item('notes', { notes: 'x'.repeat(100) })).length).toBeLessThanOrEqual(32);
+    expect(itemLabel(item('notes', { notes: 'x'.repeat(100) }))!.length).toBeLessThanOrEqual(20);
+    expect(itemLabel(item('location', { venue_name: 'The Very Long Name Coffee Roasters' }))).toBe('The Very Long Name …');
   });
 });
 

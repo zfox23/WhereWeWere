@@ -37,7 +37,8 @@ function str(v: unknown): string | null {
   return typeof v === 'string' && v.trim() ? v.trim() : null;
 }
 
-function truncate(text: string, max = 32): string {
+/** Names are cut short so labels stay light. */
+function truncate(text: string, max = 20): string {
   const flat = text.replace(/\s+/g, ' ');
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }

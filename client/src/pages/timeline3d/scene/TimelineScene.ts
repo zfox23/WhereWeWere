@@ -685,7 +685,7 @@ export class TimelineScene {
       const tickHalf = layout.half(at) + 0.25;
       add(crossbarGeometry(at, chunk.start, U, tickHalf - 0.2, 0.035), this.materials.tick);
       if (!LABELLED_HOURS.has(h)) continue;
-      const label = makeLabel(HOUR_FORMAT.format(at), { color: '#9aa3c7', fontPx: 40, weight: 500, height: 0.36, anchorX: 0 });
+      const label = makeLabel(HOUR_FORMAT.format(at), { color: '#9aa3c7', halo: 'rgba(5, 6, 15, 0.85)', weight: 400, height: 0.3, anchorX: 0 });
       const lp = pointOnTrack(trackFrame(at, chunk.start, U), -tickHalf + 0.1, 0.3);
       label.position.set(lp.x, lp.y, lp.z);
       label.userData.labelClass = LABEL_CLASS.hour;
@@ -726,7 +726,7 @@ export class TimelineScene {
       const g = crossbarGeometry(now, now, U, half, 0.16, 0.05);
       this.nowGeometries.push(g);
       this.nowGroup.add(new THREE.Mesh(g, this.materials.now));
-      this.nowLabel = makeLabel('Now', { color: '#05060f', background: '#ffffff', fontPx: 44, weight: 700, height: 0.5 });
+      this.nowLabel = makeLabel('Now', { color: '#05060f', background: '#ffffff', weight: 600, height: 0.39 });
       const p = pointOnTrack(trackFrame(now, now, U), 0, 0.75);
       this.nowLabel.position.set(p.x, p.y, p.z);
       this.nowLabel.userData.labelClass = LABEL_CLASS.now;
