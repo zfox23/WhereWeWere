@@ -6,13 +6,15 @@ interface ScorePickerProps {
   disabled?: boolean;
   /** Star size in px (default 28). */
   size?: number;
+  /** Hide the "n/4" / "No rating" text after the stars. */
+  hideLabel?: boolean;
 }
 
 /**
  * 0-4 star score picker. Clicking a star sets the score to that value;
  * clicking the current top star again clears it to 0.
  */
-export default function ScorePicker({ value, onChange, disabled, size = 28 }: ScorePickerProps) {
+export default function ScorePicker({ value, onChange, disabled, size = 28, hideLabel = false }: ScorePickerProps) {
   return (
     <div className="flex items-center gap-1" role="radiogroup" aria-label="Score (0-4 stars)">
       {[1, 2, 3, 4].map((star) => {
@@ -32,10 +34,10 @@ export default function ScorePicker({ value, onChange, disabled, size = 28 }: Sc
           </button>
         );
       })}
-      {value > 0 && (
+      {!hideLabel && value > 0 && (
         <span className="ml-2 text-sm font-medium text-gray-600 dark:text-gray-300">{value}/4</span>
       )}
-      {value === 0 && <span className="ml-2 text-sm text-gray-400">No rating</span>}
+      {!hideLabel && value === 0 && <span className="ml-2 text-sm text-gray-400">No rating</span>}
     </div>
   );
 }
