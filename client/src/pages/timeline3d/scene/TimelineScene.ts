@@ -41,6 +41,8 @@ export interface LaneSpec {
   /** CSS color of the lane. */
   color: string;
   title: string;
+  /** No lane surface: only what's drawn on it (the heart rate line), in a thin slot. */
+  bare?: boolean;
 }
 
 export interface PickResult {
@@ -265,6 +267,10 @@ export class TimelineScene {
     ids.forEach((id, i) => {
       const extra = this.extras?.laneIntervals?.(id);
       if (extra) busy[i].push(...extra);
+    });
+    // A bare lane stays a thin slot (its line is drawn, not a surface).
+    this.lanes.forEach((lane, i) => {
+      if (lane.bare) busy[i] = [];
     });
     this.layout = new LaneLayout(busy, this.unitsPerHour);
     this.trackVersion++;
@@ -604,7 +610,7 @@ export class TimelineScene {
 
     this.lanes.forEach((lane, i) => {
       const mats = this.laneMaterials.get(lane.id);
-      if (!mats) return;
+      if (!mats || lane.bare) return;
       // The lane's width follows its check-ins (see LaneLayout).
       const left = (t: number) => layout.centre(i, t) - layout.width(i, t) / 2;
       const right = (t: number) => layout.centre(i, t) + layout.width(i, t) / 2;

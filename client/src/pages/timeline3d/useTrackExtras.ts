@@ -219,23 +219,11 @@ export function useTrackExtras(opts: {
 
   const extras = useMemo<SceneExtras>(
     () => ({
-      // The heart rate lane is busy wherever there are readings; the photo
-      // lane around each photo.
+      // The photo lane is busy around each photo. (The heart rate line has
+      // no lane surface, so it never widens.)
       laneIntervals: (laneId) => {
         const out: Interval[] = [];
-        if (laneId === HEART_LANE) {
-          for (const points of heart.current.values()) {
-            let run: Interval | null = null;
-            for (const p of points) {
-              if (run && p.t - run.end <= HR_GAP_MS) run.end = p.t;
-              else {
-                if (run) out.push(run);
-                run = { start: p.t, end: p.t };
-              }
-            }
-            if (run) out.push(run);
-          }
-        } else if (laneId === PHOTO_LANE) {
+        if (laneId === PHOTO_LANE) {
           for (const list of photos.current.values()) {
             for (const p of list) {
               const t = photoTime(p.localDateTime);

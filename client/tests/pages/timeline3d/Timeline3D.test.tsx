@@ -151,6 +151,14 @@ describe('Timeline3D', () => {
     expect(screen.getByTestId('path').textContent).toBe('/?q=coffee');
   });
 
+  it('orders lanes with sleep beside the heart rate line at the far right', () => {
+    renderPage();
+    const lanes = sceneInstances[0].lanes as { id: string; bare?: boolean }[];
+    expect(lanes.slice(-2).map((l) => l.id)).toEqual(['sleep', 'heart_rate']);
+    expect(lanes.at(-1)!.bare).toBe(true);
+    expect(lanes.filter((l) => l.bare)).toHaveLength(1);
+  });
+
   it('the legend hides a lane and remembers it', () => {
     renderPage();
     const all = sceneInstances[0].lanes.length;

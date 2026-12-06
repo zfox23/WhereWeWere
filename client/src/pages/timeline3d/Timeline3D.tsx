@@ -85,26 +85,32 @@ export default function Timeline3D() {
 
   const colors = usePluginColors(PLUGIN_IDS, '#9ca3af');
   const photosEnabled = Boolean(integrations.immich_url);
-  const legendLanes: LegendLane[] = useMemo(
-    () => [
-      ...allClientPlugins().map((p) => ({
-        id: p.id,
-        title: p.strings.title,
-        color: colors[p.id] ?? '#9ca3af',
-        icon: p.client.icon as LegendLane['icon'],
-      })),
-      { id: HEART_LANE, title: 'Heart rate', color: HEART_COLOR, icon: Activity },
+  // Left to right: photos, the check-in types, sleep, then the heart rate
+  // line at the far right (sleep sits beside it: they go together at night).
+  const legendLanes: LegendLane[] = useMemo(() => {
+    const plugin = (p: ReturnType<typeof allClientPlugins>[number]): LegendLane => ({
+      id: p.id,
+      title: p.strings.title,
+      color: colors[p.id] ?? '#9ca3af',
+      icon: p.client.icon as LegendLane['icon'],
+    });
+    const plugins = allClientPlugins();
+    const sleep = plugins.find((p) => p.id === 'sleep');
+    return [
       ...(photosEnabled ? [{ id: PHOTO_LANE, title: 'Photos', color: PHOTO_COLOR, icon: ImageIcon }] : []),
-    ],
-    [colors, photosEnabled],
-  );
+      ...plugins.filter((p) => p !== sleep).map(plugin),
+      ...(sleep ? [plugin(sleep)] : []),
+      { id: HEART_LANE, title: 'Heart rate', color: HEART_COLOR, icon: Activity },
+    ];
+  }, [colors, photosEnabled]);
   const allLaneIds = useMemo(() => legendLanes.map((l) => l.id), [legendLanes]);
   const laneVisibility = useLaneVisibility(allLaneIds, PLUGIN_IDS);
   const lanes: LaneSpec[] = useMemo(
     () =>
       legendLanes
         .filter((l) => !laneVisibility.hidden.has(l.id))
-        .map((l) => ({ id: l.id, color: l.color, title: l.title })),
+        // The heart rate line needs no lane surface under it.
+        .map((l) => ({ id: l.id, color: l.color, title: l.title, bare: l.id === HEART_LANE })),
     [legendLanes, laneVisibility.hidden],
   );
   const activeFilterCount =
