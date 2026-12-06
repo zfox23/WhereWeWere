@@ -18,7 +18,7 @@ import { usePluginColors } from '../../components/daySummary/usePluginColors';
 import { usePageTitle } from '../../utils/pageTitle';
 import { prefersReducedMotion } from '../../appearance';
 import { TimelineScene, type LaneSpec, type PickResult } from './scene/TimelineScene';
-import { toTrackItem } from './items';
+import { toTrackItem, trimMediaOverlaps } from './items';
 import { useTimelineWindows } from './useTimelineWindows';
 import { useDayEnergy } from './useDayEnergy';
 import { useLaneVisibility } from './laneVisibility';
@@ -195,7 +195,7 @@ export default function Timeline3D() {
 
   const trackItems = useMemo(() => {
     const now = Date.now();
-    return windows.items.map((it) => toTrackItem(it, now, pluginSettings[it.type])).filter((t) => t !== null);
+    return trimMediaOverlaps(windows.items.map((it) => toTrackItem(it, now, pluginSettings[it.type])).filter((t) => t !== null));
   }, [windows.items, pluginSettings]);
   useEffect(() => {
     sceneRef.current?.setItems(trackItems);

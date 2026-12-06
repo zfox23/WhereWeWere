@@ -102,3 +102,27 @@ export function toTrackItem(item: TimelineItem, nowMs: number, settings?: Record
   const label = image ? null : itemLabel(item);
   return { key: `${item.type}:${item.id}`, type: item.type, start, end, ongoing, label, image, icon, pin, tint, item };
 }
+
+/**
+ * Media bars are worked out backwards from the check-in by an estimated
+ * runtime, so back-to-back episodes (or a game session beside a film)
+ * overlap, and overlapping bars and posters at the same height flicker. A
+ * media bar that would start before the previous one ends starts where that
+ * one ends instead; one with nothing left after that (two check-ins ending at
+ * the same moment) becomes a moment at its check-in. Returns a new list.
+ */
+export function trimMediaOverlaps(items: TrackItem[]): TrackItem[] {
+  const bars = items
+    .filter((it) => it.type === 'media' && it.end !== null)
+    .sort((a, b) => (a.end as number) - (b.end as number) || a.start - b.start);
+  const trimmed = new Map<string, TrackItem>();
+  let lastEnd = -Infinity;
+  for (const bar of bars) {
+    const end = bar.end as number;
+    if (bar.start < lastEnd) {
+      trimmed.set(bar.key, lastEnd < end ? { ...bar, start: lastEnd } : { ...bar, start: end, end: null });
+    }
+    lastEnd = Math.max(lastEnd, end);
+  }
+  return trimmed.size ? items.map((it) => trimmed.get(it.key) ?? it) : items;
+}

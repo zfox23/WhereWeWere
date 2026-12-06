@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itemLabel, toTrackItem } from '../../../src/pages/timeline3d/items';
+import { itemLabel, toTrackItem, trimMediaOverlaps, type TrackItem } from '../../../src/pages/timeline3d/items';
 import type { TimelineItem } from '../../../src/types';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
@@ -138,5 +138,32 @@ describe('location pins', () => {
     // An emoji category, and none at all (a plain map pin).
     expect(toTrackItem(item('location', { data: { category_icon: '☕' } }), NOW)!.pin).toContain('☕');
     expect(toTrackItem(item('location', { data: {} }), NOW)!.pin).toContain('<svg');
+  });
+});
+
+describe('trimMediaOverlaps', () => {
+  const H = 3_600_000;
+  const bar = (key: string, type: string, startH: number, endH: number | null): TrackItem =>
+    ({ key, type, start: startH * H, end: endH === null ? null : endH * H, ongoing: false, label: null, image: null, icon: null, pin: null, tint: null, item: {} as never });
+
+  it('starts a media bar where the previous one ends', () => {
+    // Two 45-minute episodes checked in 30 minutes apart.
+    const out = trimMediaOverlaps([bar('e2', 'media', 0.75, 1.5), bar('e1', 'media', 0.25, 1)]);
+    const e2 = out.find((b) => b.key === 'e2')!;
+    expect(e2.start).toBe(1 * H);
+    expect(e2.end).toBe(1.5 * H);
+    expect(out.find((b) => b.key === 'e1')!.start).toBe(0.25 * H);
+  });
+
+  it('turns a bar with nothing left into a moment at its check-in', () => {
+    const out = trimMediaOverlaps([bar('a', 'media', 0, 2), bar('b', 'media', 1, 2)]);
+    const b = out.find((x) => x.key === 'b')!;
+    expect(b.end).toBeNull();
+    expect(b.start).toBe(2 * H);
+  });
+
+  it('leaves non-overlapping bars, moments and other types alone', () => {
+    const items = [bar('a', 'media', 0, 1), bar('b', 'media', 1, 2), bar('m', 'media', 1.5, null), bar('s', 'sleep', 0.5, 3)];
+    expect(trimMediaOverlaps(items)).toBe(items);
   });
 });
