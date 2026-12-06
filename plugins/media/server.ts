@@ -1293,7 +1293,11 @@ router.put('/checkins/:id', async (req: Request, res: Response) => {
     if (sets.length === 0) {
       const existing = await query('SELECT * FROM media_checkins WHERE id = $1 AND user_id = $2', [req.params.id, currentUserId()]);
       if (existing.rows.length === 0) return res.status(404).json({ error: 'Media check-in not found' });
-      return res.json({ ...existing.rows[0], companions: await getCompanions('media', String(req.params.id)) });
+      // A companions-only change still has to be saved.
+      const companions = body.companions !== undefined
+        ? await setCompanions('media', String(req.params.id), body.companions)
+        : await getCompanions('media', String(req.params.id));
+      return res.json({ ...existing.rows[0], companions });
     }
 
     const idIdx = params.length + 1;

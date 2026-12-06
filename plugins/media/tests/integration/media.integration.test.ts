@@ -246,6 +246,30 @@ describe('Media check-in API', () => {
       expect(missing.status).toBe(404);
     });
 
+    it('saves a companions-only update', async () => {
+      const item = (
+        await request(app).post('/api/v1/media/items').send({ media_type: 'movie', title: 'Dune' })
+      ).body;
+      const created = await request(app)
+        .post(`/api/v1/media/items/${item.id}/checkins`)
+        .send({ checkin_type: 'completed', checked_in_at: '2023-01-02T20:00:00Z', timezone: 'UTC' });
+      expect(created.status).toBe(201);
+
+      const added = await request(app)
+        .put(`/api/v1/media/checkins/${created.body.id}`)
+        .send({ companions: ['Alex', 'Sam'] });
+      expect(added.status).toBe(200);
+      expect(added.body.companions).toEqual(['Alex', 'Sam']);
+
+      const removed = await request(app)
+        .put(`/api/v1/media/checkins/${created.body.id}`)
+        .send({ companions: ['Sam'] });
+      expect(removed.body.companions).toEqual(['Sam']);
+
+      const list = await request(app).get(`/api/v1/media/items/${item.id}/checkins`);
+      expect(list.body[0].companions).toEqual(['Sam']);
+    });
+
     it('rejects invalid checkin_type', async () => {
       const item = (
         await request(app).post('/api/v1/media/items').send({ media_type: 'book', title: '1984' })
