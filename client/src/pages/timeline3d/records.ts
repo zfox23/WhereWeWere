@@ -3,9 +3,9 @@
  * crate. Each run of consecutive plays from one album is a record standing
  * at the time the run started, as wide as the bar and hinged on its near
  * edge. Ahead of the reading spot (a third of the way up the screen) it
- * lies flat on the bar, cover up; as it nears the spot it tilts up until it
- * stands facing the camera, and once past it stays propped up at a resting
- * lean, like flicked-through sleeves in a crate. The angle follows the
+ * lies flat on the bar, cover up; as it nears the spot it rises, easing
+ * into a resting lean facing the camera, and stays propped up there once
+ * past, like flicked-through sleeves in a crate. The angle follows the
  * scroll exactly.
  */
 
@@ -59,31 +59,30 @@ export function albumStretches(plays: SessionPlay[]): AlbumStretch[] {
 
 /** World units ahead of the reading spot over which a record rises. */
 export const RECORD_WINDOW = 1.6;
-/** World units past the spot over which it settles back to its resting lean. */
-const SETTLE_WINDOW = 0.5;
 /**
- * The angle a record rests at once it has passed the reading spot: mostly
- * propped up, leaning about 20° forward like a sleeve in a crate, so records
- * you've flicked past stand as a stack instead of piling up flat.
+ * The angle a record rises to and rests at once it reaches the reading spot:
+ * mostly propped up, leaning about 20° forward like a sleeve in a crate, so
+ * records you've flicked past stand as a stack instead of piling up flat.
  */
 export const RESTING_ANGLE = (70 * Math.PI) / 180;
 
-function smoothstep(x: number): number {
+/** Fast start, gentle arrival: no overshoot. */
+function easeOutCubic(x: number): number {
   const t = Math.max(0, Math.min(1, x));
-  return t * t * (3 - 2 * t);
+  return 1 - Math.pow(1 - t, 3);
 }
 
 /**
  * How far a record is raised (0 = flat, π/2 = upright), from how far ahead of
  * the camera it is and where the reading spot is (both in world units).
  * Ahead of the spot (still to come as you scroll toward the present) it lies
- * flat and rises as it nears the spot; past the spot it settles back to the
- * resting lean and stays propped up.
+ * flat; as it nears the spot it rises, easing into its resting lean, and
+ * stays there once past. It never goes beyond that lean.
  */
 export function recordAngle(ahead: number, spotAhead: number): number {
   const d = ahead - spotAhead;
-  if (d >= 0) return (Math.PI / 2) * (1 - smoothstep(d / RECORD_WINDOW));
-  return Math.PI / 2 - (Math.PI / 2 - RESTING_ANGLE) * smoothstep(-d / SETTLE_WINDOW);
+  if (d <= 0) return RESTING_ANGLE;
+  return RESTING_ANGLE * easeOutCubic(1 - d / RECORD_WINDOW);
 }
 
 const basis = new THREE.Matrix4();

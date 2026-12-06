@@ -268,9 +268,10 @@ describe('ItemLayer', () => {
     expect(record.layers.mask).toBe(1 << LABEL_LAYER);
     const faceUp = () => new THREE.Vector3(0, 0, 1).applyQuaternion(record.quaternion).y;
     expect(faceUp()).toBeGreaterThan(0.9); // flat
-    // Camera at 19:00, reading spot 2 units ahead: the record at 20:00 (2 units ahead at 2 u/h) stands up.
+    // Camera at 19:00, reading spot 2 units ahead: the record at 20:00 (2 units ahead at 2 u/h) is propped up.
     layer.updateRecords(DAY + 19 * HOUR_MS, 2, 2);
-    expect(faceUp()).toBeLessThan(0.1);
+    expect(faceUp()).toBeGreaterThan(0.2);
+    expect(faceUp()).toBeLessThan(0.5);
     // Camera well before it (record 20 units ahead, spot at 2): still flat.
     layer.updateRecords(DAY + 10 * HOUR_MS, 2, 2);
     expect(faceUp()).toBeGreaterThan(0.9);

@@ -42,19 +42,23 @@ describe('albumStretches', () => {
 });
 
 describe('record pose', () => {
-  it('lies flat ahead of the reading spot, stands up at it, and stays propped up once past', () => {
-    expect(recordAngle(5, 5)).toBeCloseTo(Math.PI / 2);
-    // Still to come: flat, rising as it nears the spot.
+  it('lies flat ahead of the reading spot, eases up to its resting lean, and stays there', () => {
+    // Still to come: flat.
     expect(recordAngle(5 + RECORD_WINDOW, 5)).toBeCloseTo(0);
     expect(recordAngle(5 + RECORD_WINDOW * 3, 5)).toBe(0);
-    const rising = recordAngle(5 + RECORD_WINDOW / 2, 5);
-    expect(rising).toBeGreaterThan(0.3);
-    expect(rising).toBeLessThan(Math.PI / 2 - 0.3);
-    // Passed: settles to the resting lean and stays there.
-    expect(recordAngle(4, 5)).toBeCloseTo(RESTING_ANGLE);
-    expect(recordAngle(-20, 5)).toBeCloseTo(RESTING_ANGLE);
-    expect(recordAngle(4.8, 5)).toBeGreaterThan(RESTING_ANGLE);
-    // Mostly upright, leaning forward.
+    // At and past the spot: resting.
+    expect(recordAngle(5, 5)).toBeCloseTo(RESTING_ANGLE);
+    expect(recordAngle(-20, 5)).toBe(RESTING_ANGLE);
+    // Rising never overshoots, and eases in: most of the rise happens early,
+    // the last part slowly.
+    let prev = 0;
+    for (let d = RECORD_WINDOW; d >= 0; d -= 0.05) {
+      const a = recordAngle(5 + d, 5);
+      expect(a).toBeGreaterThanOrEqual(prev - 1e-9);
+      expect(a).toBeLessThanOrEqual(RESTING_ANGLE + 1e-9);
+      prev = a;
+    }
+    expect(recordAngle(5 + RECORD_WINDOW / 2, 5)).toBeGreaterThan(RESTING_ANGLE * 0.8);
     expect(RESTING_ANGLE).toBeGreaterThan(Math.PI / 3);
     expect(RESTING_ANGLE).toBeLessThan(Math.PI / 2);
   });
