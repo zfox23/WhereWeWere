@@ -22,6 +22,7 @@ import { manifest } from './manifest';
 import MoodCheckInPage from './ui/MoodCheckIn';
 import MoodCheckInDetail from './ui/MoodCheckInDetail';
 import MoodCheckInCard from './ui/MoodCheckInCard';
+import { MoodIcon, MOOD_COLORS } from './ui/MoodIcons';
 import MoodFilter from './ui/MoodFilter';
 import { MoodsTab } from './ui/MoodStats';
 import { MoodTab } from './ui/MoodTab';
@@ -133,6 +134,17 @@ export const client: CheckinTypeClientPlugin = {
   detailPage: (_props: CheckInDetailProps) => <MoodCheckInDetail />,
 
   timelineCard: MoodCard,
+  // On the 3D timeline: the mood's icon (in the user's pack) lies flat on
+  // the track, and the lane takes on the mood's colour until the next one.
+  timelineIcon: ({ item, settings, size }) => {
+    const mood = Number((item.data as { mood?: unknown } | null)?.mood);
+    const pack = typeof settings?.mood_icon_pack === 'string' ? settings.mood_icon_pack : 'emoji';
+    return <MoodIcon mood={mood} pack={pack} size={size} />;
+  },
+  timelineTint: (item) => {
+    const mood = Number((item.data as { mood?: unknown } | null)?.mood);
+    return MOOD_COLORS[mood] || null;
+  },
   filterSection: MoodFilterSection,
   profileTab: MoodProfileTab,
   reflectionCard: (props: PluginReflectionCardProps) => <MoodReflectionCard {...props} />,

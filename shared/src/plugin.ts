@@ -905,6 +905,17 @@ export interface CheckinTypeClientPlugin {
    */
   timelineImage?: (item: PluginTimelineEntry) => string | null;
   /**
+   * An icon drawn flat on the 3D timeline's track instead of a gem (e.g. the
+   * mood's face in the user's icon pack). Rendered once to an image, so it
+   * must be static; `settings` are the plugin's effective settings.
+   */
+  timelineIcon?: AnyComponent<{ item: PluginTimelineEntry; settings?: Record<string, unknown>; size: number }>;
+  /**
+   * A Tailwind text colour class the item's lane takes on from this check-in,
+   * blending toward the next check-in's colour (e.g. mood colours).
+   */
+  timelineTint?: (item: PluginTimelineEntry) => string | null;
+  /**
    * Home timeline filter section. Omit to get the default type toggle only.
    */
   filterSection?: AnyComponent<PluginFilterSectionProps>;

@@ -149,8 +149,8 @@ export default function Timeline3D() {
 
   const trackItems = useMemo(() => {
     const now = Date.now();
-    return windows.items.map((it) => toTrackItem(it, now)).filter((t) => t !== null);
-  }, [windows.items]);
+    return windows.items.map((it) => toTrackItem(it, now, pluginSettings[it.type])).filter((t) => t !== null);
+  }, [windows.items, pluginSettings]);
   useEffect(() => {
     sceneRef.current?.setItems(trackItems);
   }, [trackItems]);

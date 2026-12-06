@@ -9,7 +9,7 @@ import { HOUR_MS, NEAR_UNITS } from '../timeScale';
 import { pointOnTrack, trackFrame, type Vec3 } from '../track';
 import type { Interval, LaneLayout } from '../laneLayout';
 import { SLAB_LIFT, slabGeometry, stripGeometry } from './geometry';
-import { disposeLabel, LABEL_LAYER, makeLabel } from './labels';
+import { cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import { LABEL_CLASS } from './declutter';
 import type { TrackItem } from '../items';
 import type { LaneSpec } from './TimelineScene';
@@ -38,6 +38,8 @@ const ONGOING_TICK_MS = 60_000;
 const POSTER_W = 0.5;
 const POSTER_H = 0.75;
 const POSTER_D = 0.05;
+/** Size of an icon lying flat on the lane. */
+const ICON_SIZE = 0.8;
 
 /**
  * Textures shared between days, loaded once per URL and freed when the
@@ -185,6 +187,32 @@ export class ItemLayer {
     return out;
   }
 
+  /**
+   * Lane colour over time from tinted items (e.g. moods): each item's colour
+   * from its time on, blending toward the next one's; the last holds. Null
+   * before the first one (the lane's own colour), or for a lane without any.
+   */
+  tintFor(laneId: string): ((t: number) => THREE.Color | null) | null {
+    const stops = this.items
+      .filter((it) => it.type === laneId && it.tint)
+      .map((it) => ({ t: it.start, color: cssToColor(it.tint as string) }));
+    if (stops.length === 0) return null;
+    return (t: number) => {
+      if (t < stops[0].t) return null;
+      let lo = 0;
+      let hi = stops.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (stops[mid].t <= t) lo = mid;
+        else hi = mid - 1;
+      }
+      const a = stops[lo];
+      const b = stops[lo + 1];
+      if (!b || b.t <= a.t) return a.color;
+      return a.color.clone().lerp(b.color, (t - a.t) / (b.t - a.t));
+    };
+  }
+
   /** Items starting in [start, end): binary search on the sorted list. */
   private itemsIn(start: number, end: number): TrackItem[] {
     let lo = 0;
@@ -250,8 +278,25 @@ export class ItemLayer {
         const centre = layout.centre(lane, c.at);
         const first = c.members[0];
         const image = c.members.find((m) => m.image)?.image ?? null;
+        const icon = c.members.find((m) => m.icon)?.icon ?? null;
         let top: number;
-        if (image) {
+        if (icon) {
+          // An icon (e.g. a mood face) lies flat on the lane, upright as seen
+          // from the camera, instead of a gem.
+          const texture = this.textures.acquire(icon);
+          state.disposables.push({ dispose: () => this.textures.release(icon) });
+          const half = (ICON_SIZE * size) / 2;
+          const halfMs = (half / U) * HOUR_MS;
+          const flat = stripGeometry(c.at - halfMs, c.at + halfMs, start, U, (t) => layout.centre(lane, t) - half, (t) => layout.centre(lane, t) + half, 0.03, true);
+          const face = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+          state.disposables.push(flat, face);
+          const mesh = new THREE.Mesh(flat, face);
+          mesh.userData.keys = c.members.map((m) => m.key);
+          // Drawn with the text, after the glow, in its true colours.
+          mesh.layers.set(LABEL_LAYER);
+          group.add(mesh);
+          top = 0.45;
+        } else if (image) {
           const texture = this.textures.acquire(image);
           state.disposables.push({ dispose: () => this.textures.release(image) });
           const front = new THREE.MeshBasicMaterial({ map: texture });
@@ -273,14 +318,19 @@ export class ItemLayer {
           plain.push(c);
           top = GEM_LIFT * size + 0.55 * size;
         }
-        state.labels.push({
-          key: first.key,
-          text: c.members.length > 1 ? `${first.label} +${c.members.length - 1}` : first.label,
-          at: c.at,
-          pos: pointOnTrack(frame, centre, top),
-          color: '#f8fafc',
-          sprite: null,
-        });
+        // Name the cluster after its first member that has a name (nothing
+        // when none do: the lane already says what type they are).
+        const named = c.members.find((m) => m.label);
+        if (named?.label) {
+          state.labels.push({
+            key: first.key,
+            text: c.members.length > 1 ? `${named.label} +${c.members.length - 1}` : named.label,
+            at: c.at,
+            pos: pointOnTrack(frame, centre, top),
+            color: '#f8fafc',
+            sprite: null,
+          });
+        }
       }
       if (plain.length === 0) continue;
       const mesh = new THREE.InstancedMesh(this.gems[lane % this.gems.length], material, plain.length);
@@ -341,14 +391,16 @@ export class ItemLayer {
         group.add(picture);
       }
       const labelAt = item.start;
-      state.labels.push({
-        key: item.key,
-        text: item.label,
-        at: labelAt,
-        pos: pointOnTrack(trackFrame(labelAt, start, U), layout.centre(lane, labelAt), 0.55),
-        color: '#f8fafc',
-        sprite: null,
-      });
+      if (item.label) {
+        state.labels.push({
+          key: item.key,
+          text: item.label,
+          at: labelAt,
+          pos: pointOnTrack(trackFrame(labelAt, start, U), layout.centre(lane, labelAt), 0.55),
+          color: '#f8fafc',
+          sprite: null,
+        });
+      }
     }
 
     if (ctx.extras?.buildDay) {

@@ -85,14 +85,39 @@ describe('toTrackItem spans', () => {
 });
 
 describe('itemLabel', () => {
-  it('uses the venue, title or data fields, else the type title', () => {
+  it('uses the venue, title or data fields, and never just the type', () => {
     expect(itemLabel(item('location', { venue_name: 'Blue Bottle' }))).toBe('Blue Bottle');
     expect(itemLabel(item('food', { data: { recipe_name: 'Ramen' } }))).toBe('Ramen');
     expect(itemLabel(item('music', { data: { top_artists: ['Björk', 'Low', 'Can'] } }))).toBe('Björk, Low');
-    expect(itemLabel(item('mood'))).toBe('Mood');
+    // "Mood" or "Sleep" on the track would only repeat the lane: no label.
+    expect(itemLabel(item('mood', { data: { mood: 4 } }))).toBeNull();
+    expect(itemLabel(item('sleep', { data: { started_at: '2026-12-02T23:00:00Z' } }))).toBeNull();
+    expect(itemLabel(item('mood', { notes: 'great run' }))).toBe('great run');
   });
 
   it('truncates long text', () => {
     expect(itemLabel(item('notes', { notes: 'x'.repeat(100) })).length).toBeLessThanOrEqual(32);
+  });
+});
+
+describe('mood icons and tint', () => {
+  it('draws the mood in the chosen icon pack, coloured by mood', () => {
+    const good = toTrackItem(item('mood', { data: { mood: 4 } }), NOW, { mood_icon_pack: 'lucide' })!;
+    expect(good.icon).toMatch(/^data:image\/svg\+xml/);
+    const awful = toTrackItem(item('mood', { data: { mood: 1 } }), NOW, { mood_icon_pack: 'nature' })!;
+    expect(awful.icon).toMatch(/^data:image\/svg\+xml/);
+    expect(awful.icon).not.toBe(good.icon);
+    // Emoji are drawn on a canvas, which jsdom lacks: no icon, but no crash.
+    expect(toTrackItem(item('mood', { data: { mood: 3 } }), NOW, { mood_icon_pack: 'emoji' })!.icon).toBeNull();
+    expect(toTrackItem(item('location'), NOW)!.icon).toBeNull();
+  });
+
+  it('tints the mood lane with the mood\'s colour', () => {
+    const t = toTrackItem(item('mood', { data: { mood: 5 } }), NOW)!;
+    // (jsdom has no Tailwind stylesheet, so every class resolves to the same
+    // colour here; in the browser each mood has its own.)
+    expect(t.tint).toBeTruthy();
+    expect(toTrackItem(item('mood', { data: { mood: 99 } }), NOW)!.tint).toBeNull();
+    expect(toTrackItem(item('location'), NOW)!.tint).toBeNull();
   });
 });

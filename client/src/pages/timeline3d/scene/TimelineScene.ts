@@ -70,6 +70,8 @@ const MAX_AHEAD_MS = 21 * DAY_MS;
 /** Drawing order of the future paths' fills and edges (see buildFuture). */
 const FUTURE_FILL_ORDER = 10;
 const FUTURE_EDGE_ORDER = 20;
+/** How bright a tinted lane's surface is, as a share of its colour (plain lanes use 0.16). */
+const TINT_FILL = 0.22;
 /** Width of the heart rate line's future thread. */
 const HEART_THREAD_WIDTH = 0.14;
 /** Width of the bright line along each lane edge. */
@@ -168,6 +170,8 @@ export class TimelineScene {
   /** Fade state by label identity, so a label rebuilt with its day keeps its opacity. */
   private labelFade = new Map<string, { alpha: number; shown: boolean }>();
   private layout: LaneLayout = emptyLayout(0, DEFAULT_UNITS_PER_HOUR);
+  /** Lane colour over time for tinted lanes (e.g. mood), by lane id. */
+  private tints = new Map<string, (t: number) => THREE.Color | null>();
 
   constructor(host: HTMLElement, opts: SceneOptions = {}) {
     this.host = host;
@@ -215,6 +219,9 @@ export class TimelineScene {
     const future = { vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide } as const;
     this.materials.futureFill = new THREE.MeshBasicMaterial({ ...future, opacity: 0.9 });
     this.materials.futureLine = new THREE.MeshBasicMaterial(future);
+    // Tinted lanes: colour from the vertices.
+    this.materials.tintFill = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+    this.materials.tintEdge = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(host);
@@ -283,6 +290,11 @@ export class TimelineScene {
       if (lane.bare) busy[i] = [];
     });
     this.layout = new LaneLayout(busy, this.unitsPerHour);
+    this.tints = new Map();
+    for (const id of ids) {
+      const tint = this.items.tintFor(id);
+      if (tint) this.tints.set(id, tint);
+    }
     this.trackVersion++;
     this.itemsVersion++;
     this.nowBuiltAt = 0;
@@ -626,9 +638,16 @@ export class TimelineScene {
       // The lane's width follows its check-ins (see LaneLayout).
       const left = (t: number) => layout.centre(i, t) - layout.width(i, t) / 2;
       const right = (t: number) => layout.centre(i, t) + layout.width(i, t) / 2;
-      add(stripGeometry(chunk.start, laneEnd, chunk.start, U, left, right), mats.fill);
-      add(stripGeometry(chunk.start, laneEnd, chunk.start, U, left, (t) => left(t) + EDGE, 0.01), mats.edge);
-      add(stripGeometry(chunk.start, laneEnd, chunk.start, U, (t) => right(t) - EDGE, right, 0.01), mats.edge);
+      // A tinted lane (e.g. mood) takes its colour from its check-ins.
+      const tint = this.tints.get(lane.id);
+      const base = this.laneColors.get(lane.id) ?? new THREE.Color('#9ca3af');
+      const fillAt = tint ? (t: number) => (tint(t) ?? base).clone().multiplyScalar(TINT_FILL) : undefined;
+      const edgeAt = tint ? (t: number) => (tint(t) ?? base).clone().multiplyScalar(0.9) : undefined;
+      const fill = tint ? this.materials.tintFill : mats.fill;
+      const edge = tint ? this.materials.tintEdge : mats.edge;
+      add(stripGeometry(chunk.start, laneEnd, chunk.start, U, left, right, 0, false, fillAt), fill);
+      add(stripGeometry(chunk.start, laneEnd, chunk.start, U, left, (t) => left(t) + EDGE, 0.01, false, edgeAt), edge);
+      add(stripGeometry(chunk.start, laneEnd, chunk.start, U, (t) => right(t) - EDGE, right, 0.01, false, edgeAt), edge);
     });
 
     const half = layout.half(chunk.start) + 0.25;
@@ -709,7 +728,8 @@ export class TimelineScene {
     const seedDay = new Date(now).toDateString();
     const n = this.lanes.length;
     this.lanes.forEach((lane, i) => {
-      const color = this.laneColors.get(lane.id);
+      // A tinted lane carries its colour at Now into the future.
+      const color = this.tints.get(lane.id)?.(now) ?? this.laneColors.get(lane.id);
       if (!color) return;
       const spec = futurePathSpec(
         `${lane.id}:${seedDay}`,

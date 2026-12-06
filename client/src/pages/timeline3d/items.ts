@@ -6,6 +6,8 @@
 import type { PluginTimelineEntry } from 'wwp-shared';
 import type { TimelineItem } from '../../types';
 import { getClientPlugin } from '../../plugins/registry';
+import { resolveTextColor } from '../../components/daySummary/dayMath';
+import { itemIcon } from './glyphs';
 
 export interface TrackItem {
   /** `${type}:${id}`, unique across types. */
@@ -18,9 +20,14 @@ export interface TrackItem {
   end: number | null;
   /** True for a span that is still going on (it grows up to now). */
   ongoing: boolean;
-  label: string;
+  /** A name worth showing (a venue, a song, a note); null when there's only the type to say. */
+  label: string | null;
   /** Same-origin image to show on the gem (a poster or cover), if any. */
   image: string | null;
+  /** Image URL of an icon drawn flat on the track instead of a gem (e.g. a mood face). */
+  icon: string | null;
+  /** CSS colour the lane takes on from this item until the next tinted one. */
+  tint: string | null;
   item: TimelineItem;
 }
 
@@ -33,8 +40,12 @@ function truncate(text: string, max = 32): string {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
-/** A short name for the item: the plugin's own, or the first likely field. */
-export function itemLabel(item: TimelineItem): string {
+/**
+ * A short name for the item: the plugin's own, or the first likely field.
+ * Null when there's nothing but the check-in type to say: "Sleep" or "Mood"
+ * on the track adds nothing the lane doesn't already.
+ */
+export function itemLabel(item: TimelineItem): string | null {
   const plugin = getClientPlugin(item.type);
   const own = plugin?.client.timelineLabel?.(item as unknown as PluginTimelineEntry);
   if (own) return truncate(own);
@@ -48,12 +59,14 @@ export function itemLabel(item: TimelineItem): string {
     str(data.place) ??
     str(data.label) ??
     str(item.notes);
-  if (guess) return truncate(guess);
-  return plugin?.strings.title ?? item.type;
+  return guess ? truncate(guess) : null;
 }
 
-/** Where the item sits in time. Returns null for an item with no usable time. */
-export function toTrackItem(item: TimelineItem, nowMs: number): TrackItem | null {
+/**
+ * Where the item sits in time. Returns null for an item with no usable time.
+ * `settings` are the plugin's effective settings (e.g. the mood icon pack).
+ */
+export function toTrackItem(item: TimelineItem, nowMs: number, settings?: Record<string, unknown>): TrackItem | null {
   const plugin = getClientPlugin(item.type);
   const span = plugin?.client.timelineSpan?.(item as unknown as PluginTimelineEntry) ?? null;
   const at = Date.parse(item.checked_in_at);
@@ -74,6 +87,10 @@ export function toTrackItem(item: TimelineItem, nowMs: number): TrackItem | null
     }
   }
   if (!Number.isFinite(start)) return null;
-  const image = plugin?.client.timelineImage?.(item as unknown as PluginTimelineEntry) ?? null;
-  return { key: `${item.type}:${item.id}`, type: item.type, start, end, ongoing, label: itemLabel(item), image, item };
+  const entry = item as unknown as PluginTimelineEntry;
+  const image = plugin?.client.timelineImage?.(entry) ?? null;
+  const icon = itemIcon(plugin, entry, settings);
+  const tintClass = plugin?.client.timelineTint?.(entry) ?? null;
+  const tint = tintClass ? resolveTextColor(tintClass, '') || null : null;
+  return { key: `${item.type}:${item.id}`, type: item.type, start, end, ongoing, label: itemLabel(item), image, icon, tint, item };
 }

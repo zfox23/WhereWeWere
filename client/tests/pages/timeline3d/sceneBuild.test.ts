@@ -60,9 +60,18 @@ describe('track geometry', () => {
   });
 });
 
-function track(type: string, id: string, startH: number, endH: number | null, image: string | null = null): TrackItem {
+function track(
+  type: string,
+  id: string,
+  startH: number,
+  endH: number | null,
+  image: string | null = null,
+  extra: Partial<TrackItem> = {},
+): TrackItem {
   return {
     image,
+    icon: null,
+    tint: null,
     key: `${type}:${id}`,
     type,
     start: DAY + startH * HOUR_MS,
@@ -70,6 +79,7 @@ function track(type: string, id: string, startH: number, endH: number | null, im
     ongoing: false,
     label: id,
     item: { type, id } as TimelineItem,
+    ...extra,
   };
 }
 
@@ -196,6 +206,47 @@ describe('ItemLayer', () => {
     picture.geometry.computeBoundingBox();
     expect(picture.geometry.boundingBox!.max.y - picture.geometry.boundingBox!.min.y).toBeLessThan(1);
     layer.dispose();
+  });
+
+  it('lays an icon flat on the lane instead of a gem, and skips type-only labels', () => {
+    const layer = new ItemLayer();
+    layer.setLaneColors(new Map(lanes.map((l) => [l.id, new THREE.Color(l.color)])));
+    layer.setItems([
+      track('location', 'moodish', 10, null, null, { icon: 'data:image/svg+xml,x', label: null }),
+      track('location', 'unnamed', 15, null, null, { label: null }),
+    ]);
+    const group = new THREE.Group();
+    layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, ctx);
+    const flat = group.children.find((c) => c.userData.keys?.[0] === 'location:moodish') as THREE.Mesh;
+    const material = flat.material as THREE.MeshBasicMaterial;
+    expect(material.map).toBeTruthy();
+    expect(material.transparent).toBe(true);
+    expect(flat.layers.mask).toBe(1 << LABEL_LAYER);
+    // Flat: lies on the lane, no taller than a hair.
+    flat.geometry.computeBoundingBox();
+    expect(flat.geometry.boundingBox!.max.y - flat.geometry.boundingBox!.min.y).toBeLessThan(0.3);
+    const gems = group.children.find((c) => (c as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh;
+    expect(gems.userData.clusterKeys).toEqual([['location:unnamed']]);
+    layer.updateLabels(DAY + 12 * HOUR_MS, 2, ctx);
+    expect(layer.labelSprites()).toHaveLength(0);
+    layer.dispose();
+  });
+
+  it('tints a lane from each check-in, blending toward the next', () => {
+    const layer = new ItemLayer();
+    layer.setItems([
+      track('mood', 'a', 8, null, null, { tint: '#ff0000' }),
+      track('mood', 'b', 12, null, null, { tint: '#0000ff' }),
+      track('location', 'x', 9, null),
+    ]);
+    const tint = layer.tintFor('mood')!;
+    expect(tint(DAY + 7 * HOUR_MS)).toBeNull(); // before the first mood
+    expect(tint(DAY + 8 * HOUR_MS)!.getHexString()).toBe('ff0000');
+    const mid = tint(DAY + 10 * HOUR_MS)!;
+    expect(mid.r).toBeCloseTo(0.5);
+    expect(mid.b).toBeCloseTo(0.5);
+    expect(tint(DAY + 20 * HOUR_MS)!.getHexString()).toBe('0000ff'); // the last holds
+    expect(layer.tintFor('location')).toBeNull();
   });
 
   it('reports busy stretches per lane for the layout', () => {

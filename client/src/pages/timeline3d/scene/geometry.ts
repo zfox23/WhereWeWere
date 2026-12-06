@@ -40,9 +40,11 @@ export function stripGeometry(
   right: Along,
   lift = 0,
   withUv = false,
+  colorAt?: (t: number) => THREE.Color,
 ): THREE.BufferGeometry {
   const times = sampleTimes(t0, t1, unitsPerHour);
   const positions = new Float32Array(times.length * 6);
+  const colors = colorAt ? new Float32Array(times.length * 6) : null;
   // Texture coordinates for laying an image flat along the strip: u runs
   // left to right across it, v along it in units of its width (so an image
   // keeps its shape; the texture's repeat sets how long one copy is).
@@ -54,6 +56,10 @@ export function stripGeometry(
     const l = pointOnTrack(f, along(left, t), lift);
     const r = pointOnTrack(f, along(right, t), lift);
     positions.set([l.x, l.y, l.z, r.x, r.y, r.z], i * 6);
+    if (colors && colorAt) {
+      const c = colorAt(t);
+      colors.set([c.r, c.g, c.b, c.r, c.g, c.b], i * 6);
+    }
     if (uvs) {
       const mid = { x: (l.x + r.x) / 2, y: (l.y + r.y) / 2, z: (l.z + r.z) / 2 };
       const w = Math.max(1e-3, Math.hypot(r.x - l.x, r.y - l.y, r.z - l.z));
@@ -71,6 +77,7 @@ export function stripGeometry(
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   if (uvs) g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  if (colors) g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   g.setIndex(index);
   return g;
 }
