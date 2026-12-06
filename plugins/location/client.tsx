@@ -28,6 +28,7 @@ import { PlacesTab } from './ui/PlacesTab';
 import { LocationSettings } from './ui/LocationSettings';
 import { LocationProvider } from './ui/LocationContext';
 import { LocationReflectionCard } from './ui/LocationReflectionCard';
+import { CategoryIcon } from './ui/categoryIcon';
 import { stats } from '../../client/src/api/client';
 import type { CheckIn, ImmichAsset } from '../../client/src/types';
 
@@ -155,6 +156,11 @@ export const client: CheckinTypeClientPlugin = {
   ),
   detailPage: (props) => <LocationCheckInDetail {...props} />,
   timelineCard: LocationCardAdapter,
+  // On the 3D timeline: a map pin with the venue category's icon in its head.
+  timelineIcon: ({ item, size }) => (
+    <CategoryIcon icon={(item.data as { category_icon?: string | null } | null)?.category_icon} size={size} />
+  ),
+  timelineIconStyle: 'pin',
   filterSection: LocationFilterSection,
   profileTab: LocationProfileTab,
   reflectionCard: LocationReflectionCard,

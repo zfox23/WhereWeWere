@@ -71,6 +71,7 @@ function track(
   return {
     image,
     icon: null,
+    pin: null,
     tint: null,
     key: `${type}:${id}`,
     type,
@@ -279,6 +280,24 @@ describe('ItemLayer', () => {
     layer.updateRecords(DAY + 21 * HOUR_MS, 2, 2);
     expect(faceUp()).toBeGreaterThan(0.2);
     expect(faceUp()).toBeLessThan(0.5);
+    layer.dispose();
+  });
+
+  it('stands a map pin with the icon in its head instead of a gem', () => {
+    const layer = new ItemLayer();
+    layer.setLaneColors(new Map(lanes.map((l) => [l.id, new THREE.Color(l.color)])));
+    layer.setItems([track('location', 'cafe', 9, null, null, { pin: '<svg viewBox="0 0 24 24"><path d="M1 1"/></svg>', label: 'Cafe' })]);
+    const group = new THREE.Group();
+    layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, ctx);
+    const parts = group.children.filter((c) => c.userData.keys?.[0] === 'location:cafe');
+    const stem = parts.find((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh;
+    const head = parts.find((c) => (c as THREE.Sprite).isSprite) as THREE.Sprite;
+    expect(stem.geometry.type).toBe('CylinderGeometry');
+    expect(head.material.map).toBeTruthy();
+    expect(head.layers.mask).toBe(1 << LABEL_LAYER);
+    expect(head.position.y).toBeGreaterThan(stem.position.y);
+    expect(group.children.some((c) => (c as THREE.InstancedMesh).isInstancedMesh)).toBe(false);
+    expect(layer.keysForHit({ object: head } as THREE.Intersection)).toEqual(['location:cafe']);
     layer.dispose();
   });
 

@@ -71,6 +71,7 @@ export const server: CheckinTypeServerPlugin = {
         companions: companionSql,
         data: `json_build_object(
           'venue_id', c.venue_id,
+          'category_icon', vc.icon,
           'notes', c.notes,
           'rating', c.rating,
           'companions', ${companionSql}

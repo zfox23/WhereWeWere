@@ -128,3 +128,14 @@ describe('mood icons and tint', () => {
     expect(toTrackItem(item('location'), NOW)!.tint).toBeNull();
   });
 });
+
+describe('location pins', () => {
+  it('puts the venue category icon on a pin, not flat', () => {
+    const named = toTrackItem(item('location', { venue_name: 'Blue Bottle', data: { category_icon: 'coffee' } }), NOW)!;
+    expect(named.pin).toContain('<svg');
+    expect(named.icon).toBeNull();
+    // An emoji category, and none at all (a plain map pin).
+    expect(toTrackItem(item('location', { data: { category_icon: '☕' } }), NOW)!.pin).toContain('☕');
+    expect(toTrackItem(item('location', { data: {} }), NOW)!.pin).toContain('<svg');
+  });
+});

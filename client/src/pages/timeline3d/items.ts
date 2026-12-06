@@ -7,7 +7,7 @@ import type { PluginTimelineEntry } from 'wwp-shared';
 import type { TimelineItem } from '../../types';
 import { getClientPlugin } from '../../plugins/registry';
 import { resolveTextColor } from '../../components/daySummary/dayMath';
-import { itemIcon } from './glyphs';
+import { itemIconMarkup, markupToImage } from './glyphs';
 
 export interface TrackItem {
   /** `${type}:${id}`, unique across types. */
@@ -26,6 +26,8 @@ export interface TrackItem {
   image: string | null;
   /** Image URL of an icon drawn flat on the track instead of a gem (e.g. a mood face). */
   icon: string | null;
+  /** Icon markup to put in a map pin's head instead of a gem (e.g. a venue category). */
+  pin: string | null;
   /** CSS colour the lane takes on from this item until the next tinted one. */
   tint: string | null;
   item: TimelineItem;
@@ -89,10 +91,13 @@ export function toTrackItem(item: TimelineItem, nowMs: number, settings?: Record
   if (!Number.isFinite(start)) return null;
   const entry = item as unknown as PluginTimelineEntry;
   const image = plugin?.client.timelineImage?.(entry) ?? null;
-  const icon = itemIcon(plugin, entry, settings);
+  const markup = itemIconMarkup(plugin, entry, settings);
+  const asPin = plugin?.client.timelineIconStyle === 'pin';
+  const icon = markup && !asPin ? markupToImage(markup) : null;
+  const pin = markup && asPin ? markup : null;
   const tintClass = plugin?.client.timelineTint?.(entry) ?? null;
   const tint = tintClass ? resolveTextColor(tintClass, '') || null : null;
   // An item with its cover art needs no name on the track: the art says it.
   const label = image ? null : itemLabel(item);
-  return { key: `${item.type}:${item.id}`, type: item.type, start, end, ongoing, label, image, icon, tint, item };
+  return { key: `${item.type}:${item.id}`, type: item.type, start, end, ongoing, label, image, icon, pin, tint, item };
 }

@@ -54,8 +54,8 @@ export function markupToImage(markup: string): string | null {
   return out;
 }
 
-/** The plugin's track icon for an item, as an image URL, or null. */
-export function itemIcon(
+/** The plugin's track icon for an item, rendered to static markup, or null. */
+export function itemIconMarkup(
   plugin: CheckinTypeClient | undefined,
   item: PluginTimelineEntry,
   settings: Record<string, unknown> | undefined,
@@ -63,15 +63,58 @@ export function itemIcon(
   const Icon = plugin?.client.timelineIcon;
   if (!Icon) return null;
   try {
-    const markup = renderToStaticMarkup(
+    return renderToStaticMarkup(
       createElement(Icon as React.ComponentType<{ item: PluginTimelineEntry; settings?: Record<string, unknown>; size: number }>, {
         item,
         settings,
         size: ICON_PX,
       }),
     );
-    return markupToImage(markup);
   } catch {
     return null;
   }
+}
+
+/** The plugin's flat track icon for an item, as an image URL, or null. */
+export function itemIcon(
+  plugin: CheckinTypeClient | undefined,
+  item: PluginTimelineEntry,
+  settings: Record<string, unknown> | undefined,
+): string | null {
+  const markup = itemIconMarkup(plugin, item, settings);
+  return markup ? markupToImage(markup) : null;
+}
+
+function escapeXml(text: string): string {
+  return text.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+const pinCache = new Map<string, string>();
+
+/**
+ * A map pin's round head: the icon in white (an emoji in its own colours)
+ * on a disc of `color` with a white rim, as an SVG data URL.
+ */
+export function pinHeadImage(markup: string, color: string): string {
+  const key = `${color}|${markup}`;
+  const hit = pinCache.get(key);
+  if (hit) return hit;
+  const inner = /<svg[^>]*>([\s\S]*)<\/svg>/.exec(markup)?.[1];
+  const viewBox = /viewBox="([^"]*)"/.exec(markup)?.[1] ?? '0 0 24 24';
+  const vbSize = Number(viewBox.split(/\s+/)[2]) || 24;
+  let glyph = '';
+  if (inner) {
+    // Lucide icons draw with currentColor strokes: white on the disc.
+    const scale = 64 / vbSize;
+    glyph = `<g transform="translate(32 32) scale(${scale})" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" color="#ffffff">${inner.replace(/currentColor/g, '#ffffff')}</g>`;
+  } else {
+    const text = markup.replace(/<[^>]*>/g, '').trim();
+    if (text) glyph = `<text x="64" y="66" font-size="62" text-anchor="middle" dominant-baseline="middle">${escapeXml(text)}</text>`;
+  }
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">` +
+    `<circle cx="64" cy="64" r="58" fill="${escapeXml(color)}" stroke="#ffffff" stroke-width="6"/>${glyph}</svg>`;
+  const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  pinCache.set(key, url);
+  return url;
 }

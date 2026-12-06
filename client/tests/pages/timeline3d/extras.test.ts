@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { pinHeadImage } from '../../../src/pages/timeline3d/glyphs';
 import { heartColor, localDate, photoTime, weatherCaption } from '../../../src/pages/timeline3d/useTrackExtras';
 
 describe('3D timeline extras helpers', () => {
@@ -43,5 +44,14 @@ describe('3D timeline extras helpers', () => {
     for (let bpm = 60; bpm < 150; bpm += 5) {
       expect(hue(bpm + 5), `${bpm + 5} bpm`).toBeLessThanOrEqual(hue(bpm) + 1e-6);
     }
+  });
+
+  it('draws a pin head: the icon in white on a disc of the lane colour', () => {
+    const svg = decodeURIComponent(pinHeadImage('<svg viewBox="0 0 24 24" stroke="currentColor"><path d="M2 2"/></svg>', '#ff8800').split(',')[1]);
+    expect(svg).toContain('fill="#ff8800"');
+    expect(svg).toContain('<path d="M2 2"/>');
+    expect(svg).not.toContain('currentColor');
+    const emoji = decodeURIComponent(pinHeadImage('<span>☕</span>', '#123456').split(',')[1]);
+    expect(emoji).toContain('>☕</text>');
   });
 });
