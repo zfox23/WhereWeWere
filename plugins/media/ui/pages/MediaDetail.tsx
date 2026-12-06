@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Loader2, ArrowLeft, ExternalLink, Plus, ListPlus, X,
-  Pencil, Check, RefreshCw,
+  Pencil, Check, RefreshCw, ChevronDown,
 } from 'lucide-react';
 import { media } from '../api';
 import AddToListModal from '../AddToListModal';
@@ -125,6 +125,8 @@ export default function MediaDetail({ subtype }: MediaDetailProps) {
   };
 
   const [showListModal, setShowListModal] = useState(false);
+  // Header "More details" section (provider metadata and links); starts collapsed.
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
 
   // Header metadata edit mode.
   const [editingItem, setEditingItem] = useState(false);
@@ -466,6 +468,13 @@ export default function MediaDetail({ subtype }: MediaDetailProps) {
     return `${url.pathname}${url.search}`;
   };
 
+  const hasMoreDetails = item != null && (
+    !!item.external_url || item.steam_appid != null || (subtype === 'game' && !!(
+      item.overview || item.content_rating || item.players != null || item.coop || item.platform
+      || item.genres?.length || item.developers?.length || item.publishers?.length
+    ))
+  );
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -498,7 +507,7 @@ export default function MediaDetail({ subtype }: MediaDetailProps) {
       </button>
 
       {/* Header */}
-      <div className="relative bg-white/60 dark:bg-gray-900/60 rounded-2xl border border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3 p-5 flex gap-5">
+      <div className={`relative bg-white/60 dark:bg-gray-900/60 rounded-2xl border border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3 p-5 flex gap-5 ${editingItem ? '' : 'flex-wrap'}`}>
         {!editingItem && (
           <button
             onClick={startItemEdit}
@@ -842,7 +851,7 @@ export default function MediaDetail({ subtype }: MediaDetailProps) {
                 {config.icon}
               </div>
             )}
-            <div className="min-w-0 flex flex-col">
+            <div className="flex-1 min-w-0 flex flex-col">
               <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100 leading-tight">{item.title}</h1>
               {item.author && <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">{item.author}</p>}
               {subtype === 'book' && item.series_name && (
@@ -875,79 +884,97 @@ export default function MediaDetail({ subtype }: MediaDetailProps) {
                   </span>
                 )}
               </div>
-              {/* Game metadata from the provider (display-only; edited via provider sync) */}
-              {subtype === 'game' && (item.overview || item.content_rating || item.players != null || item.coop || item.genres?.length || item.developers?.length || item.publishers?.length) && (
-                <div className="mt-3 space-y-2">
-                  {item.genres && item.genres.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {item.genres.map((g) => (
-                        <span key={g} className="px-2 py-0.5 rounded-full bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-300 text-xs font-medium">
-                          {g}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <div className="flex items-center gap-3 flex-wrap text-sm text-gray-500 dark:text-gray-400">
-                    {item.content_rating && (
-                      <span className="px-2 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-xs font-semibold text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700">
-                        {item.content_rating}
-                      </span>
-                    )}
-                    {item.players != null && (
-                      <span>{item.players} player{item.players > 1 ? 's' : ''}</span>
-                    )}
-                    {item.coop && item.coop.toLowerCase() !== 'no' && (
-                      <span>Co-op</span>
-                    )}
-                    {item.platform && <span>{item.platform}</span>}
-                  </div>
-                  {(item.developers?.length || item.publishers?.length) && (
-                    <div className="text-xs text-gray-500 dark:text-gray-400 space-y-0.5">
-                      {item.developers && item.developers.length > 0 && (
-                        <p>Developed by {item.developers.join(', ')}</p>
-                      )}
-                      {item.publishers && item.publishers.length > 0 && (
-                        <p>Published by {item.publishers.join(', ')}</p>
-                      )}
-                    </div>
-                  )}
-                  {item.overview && (
-                    <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">{item.overview}</p>
-                  )}
-                </div>
-              )}
               {item.notes && (
                 <div className="mt-2 rounded-lg bg-gray-50 dark:bg-gray-800/60 px-3 py-2 text-sm text-gray-600 dark:text-gray-300">
                   <MarkdownNote note={item.notes} />
                 </div>
-              )}
-              {item.external_url && (
-                <a
-                  href={item.external_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-primary-600 hover:underline mt-2"
-                >
-                  View on {providerName || 'web'} <ExternalLink size={11} />
-                </a>
-              )}
-              {item.steam_appid != null && (
-                <a
-                  href={`https://store.steampowered.com/app/${item.steam_appid}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-primary-600 hover:underline mt-2"
-                >
-                  View on Steam <ExternalLink size={11} />
-                </a>
               )}
               <div className="flex items-center gap-3 mt-auto pt-4">
                 <button onClick={openListModal} className="btn-secondary text-sm">
                   <ListPlus size={15} className="mr-1.5" />
                   Add to List
                 </button>
+                {hasMoreDetails && (
+                  <button
+                    onClick={() => setShowMoreDetails((v) => !v)}
+                    aria-expanded={showMoreDetails}
+                    className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-400"
+                  >
+                    {showMoreDetails ? 'Less' : 'More details'}
+                    <ChevronDown size={14} className={`transition-transform ${showMoreDetails ? 'rotate-180' : ''}`} />
+                  </button>
+                )}
               </div>
             </div>
+            {showMoreDetails && (
+              <div className="basis-full min-w-0 space-y-3">
+                {/* Game metadata from the provider (display-only; edited via provider sync) */}
+                {subtype === 'game' && (item.overview || item.content_rating || item.players != null || item.coop || item.platform || item.genres?.length || item.developers?.length || item.publishers?.length) && (
+                  <div className="space-y-2">
+                    {item.genres && item.genres.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {item.genres.map((g) => (
+                          <span key={g} className="px-2 py-0.5 rounded-full bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-300 text-xs font-medium">
+                            {g}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex items-center gap-3 flex-wrap text-sm text-gray-500 dark:text-gray-400">
+                      {item.content_rating && (
+                        <span className="px-2 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-xs font-semibold text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700">
+                          {item.content_rating}
+                        </span>
+                      )}
+                      {item.players != null && (
+                        <span>{item.players} player{item.players > 1 ? 's' : ''}</span>
+                      )}
+                      {item.coop && item.coop.toLowerCase() !== 'no' && (
+                        <span>Co-op</span>
+                      )}
+                      {item.platform && <span>{item.platform}</span>}
+                    </div>
+                    {(item.developers?.length || item.publishers?.length) && (
+                      <div className="text-xs text-gray-500 dark:text-gray-400 space-y-0.5">
+                        {item.developers && item.developers.length > 0 && (
+                          <p>Developed by {item.developers.join(', ')}</p>
+                        )}
+                        {item.publishers && item.publishers.length > 0 && (
+                          <p>Published by {item.publishers.join(', ')}</p>
+                        )}
+                      </div>
+                    )}
+                    {item.overview && (
+                      <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">{item.overview}</p>
+                    )}
+                  </div>
+                )}
+                {(item.external_url || item.steam_appid != null) && (
+                  <div className="flex items-center gap-4 flex-wrap">
+                    {item.external_url && (
+                      <a
+                        href={item.external_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-primary-600 hover:underline"
+                      >
+                        View on {providerName || 'web'} <ExternalLink size={11} />
+                      </a>
+                    )}
+                    {item.steam_appid != null && (
+                      <a
+                        href={`https://store.steampowered.com/app/${item.steam_appid}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-primary-600 hover:underline"
+                      >
+                        View on Steam <ExternalLink size={11} />
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </>
         )}
       </div>

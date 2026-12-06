@@ -88,9 +88,38 @@ afterEach(() => {
 });
 
 describe('MediaDetail (game)', () => {
-  it('renders the IGDB metadata block: genres, content rating, players, bylines, overview', async () => {
+  it('hides provider metadata behind "More details", collapsed by default', async () => {
+    const user = userEvent.setup();
     renderDetail();
     await waitFor(() => expect(screen.getByText('Sonic the Hedgehog')).toBeTruthy());
+
+    expect(screen.queryByText('Action')).toBeNull();
+    expect(screen.queryByText('Join Sonic as he races through six zones.')).toBeNull();
+    expect(screen.queryByText(/View on/)).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'More details' }));
+    expect(screen.getByText('Action')).toBeTruthy();
+    expect(screen.getByText(/View on/)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Less' }));
+    expect(screen.queryByText('Action')).toBeNull();
+  });
+
+  it('shows no "More details" button when there is nothing to hide', async () => {
+    getItemMock.mockResolvedValue(gameItem({
+      overview: null, content_rating: null, players: null, coop: null, platform: null,
+      genres: null, developers: null, publishers: null, external_url: null,
+    }));
+    renderDetail();
+    await waitFor(() => expect(screen.getByText('Sonic the Hedgehog')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'More details' })).toBeNull();
+  });
+
+  it('renders the IGDB metadata block: genres, content rating, players, bylines, overview', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await waitFor(() => expect(screen.getByText('Sonic the Hedgehog')).toBeTruthy());
+    await user.click(screen.getByRole('button', { name: 'More details' }));
 
     // Genre chips
     expect(screen.getByText('Action')).toBeTruthy();
@@ -109,9 +138,11 @@ describe('MediaDetail (game)', () => {
   });
 
   it('shows a "Co-op" label when the game supports it', async () => {
+    const user = userEvent.setup();
     getItemMock.mockResolvedValue(gameItem({ coop: 'Yes' }));
     renderDetail();
-    await waitFor(() => expect(screen.getByText('Co-op')).toBeTruthy());
+    await user.click(await screen.findByRole('button', { name: 'More details' }));
+    expect(screen.getByText('Co-op')).toBeTruthy();
   });
 
   it('renders nothing extra when all IGDB fields are null', async () => {
