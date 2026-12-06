@@ -103,6 +103,8 @@ export interface TrackExtras {
   /** Bumps when weather arrives. */
   weatherVersion: number;
   caption: (dayStart: number) => string | null;
+  /** The day's weather (by its local midnight), once loaded. */
+  weather: (dayStart: number) => WeatherSummary | undefined;
   photo: (id: string) => DayPhoto | undefined;
 }
 
@@ -358,6 +360,7 @@ export function useTrackExtras(opts: {
   );
 
   const photo = useCallback((id: string) => photoById.current.get(id), []);
+  const weatherFor = useCallback((dayStart: number) => weather.current.get(localDate(dayStart)), []);
 
-  return { extras, version, weatherVersion, caption, photo };
+  return { extras, version, weatherVersion, caption, weather: weatherFor, photo };
 }

@@ -44,6 +44,11 @@ vi.mock('../../../src/api/client', async (importOriginal) => {
     settings: { ...actual.settings, get: () => Promise.resolve({}), update: () => Promise.resolve({}) },
     weather: {
       ...actual.weather,
+      day: (date: string) =>
+        Promise.resolve({
+          date, final: true, code: 61, tmax: 12, tmin: 7, precip: 1, rain: 1, snow: 0, wind_max: 10, gust_max: 20,
+          humidity_mean: 80, sunrise: null, sunset: null, uv_max: 1, hourly: [], latitude: 40.7, longitude: -74, place: 'New York',
+        }),
       forDates: (dates: string[]) =>
         Promise.resolve({
           enabled: true,
@@ -210,10 +215,20 @@ describe('Timeline3D', () => {
     expect(typeof scene.setEnergy.mock.calls[0][0]).toBe('function');
   });
 
-  it("shows the camera day's weather beside the date in the top bar", async () => {
+  it("shows the camera day's weather as an icon in the top bar, opening the details", async () => {
     renderPage();
     act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 6 * 3_600_000));
-    expect(await screen.findByText('· Rain 12°/7°')).toBeTruthy();
+    const button = await screen.findByRole('button', { name: /^Rain, high 12°, low 7°/ });
+    expect(button.textContent).toBe('12°/7°');
+    expect(button.querySelector('svg')).toBeTruthy();
+    fireEvent.click(button);
+    const modal = await screen.findByRole('dialog', { name: /^Weather for / });
+    expect(modal).toBeTruthy();
+    // Keys belong to the modal while it's open: arrows don't move the timeline.
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    expect((sceneInstances[0] as unknown as { scrollBy: ReturnType<typeof vi.fn> }).scrollBy).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Weather for / })).toBeNull());
   });
 
   it('keyboard moves through time and Escape closes the filters', () => {

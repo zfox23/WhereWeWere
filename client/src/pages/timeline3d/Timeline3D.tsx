@@ -25,6 +25,8 @@ import { useLaneVisibility } from './laneVisibility';
 import { LaneLegend, type LegendLane } from './LaneLegend';
 import { FilterPanel, filterParamNames } from './FilterPanel';
 import ExpandableFAB from '../../components/ExpandableFAB';
+import WeatherModal from '../../../../plugins/location/ui/WeatherModal';
+import { describeWeather, formatTemp } from '../../../../plugins/location/ui/weatherFormat';
 import { HEART_LANE, PHOTO_LANE, useTrackExtras } from './useTrackExtras';
 import { DAY_MS, startOfLocalDay } from './timeScale';
 
@@ -43,6 +45,40 @@ const REFRESH_MS = 5 * 60_000;
 const PLUGIN_IDS = allClientPlugins().map((p) => p.id);
 const HEART_COLOR = '#ef4444';
 const PHOTO_COLOR = '#a3e635';
+
+const MODAL_DATE = new Intl.DateTimeFormat(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+
+function localDateKey(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** The day's weather icon and high/low in the top bar (like the list timeline's badge); opens the details. */
+function WeatherButton({
+  weather,
+  unit,
+  onClick,
+}: {
+  weather: import('../../../../plugins/location/ui/weatherFormat').WeatherSummary;
+  unit: 'metric' | 'imperial';
+  onClick: () => void;
+}) {
+  const { label, icon: Icon } = describeWeather(weather.code);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={`${label} – see weather details`}
+      aria-label={`${label}, high ${formatTemp(weather.tmax, unit)}, low ${formatTemp(weather.tmin, unit)}. Show weather details`}
+      className="pointer-events-auto ml-2 inline-flex items-center gap-1 align-middle text-xs font-normal text-gray-300 hover:text-white transition-colors"
+    >
+      <Icon size={15} aria-hidden="true" />
+      <span>
+        {formatTemp(weather.tmax, unit)}/{formatTemp(weather.tmin, unit)}
+      </span>
+    </button>
+  );
+}
 
 const SHORT_DATE = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: '2-digit' });
 const HEADER_DATE = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
@@ -81,6 +117,8 @@ export default function Timeline3D() {
   setCameraRef.current = windows.setCamera;
 
   const [showFilters, setShowFilters] = useState(false);
+  /** The day whose weather details are open (its local midnight). */
+  const [weatherModalDay, setWeatherModalDay] = useState<number | null>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
 
   const colors = usePluginColors(PLUGIN_IDS, '#9ca3af');
@@ -223,6 +261,8 @@ export default function Timeline3D() {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target instanceof Element ? e.target : null;
       if (target && (target.closest('input, textarea, select, [contenteditable="true"]') || e.metaKey || e.ctrlKey || e.altKey)) return;
+      // The weather details handle their own keys (Escape closes them).
+      if (weatherModalDay !== null) return;
       if (e.key === 'Escape') {
         if (picked) setPicked(null);
         else if (showFilters) setShowFilters(false);
@@ -247,7 +287,7 @@ export default function Timeline3D() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [picked, showFilters]);
+  }, [picked, showFilters, weatherModalDay]);
 
   // Keep the present up to date: reload the newest week when the tab comes
   // back into view, and every few minutes while it is open.
@@ -288,9 +328,11 @@ export default function Timeline3D() {
   }, [cameraTime]);
 
   const zoomBy = useCallback((f: number) => sceneRef.current?.zoomBy(f), []);
-  // The day at the camera's weather, beside the date in the top bar
-  // (extras.weatherVersion re-renders this when weather arrives).
-  const weatherText = cameraTime !== null ? extras.caption(startOfLocalDay(cameraTime)) : null;
+  // The weather for the day at the camera, beside the date in the top bar
+  // (extras.weatherVersion re-renders this when weather arrives). Tapping it
+  // opens the same weather details as the list timeline.
+  const cameraDay = cameraTime !== null ? startOfLocalDay(cameraTime) : null;
+  const dayWeather = cameraDay !== null ? extras.weather(cameraDay) : undefined;
   const goNow = useCallback(() => sceneRef.current?.goNow(), []);
 
   if (!supported) {
@@ -340,7 +382,9 @@ export default function Timeline3D() {
             <>
               <span className="sm:hidden">{SHORT_DATE.format(cameraTime)}</span>
               <span className="max-sm:hidden">{HEADER_DATE.format(cameraTime)}</span>
-              {weatherText && <span className="ml-1.5 font-normal text-gray-300">· {weatherText}</span>}
+              {dayWeather && cameraDay !== null && (dayWeather.code != null || dayWeather.tmax != null) && (
+                <WeatherButton weather={dayWeather} unit={distanceUnit} onClick={() => setWeatherModalDay(cameraDay)} />
+              )}
             </>
           )}
           {windows.loading && <Loader2 size={14} className="inline ml-2 animate-spin text-gray-400" aria-label="Loading" />}
@@ -381,6 +425,15 @@ export default function Timeline3D() {
       </div>
 
       <ExpandableFAB />
+
+      {weatherModalDay !== null && (
+        <WeatherModal
+          date={localDateKey(weatherModalDay)}
+          dateLabel={MODAL_DATE.format(weatherModalDay)}
+          unit={distanceUnit}
+          onClose={() => setWeatherModalDay(null)}
+        />
+      )}
 
       {showFilters && <FilterPanel lanes={laneVisibility} onClose={() => setShowFilters(false)} />}
 
