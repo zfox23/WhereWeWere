@@ -190,10 +190,10 @@ function sampleTimesFine(t0: number, t1: number, unitsPerHour: number): number[]
  * A waveform: a narrow flat ribbon raised above the lane to `v` (0..1) of
  * `maxHeight` at each sample. A flat ribbon reads well from the camera,
  * which sits behind and above; a vertical wall would be seen edge-on. Null
- * values break the line.
+ * values break the line. Samples may carry a colour (drawn with vertex colours).
  */
 export function waveGeometry(
-  samples: { t: number; v: number | null }[],
+  samples: { t: number; v: number | null; color?: THREE.Color }[],
   zeroMs: number,
   unitsPerHour: number,
   offset: Along,
@@ -201,6 +201,7 @@ export function waveGeometry(
   halfWidth: number,
 ): THREE.BufferGeometry {
   const positions: number[] = [];
+  const colors: number[] = [];
   const index: number[] = [];
   let prev = -1;
   for (const s of samples) {
@@ -215,11 +216,14 @@ export function waveGeometry(
     const r = pointOnTrack(f, c + halfWidth, lift);
     const i = positions.length / 3;
     positions.push(l.x, l.y, l.z, r.x, r.y, r.z);
+    if (s.color) colors.push(s.color.r, s.color.g, s.color.b, s.color.r, s.color.g, s.color.b);
     if (prev >= 0) index.push(prev, prev + 1, i, prev + 1, i + 1, i);
     prev = i;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  // Per-sample colours, when every sample has one.
+  if (colors.length === positions.length) g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   g.setIndex(index);
   return g;
 }

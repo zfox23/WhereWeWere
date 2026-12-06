@@ -29,6 +29,36 @@ const BPM_HIGH = 170;
 /** A gap longer than this between readings breaks the line. */
 const HR_GAP_MS = 20 * 60_000;
 const PHOTO_SIZE = 0.62;
+/** Half the heart rate line's width. */
+const HEART_HALF_WIDTH = 0.07;
+
+/** Heart rate colour stops (bpm), like watch zones: blue at rest to red when working hard. */
+const HEART_STOPS: [number, THREE.Color][] = (
+  [
+    [60, '#3b82f6'],
+    [75, '#06b6d4'],
+    [90, '#22c55e'],
+    [110, '#eab308'],
+    [130, '#f97316'],
+    [150, '#ef4444'],
+  ] as const
+).map(([bpm, hex]) => [bpm, new THREE.Color(hex)]);
+
+/** The colour for a heart rate, blended between the stops. */
+export function heartColor(bpm: number): THREE.Color {
+  const first = HEART_STOPS[0];
+  const last = HEART_STOPS[HEART_STOPS.length - 1];
+  if (!(bpm > first[0])) return first[1].clone();
+  if (bpm >= last[0]) return last[1].clone();
+  for (let i = 1; i < HEART_STOPS.length; i++) {
+    const [hi, hiColor] = HEART_STOPS[i];
+    if (bpm <= hi) {
+      const [lo, loColor] = HEART_STOPS[i - 1];
+      return loColor.clone().lerp(hiColor, (bpm - lo) / (hi - lo));
+    }
+  }
+  return last[1].clone();
+}
 /** Below this zoom (units per hour), photo cards are plain tiles, not thumbnails. */
 const THUMBNAIL_MIN_ZOOM = 1;
 /** Rebuild the scene at most this often while data streams in. */
@@ -253,20 +283,20 @@ export function useTrackExtras(opts: {
 
         const heartLane = ctx.laneIndex(HEART_LANE);
         if (heartLane >= 0) {
-          const samples: { t: number; v: number | null }[] = [];
+          const samples: { t: number; v: number | null; color?: THREE.Color }[] = [];
           let last = -Infinity;
           for (let k = windowKey(dayStart - HOUR_MS); k <= windowKey(dayEnd + HOUR_MS); k++) {
             for (const p of heart.current.get(k) ?? []) {
               if (p.t < dayStart - 10 * 60_000 || p.t > dayEnd + 10 * 60_000) continue;
               if (p.t - last > HR_GAP_MS) samples.push({ t: p.t, v: null });
-              samples.push({ t: p.t, v: (p.bpm - BPM_LOW) / (BPM_HIGH - BPM_LOW) });
+              samples.push({ t: p.t, v: (p.bpm - BPM_LOW) / (BPM_HIGH - BPM_LOW), color: heartColor(p.bpm) });
               last = p.t;
             }
           }
           if (samples.length > 1) {
-            const g = waveGeometry(samples, dayStart, U, (t) => ctx.layout.centre(heartLane, t), 1.4, 0.05);
-            const color = ctx.laneColor(HEART_LANE) ?? new THREE.Color('#ef4444');
-            const m = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+            const g = waveGeometry(samples, dayStart, U, (t) => ctx.layout.centre(heartLane, t), 1.4, HEART_HALF_WIDTH);
+            // Shaded by intensity (see heartColor).
+            const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
             geometries.push(g);
             materials.push(m);
             group.add(new THREE.Mesh(g, m));

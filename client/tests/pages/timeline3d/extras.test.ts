@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { localDate, photoTime, weatherCaption } from '../../../src/pages/timeline3d/useTrackExtras';
+import * as THREE from 'three';
+import { heartColor, localDate, photoTime, weatherCaption } from '../../../src/pages/timeline3d/useTrackExtras';
 
 describe('3D timeline extras helpers', () => {
   it("reads Immich's localDateTime as local wall-clock time", () => {
@@ -22,5 +23,25 @@ describe('3D timeline extras helpers', () => {
     expect(weatherCaption(w, 'imperial')).toBe('Rain 54°/44°');
     expect(weatherCaption(undefined, 'metric')).toBeNull();
     expect(weatherCaption({ ...w, code: null, tmax: null }, 'metric')).toBeNull();
+  });
+
+  it('colours heart rate from blue at rest to red when working hard', () => {
+    const hex = (bpm: number) => `#${heartColor(bpm).getHexString()}`;
+    expect(hex(45)).toBe('#3b82f6');
+    expect(hex(60)).toBe('#3b82f6');
+    expect(hex(90)).toBe('#22c55e');
+    expect(hex(150)).toBe('#ef4444');
+    expect(hex(190)).toBe('#ef4444');
+    // Between stops it blends: 100 bpm is between green and yellow.
+    const mid = heartColor(100);
+    const green = new THREE.Color('#22c55e');
+    const yellow = new THREE.Color('#eab308');
+    expect(mid.r).toBeGreaterThan(green.r);
+    expect(mid.r).toBeLessThan(yellow.r);
+    // Higher heart rate is always warmer: the hue moves steadily from blue toward red.
+    const hue = (bpm: number) => heartColor(bpm).getHSL({ h: 0, s: 0, l: 0 }).h;
+    for (let bpm = 60; bpm < 150; bpm += 5) {
+      expect(hue(bpm + 5), `${bpm + 5} bpm`).toBeLessThanOrEqual(hue(bpm) + 1e-6);
+    }
   });
 });

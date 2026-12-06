@@ -98,6 +98,25 @@ describe('waveGeometry', () => {
     // Vertex 2 is the left edge at v = 1, vertex 0 at v = 0 (hills move y by under 0.2 in an hour).
     expect(ys[2 * 3 + 1] - ys[0 * 3 + 1]).toBeGreaterThan(1.2);
   });
+
+  it('carries per-sample colours when given', () => {
+    const red = new THREE.Color(1, 0, 0);
+    const g = waveGeometry(
+      [
+        { t: DAY, v: 0.2, color: red },
+        { t: DAY + HOUR_MS, v: 0.4, color: red },
+      ],
+      DAY,
+      2,
+      0,
+      1.4,
+      0.07,
+    );
+    const c = g.getAttribute('color');
+    expect(c.count).toBe(4);
+    expect([c.getX(3), c.getY(3), c.getZ(3)]).toEqual([1, 0, 0]);
+    expect(waveGeometry([{ t: DAY, v: 0 }, { t: DAY + HOUR_MS, v: 1 }], DAY, 2, 0, 1, 0.05).getAttribute('color')).toBeUndefined();
+  });
 });
 
 describe('ItemLayer', () => {
