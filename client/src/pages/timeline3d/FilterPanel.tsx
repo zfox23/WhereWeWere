@@ -85,7 +85,7 @@ export function FilterPanel({
     <div
       role="dialog"
       aria-label="Filters"
-      className="absolute inset-x-0 bottom-0 max-h-[80%] md:inset-x-auto md:left-4 md:top-16 md:bottom-4 md:max-h-none md:w-[24rem] overflow-y-auto overscroll-contain rounded-t-2xl md:rounded-2xl bg-white dark:bg-gray-900 shadow-2xl p-4 space-y-4"
+      className="absolute z-50 inset-x-0 bottom-0 max-h-[80%] md:inset-x-auto md:left-4 md:top-16 md:bottom-4 md:max-h-none md:w-[24rem] overflow-y-auto overscroll-contain rounded-t-2xl md:rounded-2xl bg-white dark:bg-gray-900 shadow-2xl p-4 space-y-4"
     >
       <div className="flex items-center gap-2">
         <div className="relative flex-1">

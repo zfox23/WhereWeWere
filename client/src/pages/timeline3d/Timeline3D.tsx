@@ -485,7 +485,7 @@ export default function Timeline3D() {
         <div
           role="dialog"
           aria-label="Photos"
-          className="absolute inset-x-2 bottom-2 md:inset-x-auto md:right-4 md:top-16 md:bottom-4 md:w-[26rem] max-h-[70%] md:max-h-none flex flex-col rounded-2xl border border-white/15 bg-white/95 dark:bg-gray-900/95 shadow-2xl"
+          className="absolute z-50 inset-x-2 bottom-2 md:inset-x-auto md:right-4 md:top-16 md:bottom-4 md:w-[26rem] max-h-[70%] md:max-h-none flex flex-col rounded-2xl border border-white/15 bg-white/95 dark:bg-gray-900/95 shadow-2xl"
         >
           <div className="flex items-center justify-between px-3 py-2 border-b border-gray-200/70 dark:border-gray-700/70">
             <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">
@@ -527,7 +527,7 @@ export default function Timeline3D() {
         <div
           role="dialog"
           aria-label="Check-in details"
-          className="absolute inset-x-2 bottom-2 md:inset-x-auto md:right-4 md:top-16 md:bottom-4 md:w-[26rem] max-h-[70%] md:max-h-none flex flex-col rounded-2xl border border-white/15 bg-white/95 dark:bg-gray-900/95 shadow-2xl"
+          className="absolute z-50 inset-x-2 bottom-2 md:inset-x-auto md:right-4 md:top-16 md:bottom-4 md:w-[26rem] max-h-[70%] md:max-h-none flex flex-col rounded-2xl border border-white/15 bg-white/95 dark:bg-gray-900/95 shadow-2xl"
         >
           <div className="flex items-center justify-between px-3 py-2 border-b border-gray-200/70 dark:border-gray-700/70">
             <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">
