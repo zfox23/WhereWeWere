@@ -21,10 +21,11 @@ export interface LabelStyle {
 }
 
 /**
- * Render layer for text. The scene draws it after the bloom pass, so text
- * stays crisp instead of glowing.
+ * Render layer for text (and pictures). The scene draws it after the bloom
+ * pass, so text stays crisp instead of glowing. Not 1 or 2: WebXR uses
+ * those for the left and right eye only.
  */
-export const LABEL_LAYER = 1;
+export const LABEL_LAYER = 3;
 
 const FONT_FAMILY = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 

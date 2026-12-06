@@ -23,9 +23,20 @@ import {
   NEAR_UNITS,
   nearHours,
 } from '../timeScale';
-import { LANE_WIDTH, pointOnTrack, setTrackEnergy, trackFrame, trackWidth } from '../track';
+import { centreAt, LANE_WIDTH, pointOnTrack, setTrackEnergy, trackFrame, trackWidth } from '../track';
 import { emptyLayout, LaneLayout } from '../laneLayout';
 import type { EnergyFn } from '../energy';
+import {
+  grabDeltaMs,
+  stickDeltaMs,
+  XR_CHEST_HEIGHT,
+  XR_FOG_FAR_M,
+  XR_FOG_NEAR_M,
+  XR_READING_SPOT_M,
+  xrRangeMs,
+  xrScale,
+  type XRMode,
+} from '../xr';
 import { msPerPixel, TimeScroller } from '../scrollPhysics';
 import { crossbarGeometry, stripGeometry } from './geometry';
 import { futurePathSpec, futureStripGeometry } from './futurePaths';
@@ -65,6 +76,8 @@ export interface SceneOptions {
   onCameraTime?: (ms: number) => void;
   /** The zoom changed (units per hour). */
   onZoom?: (unitsPerHour: number) => void;
+  /** A headset session started (its mode) or ended (null). */
+  onXRChange?: (mode: XRMode | null) => void;
 }
 
 const BACKGROUND = 0x05060f;
@@ -158,7 +171,14 @@ export class TimelineScene {
   private nowLabel: THREE.Sprite | null = null;
   private materials: Record<string, THREE.Material> = {};
   private laneMaterials = new Map<string, { fill: THREE.MeshBasicMaterial; edge: THREE.MeshBasicMaterial }>();
-  private raf = 0;
+  /** Everything on the track. Identity on the page; placed and scaled around you in a headset. */
+  private world = new THREE.Group();
+  private xrMode: XRMode | null = null;
+  /** Metres per world unit in a headset. */
+  private xrMetresPerUnit = 1;
+  /** Grips holding the track, with the z they were at last frame. */
+  private grabs = new Map<THREE.Object3D, number>();
+  private xrGrips: THREE.Group[] = [];
   private lastFrame = 0;
   private lastReported = 0;
   private reportedTime = Number.NaN;
@@ -207,7 +227,8 @@ export class TimelineScene {
     key.position.set(-3, 8, 4);
     this.camera.add(key);
     this.scene.add(this.camera);
-    this.scene.add(this.nowGroup);
+    this.scene.add(this.world);
+    this.world.add(this.nowGroup);
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -239,7 +260,10 @@ export class TimelineScene {
     this.resizeObserver.observe(host);
     this.resize();
     this.attachInput();
-    this.raf = requestAnimationFrame(this.frame);
+    this.renderer.xr.enabled = true;
+    this.setUpXRInput();
+    // The renderer's animation loop (needed for headsets; plain frames otherwise).
+    this.renderer.setAnimationLoop(this.frame);
   }
 
   // ---------------------------------------------------------------------
@@ -330,7 +354,8 @@ export class TimelineScene {
 
   /** Time ahead of and behind the camera that is on screen. */
   visibleRange(): { aheadMs: number; behindMs: number } {
-    return { aheadMs: this.aheadMs(), behindMs: DAY_MS };
+    // In a headset the past runs behind you too.
+    return { aheadMs: this.aheadMs(), behindMs: this.xrMode ? this.aheadMs() : DAY_MS };
   }
 
   zoomBy(factor: number) {
@@ -363,7 +388,8 @@ export class TimelineScene {
 
   dispose() {
     this.disposed = true;
-    cancelAnimationFrame(this.raf);
+    this.renderer.setAnimationLoop(null);
+    void this.renderer.xr.getSession()?.end().catch(() => {});
     setTrackEnergy(null);
     this.resizeObserver.disconnect();
     this.detachInput();
@@ -386,6 +412,8 @@ export class TimelineScene {
   // ---------------------------------------------------------------------
 
   private resize() {
+    // A headset sets its own size while presenting.
+    if (this.renderer.xr.isPresenting) return;
     const rect = this.host.getBoundingClientRect();
     this.width = Math.max(1, Math.round(rect.width));
     this.height = Math.max(1, Math.round(rect.height));
@@ -433,7 +461,6 @@ export class TimelineScene {
     if (this.width > 1) this.resize();
   }
 
-  /** Distance from the camera to the near point that fits every lane across the screen. */
   /** Distance from the camera to the near point that fits the framed width across the screen. */
   private fitDistance(): number {
     const width = this.framedWidth > 0 ? this.framedWidth : this.fullWidth();
@@ -443,11 +470,13 @@ export class TimelineScene {
   }
 
   private aheadMs(): number {
+    if (this.xrMode) return Math.min(MAX_AHEAD_MS, xrRangeMs(this.xrMetresPerUnit, this.unitsPerHour));
     const fog = this.scene.fog as THREE.Fog;
     return Math.min(MAX_AHEAD_MS, (fog.far / this.unitsPerHour) * HOUR_MS);
   }
 
   private updateFog() {
+    if (this.xrMode) return;
     const fog = this.scene.fog as THREE.Fog;
     const d = this.fitDistance();
     fog.near = d + NEAR_UNITS * 0.6;
@@ -462,7 +491,10 @@ export class TimelineScene {
 
   private frame = (t: number) => {
     if (this.disposed) return;
-    this.raf = requestAnimationFrame(this.frame);
+    if (this.xrMode) {
+      this.xrFrame(t);
+      return;
+    }
     const dt = this.lastFrame ? Math.min(0.1, (t - this.lastFrame) / 1000) : 1 / 60;
     this.lastFrame = t;
     const now = Date.now();
@@ -571,7 +603,7 @@ export class TimelineScene {
   }
 
   private updateChunks(camTime: number, now: number) {
-    const from = startOfLocalDay(camTime - DAY_MS);
+    const from = startOfLocalDay(camTime - (this.xrMode ? this.aheadMs() : DAY_MS));
     const to = Math.min(camTime + this.aheadMs(), nextLocalDay(startOfLocalDay(now)));
     const wanted = new Set<number>();
     for (let day = from; day < to; day = nextLocalDay(day)) wanted.add(day);
@@ -616,7 +648,7 @@ export class TimelineScene {
       // Hour labels only close to the camera.
       for (const { sprite, at } of chunk.hourLabels) {
         const ahead = ((at - camTime) / HOUR_MS) * U;
-        sprite.userData.inRange = ahead > -4 && ahead < NEAR_UNITS * 0.9;
+        sprite.userData.inRange = this.xrMode ? Math.abs(ahead) < NEAR_UNITS * 0.9 : ahead > -4 && ahead < NEAR_UNITS * 0.9;
       }
     }
   }
@@ -635,7 +667,7 @@ export class TimelineScene {
       geometries: [],
       sprites: [],
     };
-    this.scene.add(chunk.track, chunk.items);
+    this.world.add(chunk.track, chunk.items);
     this.buildTrack(chunk);
     return chunk;
   }
@@ -714,7 +746,7 @@ export class TimelineScene {
   private disposeChunk(chunk: Chunk) {
     this.clearTrack(chunk);
     this.items.clearChunk(chunk.items);
-    this.scene.remove(chunk.track, chunk.items);
+    this.world.remove(chunk.track, chunk.items);
   }
 
   private clearNow() {
@@ -791,6 +823,144 @@ export class TimelineScene {
       add(futureStripGeometry(spec, frame, -1, -0.86, edge, 0.01 + lift), this.materials.futureLine, FUTURE_EDGE_ORDER);
       add(futureStripGeometry(spec, frame, 0.86, 1, edge, 0.01 + lift), this.materials.futureLine, FUTURE_EDGE_ORDER);
     });
+  }
+
+  // ---------------------------------------------------------------------
+  // Headset (WebXR): see xr.ts
+  // ---------------------------------------------------------------------
+
+  /**
+   * Start a headset session. Must be called from a click (browsers only
+   * allow it in response to one). Rejects if the device says no.
+   */
+  async enterXR(mode: XRMode): Promise<void> {
+    const xr = navigator.xr;
+    if (!xr) throw new Error('This browser has no WebXR');
+    // Requested straight away, inside the click.
+    const session = await xr.requestSession(mode, {
+      requiredFeatures: ['local-floor'],
+      optionalFeatures: ['hand-tracking'],
+    });
+    this.renderer.xr.setReferenceSpaceType('local-floor');
+    await this.renderer.xr.setSession(session);
+    this.startXR(mode);
+    session.addEventListener('end', () => this.endXR(), { once: true });
+  }
+
+  private startXR(mode: XRMode) {
+    this.xrMode = mode;
+    this.xrMetresPerUnit = xrScale(trackWidth(this.lanes.length));
+    this.world.scale.setScalar(this.xrMetresPerUnit);
+    // Text and pictures render in both eyes (layers 1 and 2 are per eye).
+    this.camera.layers.enable(LABEL_LAYER);
+    if (mode === 'immersive-ar') {
+      // Your room shows through: no background, no fog.
+      this.scene.background = null;
+      this.scene.fog = null;
+      this.renderer.setClearColor(BACKGROUND, 0);
+    } else {
+      this.scene.fog = new THREE.Fog(BACKGROUND, XR_FOG_NEAR_M, XR_FOG_FAR_M);
+    }
+    for (const grip of this.xrGrips) grip.visible = true;
+    this.grabs.clear();
+    this.lastFrame = 0;
+    this.opts.onXRChange?.(mode);
+  }
+
+  private endXR() {
+    if (!this.xrMode) return;
+    this.xrMode = null;
+    this.world.scale.setScalar(1);
+    this.world.position.set(0, 0, 0);
+    this.camera.layers.disable(LABEL_LAYER);
+    this.scene.background = new THREE.Color(BACKGROUND);
+    this.scene.fog = new THREE.Fog(BACKGROUND, 40, 200);
+    this.renderer.setClearColor(BACKGROUND, 1);
+    for (const grip of this.xrGrips) grip.visible = false;
+    this.grabs.clear();
+    this.lastFrame = 0;
+    this.resize();
+    this.opts.onXRChange?.(null);
+  }
+
+  /**
+   * Hands and controllers: a small glowing dot at each (no downloaded
+   * models), and grabbing the track with the trigger, grip or a pinch.
+   */
+  private setUpXRInput() {
+    const dot = new THREE.SphereGeometry(0.012, 12, 8);
+    const dotMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.materials.xrDot = dotMaterial;
+    for (let i = 0; i < 2; i++) {
+      const grip = this.renderer.xr.getControllerGrip(i);
+      grip.add(new THREE.Mesh(dot, dotMaterial));
+      grip.visible = false;
+      this.scene.add(grip);
+      this.xrGrips.push(grip);
+      const controller = this.renderer.xr.getController(i);
+      const start = () => this.grabs.set(grip, grip.position.z);
+      const end = () => this.grabs.delete(grip);
+      controller.addEventListener('selectstart', start);
+      controller.addEventListener('selectend', end);
+      controller.addEventListener('squeezestart', start);
+      controller.addEventListener('squeezeend', end);
+      this.scene.add(controller);
+    }
+  }
+
+  /** One frame in a headset. */
+  private xrFrame(t: number) {
+    const dt = this.lastFrame ? Math.min(0.1, (t - this.lastFrame) / 1000) : 1 / 72;
+    this.lastFrame = t;
+    const now = Date.now();
+    const U = this.unitsPerHour;
+
+    // Thumbsticks glide along the track.
+    const session = this.renderer.xr.getSession();
+    for (const source of session?.inputSources ?? []) {
+      const axes = source.gamepad?.axes;
+      if (!axes || axes.length === 0) continue;
+      const y = axes.length >= 4 ? axes[3] : axes[1] ?? 0;
+      const delta = stickDeltaMs(y, dt, U);
+      if (delta) this.scroller.nudge(delta, now);
+    }
+    // A held track moves with the hand (the first hand holding it).
+    for (const [grip, lastZ] of this.grabs) {
+      const dz = grip.position.z - lastZ;
+      if (dz) this.scroller.nudge(grabDeltaMs(dz, this.xrMetresPerUnit, U), now);
+      this.grabs.set(grip, grip.position.z);
+      break;
+    }
+    this.scroller.step(dt, now);
+    const camTime = this.scroller.current;
+
+    // The track at your moment sits where you stand, at chest height.
+    const centre = centreAt(camTime, U);
+    const s = this.xrMetresPerUnit;
+    this.world.position.set(-centre.x * s, XR_CHEST_HEIGHT - centre.y * s, 0);
+
+    this.updateChunks(camTime, now);
+    this.updateNow(camTime, now);
+    this.items.updateLabels(camTime, U, this.layerContext(), NEAR_UNITS * 0.6);
+    this.items.updateRecords(camTime, U, XR_READING_SPOT_M / s);
+    // No screen to declutter: every label in range shows.
+    const sprites: THREE.Sprite[] = [...this.items.labelSprites()];
+    if (this.nowLabel) sprites.push(this.nowLabel);
+    for (const chunk of this.chunks.values()) sprites.push(...chunk.sprites);
+    for (const sprite of sprites) {
+      const base = sprite.userData.baseScale as { x: number; y: number } | undefined;
+      if (base) sprite.scale.set(base.x, base.y, 1);
+      sprite.material.opacity = 1;
+      sprite.visible = sprite.userData.inRange !== false;
+    }
+
+    if (t - this.lastReported > 200 && this.reportedTime !== camTime) {
+      this.lastReported = t;
+      this.reportedTime = camTime;
+      this.opts.onCameraTime?.(camTime);
+    }
+    // No glow pass in a headset: plain rendering.
+    this.renderer.render(this.scene, this.camera);
   }
 
   // ---------------------------------------------------------------------

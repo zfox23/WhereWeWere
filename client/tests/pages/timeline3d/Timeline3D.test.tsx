@@ -26,6 +26,7 @@ const { timelineListMock, sceneInstances, FakeScene } = vi.hoisted(() => {
     }
     setExtras() {}
     setEnergy = vi.fn();
+    enterXR = vi.fn(() => Promise.resolve());
     refreshExtras() {}
     refreshDayCaptions() {}
     visibleRange() {
@@ -264,6 +265,41 @@ describe('Timeline3D', () => {
     expect(scene.scrollBy).toHaveBeenCalledTimes(2);
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Filters' })).toBeNull();
+  });
+
+  it('offers a headset view only where the device supports one, asking which when both', async () => {
+    renderPage();
+    expect(screen.queryByRole('button', { name: /headset|VR|mixed reality/ })).toBeNull();
+    cleanup();
+    sceneInstances.length = 0;
+
+    Object.defineProperty(navigator, 'xr', {
+      configurable: true,
+      value: { isSessionSupported: async () => true },
+    });
+    try {
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: 'View in a headset' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'View in mixed reality' }));
+      expect((sceneInstances[0] as unknown as { enterXR: ReturnType<typeof vi.fn> }).enterXR).toHaveBeenCalledWith('immersive-ar');
+      expect(screen.queryByRole('menu')).toBeNull();
+    } finally {
+      Reflect.deleteProperty(navigator, 'xr');
+    }
+  });
+
+  it('a VR-only device gets a direct VR button', async () => {
+    Object.defineProperty(navigator, 'xr', {
+      configurable: true,
+      value: { isSessionSupported: async (mode: string) => mode === 'immersive-vr' },
+    });
+    try {
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: 'View in VR' }));
+      expect((sceneInstances[0] as unknown as { enterXR: ReturnType<typeof vi.fn> }).enterXR).toHaveBeenCalledWith('immersive-vr');
+    } finally {
+      Reflect.deleteProperty(navigator, 'xr');
+    }
   });
 
   it('falls back to a link when WebGL is unavailable', () => {

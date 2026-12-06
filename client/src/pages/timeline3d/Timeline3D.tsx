@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { Activity, CalendarDays, ExternalLink, Image as ImageIcon, List, Loader2, Minus, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { Activity, CalendarDays, ExternalLink, Glasses, Image as ImageIcon, List, Loader2, Minus, Plus, SlidersHorizontal, X } from 'lucide-react';
 import { settings as settingsApi, immich as immichApi } from '../../api/client';
 import type { ImmichAsset, TimelineItem } from '../../types';
 import type { PluginTimelineEntry } from 'wwp-shared';
@@ -30,6 +30,7 @@ import { describeWeather, formatTemp } from '../../../../plugins/location/ui/wea
 import { HEART_LANE, PHOTO_LANE, useTrackExtras } from './useTrackExtras';
 import { DAY_MS, DEFAULT_UNITS_PER_HOUR, startOfLocalDay } from './timeScale';
 import { dayParam, parseAt, parseZoom, viewParams, withoutViewParams } from './viewParams';
+import { supportedXRModes, type XRMode } from './xr';
 
 /** True when the browser can draw WebGL. */
 export function webglAvailable(): boolean {
@@ -40,6 +41,9 @@ export function webglAvailable(): boolean {
     return false;
   }
 }
+
+/** What each headset mode is called. */
+const XR_LABEL: Record<XRMode, string> = { 'immersive-vr': 'View in VR', 'immersive-ar': 'View in mixed reality' };
 
 /** Wait this long after the camera settles before writing its place into the URL. */
 const VIEW_URL_DELAY_MS = 500;
@@ -109,6 +113,10 @@ export default function Timeline3D() {
   // Where to open: the place kept in the URL (coming back, or a permalink).
   const initialView = useRef({ at: parseAt(searchParams.get('at')), zoom: parseZoom(searchParams.get('zoom')) });
   const [zoomLevel, setZoomLevel] = useState<number>(initialView.current.zoom ?? DEFAULT_UNITS_PER_HOUR);
+  // Headsets: which modes this device offers, the mode picker, and errors.
+  const [xrModes, setXrModes] = useState<XRMode[]>([]);
+  const [xrMenu, setXrMenu] = useState(false);
+  const [xrNote, setXrNote] = useState<string | null>(null);
   const filters = useMemo(() => filterParams(searchParams), [searchParams]);
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<TimelineScene | null>(null);
@@ -172,6 +180,7 @@ export default function Timeline3D() {
       initialTime: initialView.current.at ?? undefined,
       initialZoom: initialView.current.zoom ?? undefined,
       onZoom: setZoomLevel,
+      onXRChange: () => setXrMenu(false),
       onPick: setPicked,
       onCameraTime: (ms) => {
         setCameraTime(ms);
@@ -343,6 +352,30 @@ export default function Timeline3D() {
 
   const zoomBy = useCallback((f: number) => sceneRef.current?.zoomBy(f), []);
 
+  useEffect(() => {
+    if (!supported) return;
+    let live = true;
+    supportedXRModes().then((modes) => {
+      if (live) setXrModes(modes);
+    });
+    return () => {
+      live = false;
+    };
+  }, [supported]);
+
+  // Starting a session has to happen inside the click.
+  const enterXR = useCallback((mode: XRMode) => {
+    setXrMenu(false);
+    sceneRef.current?.enterXR(mode).catch((err: unknown) => {
+      setXrNote(err instanceof Error && err.message ? `Couldn't start: ${err.message}` : "Couldn't start the headset view");
+    });
+  }, []);
+  useEffect(() => {
+    if (!xrNote) return;
+    const timer = window.setTimeout(() => setXrNote(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [xrNote]);
+
   // Keep the place in the URL (replacing, not adding history), once the
   // camera settles: the back button then returns here, and the address is
   // a permalink to this view.
@@ -432,6 +465,35 @@ export default function Timeline3D() {
           {windows.loading && <Loader2 size={14} className="inline ml-2 animate-spin text-gray-400" aria-label="Loading" />}
         </div>
         <div className="flex items-center gap-1.5 pointer-events-auto">
+          {xrModes.length > 0 && (
+            <div className="relative">
+              <button
+                type="button"
+                className={toolbarButton}
+                onClick={() => (xrModes.length === 1 ? enterXR(xrModes[0]) : setXrMenu((v) => !v))}
+                aria-label={xrModes.length === 1 ? XR_LABEL[xrModes[0]] : 'View in a headset'}
+                aria-expanded={xrModes.length > 1 ? xrMenu : undefined}
+                title="View in a headset"
+              >
+                <Glasses size={16} />
+              </button>
+              {xrMenu && (
+                <div role="menu" className="absolute right-0 mt-1 w-44 rounded-xl border border-white/15 bg-gray-900/95 py-1 shadow-xl">
+                  {xrModes.map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => enterXR(mode)}
+                      className="w-full px-3 py-2 text-left text-sm text-gray-100 hover:bg-white/10"
+                    >
+                      {XR_LABEL[mode]}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <button type="button" className={`${toolbarButton} relative`} onClick={openDatePicker} aria-label="Jump to a date">
             <CalendarDays size={16} />
             <input
@@ -454,6 +516,12 @@ export default function Timeline3D() {
           </button>
         </div>
       </div>
+
+      {xrNote && (
+        <div role="alert" className="absolute top-14 left-1/2 -translate-x-1/2 rounded-xl bg-red-900/80 px-3 py-2 text-xs text-red-100">
+          {xrNote}
+        </div>
+      )}
 
       {windows.error && (
         <div role="alert" className="absolute top-14 left-1/2 -translate-x-1/2 rounded-xl bg-red-900/80 px-3 py-2 text-xs text-red-100">

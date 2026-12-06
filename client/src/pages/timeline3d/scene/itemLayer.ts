@@ -511,12 +511,12 @@ export class ItemLayer {
    * Show names for the items nearest the camera (at most MAX_LABELS), and
    * free the sprites of those that moved out of range.
    */
-  updateLabels(camTime: number, unitsPerHour: number, ctx: ItemLayerContext) {
+  updateLabels(camTime: number, unitsPerHour: number, ctx: ItemLayerContext, behindUnits = 2) {
     const candidates: { entry: LabelEntry; group: THREE.Group; ahead: number }[] = [];
     for (const [group, state] of this.days) {
       for (const entry of state.labels) {
         const ahead = ((entry.at - camTime) / HOUR_MS) * unitsPerHour;
-        if (ahead > -2 && ahead < LABEL_RANGE) candidates.push({ entry, group, ahead });
+        if (ahead > -behindUnits && ahead < LABEL_RANGE) candidates.push({ entry, group, ahead });
         else if (entry.sprite) {
           group.remove(entry.sprite);
           disposeLabel(entry.sprite);
@@ -524,7 +524,7 @@ export class ItemLayer {
         }
       }
     }
-    candidates.sort((a, b) => a.ahead - b.ahead);
+    candidates.sort((a, b) => Math.abs(a.ahead) - Math.abs(b.ahead));
     candidates.forEach(({ entry, group }, i) => {
       if (i < MAX_LABELS) {
         if (!entry.sprite) {

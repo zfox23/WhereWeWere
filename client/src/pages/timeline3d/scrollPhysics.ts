@@ -99,6 +99,13 @@ export class TimeScroller {
     return this.dragLastY !== null;
   }
 
+  /** Move straight away by `deltaMs` (a headset's thumbstick or a pulled track). */
+  nudge(deltaMs: number, nowMs: number) {
+    this.target += deltaMs;
+    this.clamp(nowMs);
+    this.current = this.target;
+  }
+
   /** Jump (with a glide) to a moment, e.g. "Now" or a picked date. */
   goTo(ms: number, nowMs: number) {
     this.target = ms;
