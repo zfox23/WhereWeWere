@@ -20,8 +20,6 @@ export interface ItemLayerContext {
   laneIndex: (id: string) => number;
   unitsPerHour: number;
   extras: SceneExtras | null;
-  /** Text size multiplier, larger when the camera sits further back (narrow screens). */
-  labelScale: number;
   /** Lane widths and centres along the track. */
   layout: LaneLayout;
 }
@@ -357,7 +355,7 @@ export class ItemLayer {
             background: 'rgba(5, 6, 15, 0.6)',
             fontPx: 40,
             weight: 600,
-            height: 0.34 * ctx.labelScale,
+            height: 0.34,
           });
           entry.sprite.position.set(entry.pos.x, entry.pos.y, entry.pos.z);
           entry.sprite.userData.labelClass = LABEL_CLASS.item;

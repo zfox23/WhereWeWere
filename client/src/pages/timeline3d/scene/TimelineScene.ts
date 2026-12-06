@@ -30,6 +30,7 @@ import { msPerPixel, TimeScroller } from '../scrollPhysics';
 import { crossbarGeometry, stripGeometry } from './geometry';
 import { cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import { QualityGovernor } from './quality';
+import { framedWidthTarget, stepFramedWidth } from './framing';
 import { chooseLabels, LABEL_CLASS, spriteRect, type LabelCandidate } from './declutter';
 import { ItemLayer, type ItemLayerContext } from './itemLayer';
 import type { TrackItem } from '../items';
@@ -147,7 +148,8 @@ export class TimelineScene {
   private reportedTime = Number.NaN;
   private resizeObserver: ResizeObserver;
   private width = 1;
-  private labelScale = 1;
+  /** Track width the camera frames (smoothed, see framing.ts); 0 until the first frame. */
+  private framedWidth = 0;
   private height = 1;
   private disposed = false;
   // Input state.
@@ -354,14 +356,16 @@ export class TimelineScene {
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
     this.updateFog();
-    // Bigger text when the camera has to sit further back to fit the lanes.
-    const scale = Math.max(1, this.fitDistance() / 8.5);
-    if (Math.abs(scale - this.labelScale) / this.labelScale > 0.1) {
-      this.labelScale = scale;
-      this.trackVersion++;
-      this.itemsVersion++;
-      this.nowBuiltAt = 0;
-    }
+  }
+
+  /** Text size multiplier: bigger when the camera sits further back. */
+  private labelScale(): number {
+    return Math.max(1, this.fitDistance() / 8.5);
+  }
+
+  /** Every lane at full width, plus margin: the most the camera ever frames. */
+  private fullWidth(): number {
+    return trackWidth(this.lanes.length) + 1.4;
   }
 
   private applyQuality(level: { pixelRatio: number; bloom: boolean }) {
@@ -373,8 +377,9 @@ export class TimelineScene {
   }
 
   /** Distance from the camera to the near point that fits every lane across the screen. */
+  /** Distance from the camera to the near point that fits the framed width across the screen. */
   private fitDistance(): number {
-    const width = trackWidth(this.lanes.length) + 1.4;
+    const width = this.framedWidth > 0 ? this.framedWidth : this.fullWidth();
     const vfov = THREE.MathUtils.degToRad(VERTICAL_FOV);
     const hHalf = Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
     return Math.max(6, (width / 2 / Math.tan(hHalf)) * 1.05);
@@ -413,6 +418,12 @@ export class TimelineScene {
       this.relayout();
     }
 
+    this.framedWidth = stepFramedWidth(
+      this.framedWidth,
+      framedWidthTarget(this.layout, camTime, this.unitsPerHour, this.fullWidth()),
+      dt,
+    );
+    this.updateFog();
     this.placeCamera(camTime);
     this.updateChunks(camTime, now);
     this.updateNow(camTime, now);
@@ -453,6 +464,15 @@ export class TimelineScene {
     if (this.nowLabel) sprites.push(this.nowLabel);
     for (const chunk of this.chunks.values()) sprites.push(...chunk.sprites);
     sprites.push(...this.items.labelSprites());
+    // Text keeps a readable size as the camera moves in and out: sprites
+    // are built at scale 1 and resized here.
+    const textScale = this.labelScale();
+    for (const sprite of sprites) {
+      const base = sprite.userData.baseScale as { x: number; y: number } | undefined;
+      if (!base) sprite.userData.baseScale = { x: sprite.scale.x, y: sprite.scale.y };
+      const b = sprite.userData.baseScale as { x: number; y: number };
+      sprite.scale.set(b.x * textScale, b.y * textScale, 1);
+    }
 
     const candidates: LabelCandidate[] = [];
     sprites.forEach((sprite, id) => {
@@ -488,7 +508,6 @@ export class TimelineScene {
       laneIndex: (id: string) => this.lanes.findIndex((l) => l.id === id),
       unitsPerHour: this.unitsPerHour,
       extras: this.extras,
-      labelScale: this.labelScale,
       layout: this.layout,
     };
   }
@@ -607,7 +626,7 @@ export class TimelineScene {
       const tickHalf = layout.half(at) + 0.25;
       add(crossbarGeometry(at, chunk.start, U, tickHalf - 0.2, 0.035), this.materials.tick);
       if (!LABELLED_HOURS.has(h)) continue;
-      const label = makeLabel(HOUR_FORMAT.format(at), { color: '#9aa3c7', fontPx: 40, weight: 500, height: 0.36 * this.labelScale, anchorX: 0 });
+      const label = makeLabel(HOUR_FORMAT.format(at), { color: '#9aa3c7', fontPx: 40, weight: 500, height: 0.36, anchorX: 0 });
       const lp = pointOnTrack(trackFrame(at, chunk.start, U), -tickHalf + 0.1, 0.3);
       label.position.set(lp.x, lp.y, lp.z);
       label.userData.labelClass = LABEL_CLASS.hour;
@@ -648,7 +667,7 @@ export class TimelineScene {
       const g = crossbarGeometry(now, now, U, half, 0.16, 0.05);
       this.nowGeometries.push(g);
       this.nowGroup.add(new THREE.Mesh(g, this.materials.now));
-      this.nowLabel = makeLabel('Now', { color: '#05060f', background: '#ffffff', fontPx: 44, weight: 700, height: 0.5 * this.labelScale });
+      this.nowLabel = makeLabel('Now', { color: '#05060f', background: '#ffffff', fontPx: 44, weight: 700, height: 0.5 });
       const p = pointOnTrack(trackFrame(now, now, U), 0, 0.75);
       this.nowLabel.position.set(p.x, p.y, p.z);
       this.nowLabel.userData.labelClass = LABEL_CLASS.now;

@@ -98,7 +98,6 @@ describe('ItemLayer', () => {
     laneIndex: (id: string) => lanes.findIndex((l) => l.id === id),
     unitsPerHour: 2,
     extras: null,
-    labelScale: 1,
     layout: new LaneLayout([[], []], 2),
   };
 
