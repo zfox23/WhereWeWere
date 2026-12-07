@@ -33,7 +33,7 @@ export interface CloudPhoto {
 }
 
 /** Most photos on screen at once. */
-export const PHOTO_BUDGET = 65;
+export const PHOTO_BUDGET = 110;
 /** Photos closer together than this are one burst. */
 export const BURST_GAP_MS = 5 * 60_000;
 /** Only photos from this far ahead of the camera's moment show. */
@@ -136,6 +136,26 @@ export function photoOffset(id: string, trackHalf: number, angle: number): { sid
 }
 
 /** How opaque a photo is at `distance` from the camera: fades out as the camera gets close. */
+/** Share of the visible window, at its far end, over which photos fade out. */
+const FAR_FADE_SHARE = 0.15;
+/** How long a photo that has just appeared takes to fade in (ms). */
+const APPEAR_MS = 450;
+
+function smooth01(x: number): number {
+  const t = Math.max(0, Math.min(1, x));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * How opaque a photo is near the far end of the window it can show in
+ * (`windowEnd` - `windowStart`): photos fade out over the last stretch
+ * instead of vanishing where the window ends.
+ */
+export function farFade(t: number, windowStart: number, windowEnd: number): number {
+  const span = (windowEnd - windowStart) * FAR_FADE_SHARE;
+  return span > 0 ? smooth01((windowEnd - t) / span) : 1;
+}
+
 export function nearFade(distance: number): number {
   const t = Math.max(0, Math.min(1, (distance - FADE_END) / (FADE_START - FADE_END)));
   return t * t * (3 - 2 * t);
@@ -177,6 +197,8 @@ interface ActivePhoto {
   frame: THREE.Mesh;
   thumb: THREE.Texture;
   aspect: number;
+  /** When it appeared (performance.now), to fade it in. */
+  born: number;
 }
 
 export class PhotoCloud {
@@ -190,8 +212,14 @@ export class PhotoCloud {
   private photoPos = new THREE.Vector3();
   visible = true;
 
-  /** `urlFor` gives a photo's thumbnail URL. */
-  constructor(private urlFor: (id: string) => string) {}
+  /**
+   * `urlFor` gives a photo's thumbnail URL; `now` is the clock for fading
+   * new photos in (replaceable in tests).
+   */
+  constructor(
+    private urlFor: (id: string) => string,
+    private now: () => number = () => performance.now(),
+  ) {}
 
   /** All loaded photos (any order). */
   setPhotos(photos: CloudPhoto[]) {
@@ -216,7 +244,7 @@ export class PhotoCloud {
       group.add(m);
     }
     // Until the thumbnail loads (and gives the photo's shape), assume 4:3.
-    const entry: ActivePhoto = { group, face, border: borderMaterial, frame: border, thumb, aspect: 4 / 3 };
+    const entry: ActivePhoto = { group, face, border: borderMaterial, frame: border, thumb, aspect: 4 / 3, born: this.now() };
     this.applyAspect(entry);
     this.group.add(group);
     return entry;
@@ -287,8 +315,10 @@ export class PhotoCloud {
       // Face the camera (turning left-right and up-down, never rolling).
       entry.group.up.set(0, 1, 0);
       entry.group.lookAt(this.eyeWorld);
-      // Fade out as the camera comes close.
-      const alpha = nearFade(this.photoPos.distanceTo(this.eye));
+      // Fade in when it appears, out as the camera comes close, and out
+      // toward the far end of the window (rather than vanishing there).
+      const appear = smooth01((this.now() - entry.born) / APPEAR_MS);
+      const alpha = nearFade(this.photoPos.distanceTo(this.eye)) * farFade(photo.t, camTime, camTime + ahead) * appear;
       entry.face.opacity = alpha;
       entry.border.opacity = alpha;
       // While fading, don't hide what's behind it (no pop when it vanishes).

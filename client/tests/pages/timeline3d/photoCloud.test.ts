@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   burstRepresentatives,
+  farFade,
   frameGeometry,
   photoOffset,
   nearFade,
@@ -157,7 +158,8 @@ describe('photo placement', () => {
   });
 
   it('fades the whole photo and frame to transparent, without blocking what is behind', () => {
-    const cloud = new PhotoCloud(() => 'data:image/png;base64,');
+    let clock = 0;
+    const cloud = new PhotoCloud(() => 'data:image/png;base64,', () => clock);
     cloud.setPhotos([{ id: 'p', t: T + 3 * HOUR_MS }]);
     const layout = new LaneLayout([[]], 2);
     const camera = new THREE.PerspectiveCamera();
@@ -166,6 +168,10 @@ describe('photo placement', () => {
     cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
     const group = cloud.group.children[0] as THREE.Group;
     const materials = group.children.map((c) => (c as THREE.Mesh).material as THREE.MeshBasicMaterial);
+    // Just appeared: fading in.
+    expect(materials[0].opacity).toBe(0);
+    clock = 1000;
+    cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
     expect(materials.every((m) => m.opacity === 1 && m.depthWrite)).toBe(true);
     // Move the camera to 7 units away: partway through the fade.
     camera.position.copy(group.position).add(new THREE.Vector3(0, 0, 7));
@@ -192,5 +198,21 @@ describe('photo placement', () => {
     }
     expect(requested).toEqual(['p']);
     cloud.disposeAll();
+  });
+
+  it('fades out toward the far end of the window instead of vanishing there', () => {
+    const start = T;
+    const end = T + 72 * HOUR_MS;
+    expect(farFade(T + 10 * HOUR_MS, start, end)).toBe(1);
+    expect(farFade(end, start, end)).toBe(0);
+    const late = farFade(T + 70 * HOUR_MS, start, end);
+    expect(late).toBeGreaterThan(0);
+    expect(late).toBeLessThan(1);
+    // It only drops toward the end.
+    expect(farFade(T + 60 * HOUR_MS, start, end)).toBe(1);
+  });
+
+  it('shows up to 110 photos', () => {
+    expect(PHOTO_BUDGET).toBe(110);
   });
 });
