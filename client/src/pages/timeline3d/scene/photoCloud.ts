@@ -16,12 +16,12 @@
  * - Look: the photo's own shape, about 1.6 lanes on its long side, with a
  *   thin white border, always turned to face the camera, fading into the
  *   fog, and fading out when the camera comes close. Drawn after the glow
- *   in its true colours. Thumbnails first, swapped for Immich's sharper
- *   preview up close.
+ *   in its true colours. Only Immich's small thumbnails are loaded (sharper
+ *   previews made scrolling hitch); they keep the photo's shape, which the
+ *   card takes once one loads.
  */
 
 import * as THREE from 'three';
-import { HOUR_MS, NEAR_UNITS } from '../timeScale';
 import { trackFrame } from '../track';
 import { LABEL_LAYER } from './labels';
 import type { LaneLayout } from '../laneLayout';
@@ -51,8 +51,6 @@ const CONE_BASE_UP = 1.2;
 /** Photos fade out as the camera comes within these distances (world units). */
 const FADE_START = 10;
 const FADE_END = 4;
-/** Swap the thumbnail for the sharp preview within this distance of the camera's moment. */
-const SHARP_WITHIN = NEAR_UNITS * 0.5;
 
 /** Small deterministic hash in [0, 1). */
 export function hash01(text: string): number {
@@ -178,7 +176,6 @@ interface ActivePhoto {
   border: THREE.MeshBasicMaterial;
   frame: THREE.Mesh;
   thumb: THREE.Texture;
-  sharp: THREE.Texture | null;
   aspect: number;
 }
 
@@ -193,7 +190,8 @@ export class PhotoCloud {
   private photoPos = new THREE.Vector3();
   visible = true;
 
-  constructor(private urlFor: (id: string, size: 'thumbnail' | 'preview') => string) {}
+  /** `urlFor` gives a photo's thumbnail URL. */
+  constructor(private urlFor: (id: string) => string) {}
 
   /** All loaded photos (any order). */
   setPhotos(photos: CloudPhoto[]) {
@@ -201,7 +199,7 @@ export class PhotoCloud {
   }
 
   private create(photo: CloudPhoto): ActivePhoto {
-    const thumb = this.loader.load(this.urlFor(photo.id, 'thumbnail'), (t) => this.fitAspect(photo.id, t));
+    const thumb = this.loader.load(this.urlFor(photo.id), (t) => this.fitAspect(photo.id, t));
     thumb.colorSpace = THREE.SRGBColorSpace;
     // Each photo has its own materials so it can fade on its own.
     const face = new THREE.MeshBasicMaterial({ map: thumb, side: THREE.DoubleSide, transparent: true });
@@ -217,7 +215,8 @@ export class PhotoCloud {
       m.layers.set(LABEL_LAYER);
       group.add(m);
     }
-    const entry: ActivePhoto = { group, face, border: borderMaterial, frame: border, thumb, sharp: null, aspect: 4 / 3 };
+    // Until the thumbnail loads (and gives the photo's shape), assume 4:3.
+    const entry: ActivePhoto = { group, face, border: borderMaterial, frame: border, thumb, aspect: 4 / 3 };
     this.applyAspect(entry);
     this.group.add(group);
     return entry;
@@ -247,7 +246,6 @@ export class PhotoCloud {
     entry.border.dispose();
     entry.frame.geometry.dispose();
     entry.thumb.dispose();
-    entry.sharp?.dispose();
   }
 
   /**
@@ -277,7 +275,6 @@ export class PhotoCloud {
         entry = this.create(photo);
         this.active.set(photo.id, entry);
       }
-      const away = ((photo.t - camTime) / HOUR_MS) * unitsPerHour;
       const frame = trackFrame(photo.t, camTime, unitsPerHour);
       const { sideways, up } = photoOffset(photo.id, layout.half(photo.t), photoAngle(photo.id));
       const { pos, right, up: u } = frame;
@@ -299,17 +296,6 @@ export class PhotoCloud {
       entry.face.depthWrite = solid;
       entry.border.depthWrite = solid;
       entry.group.visible = alpha > 0.01;
-      // Sharpen up close.
-      if (!entry.sharp && Math.abs(away) < SHARP_WITHIN) {
-        const sharp = this.loader.load(this.urlFor(photo.id, 'preview'), () => {
-          if (this.active.get(photo.id) === entry) {
-            entry.face.map = sharp;
-            entry.face.needsUpdate = true;
-          }
-        });
-        sharp.colorSpace = THREE.SRGBColorSpace;
-        entry.sharp = sharp;
-      }
     }
   }
 

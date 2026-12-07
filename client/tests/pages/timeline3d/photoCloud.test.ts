@@ -175,4 +175,22 @@ describe('photo placement', () => {
     expect(materials[0].opacity).toBe(materials[1].opacity);
     cloud.disposeAll();
   });
+
+  it('only ever loads thumbnails, even as photos come close', () => {
+    const requested: string[] = [];
+    const cloud = new PhotoCloud((id) => {
+      requested.push(id);
+      return `/api/v1/immich/thumbnail/${id}`;
+    });
+    cloud.setPhotos([{ id: 'p', t: T + 0.5 * HOUR_MS }]);
+    const layout = new LaneLayout([[]], 2);
+    const camera = new THREE.PerspectiveCamera();
+    camera.updateMatrixWorld();
+    // From far away, then right up close, over several frames.
+    for (const camTime of [T - 20 * HOUR_MS, T - HOUR_MS, T, T + 0.4 * HOUR_MS]) {
+      cloud.update(camTime, 2, 30 * HOUR_MS, 30 * HOUR_MS, layout, camera);
+    }
+    expect(requested).toEqual(['p']);
+    cloud.disposeAll();
+  });
 });

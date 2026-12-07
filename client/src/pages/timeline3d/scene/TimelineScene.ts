@@ -77,8 +77,8 @@ export interface SceneOptions {
   onCameraTime?: (ms: number) => void;
   /** The zoom changed (units per hour). */
   onZoom?: (unitsPerHour: number) => void;
-  /** Image URL for a photo (Immich thumbnail or preview), for the photo cloud. */
-  photoUrl?: (id: string, size: 'thumbnail' | 'preview') => string;
+  /** Thumbnail URL for a photo (Immich), for the photo cloud. */
+  photoUrl?: (id: string) => string;
   /** A headset session started (its mode) or ended (null). */
   onXRChange?: (mode: XRMode | null) => void;
 }
@@ -233,7 +233,7 @@ export class TimelineScene {
     this.scene.add(this.camera);
     this.scene.add(this.world);
     this.world.add(this.nowGroup);
-    this.photoCloud = new PhotoCloud(opts.photoUrl ?? ((id, size) => `/api/v1/immich/thumbnail/${id}?size=${size}`));
+    this.photoCloud = new PhotoCloud(opts.photoUrl ?? ((id) => `/api/v1/immich/thumbnail/${id}`));
     this.world.add(this.photoCloud.group);
 
     this.composer = new EffectComposer(this.renderer);

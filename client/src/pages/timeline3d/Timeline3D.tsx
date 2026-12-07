@@ -179,7 +179,7 @@ export default function Timeline3D() {
     if (!host || !supported) return;
     const scene = new TimelineScene(host, {
       reducedMotion: prefersReducedMotion(),
-      photoUrl: (id, size) => immichApi.thumbnailUrl(id, size),
+      photoUrl: (id) => immichApi.thumbnailUrl(id),
       initialTime: initialView.current.at ?? undefined,
       initialZoom: initialView.current.zoom ?? undefined,
       onZoom: setZoomLevel,
