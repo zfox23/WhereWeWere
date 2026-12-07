@@ -2,7 +2,8 @@
  * Photos as a cloud around the track instead of a lane.
  *
  * - Sampling: photos taken within a few minutes of each other are a burst;
- *   each burst offers one photo (its middle one).
+ *   each burst offers one photo (its middle one). Only the next three days'
+ *   photos (ahead of the camera's moment) show.
  * - Cap: at most PHOTO_BUDGET on screen. The visible stretch is cut into
  *   that many slots on a fixed time grid, and each slot shows the burst
  *   with the lowest seeded score in it, so coverage is even from near to
@@ -14,7 +15,7 @@
  *   camera's moment it is, so the cloud opens like a cone into the distance
  *   (wider sideways than upward). Photos glide in as they come near, then
  *   hold their place once they've arrived.
- * - Look: the photo's own shape, about two lanes on its long side, with a
+ * - Look: the photo's own shape, about 1.6 lanes on its long side, with a
  *   thin white border, always turned to face the camera, fading into the
  *   fog, and fading out when the camera comes close. Drawn after the glow
  *   in its true colours. Thumbnails first, swapped for Immich's sharper
@@ -37,13 +38,15 @@ export interface CloudPhoto {
 export const PHOTO_BUDGET = 65;
 /** Photos closer together than this are one burst. */
 export const BURST_GAP_MS = 5 * 60_000;
-/** A photo's longer side (world units): about two lanes. */
-const PHOTO_LONG = 2.4;
+/** Only photos from this far ahead of the camera's moment show. */
+export const PHOTO_AHEAD_MS = 3 * 24 * 3_600_000;
+/** A photo's longer side (world units): a little over one and a half lanes. */
+const PHOTO_LONG = 1.9;
 const BORDER = 0.07;
 /** How far the cone opens sideways: extra distance from the track per unit ahead of the camera's moment. */
-const CONE_SLOPE_SIDEWAYS = 0.38;
+const CONE_SLOPE_SIDEWAYS = 0.15;
 /** And upward: photos rise only a little with distance. */
-const CONE_SLOPE_UP = 0.1;
+const CONE_SLOPE_UP = 0.05;
 /** Clearance from the track's edge for photos that have arrived. */
 const CONE_CLEARANCE = 2.6;
 /** Height of the lowest photos' band above the track. */
@@ -231,7 +234,8 @@ export class PhotoCloud {
     this.group.updateWorldMatrix(true, false);
     this.eye.copy(this.eyeWorld);
     this.group.worldToLocal(this.eye);
-    const wanted = this.visible ? pickVisible(this.photos, camTime - behindMs, camTime + aheadMs, camTime) : [];
+    const ahead = Math.min(aheadMs, PHOTO_AHEAD_MS);
+    const wanted = this.visible ? pickVisible(this.photos, camTime - behindMs, camTime + ahead, camTime) : [];
     const keep = new Set(wanted.map((p) => p.id));
     for (const [id, entry] of this.active) {
       if (!keep.has(id)) {

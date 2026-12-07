@@ -56,7 +56,9 @@ describe('photo placement', () => {
     const side = (ahead: number) => coneOffset(3, ahead, 0).sideways;
     const up = (ahead: number) => coneOffset(3, ahead, Math.PI / 3).up;
     expect(side(0)).toBeGreaterThan(3);
-    expect(side(40)).toBeGreaterThan(side(10) + 8);
+    expect(side(40)).toBeGreaterThan(side(10) + 3);
+    // A tight cone: even far ahead it stays within a few track-widths.
+    expect(side(100)).toBeLessThan(25);
     // Upward it rises far less than sideways.
     expect(up(40) - up(0)).toBeLessThan((side(40) - side(0)) / 2);
     // Behind the camera's moment it stays where it arrived (no swinging back out).
@@ -113,6 +115,19 @@ describe('photo placement', () => {
     cloud.visible = false;
     cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
     expect(cloud.shownIds()).toEqual([]);
+    cloud.disposeAll();
+  });
+
+  it('only shows photos from the next three days', () => {
+    const cloud = new PhotoCloud(() => 'data:image/png;base64,');
+    cloud.setPhotos([
+      { id: 'soon', t: T + 30 * HOUR_MS },
+      { id: 'later', t: T + 80 * HOUR_MS },
+    ]);
+    const camera = new THREE.PerspectiveCamera();
+    camera.updateMatrixWorld();
+    cloud.update(T, 0.5, 20 * 24 * HOUR_MS, HOUR_MS, new LaneLayout([[]], 0.5), camera);
+    expect(cloud.shownIds()).toEqual(['soon']);
     cloud.disposeAll();
   });
 });
