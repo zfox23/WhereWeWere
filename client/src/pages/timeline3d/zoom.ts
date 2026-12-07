@@ -90,7 +90,7 @@ export function photoFlatness(zoom: number): number {
  * distance.
  */
 export const MOSAIC_LEVELS = [
-  { zoom: 1 / 4, until: 1 / 6.5, perDay: 16, farPerDay: 4, tile: 0.13 },
+  { zoom: 1 / 4, until: 1 / 6.5, perDay: 16, farPerDay: 4, tile: 0.2 },
   { zoom: 1 / 11, until: 1 / 20, perDay: 6, farPerDay: 6, tile: 0.08 },
   { zoom: 1 / 32, until: 0, perDay: 4, farPerDay: 4, tile: 0.08 },
 ] as const;
