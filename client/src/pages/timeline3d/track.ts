@@ -38,7 +38,13 @@ interface Wave {
   phase: number;
 }
 /** The main meander: swings that grow into switchbacks when zoomed out. */
-const MEANDER: Wave = { periodHours: 88, phase: 0.7 };
+const MEANDER: Wave = { periodHours: 110, phase: 0.7 };
+/** How far the meander's phase wanders (radians), from two slow waves. */
+const MEANDER_WANDER = [1.2, 2.0] as const;
+/** How much the meander's size breathes (share of it). */
+const MEANDER_BREATHE = 0.35;
+/** Size of the second wave riding on the meander (share of it). */
+const MEANDER_SECOND = 0.3;
 /** Quicker turns on busy days, close in only. */
 const WIGGLE: Wave = { periodHours: 17, phase: 2.1 };
 /** A slow drift of the whole meander belt, zoomed out, so it fills the view. */
@@ -47,7 +53,7 @@ const SLOW_HILL: Wave = { periodHours: 41, phase: 1.3 };
 const FAST_HILL: Wave = { periodHours: 13, phase: 0.2 };
 
 /** Heading swing (radians) at full energy: close in, then fully zoomed out. */
-const MEANDER_SWING = [0.5, 1.6] as const;
+const MEANDER_SWING = [0.5, 1.4] as const;
 const WIGGLE_SWING = [0.2, 0.02] as const;
 const DRIFT_SWING = [0, 1.5] as const;
 /** Share of the meander every day gets, however quiet: close in, zoomed out (so far views fill up). */
@@ -83,6 +89,31 @@ function hillShares(energy: number) {
 
 function wave(hours: number, w: Wave): number {
   return Math.sin((2 * Math.PI * hours) / w.periodHours + w.phase);
+}
+
+const TAU = 2 * Math.PI;
+
+/**
+ * The meander's wave (about -1..1). Not a plain sine, which reads as a
+ * pattern when zoomed out: its wavelength wanders (the phase is nudged by
+ * two slow waves of unrelated periods), its size breathes, and a second
+ * smaller wave with its own wandering phase rides on it, so no two bends
+ * look alike.
+ */
+function meander(hours: number): number {
+  const phase =
+    (TAU * hours) / MEANDER.periodHours +
+    MEANDER.phase +
+    MEANDER_WANDER[0] * Math.sin((TAU * hours) / 337 + 1.1) +
+    MEANDER_WANDER[1] * Math.sin((TAU * hours) / 1013 + 2.3);
+  const size = 1 - MEANDER_BREATHE * (0.5 + 0.5 * Math.sin((TAU * hours) / 211 + 0.4));
+  const second = Math.sin((TAU * hours) / 53.7 + 1.9 + 0.9 * Math.sin((TAU * hours) / 149 + 0.6));
+  return (size * Math.sin(phase) + MEANDER_SECOND * second) / (1 + MEANDER_SECOND * 0.6);
+}
+
+/** The belt's slow drift: two slow waves of unrelated periods, so it doesn't settle into a rhythm either. */
+function drift(hours: number): number {
+  return 0.7 * wave(hours, DRIFT) + 0.3 * Math.sin((TAU * hours) / 530 + 1.0);
 }
 
 /** A hill's size, kept to a gentle slope. */
@@ -125,10 +156,10 @@ function shapeEnergy(ms: number): number {
 export function headingTerms(ms: number, out = new Float64Array(4)): Float64Array {
   const hours = (ms - CURVE_EPOCH_MS) / HOUR_MS;
   const e = Math.max(0, Math.min(1, shapeEnergy(ms)));
-  out[0] = wave(hours, MEANDER);
+  out[0] = meander(hours);
   out[1] = Math.pow(e, 1.3);
   out[2] = smooth(0.35, 1, e) * wave(hours, WIGGLE);
-  out[3] = wave(hours, DRIFT);
+  out[3] = drift(hours);
   return out;
 }
 

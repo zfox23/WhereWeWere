@@ -152,7 +152,7 @@ describe('track', () => {
       'alternating',
       () => {
         const days = new Map<string, number | null>();
-        for (let d = 0; d < 70; d++) days.set(new Date(T + d * DAY_MS).toISOString().slice(0, 10), d % 2 ? 0 : 1);
+        for (let d = 0; d < 170; d++) days.set(new Date(T + d * DAY_MS).toISOString().slice(0, 10), d % 2 ? 0 : 1);
         setTrackEnergy(energyCurve(days, 0));
       },
     ],
@@ -160,7 +160,7 @@ describe('track', () => {
       'blocks',
       () => {
         const days = new Map<string, number | null>();
-        for (let d = 0; d < 70; d++) days.set(new Date(T + d * DAY_MS).toISOString().slice(0, 10), Math.floor(d / 4) % 2);
+        for (let d = 0; d < 170; d++) days.set(new Date(T + d * DAY_MS).toISOString().slice(0, 10), Math.floor(d / 4) % 2);
         setTrackEnergy(energyCurve(days, 0));
       },
     ],
@@ -169,7 +169,7 @@ describe('track', () => {
       () => {
         const days = new Map<string, number | null>();
         let seed = 7;
-        for (let d = 0; d < 70; d++) {
+        for (let d = 0; d < 170; d++) {
           seed = (seed * 16807) % 2147483647;
           days.set(new Date(T + d * DAY_MS).toISOString().slice(0, 10), seed / 2147483647);
         }
@@ -182,7 +182,8 @@ describe('track', () => {
     for (const [name, apply] of energies) {
       apply();
       for (const x of [0, 0.3, 0.6, 1]) {
-        const table = curve(x);
+        // Long enough for the meander's slow wandering to come round.
+        const table = curve(x, 160);
         const d = table.data;
         let worst = 0;
         for (let i = 1; i < table.count - 1; i++) worst = Math.max(worst, Math.abs(d[(i + 1) * 4 + 3] - d[(i - 1) * 4 + 3]) / 1);

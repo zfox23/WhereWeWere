@@ -121,8 +121,6 @@ const CHASE_MOMENT_NDC = 0.54;
 const OVERHEAD_MOMENT_NDC = 0.3;
 /** Distance from the camera to its moment in the chase view, as a share of the framing distance. */
 const CHASE_DISTANCE = 0.8;
-/** A busy interval covering all time (for the overview's full-width lanes). */
-const ALWAYS_MS = 1e15;
 /** The overview switches on past OVERVIEW_FROM_ZOOM and off again a little closer in, so a pinch there doesn't flicker. */
 const OVERVIEW_HYSTERESIS = 1.08;
 /** Drawing order of the future paths' fills and edges (see buildFuture). */
@@ -256,10 +254,7 @@ export class TimelineScene {
   /** Fade state by label identity, so a label rebuilt with its day keeps its opacity. */
   private labelFade = new Map<string, { alpha: number; shown: boolean }>();
   private layout: LaneLayout = emptyLayout(0, DEFAULT_UNITS_PER_HOUR);
-  /** Lanes swelling around their check-ins (close up), and every lane at full width (the overview). */
-  private detailLayout: LaneLayout = this.layout;
-  private overviewLayout: LaneLayout = this.layout;
-  /** Whether the overview is on (gems as dots, full-width lanes). */
+  /** Whether the overview is on (gems as dots). */
   private overview = false;
   /** Lane colour over time for tinted lanes (e.g. mood), by lane id. */
   private tints = new Map<string, (t: number) => THREE.Color | null>();
@@ -407,15 +402,7 @@ export class TimelineScene {
     this.lanes.forEach((lane, i) => {
       if (lane.bare) busy[i] = [];
     });
-    this.detailLayout = new LaneLayout(busy, this.unitsPerHour);
-    // Zoomed out, every lane (but a bare one) is at full width all along,
-    // so the track reads as a broad band rather than a thread.
-    const always = [{ start: -ALWAYS_MS, end: ALWAYS_MS }];
-    this.overviewLayout = new LaneLayout(
-      this.lanes.map((lane) => (lane.bare ? [] : always)),
-      this.unitsPerHour,
-    );
-    this.layout = this.overview ? this.overviewLayout : this.detailLayout;
+    this.layout = new LaneLayout(busy, this.unitsPerHour);
     this.tints = new Map();
     for (const id of ids) {
       const tint = this.items.tintFor(id);
@@ -675,7 +662,7 @@ export class TimelineScene {
     const zoom = this.zoomLevel;
     this.items.setOverview(this.overview);
     // Dots grow with the track.
-    this.items.setDotScale(this.curve.widthScale);
+    this.items.setDotScale(Math.sqrt(this.curve.widthScale));
     // Names only while close enough to read them.
     this.items.updateLabels(camTime, this.unitsPerHour, this.layerContext(), 2, zoom > LABELS_UNTIL_ZOOM ? undefined : 0);
     this.items.updateRecords(camTime, this.unitsPerHour, this.readingSpotAhead(camTime));
@@ -728,20 +715,11 @@ export class TimelineScene {
     return this.curve.frame(camTime).heading * (1 - overheadFor(this.zoomLevel));
   }
 
-  /**
-   * Switch the overview on or off with the zoom. Its lanes are all full
-   * width, so the days are rebuilt (nearest first, a few a frame).
-   */
+  /** Switch the overview (gems as dots) on or off with the zoom. */
   private updateOverview() {
-    const on = this.overview
+    this.overview = this.overview
       ? this.zoomLevel < OVERVIEW_FROM_ZOOM * OVERVIEW_HYSTERESIS
       : this.zoomLevel < OVERVIEW_FROM_ZOOM / OVERVIEW_HYSTERESIS;
-    if (on === this.overview || this.xrMode) return;
-    this.overview = on;
-    this.layout = on ? this.overviewLayout : this.detailLayout;
-    this.trackVersion++;
-    this.itemsVersion++;
-    this.nowBuiltAt = 0;
   }
 
   /**
