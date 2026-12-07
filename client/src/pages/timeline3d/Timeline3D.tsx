@@ -29,7 +29,8 @@ import WeatherModal from '../../../../plugins/location/ui/WeatherModal';
 import { describeWeather, formatTemp } from '../../../../plugins/location/ui/weatherFormat';
 import { HEART_LANE, PHOTO_LANE, useTrackExtras } from './useTrackExtras';
 import { PhotoDayGrid } from './PhotoDayGrid';
-import { DAY_MS, DEFAULT_UNITS_PER_HOUR, startOfLocalDay } from './timeScale';
+import { DAY_MS, startOfLocalDay } from './timeScale';
+import { DEFAULT_ZOOM } from './zoom';
 import { dayParam, parseAt, parseZoom, viewParams, withoutViewParams } from './viewParams';
 import { supportedXRModes, type XRMode } from './xr';
 
@@ -113,7 +114,7 @@ export default function Timeline3D() {
   const [searchParams, setSearchParams] = useSearchParams();
   // Where to open: the place kept in the URL (coming back, or a permalink).
   const initialView = useRef({ at: parseAt(searchParams.get('at')), zoom: parseZoom(searchParams.get('zoom')) });
-  const [zoomLevel, setZoomLevel] = useState<number>(initialView.current.zoom ?? DEFAULT_UNITS_PER_HOUR);
+  const [zoomLevel, setZoomLevel] = useState<number>(initialView.current.zoom ?? DEFAULT_ZOOM);
   // Headsets: which modes this device offers, the mode picker, and errors.
   const [xrModes, setXrModes] = useState<XRMode[]>([]);
   const [xrMenu, setXrMenu] = useState(false);

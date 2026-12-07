@@ -9,6 +9,7 @@ import {
   PhotoCloud,
   photoAngle,
   pickVisible,
+  packTiles,
   PHOTO_BUDGET,
   slotLength,
 } from '../../../src/pages/timeline3d/scene/photoCloud';
@@ -214,5 +215,51 @@ describe('photo placement', () => {
 
   it('shows up to 110 photos', () => {
     expect(PHOTO_BUDGET).toBe(110);
+  });
+});
+
+describe('flat tiles when zoomed out', () => {
+  it('packs tiles beside the track in rows, never overlapping, leaving out what has no room', () => {
+    const photos = Array.from({ length: 40 }, (_, i) => ({ id: `p${i}`, t: T + i * 6 * 60_000 }));
+    // 40 photos 6 minutes apart (0.2 units) with 1-unit tiles: most can't fit.
+    const tiles = packTiles(photos, 2, () => 2, () => 1, () => 1);
+    expect(tiles.size).toBeGreaterThan(3);
+    expect(tiles.size).toBeLessThan(40);
+    const placed = photos.filter((p) => tiles.has(p.id)).map((p) => ({ s: (p.t / HOUR_MS) * 2, x: tiles.get(p.id)!.sideways }));
+    for (const a of placed) {
+      // Clear of the track's edge (half width 2).
+      expect(Math.abs(a.x)).toBeGreaterThan(2.4);
+      for (const b of placed) {
+        if (a === b) continue;
+        const overlap = Math.abs(a.s - b.s) < 1 && Math.abs(a.x - b.x) < 1;
+        expect(overlap).toBe(false);
+      }
+    }
+    // Both sides get used.
+    expect(placed.some((p) => p.x > 0) && placed.some((p) => p.x < 0)).toBe(true);
+  });
+
+  it('lays photos flat, face up and smaller, once zoomed out', () => {
+    const cloud = new PhotoCloud(() => 'data:image/png;base64,');
+    cloud.setPhotos([{ id: 'a', t: T + 3 * HOUR_MS }]);
+    const layout = new LaneLayout([[], []], 2);
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 200, 30);
+    camera.updateMatrixWorld();
+    const view = {
+      bend: (p: { x: number; y: number; z: number }, out: { x: number; y: number; z: number }) => Object.assign(out, p),
+      frameAt: () => ({ pos: { x: 0, y: 0, z: 0 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } }),
+      flatness: 1,
+      tileLong: 0.95,
+    };
+    cloud.update(T, 2, 30 * HOUR_MS, 30 * HOUR_MS, layout, camera, view);
+    const g = cloud.group.children[0] as THREE.Group;
+    const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(g.quaternion);
+    expect(normal.y).toBeCloseTo(1);
+    // Its top points along the track, toward the present.
+    expect(new THREE.Vector3(0, 1, 0).applyQuaternion(g.quaternion).z).toBeCloseTo(-1);
+    expect(g.position.y).toBeLessThan(0.2);
+    expect(g.scale.x).toBeCloseTo(0.5);
+    cloud.disposeAll();
   });
 });

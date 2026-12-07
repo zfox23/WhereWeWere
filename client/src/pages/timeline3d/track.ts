@@ -1,23 +1,25 @@
 /**
- * Shape of the 3D track: a centreline that bends and rises.
+ * Shape of the 3D track: a centreline that meanders and rises.
  *
- * The shape is a function of absolute time, so a given moment always sits
- * at the same place on the curve and scrolling never makes the track shift.
- * How much it bends depends on the day's energy (see energy.ts): quiet days
- * run nearly straight, energetic days swing wide on a slow wave, add a
- * faster wave (turning more often), and rise and fall more.
+ * The track is built straight ("track space": x across it, y up from it,
+ * -z along it toward the present, z = 0 at the camera's moment) and bent
+ * onto the curve as it is drawn (see curve.ts and scene/bend.ts), so the
+ * curve can change shape every frame without rebuilding anything.
  *
- * The lanes must never fold over themselves: on a bend tighter than half
- * the track's width the inner lanes would cross. Each wave's size is capped
- * so its curvature uses at most a share of that limit at the current zoom,
- * and its slope stays gentle. Zoomed far out the caps flatten the track.
+ * The curve is defined by its heading (which way it points) as a function
+ * of absolute time, so a given moment always turns the same way and
+ * scrolling never makes the track shift. Its position comes from adding up
+ * the heading along the track. How hard it swings depends on the day's
+ * energy (see energy.ts): quiet days run nearly straight, energetic days
+ * meander. Zoomed out (the `exaggeration`, 0..1) the meanders grow into
+ * switchbacks, like a river seen from above, and the whole belt drifts.
  *
- * World axes: the track runs toward -z as time moves forward (toward the
- * present), x is to the right, y is up. Positions are relative to the
- * camera's distance along the track (a floating origin).
+ * The lanes must never fold over themselves or another stretch of track:
+ * the turns stay wider than the widest track, and the meanders stay short
+ * of the point where a loop closes on itself (checked in the tests).
  */
 
-import { HOUR_MS } from './timeScale';
+import { HOUR_MS, DEFAULT_UNITS_PER_HOUR } from './timeScale';
 import { neutralEnergy, type EnergyFn } from './energy';
 
 /** World width of one lane. */
@@ -27,10 +29,6 @@ export const LANE_GAP = 0.18;
 
 /** Half the widest track the curve allows for (12 lanes is about 7), with room to spare. */
 export const SAFE_HALF_WIDTH = 8;
-/** Curvature each sideways wave may use: two of them together stay well inside 1 / half-width. */
-const BEND_CURVATURE = 1 / (SAFE_HALF_WIDTH * 3.5);
-const MAX_BEND_SLOPE = 0.8;
-const MAX_HILL_SLOPE = 0.3;
 
 /** Fixed reference for the waves' phase (2020-01-01 UTC). */
 const CURVE_EPOCH_MS = Date.UTC(2020, 0, 1);
@@ -39,47 +37,53 @@ interface Wave {
   periodHours: number;
   phase: number;
 }
-const SLOW_BEND: Wave = { periodHours: 53, phase: 0.7 };
-const FAST_BEND: Wave = { periodHours: 17, phase: 2.1 };
+/** The main meander: swings that grow into switchbacks when zoomed out. */
+const MEANDER: Wave = { periodHours: 88, phase: 0.7 };
+/** Quicker turns on busy days, close in only. */
+const WIGGLE: Wave = { periodHours: 17, phase: 2.1 };
+/** A slow drift of the whole meander belt, zoomed out, so it fills the view. */
+const DRIFT: Wave = { periodHours: 1400, phase: 4.0 };
 const SLOW_HILL: Wave = { periodHours: 41, phase: 1.3 };
 const FAST_HILL: Wave = { periodHours: 13, phase: 0.2 };
+
+/** Heading swing (radians) at full energy: close in, then fully zoomed out. */
+const MEANDER_SWING = [0.5, 1.6] as const;
+const WIGGLE_SWING = [0.2, 0.02] as const;
+const DRIFT_SWING = [0, 1.5] as const;
+/** Share of the meander every day gets, however quiet: close in, zoomed out (so far views fill up). */
+const MEANDER_FLOOR = [0.06, 0.3] as const;
+
+/** Largest hill sizes (world units), reached on the most energetic days. */
+const MAX_HILL = { slow: 1.85, fast: 0.6 };
+const MAX_HILL_SLOPE = 0.3;
 
 function smooth(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
 }
 
-/** Largest wave sizes (world units), reached on the most energetic days. */
-const MAX_SIZE = { slowBend: 9, fastBend: 2.6, slowHill: 1.85, fastHill: 0.6 };
-
-/**
- * Share (0..1) of each wave's largest size at this energy. The capped size
- * is scaled by this (rather than the size being capped afterwards) so a
- * change in energy always spreads over the whole range, smoothly.
- */
-export function waveShares(energy: number) {
-  const e = Math.max(0, Math.min(1, energy));
-  const fast = smooth(0.35, 1, e);
-  return {
-    slowBend: 0.06 + 0.94 * Math.pow(e, 1.3),
-    fastBend: fast,
-    slowHill: 0.13 + 0.87 * e,
-    fastHill: fast,
-  };
+function lerp(range: readonly [number, number], x: number): number {
+  return range[0] + (range[1] - range[0]) * x;
 }
 
-/** The largest amplitude a wave may have at this zoom. */
-function cap(wave: Wave, unitsPerHour: number, curvature: number | null, slope: number): number {
-  const k = (2 * Math.PI) / (wave.periodHours * unitsPerHour); // radians per world unit
-  const bySlope = slope / k;
-  return curvature === null ? bySlope : Math.min(bySlope, curvature / (k * k));
+/** Share (0..1) of each hill's largest size at this energy: smooth in energy so changes spread out. */
+function hillShares(energy: number) {
+  const e = Math.max(0, Math.min(1, energy));
+  return { slow: 0.13 + 0.87 * e, fast: smooth(0.35, 1, e) };
 }
 
 function wave(hours: number, w: Wave): number {
   return Math.sin((2 * Math.PI * hours) / w.periodHours + w.phase);
 }
 
+/** A hill's size, kept to a gentle slope. */
+function hillSize(w: Wave, max: number): number {
+  const k = (2 * Math.PI) / (w.periodHours * DEFAULT_UNITS_PER_HOUR); // radians per world unit
+  return Math.min(max, MAX_HILL_SLOPE / k);
+}
+
 let energyAt: EnergyFn = neutralEnergy;
+let energyVersion = 0;
 
 /**
  * Where the track's energy comes from. There is one track on screen at a
@@ -87,20 +91,66 @@ let energyAt: EnergyFn = neutralEnergy;
  */
 export function setTrackEnergy(fn: EnergyFn | null) {
   energyAt = fn ?? neutralEnergy;
+  energyVersion++;
 }
 
-/** Sideways (x) and height (y) of the centreline at moment `ms`. */
-export function centreAt(ms: number, unitsPerHour: number): { x: number; y: number } {
+/** Bumps whenever the energy source changes (for caches of the shape). */
+export function trackEnergyVersion(): number {
+  return energyVersion;
+}
+
+/**
+ * Energy for the track's shape: averaged over about a day, so a jump
+ * between a quiet and a busy day turns the track gradually.
+ */
+function shapeEnergy(ms: number): number {
+  const half = 12 * HOUR_MS;
+  return (energyAt(ms - half) + 2 * energyAt(ms) + energyAt(ms + half)) / 4;
+}
+
+/**
+ * The parts of the heading at a moment that don't depend on the zoom, so
+ * a zoom gesture can reshape the curve without working them out again:
+ * the meander's wave and energy, the wiggle (wave times its share), the drift's wave.
+ */
+export function headingTerms(ms: number, out = new Float64Array(4)): Float64Array {
   const hours = (ms - CURVE_EPOCH_MS) / HOUR_MS;
-  const share = waveShares(energyAt(ms));
-  const U = unitsPerHour;
-  const x =
-    Math.min(MAX_SIZE.slowBend, cap(SLOW_BEND, U, BEND_CURVATURE, MAX_BEND_SLOPE)) * share.slowBend * wave(hours, SLOW_BEND) +
-    Math.min(MAX_SIZE.fastBend, cap(FAST_BEND, U, BEND_CURVATURE, MAX_BEND_SLOPE)) * share.fastBend * wave(hours, FAST_BEND);
-  const y =
-    Math.min(MAX_SIZE.slowHill, cap(SLOW_HILL, U, null, MAX_HILL_SLOPE)) * share.slowHill * wave(hours, SLOW_HILL) +
-    Math.min(MAX_SIZE.fastHill, cap(FAST_HILL, U, null, MAX_HILL_SLOPE)) * share.fastHill * wave(hours, FAST_HILL);
-  return { x, y };
+  const e = Math.max(0, Math.min(1, shapeEnergy(ms)));
+  out[0] = wave(hours, MEANDER);
+  out[1] = Math.pow(e, 1.3);
+  out[2] = smooth(0.35, 1, e) * wave(hours, WIGGLE);
+  out[3] = wave(hours, DRIFT);
+  return out;
+}
+
+/** The heading from its terms (see headingTerms) at `exaggeration` 0..1. */
+export function headingFrom(terms: ArrayLike<number>, exaggeration: number, offset = 0): number {
+  const x = Math.max(0, Math.min(1, exaggeration));
+  // Every day gets the meander's floor share; energy adds the rest.
+  const floor = lerp(MEANDER_FLOOR, x);
+  return (
+    lerp(MEANDER_SWING, x) * (floor + (1 - floor) * terms[offset + 1]) * terms[offset] +
+    lerp(WIGGLE_SWING, x) * terms[offset + 2] +
+    lerp(DRIFT_SWING, x) * terms[offset + 3]
+  );
+}
+
+/**
+ * Which way the track heads at moment `ms` (radians; 0 is straight ahead,
+ * toward -z; positive turns right, toward +x), `exaggeration` 0..1.
+ */
+export function headingAt(ms: number, exaggeration = 0): number {
+  return headingFrom(headingTerms(ms), exaggeration);
+}
+
+/** Height of the centreline at moment `ms` (hills and dips). */
+export function heightAt(ms: number): number {
+  const hours = (ms - CURVE_EPOCH_MS) / HOUR_MS;
+  const share = hillShares(energyAt(ms));
+  return (
+    hillSize(SLOW_HILL, MAX_HILL.slow) * share.slow * wave(hours, SLOW_HILL) +
+    hillSize(FAST_HILL, MAX_HILL.fast) * share.fast * wave(hours, FAST_HILL)
+  );
 }
 
 export interface Vec3 {
@@ -120,30 +170,20 @@ export interface TrackFrame {
   up: Vec3;
 }
 
-function normalize(v: Vec3): Vec3 {
-  const len = Math.hypot(v.x, v.y, v.z) || 1;
-  return { x: v.x / len, y: v.y / len, z: v.z / len };
-}
-
-function cross(a: Vec3, b: Vec3): Vec3 {
-  return { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x };
-}
+const STRAIGHT = {
+  tangent: { x: 0, y: 0, z: -1 },
+  right: { x: 1, y: 0, z: 0 },
+  up: { x: 0, y: 1, z: 0 },
+} as const;
 
 /**
- * Position and orientation of the track at moment `ms`. `z` is measured
- * from `zeroMs` (whatever moment sits at z = 0, normally the camera's).
+ * Position and orientation of the track at moment `ms`, in track space
+ * (straight; bent onto the curve when drawn). `z` is measured from
+ * `zeroMs` (whatever moment sits at z = 0, normally the camera's).
  */
 export function trackFrame(ms: number, zeroMs: number, unitsPerHour: number): TrackFrame {
-  const c = centreAt(ms, unitsPerHour);
   const z = -((ms - zeroMs) / HOUR_MS) * unitsPerHour;
-  // Numerical derivative over one world unit of track.
-  const dMs = HOUR_MS / unitsPerHour;
-  const a = centreAt(ms - dMs / 2, unitsPerHour);
-  const b = centreAt(ms + dMs / 2, unitsPerHour);
-  const tangent = normalize({ x: b.x - a.x, y: b.y - a.y, z: -1 });
-  const right = normalize(cross(tangent, { x: 0, y: 1, z: 0 }));
-  const up = normalize(cross(right, tangent));
-  return { pos: { x: c.x, y: c.y, z }, tangent, right, up };
+  return { pos: { x: 0, y: 0, z }, tangent: { ...STRAIGHT.tangent }, right: { ...STRAIGHT.right }, up: { ...STRAIGHT.up } };
 }
 
 /** Sideways offset of lane `index` of `count`, centred on the track. */

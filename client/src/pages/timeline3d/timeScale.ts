@@ -12,17 +12,8 @@ export const DAY_MS = 24 * HOUR_MS;
 /** Length of the "near" stretch of track in front of the camera, in world units. */
 export const NEAR_UNITS = 48;
 
-/** Default zoom: about one day fills the near stretch. */
+/** The time scale (fixed: zooming moves the camera, see zoom.ts): about a day fills the near stretch. */
 export const DEFAULT_UNITS_PER_HOUR = NEAR_UNITS / 24;
-/** Zoomed all the way out: about two weeks near the camera. */
-export const MIN_UNITS_PER_HOUR = NEAR_UNITS / (24 * 14);
-/** Zoomed all the way in: about two hours near the camera. */
-export const MAX_UNITS_PER_HOUR = NEAR_UNITS / 2;
-
-export function clampZoom(unitsPerHour: number): number {
-  if (!Number.isFinite(unitsPerHour)) return DEFAULT_UNITS_PER_HOUR;
-  return Math.min(MAX_UNITS_PER_HOUR, Math.max(MIN_UNITS_PER_HOUR, unitsPerHour));
-}
 
 /** Distance along the track of moment `ms`, relative to `originMs`. */
 export function distanceAt(ms: number, originMs: number, unitsPerHour: number): number {

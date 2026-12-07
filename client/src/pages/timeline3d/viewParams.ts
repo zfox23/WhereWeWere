@@ -1,12 +1,12 @@
 /**
  * The 3D timeline's place in the URL: `at` (the camera's moment, local time,
- * to the minute; a bare date opens at that day's midday) and `zoom` (units
- * per hour, when not the default). The page keeps them current as you move,
+ * to the minute; a bare date opens at that day's midday) and `zoom` (see
+ * zoom.ts, when not the default). The page keeps them current as you move,
  * so the back button returns to the same spot and the address is a
  * permalink.
  */
 
-import { DEFAULT_UNITS_PER_HOUR } from './timeScale';
+import { DEFAULT_ZOOM } from './zoom';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -39,8 +39,8 @@ export function parseZoom(value: string | null): number | null {
 }
 
 /** The URL's view params for a camera moment and zoom (zoom omitted at the default). */
-export function viewParams(cameraMs: number, unitsPerHour: number): { at: string; zoom: string | null } {
-  const zoom = Math.abs(unitsPerHour - DEFAULT_UNITS_PER_HOUR) < 1e-3 ? null : String(Math.round(unitsPerHour * 1000) / 1000);
+export function viewParams(cameraMs: number, zoomLevel: number): { at: string; zoom: string | null } {
+  const zoom = Math.abs(zoomLevel - DEFAULT_ZOOM) < 1e-3 ? null : String(Math.round(zoomLevel * 1000) / 1000);
   return { at: atParam(cameraMs), zoom };
 }
 

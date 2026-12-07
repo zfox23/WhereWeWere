@@ -19,10 +19,14 @@
  *   in its true colours. Only Immich's small thumbnails are loaded (sharper
  *   previews made scrolling hitch); they keep the photo's shape, which the
  *   card takes once one loads.
+ * - Zoomed out: photos settle flat beside the track as small tiles facing
+ *   up at the camera, in rows either side, never overlapping (one that
+ *   can't find room fades out), from the whole stretch on screen.
  */
 
 import * as THREE from 'three';
-import { trackFrame } from '../track';
+import { trackFrame, type Vec3 } from '../track';
+import type { CurveFrame } from '../curve';
 import { LABEL_LAYER } from './labels';
 import type { LaneLayout } from '../laneLayout';
 
@@ -190,6 +194,75 @@ export function frameGeometry(w: number, h: number, border: number): THREE.Buffe
   return g;
 }
 
+/**
+ * Where the track is: how a track-space point (relative to the camera's
+ * moment) lands in the cloud's space, the curve's frame at a moment, and
+ * how far photos have gone from floating to lying flat (0..1) at what size.
+ */
+export interface PhotoView {
+  bend: (p: Vec3, out: Vec3) => Vec3;
+  frameAt: (ms: number) => CurveFrame;
+  flatness: number;
+  /** A flat tile's longer side (world units). */
+  tileLong: number;
+}
+
+/** Straight track (no curve): for tests and before the curve is ready. */
+const STRAIGHT_VIEW: PhotoView = {
+  bend: (p, out) => Object.assign(out, p),
+  frameAt: () => ({ pos: { x: 0, y: 0, z: 0 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } }),
+  flatness: 0,
+  tileLong: 1,
+};
+
+/** Gap between flat tiles, and between the track's edge and the first row. */
+const TILE_GAP = 0.35;
+/** Rows of flat tiles either side of the track. */
+const TILE_ROWS = 2;
+
+export interface FlatTile {
+  id: string;
+  /** Sideways offset of the tile's centre from the centreline (track space). */
+  sideways: number;
+}
+
+/**
+ * Lay tiles flat beside the track without overlapping: each photo (in time
+ * order) goes on its own side if there's room in a row there, else the
+ * other side; one with no room anywhere is left out. Each tile takes
+ * `along(id)` world units of track and `across(id)` of width.
+ */
+export function packTiles(
+  photos: CloudPhoto[],
+  unitsPerHour: number,
+  trackHalf: (t: number) => number,
+  along: (id: string) => number,
+  across: (id: string) => number,
+): Map<string, FlatTile> {
+  const out = new Map<string, FlatTile>();
+  // End of the last tile in each row, per side (distance along the track).
+  const rowEnd = [new Array<number>(TILE_ROWS).fill(-Infinity), new Array<number>(TILE_ROWS).fill(-Infinity)];
+  const rowWidth = (id: string) => across(id) + TILE_GAP;
+  for (const photo of [...photos].sort((a, b) => a.t - b.t)) {
+    const s = (photo.t / 3_600_000) * unitsPerHour;
+    const len = along(photo.id);
+    const preferred = hash01(`side:${photo.id}`) < 0.5 ? 0 : 1;
+    let placed = false;
+    for (const side of [preferred, 1 - preferred]) {
+      for (let row = 0; row < TILE_ROWS && !placed; row++) {
+        if (s - len / 2 < rowEnd[side][row] + TILE_GAP) continue;
+        rowEnd[side][row] = s + len / 2;
+        // Rows are as wide as the widest tile a row can hold (square-ish: its long side).
+        const offset = trackHalf(photo.t) + TILE_GAP + row * rowWidth(photo.id) + across(photo.id) / 2;
+        out.set(photo.id, { id: photo.id, sideways: side === 0 ? offset : -offset });
+        placed = true;
+      }
+      if (placed) break;
+    }
+  }
+  return out;
+}
+
 interface ActivePhoto {
   group: THREE.Group;
   face: THREE.MeshBasicMaterial;
@@ -210,6 +283,11 @@ export class PhotoCloud {
   private eye = new THREE.Vector3();
   private eyeWorld = new THREE.Vector3();
   private photoPos = new THREE.Vector3();
+  private trackPoint: Vec3 = { x: 0, y: 0, z: 0 };
+  private bent: Vec3 = { x: 0, y: 0, z: 0 };
+  private faceCamera = new THREE.Quaternion();
+  private lieFlat = new THREE.Quaternion();
+  private basis = new THREE.Matrix4();
   visible = true;
 
   /**
@@ -279,17 +357,29 @@ export class PhotoCloud {
   /**
    * Place the cloud for the camera at `camTime`: which photos show (between
    * `behindMs` before and `aheadMs` after it), where they float, turning
-   * them to face `camera`, and fading out those it comes close to.
+   * them to face `camera`, and fading out those it comes close to. Zoomed
+   * out (`view.flatness`), they settle flat beside the track instead.
    */
-  update(camTime: number, unitsPerHour: number, aheadMs: number, behindMs: number, layout: LaneLayout, camera: THREE.Camera) {
+  update(
+    camTime: number,
+    unitsPerHour: number,
+    aheadMs: number,
+    behindMs: number,
+    layout: LaneLayout,
+    camera: THREE.Camera,
+    view: PhotoView = STRAIGHT_VIEW,
+  ) {
     // The camera's position in the cloud's own space (scaled around you in a headset).
     // (Read from the camera's world matrix: in a headset it's set directly.)
     this.eyeWorld.setFromMatrixPosition(camera.matrixWorld);
     this.group.updateWorldMatrix(true, false);
     this.eye.copy(this.eyeWorld);
     this.group.worldToLocal(this.eye);
-    const ahead = Math.min(aheadMs, PHOTO_AHEAD_MS);
-    const wanted = this.visible ? pickVisible(this.photos, camTime - behindMs, camTime + ahead, camTime) : [];
+    const flat = view.flatness;
+    // Floating, they come from the next few days; lying flat, from all on screen.
+    const ahead = flat > 0.5 ? aheadMs : Math.min(aheadMs, PHOTO_AHEAD_MS);
+    const from = camTime - behindMs;
+    const wanted = this.visible ? pickVisible(this.photos, from, camTime + ahead, camTime) : [];
     const keep = new Set(wanted.map((p) => p.id));
     for (const [id, entry] of this.active) {
       if (!keep.has(id)) {
@@ -298,27 +388,58 @@ export class PhotoCloud {
       }
     }
     for (const photo of wanted) {
-      let entry = this.active.get(photo.id);
-      if (!entry) {
-        entry = this.create(photo);
-        this.active.set(photo.id, entry);
-      }
+      if (!this.active.has(photo.id)) this.active.set(photo.id, this.create(photo));
+    }
+    const tileScale = view.tileLong / PHOTO_LONG;
+    const tiles =
+      flat > 0
+        ? packTiles(
+            wanted,
+            unitsPerHour,
+            (t) => layout.half(t),
+            (id) => this.size(id).h * tileScale,
+            () => view.tileLong,
+          )
+        : null;
+    for (const photo of wanted) {
+      const entry = this.active.get(photo.id) as ActivePhoto;
       const frame = trackFrame(photo.t, camTime, unitsPerHour);
+      // Floating: a fixed spot off the track, turned to face the camera.
       const { sideways, up } = photoOffset(photo.id, layout.half(photo.t), photoAngle(photo.id));
-      const { pos, right, up: u } = frame;
-      this.photoPos.set(
-        pos.x + right.x * sideways + u.x * up,
-        pos.y + right.y * sideways + u.y * up,
-        pos.z + right.z * sideways + u.z * up,
-      );
+      this.trackPoint.x = sideways;
+      this.trackPoint.y = up;
+      this.trackPoint.z = frame.pos.z;
+      view.bend(this.trackPoint, this.bent);
+      this.photoPos.set(this.bent.x, this.bent.y, this.bent.z);
       entry.group.position.copy(this.photoPos);
-      // Face the camera (turning left-right and up-down, never rolling).
       entry.group.up.set(0, 1, 0);
       entry.group.lookAt(this.eyeWorld);
       // Fade in when it appears, out as the camera comes close, and out
       // toward the far end of the window (rather than vanishing there).
       const appear = smooth01((this.now() - entry.born) / APPEAR_MS);
-      const alpha = nearFade(this.photoPos.distanceTo(this.eye)) * farFade(photo.t, camTime, camTime + ahead) * appear;
+      let alpha = nearFade(this.photoPos.distanceTo(this.eye)) * farFade(photo.t, camTime, camTime + ahead);
+      entry.group.scale.setScalar(1);
+      if (tiles) {
+        // Lying flat: beside the track, face up, its top toward the present.
+        const tile = tiles.get(photo.id);
+        this.trackPoint.x = tile?.sideways ?? sideways;
+        this.trackPoint.y = 0.06;
+        view.bend(this.trackPoint, this.bent);
+        const f = view.frameAt(photo.t);
+        this.basis.makeBasis(
+          new THREE.Vector3(f.right.x, f.right.y, f.right.z),
+          new THREE.Vector3(f.tangent.x, f.tangent.y, f.tangent.z),
+          new THREE.Vector3(f.up.x, f.up.y, f.up.z),
+        );
+        this.lieFlat.setFromRotationMatrix(this.basis);
+        this.faceCamera.copy(entry.group.quaternion);
+        entry.group.quaternion.slerpQuaternions(this.faceCamera, this.lieFlat, flat);
+        entry.group.position.lerp(this.photoPos.set(this.bent.x, this.bent.y, this.bent.z), flat);
+        entry.group.scale.setScalar(1 + (tileScale - 1) * flat);
+        // Flat tiles don't fade with distance; one with no room fades out.
+        alpha = alpha + ((tile ? 1 : 0) - alpha) * flat;
+      }
+      alpha *= appear;
       entry.face.opacity = alpha;
       entry.border.opacity = alpha;
       // While fading, don't hide what's behind it (no pop when it vanishes).
@@ -327,6 +448,12 @@ export class PhotoCloud {
       entry.border.depthWrite = solid;
       entry.group.visible = alpha > 0.01;
     }
+  }
+
+  /** A photo's floating size (world units). */
+  private size(id: string): { w: number; h: number } {
+    const aspect = this.active.get(id)?.aspect ?? 4 / 3;
+    return aspect >= 1 ? { w: PHOTO_LONG, h: PHOTO_LONG / aspect } : { w: PHOTO_LONG * aspect, h: PHOTO_LONG };
   }
 
   /** Photo ids currently shown (for tests). */

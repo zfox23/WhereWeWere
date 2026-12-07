@@ -332,3 +332,87 @@ describe('ItemLayer', () => {
     expect(busy[2]).toEqual([]);
   });
 });
+
+describe('bending onto the curve', () => {
+  it('patches mesh and sprite shaders to bend each vertex, and stops three.js culling by straight bounds', async () => {
+    const { bendObject, isBent } = await import('../../../src/pages/timeline3d/scene/bend');
+    const group = new THREE.Group();
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial());
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial());
+    group.add(mesh, sprite);
+    bendObject(group);
+    expect(mesh.frustumCulled).toBe(false);
+    expect(isBent(mesh.material)).toBe(true);
+    const meshShader = {
+      uniforms: {} as Record<string, unknown>,
+      vertexShader: '#include <common>\nvoid main() {\n#include <project_vertex>\n}',
+      fragmentShader: '',
+    };
+    mesh.material.onBeforeCompile(meshShader as never, {} as never);
+    expect(meshShader.vertexShader).toContain('curveBend( ( modelMatrix * mvPosition ).xyz )');
+    expect(meshShader.vertexShader).not.toContain('#include <project_vertex>');
+    expect(meshShader.uniforms.uCurveTex).toBeDefined();
+    const spriteShader = {
+      uniforms: {} as Record<string, unknown>,
+      vertexShader: '#include <common>\nvoid main() {\nvec4 mvPosition = modelViewMatrix[ 3 ];\n}',
+      fragmentShader: '',
+    };
+    sprite.material.onBeforeCompile(spriteShader as never, {} as never);
+    expect(spriteShader.vertexShader).toContain('curveBend( modelMatrix[ 3 ].xyz )');
+    // Bent programs don't share a cache entry with plain ones.
+    expect(mesh.material.customProgramCacheKey()).toContain('curve-bend');
+  });
+});
+
+describe('ItemLayer picking and overview', () => {
+  const lanes = [
+    { id: 'location', color: '#f97316', title: 'Location' },
+    { id: 'sleep', color: '#6366f1', title: 'Sleep' },
+  ];
+  const ctx = {
+    lanes,
+    laneIndex: (id: string) => lanes.findIndex((l) => l.id === id),
+    unitsPerHour: 2,
+    extras: null,
+    layout: new LaneLayout([[], []], 2),
+  };
+
+  it('offers pick shapes in track space: a point per gem, a line along each bar', () => {
+    const layer = new ItemLayer();
+    layer.setLaneColors(new Map(lanes.map((l) => [l.id, new THREE.Color(l.color)])));
+    layer.setItems([track('location', 'a', 9, null), track('sleep', 's', 1, 7)]);
+    const group = new THREE.Group();
+    layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, ctx);
+    const picks = layer.picksIn(group);
+    const gem = picks.find((p) => p.keys[0] === 'location:a')!;
+    expect(gem.points).toHaveLength(1);
+    expect(gem.points[0].z).toBeCloseTo(-18); // 9 h at 2 units an hour
+    const bar = picks.find((p) => p.keys[0] === 'sleep:s')!;
+    expect(bar.points.length).toBeGreaterThan(10);
+    expect(bar.points[0].z).toBeCloseTo(-2);
+    expect(bar.points[bar.points.length - 1].z).toBeCloseTo(-14);
+    layer.dispose();
+  });
+
+  it('swaps gems for dots when zoomed out, keeping bars', () => {
+    const layer = new ItemLayer();
+    layer.setLaneColors(new Map(lanes.map((l) => [l.id, new THREE.Color(l.color)])));
+    layer.setItems([track('location', 'a', 9, null), track('location', 'b', 12, null), track('sleep', 's', 1, 7)]);
+    const group = new THREE.Group();
+    layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, ctx);
+    const gems = group.children.find((c) => (c as THREE.InstancedMesh).isInstancedMesh)!;
+    const dots = group.children.find((c) => (c as THREE.Points).isPoints) as THREE.Points;
+    const bar = group.children.find((c) => c.userData.keys?.[0] === 'sleep:s')!;
+    expect(dots.geometry.getAttribute('position').count).toBe(2);
+    expect([gems.visible, dots.visible, bar.visible]).toEqual([true, false, true]);
+    layer.setOverview(true);
+    expect([gems.visible, dots.visible, bar.visible]).toEqual([false, true, true]);
+    // Days built while zoomed out start that way too.
+    const other = new THREE.Group();
+    layer.buildChunk(other, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, ctx);
+    expect(other.children.find((c) => (c as THREE.InstancedMesh).isInstancedMesh)!.visible).toBe(false);
+    layer.setOverview(false);
+    expect([gems.visible, dots.visible]).toEqual([true, false]);
+    layer.dispose();
+  });
+});

@@ -1,15 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import {
-  clampZoom,
-  DEFAULT_UNITS_PER_HOUR,
-  distanceAt,
-  HOUR_MS,
-  MAX_UNITS_PER_HOUR,
-  MIN_UNITS_PER_HOUR,
-  nearHours,
-  timeAt,
-} from '../../../src/pages/timeline3d/timeScale';
-import { centreAt, laneOffset, setTrackEnergy, trackFrame, trackWidth } from '../../../src/pages/timeline3d/track';
+import { DAY_MS, DEFAULT_UNITS_PER_HOUR, distanceAt, HOUR_MS, nearHours, timeAt } from '../../../src/pages/timeline3d/timeScale';
+import { headingAt, laneOffset, SAFE_HALF_WIDTH, setTrackEnergy, trackFrame, trackWidth } from '../../../src/pages/timeline3d/track';
+import { CurveTable } from '../../../src/pages/timeline3d/curve';
+import { clampZoom, DEFAULT_ZOOM, exaggerationFor, MAX_ZOOM, MIN_ZOOM, overheadFor, photoFlatness } from '../../../src/pages/timeline3d/zoom';
 import { energyCurve, NEUTRAL_ENERGY } from '../../../src/pages/timeline3d/energy';
 import { clusterMoments } from '../../../src/pages/timeline3d/cluster';
 import {
@@ -30,91 +23,208 @@ describe('timeScale', () => {
     expect(distanceAt(origin + HOUR_MS, origin, 3)).toBe(3);
   });
 
-  it('shows about a day near the camera by default and clamps zoom', () => {
+  it('shows about a day near the camera at the fixed time scale', () => {
     expect(nearHours(DEFAULT_UNITS_PER_HOUR)).toBe(24);
-    expect(clampZoom(1e9)).toBe(MAX_UNITS_PER_HOUR);
-    expect(clampZoom(0)).toBe(MIN_UNITS_PER_HOUR);
-    expect(clampZoom(Number.NaN)).toBe(DEFAULT_UNITS_PER_HOUR);
+  });
+});
+
+describe('zoom', () => {
+  it('clamps, and swells the curve and tilts the camera only when pulling back', () => {
+    expect(clampZoom(1e9)).toBe(MAX_ZOOM);
+    expect(clampZoom(1e-9)).toBe(MIN_ZOOM);
+    expect(clampZoom(Number.NaN)).toBe(DEFAULT_ZOOM);
+    expect(exaggerationFor(DEFAULT_ZOOM)).toBe(0);
+    expect(exaggerationFor(MAX_ZOOM)).toBe(0);
+    expect(overheadFor(2)).toBe(0);
+    expect(exaggerationFor(1 / 3)).toBeGreaterThan(0);
+    expect(exaggerationFor(1 / 3)).toBeLessThan(exaggerationFor(1 / 6));
+    expect(exaggerationFor(MIN_ZOOM)).toBe(1);
+    expect(overheadFor(MIN_ZOOM)).toBe(1);
+  });
+
+  it('lays photos flat only once well pulled back', () => {
+    expect(photoFlatness(1)).toBe(0);
+    expect(photoFlatness(1 / 2)).toBe(0);
+    expect(photoFlatness(1 / 3)).toBeGreaterThan(0);
+    expect(photoFlatness(1 / 4)).toBe(1);
+    expect(photoFlatness(MIN_ZOOM)).toBe(1);
   });
 });
 
 describe('track', () => {
-  it('is deterministic: a moment sits at the same place every time', () => {
-    const t = Date.UTC(2025, 5, 1, 8);
-    expect(centreAt(t, 2)).toEqual(centreAt(t, 2));
-    // The camera's own moment doesn't change the bend, only z.
-    const a = trackFrame(t, t, 2);
-    const b = trackFrame(t, t - 10 * HOUR_MS, 2);
-    expect(b.pos.x).toBeCloseTo(a.pos.x);
-    expect(b.pos.y).toBeCloseTo(a.pos.y);
-    expect(b.pos.z).toBeCloseTo(a.pos.z - 20);
+  const T = Date.UTC(2026, 0, 1);
+
+  /** The curve over `days` days from T, fully worked out. */
+  function curve(exaggeration: number, days = 60): CurveTable {
+    const table = new CurveTable(DEFAULT_UNITS_PER_HOUR);
+    table.build(T + (days / 2) * DAY_MS, T, T + days * DAY_MS, exaggeration);
+    return table;
+  }
+
+  it('is built straight in track space: -z toward the present, x right, y up', () => {
+    const f = trackFrame(T + HOUR_MS, T, 2);
+    expect(f.pos).toEqual({ x: 0, y: 0, z: -2 });
+    expect(f.tangent).toEqual({ x: 0, y: 0, z: -1 });
+    expect(f.right).toEqual({ x: 1, y: 0, z: 0 });
+    expect(f.up).toEqual({ x: 0, y: 1, z: 0 });
   });
 
-  it('is continuous: nearby moments are nearby points', () => {
+  it('turns by absolute time: the same moment heads the same way every time', () => {
     const t = Date.UTC(2025, 5, 1, 8);
-    const step = HOUR_MS / 20;
-    for (let i = 0; i < 200; i++) {
-      const p = centreAt(t + i * step, 2);
-      const q = centreAt(t + (i + 1) * step, 2);
-      expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeLessThan(0.1);
+    expect(headingAt(t, 0.4)).toBe(headingAt(t, 0.4));
+    // Worked out from different anchors, the curve has the same shape (only shifted).
+    const a = new CurveTable(2);
+    a.build(T + 10 * DAY_MS, T, T + 20 * DAY_MS, 0.5);
+    const b = new CurveTable(2);
+    b.build(T + 3 * DAY_MS, T, T + 20 * DAY_MS, 0.5);
+    const p = (c: CurveTable, ms: number) => c.frame(ms).pos;
+    const t1 = T + 5 * DAY_MS;
+    const t2 = T + 7 * DAY_MS + 5 * HOUR_MS;
+    for (const k of ['x', 'y', 'z'] as const) {
+      expect(p(a, t2)[k] - p(a, t1)[k]).toBeCloseTo(p(b, t2)[k] - p(b, t1)[k], 3);
     }
+    expect(a.frame(t2).heading).toBeCloseTo(b.frame(t2).heading, 5);
   });
 
-  it('runs toward -z as time moves forward, with unit frame vectors', () => {
-    const t = Date.UTC(2025, 1, 3);
-    const f = trackFrame(t + HOUR_MS, t, 2);
-    expect(f.pos.z).toBeCloseTo(-2);
-    expect(f.tangent.z).toBeLessThan(0);
+  it('is continuous, a unit of track per half hour, with unit frame vectors', () => {
+    const table = curve(1, 4);
+    const step = HOUR_MS / 20;
+    for (let i = 0; i < 400; i++) {
+      const p = table.frame(T + DAY_MS + i * step).pos;
+      const q = table.frame(T + DAY_MS + (i + 1) * step).pos;
+      // 0.1 units of track per step; never further in a straight line.
+      expect(Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z)).toBeLessThan(0.11);
+    }
+    const f = table.frame(T + 2 * DAY_MS);
     for (const v of [f.tangent, f.right, f.up]) expect(Math.hypot(v.x, v.y, v.z)).toBeCloseTo(1);
+    expect(f.right.x * f.tangent.x + f.right.y * f.tangent.y + f.right.z * f.tangent.z).toBeCloseTo(0);
     expect(f.up.y).toBeGreaterThan(0.8);
   });
 
-  /** Largest sideways swing over a stretch of hours. */
-  function swing(from: number, hours: number, U: number): number {
+  it('bends a track-space point the way the GPU does: across along right, up along up', () => {
+    const table = curve(0.7, 4);
+    const zero = T + 2 * DAY_MS;
+    const f = table.frame(zero + 3 * HOUR_MS);
+    const p = table.bend({ x: 1.5, y: 0.5, z: -6 }, zero);
+    expect(p.x).toBeCloseTo(f.pos.x + f.right.x * 1.5 + f.up.x * 0.5);
+    expect(p.y).toBeCloseTo(f.pos.y + f.right.y * 1.5 + f.up.y * 0.5);
+    expect(p.z).toBeCloseTo(f.pos.z + f.right.z * 1.5 + f.up.z * 0.5);
+  });
+
+  /** Largest heading swing over a stretch of hours. */
+  function swing(from: number, hours: number, exaggeration: number): number {
     let max = 0;
-    for (let h = 0; h < hours; h += 0.25) max = Math.max(max, Math.abs(centreAt(from + h * HOUR_MS, U).x));
+    for (let h = 0; h < hours; h += 0.25) max = Math.max(max, Math.abs(headingAt(from + h * HOUR_MS, exaggeration)));
     return max;
   }
 
   it('energetic days swing wider than quiet ones', () => {
-    const t = Date.UTC(2026, 0, 1);
     setTrackEnergy(() => 0);
-    const quiet = swing(t, 120, DEFAULT_UNITS_PER_HOUR);
+    const quiet = swing(T, 120, 0);
     setTrackEnergy(() => 1);
-    const busy = swing(t, 120, DEFAULT_UNITS_PER_HOUR);
+    const busy = swing(T, 120, 0);
     setTrackEnergy(null);
-    expect(quiet).toBeLessThan(1);
-    expect(busy).toBeGreaterThan(5);
+    expect(quiet).toBeLessThan(0.1);
+    expect(busy).toBeGreaterThan(0.4);
   });
 
-  it('flattens when zoomed far out', () => {
+  it('swells into switchbacks when zoomed out (heading past square to the way it goes)', () => {
     setTrackEnergy(() => 1);
-    expect(swing(Date.UTC(2026, 0, 1), 24 * 14, MIN_UNITS_PER_HOUR)).toBeLessThan(0.3);
+    expect(swing(T, 24 * 10, 0)).toBeLessThan(1);
+    expect(swing(T, 24 * 10, 1)).toBeGreaterThan(Math.PI / 2);
     setTrackEnergy(null);
   });
 
-  it('never bends tighter than half the widest track, however energy swings', () => {
-    const half = trackWidth(12) / 2;
-    // Worst cases: alternating quiet and huge days, and a sudden jump.
-    const days = new Map<string, number | null>();
-    for (let d = 1; d <= 28; d++) days.set(`2026-02-${String(d).padStart(2, '0')}`, d % 2 ? 0 : 1);
-    for (let d = 1; d <= 28; d++) days.set(`2026-03-${String(d).padStart(2, '0')}`, d < 14 ? 0 : 1);
-    setTrackEnergy(energyCurve(days, 0));
-    for (const U of [MIN_UNITS_PER_HOUR, 0.5, 1, DEFAULT_UNITS_PER_HOUR, 4, 8, MAX_UNITS_PER_HOUR]) {
-      const ds = 0.25; // world units
-      const dtMs = (ds / U) * HOUR_MS;
-      let worst = 0;
-      for (let t = Date.UTC(2026, 1, 1); t < Date.UTC(2026, 2, 29); t += dtMs * 7) {
-        const a = centreAt(t - dtMs, U).x;
-        const b = centreAt(t, U).x;
-        const c = centreAt(t + dtMs, U).x;
-        const d1 = (c - a) / (2 * ds);
-        const d2 = (c - 2 * b + a) / (ds * ds);
-        worst = Math.max(worst, Math.abs(d2) / Math.pow(1 + d1 * d1, 1.5));
+  /** Worst cases for the shape: alternating quiet and huge days, sudden jumps, and noise. */
+  const energies: [string, () => void][] = [
+    ['neutral', () => setTrackEnergy(null)],
+    ['busy', () => setTrackEnergy(() => 1)],
+    ['quiet', () => setTrackEnergy(() => 0)],
+    [
+      'alternating',
+      () => {
+        const days = new Map<string, number | null>();
+        for (let d = 0; d < 70; d++) days.set(new Date(T + d * DAY_MS).toISOString().slice(0, 10), d % 2 ? 0 : 1);
+        setTrackEnergy(energyCurve(days, 0));
+      },
+    ],
+    [
+      'blocks',
+      () => {
+        const days = new Map<string, number | null>();
+        for (let d = 0; d < 70; d++) days.set(new Date(T + d * DAY_MS).toISOString().slice(0, 10), Math.floor(d / 4) % 2);
+        setTrackEnergy(energyCurve(days, 0));
+      },
+    ],
+    [
+      'noisy',
+      () => {
+        const days = new Map<string, number | null>();
+        let seed = 7;
+        for (let d = 0; d < 70; d++) {
+          seed = (seed * 16807) % 2147483647;
+          days.set(new Date(T + d * DAY_MS).toISOString().slice(0, 10), seed / 2147483647);
+        }
+        setTrackEnergy(energyCurve(days, 0));
+      },
+    ],
+  ];
+
+  it('never bends tighter than the widest track, at any zoom, however energy swings', () => {
+    for (const [name, apply] of energies) {
+      apply();
+      for (const x of [0, 0.3, 0.6, 1]) {
+        const table = curve(x);
+        const d = table.data;
+        let worst = 0;
+        for (let i = 1; i < table.count - 1; i++) worst = Math.max(worst, Math.abs(d[(i + 1) * 4 + 3] - d[(i - 1) * 4 + 3]) / 1);
+        // Curvature (radians per unit) times the half width: under 1 means no fold.
+        expect(worst * SAFE_HALF_WIDTH, `${name} at ${x}`).toBeLessThan(0.75);
       }
-      expect(worst * half, `zoom ${U}`).toBeLessThan(0.9);
     }
     setTrackEnergy(null);
+  });
+
+  it('never runs over itself: separate stretches stay more than a track apart', () => {
+    for (const [name, apply] of energies) {
+      apply();
+      for (const x of [0.5, 1]) {
+        const table = curve(x);
+        const d = table.data;
+        const pts: number[] = [];
+        for (let i = 0; i < table.count; i += 4) pts.push(i);
+        let closest = Infinity;
+        for (let a = 0; a < pts.length; a++) {
+          for (let b = a + 1; b < pts.length; b++) {
+            const i = pts[a];
+            const j = pts[b];
+            // Stretches closer than this along the track are the same stretch.
+            if ((j - i) * 0.5 < 45) continue;
+            closest = Math.min(closest, Math.hypot(d[i * 4] - d[j * 4], d[i * 4 + 2] - d[j * 4 + 2]));
+          }
+        }
+        expect(closest, `${name} at ${x}`).toBeGreaterThan(2 * SAFE_HALF_WIDTH + 4);
+      }
+    }
+    setTrackEnergy(null);
+  });
+
+  it('fills the view when zoomed out: a month covers an area, not a thin strip', () => {
+    const table = curve(1, 30);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let i = 0; i < table.count; i++) {
+      minX = Math.min(minX, table.data[i * 4]);
+      maxX = Math.max(maxX, table.data[i * 4]);
+      minZ = Math.min(minZ, table.data[i * 4 + 2]);
+      maxZ = Math.max(maxZ, table.data[i * 4 + 2]);
+    }
+    const [short, long] = [maxX - minX, maxZ - minZ].sort((a, b) => a - b);
+    expect(short / long).toBeGreaterThan(0.2);
+    // Much more compact than the month laid out straight (30 days of 48 units).
+    expect(long).toBeLessThan(30 * 48 * 0.6);
   });
 
   it('centres lanes', () => {

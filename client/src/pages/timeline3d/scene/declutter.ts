@@ -55,7 +55,8 @@ export function chooseLabels(candidates: LabelCandidate[]): Set<number> {
 
 /**
  * Where a sprite lands on screen, or null when it is behind the camera or
- * off screen. Matrices must be current (updateMatrixWorld).
+ * off screen. Matrices must be current (updateMatrixWorld). `at` is where
+ * it is drawn, when that isn't its own world position (bent onto the curve).
  */
 export function spriteRect(
   sprite: THREE.Sprite,
@@ -63,8 +64,10 @@ export function spriteRect(
   width: number,
   height: number,
   scratch: THREE.Vector3,
+  at?: THREE.Vector3,
 ): { rect: ScreenRect; depth: number } | null {
-  sprite.getWorldPosition(scratch);
+  if (at) scratch.copy(at);
+  else sprite.getWorldPosition(scratch);
   scratch.applyMatrix4(camera.matrixWorldInverse);
   const depth = -scratch.z;
   if (depth <= camera.near) return null;

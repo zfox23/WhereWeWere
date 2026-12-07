@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { atParam, dayParam, parseAt, parseZoom, viewParams, withoutViewParams } from '../../../src/pages/timeline3d/viewParams';
-import { DEFAULT_UNITS_PER_HOUR } from '../../../src/pages/timeline3d/timeScale';
+import { DEFAULT_ZOOM } from '../../../src/pages/timeline3d/zoom';
 
 describe('3D timeline view params', () => {
   it('round-trips a moment to the minute, in local time', () => {
@@ -24,8 +24,8 @@ describe('3D timeline view params', () => {
 
   it('leaves zoom out of the URL at the default', () => {
     const t = new Date(2026, 0, 1, 9, 0).getTime();
-    expect(viewParams(t, DEFAULT_UNITS_PER_HOUR)).toEqual({ at: '2026-01-01T09:00', zoom: null });
-    expect(viewParams(t, 4.123456).zoom).toBe('4.123');
+    expect(viewParams(t, DEFAULT_ZOOM)).toEqual({ at: '2026-01-01T09:00', zoom: null });
+    expect(viewParams(t, 0.123456).zoom).toBe("0.123");
   });
 
   it('drops the view params for the list timeline, keeping filters', () => {

@@ -2,10 +2,18 @@
  * The 3D timeline scene: renderer, camera, the curved track built a day at
  * a time, input (wheel, drag, pinch) and picking.
  *
- * Floating origin: the camera always sits near z = 0. Each day's geometry
- * is built relative to that day's midnight and its group is moved every
- * frame to where that midnight is relative to the camera's moment, so
- * vertex numbers stay small however far back you scroll.
+ * The track is built straight, a day at a time, in track space (see
+ * track.ts), and bent onto its curve as it's drawn (scene/bend.ts), so
+ * zooming out can swell the curve into switchbacks smoothly without
+ * rebuilding anything. Track space has a floating origin: the camera's
+ * moment sits at z = 0. Each day's geometry is built relative to that
+ * day's midnight and its group is moved every frame to where that midnight
+ * is relative to the camera's moment, so numbers stay small however far
+ * back you scroll.
+ *
+ * Zoom moves the camera (zoom.ts): back and up, tilting toward looking down
+ * on the track, always facing the way the track runs at the camera's
+ * moment, which a thin white bar marks across the track.
  */
 
 import * as THREE from 'three';
@@ -14,7 +22,6 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
-  clampZoom,
   nextLocalDay,
   startOfLocalDay,
   DAY_MS,
@@ -23,7 +30,18 @@ import {
   NEAR_UNITS,
   nearHours,
 } from '../timeScale';
-import { centreAt, LANE_WIDTH, pointOnTrack, setTrackEnergy, trackFrame, trackWidth } from '../track';
+import { LANE_WIDTH, pointOnTrack, SAFE_HALF_WIDTH, setTrackEnergy, trackFrame, trackWidth, type Vec3 } from '../track';
+import { CurveTable } from '../curve';
+import {
+  clampZoom,
+  DEFAULT_ZOOM,
+  exaggerationFor,
+  LABELS_UNTIL_ZOOM,
+  OVERVIEW_FROM_ZOOM,
+  overheadFor,
+  photoFlatness,
+} from '../zoom';
+import { bendObject, CurveTexture } from './bend';
 import { emptyLayout, LaneLayout } from '../laneLayout';
 import type { EnergyFn } from '../energy';
 import {
@@ -69,14 +87,14 @@ export interface SceneOptions {
   reducedMotion?: boolean;
   /** Where to open: the camera's moment (default: just before now). */
   initialTime?: number;
-  /** Zoom to open at, in units per hour (default: about a day near the camera). */
+  /** Zoom to open at (see zoom.ts; default 1, the chase view about a day long). */
   initialZoom?: number;
   /** A check-in (or cluster) was clicked or tapped; null for empty space. */
   onPick?: (pick: PickResult | null) => void;
   /** The camera's moment, reported a few times a second while it moves. */
   onCameraTime?: (ms: number) => void;
-  /** The zoom changed (units per hour). */
-  onZoom?: (unitsPerHour: number) => void;
+  /** The zoom changed (see zoom.ts). */
+  onZoom?: (zoom: number) => void;
   /** Thumbnail URL for a photo (Immich), for the photo cloud. */
   photoUrl?: (id: string) => string;
   /** A headset session started (its mode) or ended (null). */
@@ -85,8 +103,22 @@ export interface SceneOptions {
 
 const BACKGROUND = 0x05060f;
 const VERTICAL_FOV = 55;
-/** How far ahead (in time) the camera may see at most, so chunk counts stay bounded. */
+/** How far ahead (in time) the camera may see at most in a headset, so chunk counts stay bounded. */
 const MAX_AHEAD_MS = 21 * DAY_MS;
+/** How much of the curve (in time, either side of the camera) is worked out; days beyond it aren't drawn. */
+const CURVE_REACH_MS = 50 * DAY_MS;
+/** Work the curve out again around the camera once it has moved this far from where it was. */
+const CURVE_RECENTRE_MS = 10 * DAY_MS;
+/** Most days on screen at once (zoomed all the way out). */
+const MAX_DAYS = 60;
+/** Camera angle below level: the chase view, and fully zoomed out (radians). */
+const CHASE_PITCH = THREE.MathUtils.degToRad(23);
+const OVERHEAD_PITCH = THREE.MathUtils.degToRad(74);
+/** How far below the screen's centre the camera's moment sits (as a share of the half-height): chase, overhead. */
+const CHASE_MOMENT_NDC = 0.54;
+const OVERHEAD_MOMENT_NDC = 0.3;
+/** Distance from the camera to its moment in the chase view, as a share of the framing distance. */
+const CHASE_DISTANCE = 0.8;
 /** Drawing order of the future paths' fills and edges (see buildFuture). */
 const FUTURE_FILL_ORDER = 10;
 const FUTURE_EDGE_ORDER = 20;
@@ -139,9 +171,6 @@ interface Chunk {
   track: THREE.Group;
   /** Check-ins and extras. Rebuilt when the items change. */
   items: THREE.Group;
-  /** Zoom the track and items were built at (they stretch until rebuilt). */
-  trackUnitsPerHour: number;
-  itemsUnitsPerHour: number;
   trackVersion: number;
   itemsVersion: number;
   hourLabels: { sprite: THREE.Sprite; at: number }[];
@@ -159,13 +188,30 @@ export class TimelineScene {
   private camera: THREE.PerspectiveCamera;
   private scroller: TimeScroller;
   private quality: QualityGovernor;
-  private unitsPerHour = DEFAULT_UNITS_PER_HOUR;
+  /** The time scale never changes (zoom moves the camera). */
+  private readonly unitsPerHour = DEFAULT_UNITS_PER_HOUR;
+  private zoomLevel = DEFAULT_ZOOM;
+  /** The curve's shape around the camera, on the CPU and the GPU. */
+  private curve = new CurveTable(DEFAULT_UNITS_PER_HOUR);
+  private curveTexture = new CurveTexture();
+  private curveDirty = true;
+  /** Where each day lies (world bounds), for the curve as last worked out. */
+  private dayBounds = new Map<number, THREE.Box3>();
+  private dayBoundsVersion = -1;
+  private frustum = new THREE.Frustum();
+  private frustumMatrix = new THREE.Matrix4();
+  /** Days drawn last frame (start of the first, end of the last), for visibleRange. */
+  private shownFrom = 0;
+  private shownTo = 0;
+  /** The thin white bar across the track at the camera's moment. */
+  private cursor: THREE.Mesh;
+  /** The future paths past Now (not bent: they wander off straight from Now). */
+  private futureGroup = new THREE.Group();
   private lanes: LaneSpec[] = [];
   private laneColors = new Map<string, THREE.Color>();
   private chunks = new Map<number, Chunk>();
   private trackVersion = 0;
   private itemsVersion = 0;
-  private zoomRebuildAt = 0;
   private items: ItemLayer;
   private extras: SceneExtras | null = null;
   private nowGroup = new THREE.Group();
@@ -186,7 +232,9 @@ export class TimelineScene {
   private lastFrame = 0;
   private lastReported = 0;
   private reportedTime = Number.NaN;
+  private reportedShown = '';
   private resizeObserver: ResizeObserver;
+  private bentScratch: Vec3 = { x: 0, y: 0, z: 0 };
   private width = 1;
   /** Track width the camera frames (smoothed, see framing.ts); 0 until the first frame. */
   private framedWidth = 0;
@@ -197,6 +245,7 @@ export class TimelineScene {
   private pinchDistance = 0;
   private raycaster = new THREE.Raycaster();
   private scratch = new THREE.Vector3();
+  private scratchMatrix = new THREE.Matrix4();
   private spotRay = new THREE.Raycaster();
   /** Fade state by label identity, so a label rebuilt with its day keeps its opacity. */
   private labelFade = new Map<string, { alpha: number; shown: boolean }>();
@@ -208,7 +257,7 @@ export class TimelineScene {
     this.host = host;
     this.opts = opts;
     const now = Date.now();
-    if (opts.initialZoom !== undefined) this.unitsPerHour = clampZoom(opts.initialZoom);
+    if (opts.initialZoom !== undefined) this.zoomLevel = clampZoom(opts.initialZoom);
     const start = opts.initialTime ?? now - nearHours(this.unitsPerHour) * HOUR_MS * 0.55;
     this.scroller = new TimeScroller(start, HOUR_MS / 2, {
       reducedMotion: opts.reducedMotion,
@@ -232,7 +281,7 @@ export class TimelineScene {
     this.camera.add(key);
     this.scene.add(this.camera);
     this.scene.add(this.world);
-    this.world.add(this.nowGroup);
+    this.world.add(this.nowGroup, this.futureGroup);
     this.photoCloud = new PhotoCloud(opts.photoUrl ?? ((id) => `/api/v1/immich/thumbnail/${id}`));
     this.world.add(this.photoCloud.group);
 
@@ -254,6 +303,12 @@ export class TimelineScene {
     this.materials.dayLine = new THREE.MeshBasicMaterial({ color: 0xdbe4ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
     this.materials.tick = new THREE.MeshBasicMaterial({ color: 0x8b93b8, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
     this.materials.now = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+    this.materials.cursor = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide });
+    // A bar one unit either side of the centreline, stretched to the track's width each frame.
+    this.cursor = new THREE.Mesh(crossbarGeometry(0, 0, DEFAULT_UNITS_PER_HOUR, 1, 0.05, 0.03), this.materials.cursor);
+    this.cursor.renderOrder = 5;
+    bendObject(this.cursor);
+    this.world.add(this.cursor);
     // Future paths: colour and fade come from the vertices.
     const future = { vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide } as const;
     this.materials.futureFill = new THREE.MeshBasicMaterial({ ...future, opacity: 0.9 });
@@ -355,8 +410,8 @@ export class TimelineScene {
   /** How energetic each day was: shapes the track's turns and hills. */
   setEnergy(fn: EnergyFn | null) {
     setTrackEnergy(fn);
-    this.trackVersion++;
-    this.itemsVersion++;
+    // The track's shape changes; what's on it doesn't (it's built straight).
+    this.curveDirty = true;
     this.nowBuiltAt = 0;
   }
 
@@ -365,25 +420,27 @@ export class TimelineScene {
   }
 
   get zoom(): number {
-    return this.unitsPerHour;
+    return this.zoomLevel;
   }
 
   /** Time ahead of and behind the camera that is on screen. */
   visibleRange(): { aheadMs: number; behindMs: number } {
     // In a headset the past runs behind you too.
-    return { aheadMs: this.aheadMs(), behindMs: this.xrMode ? this.aheadMs() : DAY_MS };
+    if (this.xrMode) return { aheadMs: this.aheadMs(), behindMs: this.aheadMs() };
+    if (!(this.shownTo > this.shownFrom)) return { aheadMs: this.aheadMs(), behindMs: DAY_MS };
+    const camTime = this.scroller.current;
+    return { aheadMs: Math.max(DAY_MS, this.shownTo - camTime), behindMs: Math.max(DAY_MS, camTime - this.shownFrom) };
   }
 
   zoomBy(factor: number) {
-    this.setZoom(this.unitsPerHour * factor);
+    this.setZoom(this.zoomLevel * factor);
   }
 
-  setZoom(unitsPerHour: number) {
-    const next = clampZoom(unitsPerHour);
-    if (next === this.unitsPerHour) return;
-    this.unitsPerHour = next;
-    // Rebuild once the gesture settles; until then days are stretched.
-    this.zoomRebuildAt = performance.now() + 180;
+  setZoom(zoom: number) {
+    const next = clampZoom(zoom);
+    if (next === this.zoomLevel) return;
+    this.zoomLevel = next;
+    this.curveDirty = true;
     this.updateFog();
     this.opts.onZoom?.(next);
   }
@@ -407,6 +464,8 @@ export class TimelineScene {
     this.renderer.setAnimationLoop(null);
     void this.renderer.xr.getSession()?.end().catch(() => {});
     setTrackEnergy(null);
+    this.curveTexture.dispose();
+    this.cursor.geometry.dispose();
     this.resizeObserver.disconnect();
     this.detachInput();
     for (const chunk of this.chunks.values()) this.disposeChunk(chunk);
@@ -452,17 +511,25 @@ export class TimelineScene {
   private readingSpotAhead(camTime: number): number {
     this.camera.updateMatrixWorld();
     this.spotRay.setFromCamera(READING_SPOT_NDC, this.camera);
-    const level = trackFrame(camTime, camTime, this.unitsPerHour).pos.y;
+    const f = this.curve.frame(camTime);
     const ray = this.spotRay.ray;
     if (Math.abs(ray.direction.y) < 1e-6) return 4;
-    const k = (level - ray.origin.y) / ray.direction.y;
+    const k = (f.pos.y - ray.origin.y) / ray.direction.y;
     if (!(k > 0)) return 4;
-    return -(ray.origin.z + ray.direction.z * k);
+    // Distance ahead along the track's direction at the camera's moment.
+    const dx = ray.origin.x + ray.direction.x * k - f.pos.x;
+    const dz = ray.origin.z + ray.direction.z * k - f.pos.z;
+    return dx * Math.sin(f.heading) - dz * Math.cos(f.heading);
   }
 
   /** Text size multiplier: bigger when the camera sits further back. */
   private labelScale(): number {
-    return Math.max(1, this.fitDistance() / 8.5);
+    return Math.max(1, this.fitDistance() / 8.5) * Math.pow(Math.max(1, 1 / this.zoomLevel), 0.7);
+  }
+
+  /** Distance from the camera to the camera's moment on the track. */
+  private viewDistance(): number {
+    return (this.fitDistance() * CHASE_DISTANCE) / this.zoomLevel;
   }
 
   /** Every lane at full width, plus margin: the most the camera ever frames. */
@@ -495,11 +562,62 @@ export class TimelineScene {
   private updateFog() {
     if (this.xrMode) return;
     const fog = this.scene.fog as THREE.Fog;
-    const d = this.fitDistance();
-    fog.near = d + NEAR_UNITS * 0.6;
-    fog.far = d + NEAR_UNITS * 3.2;
+    const r = this.viewDistance();
+    // Pulled back, the fog recedes with the camera.
+    const reach = Math.max(1, 1 / this.zoomLevel);
+    fog.near = r + NEAR_UNITS * 0.6 * reach;
+    fog.far = r + NEAR_UNITS * 3.2 * reach;
     this.camera.far = fog.far + 20;
+    // Keeps depth precise when far out (lane edges sit a hair above lanes).
+    this.camera.near = Math.min(50, Math.max(0.1, r * 0.04));
     this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Work the curve out again when its shape changed (zoom, energy) or the
+   * camera has moved far from where it was last worked out.
+   */
+  private ensureCurve(camTime: number, now: number) {
+    const x = this.xrMode ? 0 : exaggerationFor(this.zoomLevel);
+    const to = Math.min(camTime + CURVE_REACH_MS, now + 2 * DAY_MS);
+    const stale =
+      this.curveDirty ||
+      Math.abs(x - this.curve.exaggeration) > 1e-6 ||
+      Math.abs(camTime - this.curve.anchorMs) > CURVE_RECENTRE_MS ||
+      !this.curve.covers(Math.min(now, camTime + CURVE_REACH_MS - DAY_MS));
+    if (!stale) return;
+    this.curveDirty = false;
+    this.curve.build(camTime, camTime - CURVE_REACH_MS, to, x);
+  }
+
+  /** World bounds of each day on the curve (recomputed when the curve changes). */
+  private boundsOfDay(start: number): THREE.Box3 | null {
+    if (this.dayBoundsVersion !== this.curve.version) {
+      this.dayBoundsVersion = this.curve.version;
+      this.dayBounds.clear();
+    }
+    let box = this.dayBounds.get(start);
+    if (box) return box;
+    const end = nextLocalDay(start);
+    if (!this.curve.covers(start) && !this.curve.covers(end)) return null;
+    box = new THREE.Box3();
+    const stepMs = this.curve.stepMs * 4;
+    for (let t = start; t <= end + stepMs; t += stepMs) {
+      const p = this.curve.frame(Math.min(t, end)).pos;
+      box.expandByPoint(this.scratch.set(p.x, p.y, p.z));
+    }
+    // Room for the widest track, and for what stands on it.
+    box.expandByVector(this.scratch.set(SAFE_HALF_WIDTH, 3, SAFE_HALF_WIDTH));
+    this.dayBounds.set(start, box);
+    return box;
+  }
+
+  /** World position of a point in a bent group (track space, the world group applied). */
+  private bentPosition(obj: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 {
+    obj.getWorldPosition(out);
+    out.applyMatrix4(this.scratchMatrix.copy(this.world.matrixWorld).invert());
+    this.curve.bend(out, this.scroller.current, this.bentScratch);
+    return out.set(this.bentScratch.x, this.bentScratch.y, this.bentScratch.z).applyMatrix4(this.world.matrixWorld);
   }
 
   // ---------------------------------------------------------------------
@@ -518,30 +636,51 @@ export class TimelineScene {
     this.scroller.step(dt, now);
     const camTime = this.scroller.current;
 
-    if (this.zoomRebuildAt && t >= this.zoomRebuildAt) {
-      this.zoomRebuildAt = 0;
-      // Lane widths hold and ease over track lengths, so they depend on zoom.
-      this.relayout();
-    }
-
     this.framedWidth = stepFramedWidth(
       this.framedWidth,
       framedWidthTarget(this.layout, camTime, this.unitsPerHour, this.fullWidth()),
       dt,
     );
     this.updateFog();
+    this.ensureCurve(camTime, now);
     this.placeCamera(camTime);
+    this.camera.updateMatrixWorld();
+    this.world.updateMatrixWorld();
+    this.curveTexture.update(this.curve, camTime, this.world.matrixWorld);
     this.updateChunks(camTime, now);
     this.updateNow(camTime, now);
-    this.items.updateLabels(camTime, this.unitsPerHour, this.layerContext());
+    this.updateCursor(camTime);
+    const zoom = this.zoomLevel;
+    const overview = zoom <= OVERVIEW_FROM_ZOOM;
+    this.items.setOverview(overview);
+    // Names only while close enough to read them.
+    this.items.updateLabels(camTime, this.unitsPerHour, this.layerContext(), 2, zoom > LABELS_UNTIL_ZOOM ? undefined : 0);
     this.items.updateRecords(camTime, this.unitsPerHour, this.readingSpotAhead(camTime));
-    this.camera.updateMatrixWorld();
-    this.photoCloud.update(camTime, this.unitsPerHour, this.aheadMs(), (2 / this.unitsPerHour) * HOUR_MS, this.layout, this.camera);
+    const flatness = photoFlatness(zoom);
+    const range = this.visibleRange();
+    this.photoCloud.update(
+      camTime,
+      this.unitsPerHour,
+      flatness > 0.5 ? range.aheadMs : this.aheadMs(),
+      flatness > 0.5 ? range.behindMs : (2 / this.unitsPerHour) * HOUR_MS,
+      this.layout,
+      this.camera,
+      {
+        bend: (p, out) => this.curve.bend(p, camTime, out),
+        frameAt: (ms) => this.curve.frame(ms),
+        flatness,
+        // Small, but a readable size on screen.
+        tileLong: Math.min(2.4, Math.max(0.8, this.viewDistance() * 0.012)),
+      },
+    );
     this.declutter(dt);
 
-    if (t - this.lastReported > 200 && this.reportedTime !== camTime) {
+    // Reported when the camera moves, or when zooming changes what's on screen.
+    const shown = `${this.shownFrom}:${this.shownTo}`;
+    if (t - this.lastReported > 200 && (this.reportedTime !== camTime || this.reportedShown !== shown)) {
       this.lastReported = t;
       this.reportedTime = camTime;
+      this.reportedShown = shown;
       this.opts.onCameraTime?.(camTime);
     }
 
@@ -549,17 +688,34 @@ export class TimelineScene {
     this.quality.sample(dt);
   };
 
+  /**
+   * The camera sits behind and above its moment on the track, facing the
+   * way the track runs there. Pulled back, it rises and tilts toward
+   * looking down, keeping its moment low on the screen.
+   */
   private placeCamera(camTime: number) {
-    const U = this.unitsPerHour;
-    const d = this.fitDistance();
-    const back = d * 0.62;
-    const height = d * 0.5;
-    const behind = trackFrame(camTime - (back / U) * HOUR_MS, camTime, U);
-    const pos = pointOnTrack(behind, 0, height);
-    const ahead = trackFrame(camTime + ((d * 0.55) / U) * HOUR_MS, camTime, U);
-    this.camera.position.set(pos.x, pos.y, pos.z);
+    const f = this.curve.frame(camTime);
+    const over = overheadFor(this.zoomLevel);
+    const pitch = CHASE_PITCH + (OVERHEAD_PITCH - CHASE_PITCH) * over;
+    const ndc = CHASE_MOMENT_NDC + (OVERHEAD_MOMENT_NDC - CHASE_MOMENT_NDC) * over;
+    // The moment sits this far below the line of sight.
+    const below = Math.atan(ndc * Math.tan(THREE.MathUtils.degToRad(VERTICAL_FOV) / 2));
+    const r = this.viewDistance();
+    const down = pitch + below;
+    const back = r * Math.cos(down);
+    const up = r * Math.sin(down);
+    const fx = Math.sin(f.heading);
+    const fz = -Math.cos(f.heading);
+    this.camera.position.set(f.pos.x - fx * back, f.pos.y + up, f.pos.z - fz * back);
     this.camera.up.set(0, 1, 0);
-    this.camera.lookAt(ahead.pos.x, ahead.pos.y, ahead.pos.z);
+    const look = this.scratch.set(fx * Math.cos(pitch), -Math.sin(pitch), fz * Math.cos(pitch));
+    this.camera.lookAt(look.add(this.camera.position));
+  }
+
+  /** The bar at the camera's moment, as wide as the track there. */
+  private updateCursor(camTime: number) {
+    this.cursor.scale.x = this.layout.half(camTime) + 0.45;
+    this.cursor.visible = !this.xrMode;
   }
 
   /**
@@ -584,9 +740,10 @@ export class TimelineScene {
     }
 
     const candidates: LabelCandidate[] = [];
+    const at = new THREE.Vector3();
     sprites.forEach((sprite, id) => {
       if (sprite.userData.inRange === false) return;
-      const placed = spriteRect(sprite, this.camera, this.width, this.height, this.scratch);
+      const placed = spriteRect(sprite, this.camera, this.width, this.height, this.scratch, this.bentPosition(sprite, at));
       if (!placed) return;
       candidates.push({
         id,
@@ -621,11 +778,48 @@ export class TimelineScene {
     };
   }
 
+  /** Days to draw: those on screen (in a headset, those within reach). */
+  private wantedDays(camTime: number, now: number): number[] {
+    const last = nextLocalDay(startOfLocalDay(now));
+    if (this.xrMode) {
+      const out: number[] = [];
+      const to = Math.min(camTime + this.aheadMs(), last);
+      for (let day = startOfLocalDay(camTime - this.aheadMs()); day < to; day = nextLocalDay(day)) out.push(day);
+      return out;
+    }
+    this.frustumMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.frustumMatrix);
+    const fogFar = (this.scene.fog as THREE.Fog).far;
+    const eye = this.camera.position;
+    const visible = (day: number) => {
+      const box = this.boundsOfDay(day);
+      return box !== null && this.frustum.intersectsBox(box) && box.distanceToPoint(eye) < fogFar;
+    };
+    // Outward from the camera's day both ways, stopping a little after
+    // days stop showing (the curve can swing back into view, so allow a gap).
+    const out: number[] = [];
+    const walk = (from: number, step: (day: number) => number, inRange: (day: number) => boolean) => {
+      let misses = 0;
+      for (let day = from; inRange(day) && misses < 6 && out.length < MAX_DAYS; day = step(day)) {
+        if (visible(day)) {
+          out.push(day);
+          misses = 0;
+        } else misses++;
+      }
+    };
+    const today = startOfLocalDay(camTime);
+    const prevDay = (day: number) => startOfLocalDay(day - 1);
+    walk(today, nextLocalDay, (day) => day < last && this.curve.covers(day));
+    walk(prevDay(today), prevDay, (day) => this.curve.covers(nextLocalDay(day)));
+    return out;
+  }
+
   private updateChunks(camTime: number, now: number) {
-    const from = startOfLocalDay(camTime - (this.xrMode ? this.aheadMs() : DAY_MS));
-    const to = Math.min(camTime + this.aheadMs(), nextLocalDay(startOfLocalDay(now)));
-    const wanted = new Set<number>();
-    for (let day = from; day < to; day = nextLocalDay(day)) wanted.add(day);
+    const wanted = new Set(this.wantedDays(camTime, now));
+    // Keep the day under the camera even if it's off screen (it holds the cursor's lanes).
+    wanted.add(startOfLocalDay(Math.min(camTime, now)));
+    this.shownFrom = Math.min(...wanted);
+    this.shownTo = nextLocalDay(Math.max(...wanted));
 
     for (const [start, chunk] of this.chunks) {
       if (!wanted.has(start)) {
@@ -635,7 +829,7 @@ export class TimelineScene {
     }
 
     // Build a few days per frame at most, nearest first, so scrolling fast
-    // or zooming never stalls a frame for long.
+    // or zooming out never stalls a frame for long.
     let budget = 3;
     const ordered = [...wanted].sort((a, b) => Math.abs(a - camTime) - Math.abs(b - camTime));
     for (const start of ordered) {
@@ -646,11 +840,11 @@ export class TimelineScene {
         chunk = this.createChunk(start);
         this.chunks.set(start, chunk);
       }
-      if (chunk.trackVersion !== this.trackVersion && !this.zoomRebuildAt && budget > 0) {
+      if (chunk.trackVersion !== this.trackVersion && budget > 0) {
         budget--;
         this.buildTrack(chunk);
       }
-      if (chunk.itemsVersion !== this.itemsVersion && !this.zoomRebuildAt && budget > 0) {
+      if (chunk.itemsVersion !== this.itemsVersion && budget > 0) {
         budget--;
         this.buildItems(chunk, now);
       }
@@ -658,16 +852,16 @@ export class TimelineScene {
     }
 
     const U = this.unitsPerHour;
+    const labels = this.xrMode || this.zoomLevel > LABELS_UNTIL_ZOOM;
     for (const chunk of this.chunks.values()) {
       const z = -((chunk.start - camTime) / HOUR_MS) * U;
       chunk.track.position.z = z;
-      chunk.track.scale.z = U / chunk.trackUnitsPerHour;
       chunk.items.position.z = z;
-      chunk.items.scale.z = U / chunk.itemsUnitsPerHour;
       // Hour labels only close to the camera.
       for (const { sprite, at } of chunk.hourLabels) {
         const ahead = ((at - camTime) / HOUR_MS) * U;
-        sprite.userData.inRange = this.xrMode ? Math.abs(ahead) < NEAR_UNITS * 0.9 : ahead > -4 && ahead < NEAR_UNITS * 0.9;
+        sprite.userData.inRange =
+          labels && (this.xrMode ? Math.abs(ahead) < NEAR_UNITS * 0.9 : ahead > -4 && ahead < NEAR_UNITS * 0.9);
       }
     }
   }
@@ -678,8 +872,6 @@ export class TimelineScene {
       end: nextLocalDay(start),
       track: new THREE.Group(),
       items: new THREE.Group(),
-      trackUnitsPerHour: this.unitsPerHour,
-      itemsUnitsPerHour: this.unitsPerHour,
       trackVersion: -1,
       itemsVersion: -1,
       hourLabels: [],
@@ -703,7 +895,6 @@ export class TimelineScene {
   private buildTrack(chunk: Chunk) {
     this.clearTrack(chunk);
     const U = this.unitsPerHour;
-    chunk.trackUnitsPerHour = U;
     chunk.trackVersion = this.trackVersion;
     const layout = this.layout;
     const add = (g: THREE.BufferGeometry, m: THREE.Material) => {
@@ -754,11 +945,11 @@ export class TimelineScene {
       chunk.hourLabels.push({ sprite: label, at });
       chunk.track.add(label);
     }
+    bendObject(chunk.track);
   }
 
   private buildItems(chunk: Chunk, now: number) {
     chunk.itemsVersion = this.itemsVersion;
-    chunk.itemsUnitsPerHour = this.unitsPerHour;
     this.items.buildChunk(chunk.items, chunk.start, chunk.end, now, this.layerContext());
   }
 
@@ -770,6 +961,7 @@ export class TimelineScene {
 
   private clearNow() {
     this.nowGroup.clear();
+    this.futureGroup.clear();
     for (const g of this.nowGeometries) g.dispose();
     this.nowGeometries = [];
     if (this.nowLabel) disposeLabel(this.nowLabel);
@@ -792,12 +984,17 @@ export class TimelineScene {
       this.nowLabel.userData.labelClass = LABEL_CLASS.now;
       this.nowLabel.userData.labelKey = 'now';
       this.nowGroup.add(this.nowLabel);
+      bendObject(this.nowGroup);
       this.buildFuture(now);
       // Today's lanes end at Now: rebuild them to meet the paths.
       const today = this.chunks.get(startOfLocalDay(now));
       if (today) today.trackVersion = -1;
     }
     this.nowGroup.position.z = -((this.nowBuiltAt - camTime) / HOUR_MS) * U;
+    // The paths leave Now straight along the track's direction there.
+    const f = this.curve.frame(this.nowBuiltAt);
+    this.futureGroup.position.set(f.pos.x, f.pos.y, f.pos.z);
+    this.futureGroup.rotation.set(0, -f.heading, 0);
   }
 
   /**
@@ -830,7 +1027,7 @@ export class TimelineScene {
         this.nowGeometries.push(g);
         const mesh = new THREE.Mesh(g, m);
         mesh.renderOrder = order + i / 100;
-        this.nowGroup.add(mesh);
+        this.futureGroup.add(mesh);
       };
       if (lane.bare) {
         // The heart rate line goes on as a thin thread in its colour.
@@ -870,6 +1067,8 @@ export class TimelineScene {
     this.xrMode = mode;
     this.xrMetresPerUnit = xrScale(trackWidth(this.lanes.length));
     this.world.scale.setScalar(this.xrMetresPerUnit);
+    // The track's plain shape in a headset (no zoom there).
+    this.curveDirty = true;
     // Text and pictures render in both eyes (layers 1 and 2 are per eye).
     this.camera.layers.enable(LABEL_LAYER);
     if (mode === 'immersive-ar') {
@@ -891,6 +1090,8 @@ export class TimelineScene {
     this.xrMode = null;
     this.world.scale.setScalar(1);
     this.world.position.set(0, 0, 0);
+    this.world.quaternion.identity();
+    this.curveDirty = true;
     this.camera.layers.disable(LABEL_LAYER);
     this.scene.background = new THREE.Color(BACKGROUND);
     this.scene.fog = new THREE.Fog(BACKGROUND, 40, 200);
@@ -953,16 +1154,27 @@ export class TimelineScene {
     this.scroller.step(dt, now);
     const camTime = this.scroller.current;
 
-    // The track at your moment sits where you stand, at chest height.
-    const centre = centreAt(camTime, U);
+    // The track at your moment sits where you stand, at chest height,
+    // running straight ahead of you.
+    this.ensureCurve(camTime, now);
+    const f = this.curve.frame(camTime);
     const s = this.xrMetresPerUnit;
-    this.world.position.set(-centre.x * s, XR_CHEST_HEIGHT - centre.y * s, 0);
+    this.world.quaternion.setFromAxisAngle(this.scratch.set(0, 1, 0), f.heading);
+    this.world.position.set(f.pos.x * s, f.pos.y * s, f.pos.z * s).applyQuaternion(this.world.quaternion).negate();
+    this.world.position.y += XR_CHEST_HEIGHT;
+    this.world.updateMatrixWorld();
+    this.curveTexture.update(this.curve, camTime, this.world.matrixWorld);
 
     this.updateChunks(camTime, now);
     this.updateNow(camTime, now);
     this.items.updateLabels(camTime, U, this.layerContext(), NEAR_UNITS * 0.6);
     this.items.updateRecords(camTime, U, XR_READING_SPOT_M / s);
-    this.photoCloud.update(camTime, U, this.aheadMs(), this.aheadMs(), this.layout, this.renderer.xr.getCamera());
+    this.photoCloud.update(camTime, U, this.aheadMs(), this.aheadMs(), this.layout, this.renderer.xr.getCamera(), {
+      bend: (p, out) => this.curve.bend(p, camTime, out),
+      frameAt: (ms) => this.curve.frame(ms),
+      flatness: 0,
+      tileLong: 1,
+    });
     // No screen to declutter: every label in range shows.
     const sprites: THREE.Sprite[] = [...this.items.labelSprites()];
     if (this.nowLabel) sprites.push(this.nowLabel);
@@ -1005,8 +1217,9 @@ export class TimelineScene {
     el.removeEventListener('pointercancel', this.onPointerCancel);
   }
 
+  /** Pulled back, a drag covers more time. */
   private msPerPixel(): number {
-    return msPerPixel(nearHours(this.unitsPerHour), this.height);
+    return msPerPixel(nearHours(this.unitsPerHour) / this.zoomLevel, this.height);
   }
 
   private onWheel = (e: WheelEvent) => {
@@ -1091,18 +1304,74 @@ export class TimelineScene {
     if (this.pointers.size === 0) this.scroller.dragEnd(performance.now(), Date.now());
   };
 
-  /** Keys of the check-in(s) under a screen point, or null. */
+  /**
+   * Keys of the check-in(s) under a screen point, or null. Check-ins are
+   * bent onto the curve on the GPU, so they're picked on screen: the
+   * nearest pick shape (see ItemLayer.picksIn) within reach of the point.
+   * Photos (placed on the CPU) are ray cast.
+   */
   private pickAt(x: number, y: number): string[] | null {
     const ndc = new THREE.Vector2((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
-    const targets: THREE.Object3D[] = [];
-    for (const chunk of this.chunks.values()) targets.push(chunk.items);
-    targets.push(this.photoCloud.group);
-    const hits = this.raycaster.intersectObjects(targets, true);
-    for (const hit of hits) {
-      const keys = this.items.keysForHit(hit);
-      if (keys) return keys;
+    let photo: { keys: string[]; depth: number } | null = null;
+    for (const hit of this.raycaster.intersectObject(this.photoCloud.group, true)) {
+      const keys = hit.object.userData.keys as string[] | undefined;
+      if (keys?.length && hit.object.parent?.visible) {
+        photo = { keys, depth: hit.distance };
+        break;
+      }
     }
-    return null;
+    let best: { keys: string[]; score: number; depth: number } | null = null;
+    const camTime = this.scroller.current;
+    const world = this.world.matrixWorld;
+    const p = new THREE.Vector3();
+    const prev = { x: 0, y: 0, ok: false };
+    const perUnit = this.height / (2 * Math.tan(THREE.MathUtils.degToRad(VERTICAL_FOV) / 2));
+    const trackPoint: Vec3 = { x: 0, y: 0, z: 0 };
+    for (const chunk of this.chunks.values()) {
+      const dz = chunk.items.position.z;
+      for (const shape of this.items.picksIn(chunk.items)) {
+        prev.ok = false;
+        for (const point of shape.points) {
+          trackPoint.x = point.x;
+          trackPoint.y = point.y;
+          trackPoint.z = point.z + dz;
+          this.curve.bend(trackPoint, camTime, this.bentScratch);
+          p.set(this.bentScratch.x, this.bentScratch.y, this.bentScratch.z).applyMatrix4(world);
+          const depth = p.distanceTo(this.camera.position);
+          p.project(this.camera);
+          if (p.z > 1 || p.z < -1) {
+            prev.ok = false;
+            continue;
+          }
+          const sx = ((p.x + 1) / 2) * this.width;
+          const sy = ((1 - p.y) / 2) * this.height;
+          // Distance from the tap to this point, or to the segment from the last one.
+          let dist = Math.hypot(sx - x, sy - y);
+          if (prev.ok) dist = Math.min(dist, segmentDistance(x, y, prev.x, prev.y, sx, sy));
+          prev.x = sx;
+          prev.y = sy;
+          prev.ok = true;
+          const reach = Math.max(16, (shape.radius * perUnit) / depth);
+          const score = dist / reach;
+          if (score > 1) continue;
+          if (!best || score < best.score || (score === best.score && depth < best.depth)) {
+            best = { keys: shape.keys, score, depth };
+          }
+        }
+      }
+    }
+    // A photo in front of the nearest check-in wins.
+    if (photo && (!best || photo.depth < best.depth)) return photo.keys;
+    return best?.keys ?? null;
   }
+}
+
+/** Distance from (px, py) to the segment (ax, ay)-(bx, by). */
+function segmentDistance(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const len = vx * vx + vy * vy;
+  const k = len > 0 ? Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / len)) : 0;
+  return Math.hypot(px - (ax + vx * k), py - (ay + vy * k));
 }

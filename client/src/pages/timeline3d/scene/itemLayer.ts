@@ -14,6 +14,7 @@ import type { TrackFrame } from '../track';
 import { SLAB_LIFT, slabGeometry, stripGeometry } from './geometry';
 import { cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import { LABEL_CLASS } from './declutter';
+import { bendObject } from './bend';
 import type { TrackItem } from '../items';
 import type { LaneSpec } from './TimelineScene';
 import type { SceneExtras } from './extras';
@@ -43,6 +44,8 @@ const ONGOING_TICK_MS = 60_000;
 const POSTER_W = 0.5;
 const POSTER_H = 0.75;
 const POSTER_D = 0.05;
+/** Size of a moment's dot when zoomed out (pixels). */
+const DOT_PX = 5;
 /** Size of an icon lying flat on the lane. */
 const ICON_SIZE = 0.8;
 /** A map pin: its stem's height and its round head's size. */
@@ -135,8 +138,23 @@ interface RecordEntry {
   frame: TrackFrame;
 }
 
+/**
+ * Something tappable, for picking on screen (bent objects can't be ray
+ * cast): points in the day group's track space, joined into a line for a
+ * bar, and how far around them (world units) still counts as a hit.
+ */
+export interface PickShape {
+  keys: string[];
+  points: Vec3[];
+  radius: number;
+}
+
 interface DayState {
   records: RecordEntry[];
+  picks: PickShape[];
+  /** Close-up objects (gems, pins, pictures, records) that give way to dots when zoomed out. */
+  detail: THREE.Object3D[];
+  dots: THREE.Points | null;
   disposables: { dispose: () => void }[];
   labels: LabelEntry[];
   ongoing: boolean;
@@ -166,6 +184,8 @@ export class ItemLayer {
   private pinStemGeometry = new THREE.CylinderGeometry(0.075, 0, PIN_STEM, 16);
   private textures = new TextureCache();
   private days = new Map<THREE.Group, DayState>();
+  private dotMaterial = new THREE.PointsMaterial({ size: DOT_PX, sizeAttenuation: false, vertexColors: true });
+  private overview = false;
 
   setItems(items: TrackItem[]) {
     this.items = [...items].sort((a, b) => a.start - b.start);
@@ -268,7 +288,7 @@ export class ItemLayer {
     this.clearChunk(group);
     const U = ctx.unitsPerHour;
     const layout = ctx.layout;
-    const state: DayState = { records: [], disposables: [], labels: [], ongoing: false, builtAt: now, start };
+    const state: DayState = { records: [], picks: [], detail: [], dots: null, disposables: [], labels: [], ongoing: false, builtAt: now, start };
     this.days.set(group, state);
 
     const dayItems = this.itemsIn(start, end).filter((it) => ctx.laneIndex(it.type) >= 0);
@@ -285,6 +305,8 @@ export class ItemLayer {
       else byLane.set(c.type, [c]);
     }
     const matrix = new THREE.Matrix4();
+    const dotPositions: Vec3[] = [];
+    const dotColors: THREE.Color[] = [];
     const quat = new THREE.Quaternion();
     const euler = new THREE.Euler();
     for (const [type, list] of byLane) {
@@ -317,6 +339,7 @@ export class ItemLayer {
           stem.scale.setScalar(size);
           stem.userData.keys = keys;
           group.add(stem);
+          state.detail.push(stem);
           const headMaterial = new THREE.SpriteMaterial({ map: texture, transparent: true });
           state.disposables.push(headMaterial);
           const head = new THREE.Sprite(headMaterial);
@@ -328,6 +351,8 @@ export class ItemLayer {
           // Drawn after the glow, in its true colours.
           head.layers.set(LABEL_LAYER);
           group.add(head);
+          state.detail.push(head);
+          state.picks.push({ keys, points: [base, hp], radius: (PIN_HEAD * size) / 2 });
           top = headLift + (PIN_HEAD * size) / 2 + 0.2;
         } else if (icon) {
           // An icon (e.g. a mood face) lies flat on the lane, upright as seen
@@ -344,6 +369,8 @@ export class ItemLayer {
           // Drawn with the text, after the glow, in its true colours.
           mesh.layers.set(LABEL_LAYER);
           group.add(mesh);
+          state.detail.push(mesh);
+          state.picks.push({ keys: mesh.userData.keys, points: [pointOnTrack(frame, centre, 0.03)], radius: half });
           top = 0.45;
         } else if (image) {
           const texture = this.textures.acquire(image);
@@ -362,11 +389,16 @@ export class ItemLayer {
           // Drawn with the text, after the glow, so the picture stays true.
           mesh.layers.set(LABEL_LAYER);
           group.add(mesh);
+          state.detail.push(mesh);
+          state.picks.push({ keys: mesh.userData.keys, points: [p], radius: (POSTER_H / 2) * size });
           top = lift + (POSTER_H / 2) * size + 0.2;
         } else {
           plain.push(c);
           top = GEM_LIFT * size + 0.55 * size;
+          state.picks.push({ keys: c.members.map((m) => m.key), points: [pointOnTrack(frame, centre, GEM_LIFT * size)], radius: 0.32 * size });
         }
+        dotPositions.push(pointOnTrack(frame, centre, 0.1));
+        dotColors.push(this.laneColors.get(type) ?? new THREE.Color('#9ca3af'));
         // Name the cluster after its first member that has a name (nothing
         // when none do: the lane already says what type they are).
         const named = c.members.find((m) => m.label);
@@ -397,7 +429,20 @@ export class ItemLayer {
       mesh.computeBoundingSphere();
       mesh.userData.clusterKeys = plain.map((c) => c.members.map((m) => m.key));
       group.add(mesh);
+      state.detail.push(mesh);
       state.disposables.push(mesh);
+    }
+
+    // Zoomed out, each moment (or cluster) is a dot in its lane's colour.
+    if (dotPositions.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(dotPositions.flatMap((p) => [p.x, p.y, p.z]), 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(dotColors.flatMap((c) => [c.r, c.g, c.b]), 3));
+      const dots = new THREE.Points(g, this.dotMaterial);
+      dots.visible = this.overview;
+      group.add(dots);
+      state.dots = dots;
+      state.disposables.push(g);
     }
 
     // Spans: raised bars from start to end.
@@ -415,6 +460,15 @@ export class ItemLayer {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.userData.keys = [item.key];
       group.add(mesh);
+      // Picked along its length (a point every world unit or so).
+      const pickEvery = HOUR_MS / U;
+      const points: Vec3[] = [];
+      for (let t = item.start; ; t += pickEvery) {
+        const at = Math.min(t, endMs);
+        points.push(pointOnTrack(trackFrame(at, start, U), centre(at), SLAB_LIFT + SPAN_HEIGHT));
+        if (at >= endMs) break;
+      }
+      state.picks.push({ keys: [item.key], points, radius: SPAN_HALF_WIDTH });
       if (item.image) {
         // The image lies flat on the bar's top, repeating along it at its own
         // shape, upright as seen from the camera (its top toward the present).
@@ -463,6 +517,7 @@ export class ItemLayer {
           record.userData.keys = [item.key];
           record.layers.set(LABEL_LAYER);
           group.add(record);
+          state.detail.push(record);
           state.records.push({ mesh: record, at: rec.start, frame: recFrame });
           // A run longer than the record goes on showing its cover flat.
           const restFrom = rec.start + sizeMs;
@@ -501,22 +556,45 @@ export class ItemLayer {
           layout,
           unitsPerHour: U,
           laneColor: (id) => this.laneColors.get(id),
-          addRecord: (mesh, at, frame) => state.records.push({ mesh, at, frame }),
+          addRecord: (mesh, at, frame) => {
+            state.records.push({ mesh, at, frame });
+            state.detail.push(mesh);
+          },
         }),
       );
     }
+    for (const obj of state.detail) obj.visible = !this.overview;
+    bendObject(group);
+  }
+
+  /**
+   * Zoomed out (overview): moments show as dots, and close-up objects
+   * (gems, pins, pictures, records) are hidden. Bars stay.
+   */
+  setOverview(on: boolean) {
+    if (on === this.overview) return;
+    this.overview = on;
+    for (const state of this.days.values()) {
+      for (const obj of state.detail) obj.visible = !on;
+      if (state.dots) state.dots.visible = on;
+    }
+  }
+
+  /** Tappable shapes in a day's group (track space, see PickShape). */
+  picksIn(group: THREE.Group): PickShape[] {
+    return this.days.get(group)?.picks ?? [];
   }
 
   /**
    * Show names for the items nearest the camera (at most MAX_LABELS), and
    * free the sprites of those that moved out of range.
    */
-  updateLabels(camTime: number, unitsPerHour: number, ctx: ItemLayerContext, behindUnits = 2) {
+  updateLabels(camTime: number, unitsPerHour: number, ctx: ItemLayerContext, behindUnits = 2, range = LABEL_RANGE) {
     const candidates: { entry: LabelEntry; group: THREE.Group; ahead: number }[] = [];
     for (const [group, state] of this.days) {
       for (const entry of state.labels) {
         const ahead = ((entry.at - camTime) / HOUR_MS) * unitsPerHour;
-        if (ahead > -behindUnits && ahead < LABEL_RANGE) candidates.push({ entry, group, ahead });
+        if (ahead > -behindUnits && ahead < range) candidates.push({ entry, group, ahead });
         else if (entry.sprite) {
           group.remove(entry.sprite);
           disposeLabel(entry.sprite);
@@ -537,6 +615,7 @@ export class ItemLayer {
           entry.sprite.position.set(entry.pos.x, entry.pos.y, entry.pos.z);
           entry.sprite.userData.labelClass = LABEL_CLASS.item;
           entry.sprite.userData.labelKey = `item:${entry.key}`;
+          bendObject(entry.sprite);
           group.add(entry.sprite);
         }
       } else if (entry.sprite) {
@@ -589,5 +668,6 @@ export class ItemLayer {
     for (const m of this.gemMaterials.values()) m.dispose();
     for (const m of this.spanMaterials.values()) m.dispose();
     this.stageMaterial.dispose();
+    this.dotMaterial.dispose();
   }
 }
