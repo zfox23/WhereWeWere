@@ -117,6 +117,7 @@ import {
   type ScrobbleEdit,
 } from './services/scrobbles';
 import { daySummary } from './daySummary';
+import { getPreviewAudio, getWeekSong } from './services/previews';
 
 const MAX_UTC_OFFSET_MS = 14 * 60 * 60 * 1000;
 const ALL_PER_PAGE = 1_000_000;
@@ -589,6 +590,38 @@ musicRouter.post('/albums/backfill/cancel', (_req: Request, res: Response) => {
   const userId = currentUserId();
   cancelBackfill(userId);
   res.json(getBackfillStatus(userId));
+});
+
+// The 3D timeline's weekly soundtrack: ?from=&to= (ISO instants, a week at most).
+musicRouter.get('/week-song', async (req: Request, res: Response) => {
+  try {
+    const from = new Date(String(req.query.from ?? ''));
+    const to = new Date(String(req.query.to ?? ''));
+    const span = to.getTime() - from.getTime();
+    if (!Number.isFinite(span) || span <= 0 || span > 8 * 24 * 3600 * 1000) {
+      return res.status(400).json({ error: 'from and to must be a week or less apart' });
+    }
+    res.json(await getWeekSong(currentUserId(), from, to));
+  } catch (err) {
+    console.error('Error finding the week\'s song:', err);
+    res.status(500).json({ error: "Failed to find the week's song" });
+  }
+});
+
+// A song's 30-second preview (looked up by /week-song), passed through from Apple.
+musicRouter.get('/previews/audio', async (req: Request, res: Response) => {
+  try {
+    const songKey = typeof req.query.song_key === 'string' && req.query.song_key.length <= 2000 ? req.query.song_key : '';
+    if (!songKey) return res.status(400).end();
+    const audio = await getPreviewAudio(currentUserId(), songKey);
+    if (!audio) return res.status(404).end();
+    res.set('Content-Type', audio.contentType);
+    res.set('Cache-Control', 'private, max-age=604800');
+    res.send(audio.body);
+  } catch (err) {
+    console.error('Error fetching a preview:', err);
+    res.status(502).end();
+  }
 });
 
 // ?ref=<album_ref from a row> or ?art_id=<cover id>

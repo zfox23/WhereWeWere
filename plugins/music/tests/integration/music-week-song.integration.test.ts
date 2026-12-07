@@ -1,0 +1,83 @@
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const itunes = vi.hoisted(() => ({ calls: [] as string[] }));
+vi.mock('../../../../server/src/services/publicFetch', async (actual) => ({
+  ...(await actual<typeof import('../../../../server/src/services/publicFetch')>()),
+  fetchPublic: vi.fn(async (url: string) => {
+    itunes.calls.push(url);
+    if (url.startsWith('https://itunes.apple.com/search')) {
+      const term = new URL(url).searchParams.get('term') ?? '';
+      const results = term.includes('Nobody')
+        ? []
+        : [{ kind: 'song', trackName: 'Busy Song', artistName: 'Band', collectionName: 'LP', previewUrl: 'https://audio.itunes.apple.com/busy.m4a' }];
+      return { contentType: 'text/javascript', body: Buffer.from(JSON.stringify({ results })) };
+    }
+    if (url === 'https://audio.itunes.apple.com/busy.m4a') return { contentType: 'audio/x-m4a', body: Buffer.from([1, 2, 3]) };
+    throw new Error(`unexpected fetch ${url}`);
+  }),
+}));
+
+import app from '../../../../server/src/index';
+import { query } from '../../../../server/src/db';
+import {
+  DEFAULT_USER_ID,
+  resetIntegrationDatabase,
+  setupIntegrationDatabase,
+  teardownIntegrationDatabase,
+} from '../../../../server/tests/helpers/testDb';
+import { createTestUser } from '../../../../server/tests/helpers/auth';
+
+const WEEK = '2026-03-02T00:00:00.000Z';
+const NEXT = '2026-03-09T00:00:00.000Z';
+
+async function play(title: string, artist: string, at: string) {
+  await query(`INSERT INTO music_scrobbles (user_id, played_at, title, artists, album) VALUES ($1, $2, $3, $4, 'LP')`, [
+    DEFAULT_USER_ID,
+    at,
+    title,
+    [artist],
+  ]);
+}
+
+describe("the 3D timeline's weekly song", () => {
+  beforeAll(setupIntegrationDatabase);
+  beforeEach(async () => {
+    await resetIntegrationDatabase();
+    itunes.calls.length = 0;
+  });
+  afterAll(teardownIntegrationDatabase);
+
+  it("gives the week's most-played song with its preview, looked up once, and serves the audio", async () => {
+    for (const day of [2, 3, 4]) await play('Busy Song', 'Band', `2026-03-0${day}T12:00:00Z`);
+    await play('Quiet Song', 'Band', '2026-03-05T12:00:00Z');
+    await play('Busy Song', 'Band', '2026-03-10T12:00:00Z'); // next week: doesn't count
+    const res = await request(app).get('/api/v1/music/week-song').query({ from: WEEK, to: NEXT });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ title: 'Busy Song', artists: ['Band'], plays: 3, preview: true });
+    // Asked again: the match is remembered.
+    await request(app).get('/api/v1/music/week-song').query({ from: WEEK, to: NEXT });
+    expect(itunes.calls.filter((u) => u.includes('/search'))).toHaveLength(1);
+
+    const audio = await request(app).get('/api/v1/music/previews/audio').query({ song_key: res.body.songKey });
+    expect(audio.status).toBe(200);
+    expect(audio.headers['content-type']).toContain('audio/');
+    expect(audio.headers['cache-control']).toContain('private');
+  });
+
+  it('says so when a week has no plays or its song has no preview, and keeps previews to their owner', async () => {
+    expect((await request(app).get('/api/v1/music/week-song').query({ from: WEEK, to: NEXT })).body).toBeNull();
+    await play('Nobody Knows', 'Band', '2026-03-03T12:00:00Z');
+    const res = await request(app).get('/api/v1/music/week-song').query({ from: WEEK, to: NEXT });
+    expect(res.body).toMatchObject({ title: 'Nobody Knows', preview: false });
+    expect((await request(app).get('/api/v1/music/previews/audio').query({ song_key: res.body.songKey })).status).toBe(404);
+    const other = await createTestUser('other');
+    expect((await request(app).get('/api/v1/music/week-song').query({ from: WEEK, to: NEXT }).set('Cookie', other.cookie)).body).toBeNull();
+  });
+
+  it('refuses spans that are missing, backwards or longer than a week', async () => {
+    expect((await request(app).get('/api/v1/music/week-song')).status).toBe(400);
+    expect((await request(app).get('/api/v1/music/week-song').query({ from: NEXT, to: WEEK })).status).toBe(400);
+    expect((await request(app).get('/api/v1/music/week-song').query({ from: '2026-01-01T00:00:00Z', to: NEXT })).status).toBe(400);
+  });
+});

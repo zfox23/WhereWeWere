@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Search, X } from 'lucide-react';
+import { Music, Search, X } from 'lucide-react';
 import Filters, { type PluginFilterSpec } from '../../components/filters/Filters';
 import { allClientPlugins } from '../../plugins/registry';
 import type { LaneVisibility } from './laneVisibility';
@@ -21,11 +21,14 @@ export function filterParamNames(): string[] {
 export function FilterPanel({
   lanes,
   extraLanes = [],
+  soundtrack,
   onClose,
 }: {
   lanes: LaneVisibility;
   /** Lanes that aren't check-in types (heart rate, photos): shown and hidden here. */
   extraLanes?: LegendLane[];
+  /** Each week's top song playing as you fly through (when music is set up). */
+  soundtrack?: { on: boolean; toggle: () => void };
   onClose: () => void;
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -151,6 +154,25 @@ export function FilterPanel({
               );
             })}
           </div>
+        </section>
+      )}
+
+      {soundtrack && (
+        <section className="space-y-2">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Sound</h3>
+          <button
+            type="button"
+            aria-pressed={soundtrack.on}
+            onClick={soundtrack.toggle}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+              soundtrack.on
+                ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300'
+                : 'border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-gray-800/60 text-gray-600 dark:text-gray-300'
+            }`}
+          >
+            <Music size={14} />
+            Play each week&apos;s top song
+          </button>
         </section>
       )}
 

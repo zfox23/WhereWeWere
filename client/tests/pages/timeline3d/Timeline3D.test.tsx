@@ -199,6 +199,25 @@ describe('Timeline3D', () => {
     expect(sceneInstances[0].lanes).toHaveLength(all - 1);
   });
 
+  it("the filter panel switches the weeks' soundtrack on and off, remembered", () => {
+    const unlock = vi.fn();
+    vi.stubGlobal('AudioContext', function AudioContext() {
+      return { state: 'suspended', resume: async () => unlock(), suspend: async () => {}, close: async () => {} };
+    });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    const toggle = within(screen.getByRole('dialog', { name: 'Filters' })).getByRole('button', { name: /each week's top song/ });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    // Audio starts from the tap itself (browsers allow it only then).
+    expect(unlock).toHaveBeenCalled();
+    expect(localStorage.getItem('timeline3d.soundtrack')).toBe('on');
+    fireEvent.click(toggle);
+    expect(localStorage.getItem('timeline3d.soundtrack')).toBe('off');
+    vi.unstubAllGlobals();
+  });
+
   it('filter chips work like Home: from all, one chip shows only that lane', () => {
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }));

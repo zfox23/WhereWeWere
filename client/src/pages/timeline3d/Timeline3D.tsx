@@ -29,6 +29,8 @@ import WeatherModal from '../../../../plugins/location/ui/WeatherModal';
 import { describeWeather, formatTemp } from '../../../../plugins/location/ui/weatherFormat';
 import { HEART_LANE, PHOTO_LANE, useTrackExtras } from './useTrackExtras';
 import { PhotoDayGrid } from './PhotoDayGrid';
+import { NowPlayingCard } from './NowPlayingCard';
+import { useSoundtrack } from './useSoundtrack';
 import { startOfLocalDay } from './timeScale';
 import { DEFAULT_ZOOM } from './zoom';
 import { dayParam, parseAt, parseZoom, viewParams, withoutViewParams } from './viewParams';
@@ -122,6 +124,10 @@ export default function Timeline3D() {
   const filters = useMemo(() => filterParams(searchParams), [searchParams]);
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<TimelineScene | null>(null);
+  const soundtrack = useSoundtrack(
+    useCallback(() => sceneRef.current?.cameraTime ?? null, []),
+    PLUGIN_IDS.includes('music'),
+  );
   const [supported] = useState(webglAvailable);
   const [cameraTime, setCameraTime] = useState<number | null>(null);
   const [picked, setPicked] = useState<PickResult | null>(null);
@@ -541,6 +547,7 @@ export default function Timeline3D() {
         </div>
       )}
 
+      <NowPlayingCard playing={soundtrack.playing} />
       <ExpandableFAB />
 
       {weatherModalDay !== null && (
@@ -556,6 +563,7 @@ export default function Timeline3D() {
         <FilterPanel
           lanes={laneVisibility}
           extraLanes={legendLanes.filter((l) => !PLUGIN_IDS.includes(l.id))}
+          soundtrack={PLUGIN_IDS.includes('music') ? soundtrack : undefined}
           onClose={() => setShowFilters(false)}
         />
       )}

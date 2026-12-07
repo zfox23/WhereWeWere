@@ -78,7 +78,25 @@ export class NearDuplicateError extends Error {
   }
 }
 
+/** A week's most-played song (see the music server's /week-song). */
+export interface WeekSong {
+  songKey: string;
+  title: string;
+  artists: string[];
+  album: string | null;
+  plays: number;
+  artId: string | null;
+  /** Whether a 30-second preview was found (see previewAudioUrl). */
+  preview: boolean;
+}
+
+/** A song's 30-second preview audio, passed through the server (same origin, so the browser can mix it). */
+export const previewAudioUrl = (songKey: string) => `/api/v1/music/previews/audio?${new URLSearchParams({ song_key: songKey })}`;
+
 export const music = {
+  /** The most-played song between two instants (a week at most), or null. */
+  weekSong: (from: number, to: number) =>
+    request<WeekSong | null>(`/music/week-song?${new URLSearchParams({ from: new Date(from).toISOString(), to: new Date(to).toISOString() })}`),
   suggest: (artist: string, title: string) =>
     request<{ suggestions: SongSuggestion[]; catalog_unavailable: boolean }>(
       `/music/suggest?${new URLSearchParams({ artist, title })}`,
