@@ -9,12 +9,11 @@ import {
   PhotoCloud,
   photoAngle,
   pickVisible,
-  packMosaic,
-  levelOrder,
   PHOTO_BUDGET,
   slotLength,
 } from '../../../src/pages/timeline3d/scene/photoCloud';
 import { LaneLayout } from '../../../src/pages/timeline3d/laneLayout';
+import type { MosaicLevel } from '../../../src/pages/timeline3d/scene/mosaic';
 import { HOUR_MS } from '../../../src/pages/timeline3d/timeScale';
 
 const T = Date.UTC(2026, 11, 5, 12);
@@ -219,102 +218,6 @@ describe('photo placement', () => {
   });
 });
 
-describe('flat tiles when zoomed out', () => {
-  it('packs a mosaic beside the track: clear of the track and of each other, outward from it', () => {
-    // A straight track along -z: a moment's point is 2 units per hour on.
-    const frameAt = (t: number) => ({
-      pos: { x: 0, y: 0, z: -((t - T) / HOUR_MS) * 2 },
-      heading: 0,
-      tangent: { x: 0, y: 0, z: -1 },
-      right: { x: 1, y: 0, z: 0 },
-      up: { x: 0, y: 1, z: 0 },
-    });
-    const clearances = Array.from({ length: 60 }, (_, i) => ({ x: 0, z: -i, r: 2.35 }));
-    const photos = Array.from({ length: 40 }, (_, i) => ({ id: `p${i}`, t: T + i * 6 * 60_000 }));
-    const tiles = packMosaic(photos, { frameAt, half: () => 2, size: () => ({ w: 1, h: 1 }), yaw: 0, clearances });
-    // 40 photos 0.2 units apart: they stack outward rather than being left out.
-    expect(tiles.size).toBeGreaterThan(20);
-    const placed = [...tiles.values()];
-    for (const a of placed) {
-      // Clear of the track (half width 2) by its own half and a gap.
-      expect(Math.abs(a.x)).toBeGreaterThan(2.8);
-      for (const b of placed) {
-        if (a === b) continue;
-        expect(Math.abs(a.x - b.x) < 1 && Math.abs(a.z - b.z) < 1).toBe(false);
-      }
-    }
-    expect(placed.some((p) => p.x > 0) && placed.some((p) => p.x < 0)).toBe(true);
-    expect(Math.max(...placed.map((p) => Math.abs(p.x)))).toBeGreaterThan(5);
-  });
-
-  it('keeps the mosaic off other stretches of track', () => {
-    const frameAt = () => ({ pos: { x: 0, y: 0, z: 0 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } });
-    // Other stretches of track run 5 units to either side, with open space beyond them.
-    const clearances = [
-      ...Array.from({ length: 21 }, (_, i) => ({ x: 5, z: i - 10, r: 2.35 })),
-      ...Array.from({ length: 21 }, (_, i) => ({ x: -5, z: i - 10, r: 2.35 })),
-      { x: 0, z: 0, r: 2.35 },
-    ];
-    const tiles = packMosaic([{ id: 'a', t: T }], { frameAt, half: () => 2, size: () => ({ w: 1, h: 1 }), yaw: 0, clearances });
-    // The gaps beside its own track are too narrow, and it doesn't hop over: left out.
-    expect(tiles.size).toBe(0);
-    // With the neighbours further off, it sits right beside its own track.
-    const roomy = packMosaic([{ id: 'a', t: T }], {
-      frameAt,
-      half: () => 2,
-      size: () => ({ w: 1, h: 1 }),
-      yaw: 0,
-      clearances: clearances.map((c) => ({ ...c, x: c.x * 2 })),
-    });
-    expect(Math.abs(roomy.get('a')!.x)).toBeCloseTo(2.85);
-  });
-
-  it('lays photos flat, face up and smaller, once zoomed out', () => {
-    const cloud = new PhotoCloud(() => 'data:image/png;base64,');
-    cloud.setPhotos([{ id: 'a', t: T + 3 * HOUR_MS }]);
-    const layout = new LaneLayout([[], []], 2);
-    const camera = new THREE.PerspectiveCamera();
-    camera.position.set(0, 200, 30);
-    camera.updateMatrixWorld();
-    const view = {
-      bend: (p: { x: number; y: number; z: number }, out: { x: number; y: number; z: number }) => Object.assign(out, p),
-      frameAt: () => ({ pos: { x: 0, y: 0, z: 0 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } }),
-      flatness: 1,
-      tileLong: 1.45,
-      yaw: 0,
-      widthScale: 1,
-    };
-    cloud.update(T, 2, 30 * HOUR_MS, 30 * HOUR_MS, layout, camera, view);
-    const g = cloud.group.children[0] as THREE.Group;
-    const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(g.quaternion);
-    expect(normal.y).toBeCloseTo(1);
-    // Its top points along the track, toward the present.
-    expect(new THREE.Vector3(0, 1, 0).applyQuaternion(g.quaternion).z).toBeCloseTo(-1);
-    expect(g.position.y).toBeLessThan(0.2);
-    expect(g.scale.x).toBeCloseTo(0.5);
-    cloud.disposeAll();
-  });
-
-  it('keeps tiles where they were when a newcomer arrives (it fills a gap instead)', () => {
-    const frameAt = (t: number) => ({
-      pos: { x: 0, y: 0, z: -((t - T) / HOUR_MS) * 2 },
-      heading: 0,
-      tangent: { x: 0, y: 0, z: -1 },
-      right: { x: 1, y: 0, z: 0 },
-      up: { x: 0, y: 1, z: 0 },
-    });
-    const clearances = Array.from({ length: 60 }, (_, i) => ({ x: 0, z: -i, r: 2.35 }));
-    const opts = { frameAt, half: () => 2, size: () => ({ w: 1, h: 1 }), yaw: 0, clearances };
-    const photos = Array.from({ length: 12 }, (_, i) => ({ id: `p${i}`, t: T + i * 12 * 60_000 }));
-    const first = packMosaic(photos, opts);
-    const previous = new Map([...first].map(([id, tile]) => [id, tile.spot]));
-    // A newcomer in the middle of them, laid out last.
-    const second = packMosaic([...photos, { id: 'new', t: T + 66 * 60_000 }], { ...opts, previous });
-    for (const [id, tile] of first) expect(second.get(id)).toEqual(tile);
-    expect(second.has('new')).toBe(true);
-  });
-});
-
 describe('photos leaving', () => {
   it('fade out instead of vanishing, then are freed', () => {
     let clock = 0;
@@ -343,83 +246,57 @@ describe('photos leaving', () => {
     expect(cloud.group.children).toHaveLength(0);
     cloud.disposeAll();
   });
-
-  it('reaches further out when allowed', () => {
-    const frameAt = () => ({ pos: { x: 0, y: 0, z: 0 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } });
-    const photos = Array.from({ length: 60 }, (_, i) => ({ id: `p${i}`, t: T }));
-    const opts = { frameAt, half: () => 2, size: () => ({ w: 1, h: 1 }), yaw: 0, clearances: [{ x: 0, z: 0, r: 2.35 }] };
-    const near = packMosaic(photos, { ...opts, maxOut: 3 });
-    const far = packMosaic(photos, { ...opts, maxOut: 20 });
-    expect(far.size).toBeGreaterThan(near.size);
-    expect(Math.max(...[...far.values()].map((t) => Math.abs(t.x)))).toBeGreaterThan(10);
-  });
 });
 
-describe('mosaic without pops', () => {
-  it('only shows photos that have room: none appears just to fade away', () => {
-    const cloud = new PhotoCloud(() => 'data:image/png;base64,', () => 0);
-    // Many photos at one moment, on a track with room for only a few tiles.
-    cloud.setPhotos(Array.from({ length: 40 }, (_, i) => ({ id: `p${i}`, t: T + 2 * HOUR_MS + i * 6 * 60_000 })));
-    const layout = new LaneLayout([[], []], 2);
+describe('lying flat in a mosaic level', () => {
+  const straight = (t: number) => ({ pos: { x: 0, y: 0, z: -((t - T) / HOUR_MS) * 2 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } });
+  const flatView = (level: Partial<MosaicLevel>) => ({
+    bend: (p: { x: number; y: number; z: number }, out: { x: number; y: number; z: number }) => Object.assign(out, p),
+    frameAt: straight,
+    flatness: 1,
+    yaw: 0,
+    level: { key: 'L', tileLong: 2, reach: 20, widthScale: 1, frameAt: straight, from: T - 48 * HOUR_MS, to: T + 200 * HOUR_MS, perDay: 10, ...level },
+  });
+  const layout = new LaneLayout([[], []], 2);
+  const overhead = () => {
     const camera = new THREE.PerspectiveCamera();
     camera.position.set(0, 300, 0);
     camera.updateMatrixWorld();
-    const view = {
-      bend: (p: { x: number; y: number; z: number }, out: { x: number; y: number; z: number }) => Object.assign(out, p),
-      frameAt: (t: number) => ({ pos: { x: 0, y: 0, z: -((t - T) / HOUR_MS) * 2 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } }),
-      flatness: 1,
-      tileLong: 3,
-      yaw: 0,
-      widthScale: 1,
-      mosaicReach: 4,
-    };
-    cloud.update(T, 2, 30 * HOUR_MS, 30 * HOUR_MS, layout, camera, view);
-    const shown = cloud.shownIds().length;
-    expect(shown).toBeGreaterThan(0);
-    expect(shown).toBeLessThan(40);
-    // Laid out again, the same ones stay.
-    const before = cloud.shownIds().sort();
-    cloud.update(T, 2, 30 * HOUR_MS, 30 * HOUR_MS, layout, camera, view);
-    expect(cloud.shownIds().sort()).toEqual(before);
+    return camera;
+  };
+
+  it('lays photos flat, face up and at the tile size, their tops toward the present', () => {
+    const cloud = new PhotoCloud(() => 'data:image/png;base64,');
+    cloud.setPhotos([{ id: 'a', t: T + 3 * HOUR_MS }]);
+    // A tile half the size of a floating photo (2.9 units).
+    cloud.update(T, 2, 30 * HOUR_MS, 30 * HOUR_MS, layout, overhead(), flatView({ tileLong: 1.45 }));
+    const g = cloud.group.children[0] as THREE.Group;
+    expect(new THREE.Vector3(0, 0, 1).applyQuaternion(g.quaternion).y).toBeCloseTo(1);
+    expect(new THREE.Vector3(0, 1, 0).applyQuaternion(g.quaternion).z).toBeCloseTo(-1);
+    expect(g.position.y).toBeLessThan(0.2);
+    expect(g.scale.x).toBeCloseTo(0.5);
     cloud.disposeAll();
   });
-});
 
-describe('mosaic levels', () => {
-  it('orders a level by day, taking turns, each day best first, capped per day', () => {
-    const day = (d: number, h: number) => T + d * 24 * HOUR_MS + h * HOUR_MS;
-    const photos = [
-      ...Array.from({ length: 6 }, (_, i) => ({ id: `a${i}`, t: day(0, i) })),
-      { id: 'b0', t: day(1, 1) },
-      ...Array.from({ length: 3 }, (_, i) => ({ id: `c${i}`, t: day(2, i) })),
-    ];
-    const order = levelOrder(photos, day(-1, 0), day(5, 0), 2);
-    expect(order).toHaveLength(5);
-    // First round: one from each day, in day order; then the second round.
-    expect(order.slice(0, 3).map((p) => p.id[0])).toEqual(['a', 'b', 'c']);
-    expect(order.slice(3).map((p) => p.id[0])).toEqual(['a', 'c']);
-    // Fixed: the same photos give the same order however they're passed in.
-    expect(levelOrder([...photos].reverse(), day(-1, 0), day(5, 0), 2)).toEqual(order);
+  it('only shows photos the mosaic found room for: none appears just to fade away', () => {
+    const cloud = new PhotoCloud(() => 'data:image/png;base64,', () => 0);
+    // Many photos close together, with room for only a few tiles.
+    cloud.setPhotos(Array.from({ length: 40 }, (_, i) => ({ id: `p${i}`, t: T + 2 * HOUR_MS + i * 6 * 60_000 })));
+    const view = flatView({ tileLong: 3, reach: 4 });
+    cloud.update(T, 2, 30 * HOUR_MS, 30 * HOUR_MS, layout, overhead(), view);
+    const shown = cloud.shownIds().sort();
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown.length).toBeLessThan(40);
+    cloud.update(T, 2, 30 * HOUR_MS, 30 * HOUR_MS, layout, overhead(), view);
+    expect(cloud.shownIds().sort()).toEqual(shown);
+    cloud.disposeAll();
   });
 
   it('keeps photos in place as the camera scrolls', () => {
     const cloud = new PhotoCloud(() => 'data:image/png;base64,', () => 0);
     cloud.setPhotos(Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, t: T + i * 2 * HOUR_MS })));
-    const layout = new LaneLayout([[], []], 2);
-    const camera = new THREE.PerspectiveCamera();
-    camera.position.set(0, 300, 0);
-    camera.updateMatrixWorld();
-    const frameAt = (t: number) => ({ pos: { x: 0, y: 0, z: -((t - T) / HOUR_MS) * 2 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } });
-    const level = { key: 'L0', tileLong: 2, reach: 8, widthScale: 1, frameAt, from: T - 24 * HOUR_MS, to: T + 80 * HOUR_MS, perDay: 10 };
-    const view = {
-      bend: (p: { x: number; y: number; z: number }, out: { x: number; y: number; z: number }) => Object.assign(out, p),
-      frameAt,
-      flatness: 1,
-      tileLong: 5,
-      yaw: 0,
-      widthScale: 1,
-      level,
-    };
+    const camera = overhead();
+    const view = flatView({ reach: 8, from: T - 24 * HOUR_MS, to: T + 80 * HOUR_MS });
     const positions = () => {
       const out = new Map<string, string>();
       for (const g of cloud.group.children) {
@@ -444,27 +321,13 @@ describe('mosaic levels', () => {
     cloud.disposeAll();
   });
 
-  const straight = (t: number) => ({ pos: { x: 0, y: 0, z: -((t - T) / HOUR_MS) * 2 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } });
-  const flatView = (level: object) => ({
-    bend: (p: { x: number; y: number; z: number }, out: { x: number; y: number; z: number }) => Object.assign(out, p),
-    frameAt: straight,
-    flatness: 1,
-    tileLong: 5,
-    yaw: 0,
-    widthScale: 1,
-    level: level as never,
-  });
-
   it('shows more of each day near the camera than far from it', () => {
     const cloud = new PhotoCloud(() => 'data:image/png;base64,', () => 0);
     // Ten photos a day for six days, the camera at the middle.
     cloud.setPhotos(Array.from({ length: 60 }, (_, i) => ({ id: `p${i}`, t: T + Math.floor(i / 10) * 24 * HOUR_MS + (i % 10) * HOUR_MS })));
-    const layout = new LaneLayout([[], []], 2);
-    const camera = new THREE.PerspectiveCamera();
-    camera.updateMatrixWorld();
-    const level = { key: 'L', tileLong: 0.5, reach: 40, widthScale: 1, frameAt: straight, from: T - 48 * HOUR_MS, to: T + 200 * HOUR_MS, perDay: 10, shownPerDay: (share: number) => 10 - 8 * Math.min(1, share) };
+    const level = { tileLong: 0.5, reach: 40, shownPerDay: (share: number) => 10 - 8 * Math.min(1, share) };
     const cam = T + 3 * 24 * HOUR_MS;
-    cloud.update(cam, 2, 3 * 24 * HOUR_MS, 3 * 24 * HOUR_MS, layout, camera, flatView(level));
+    cloud.update(cam, 2, 3 * 24 * HOUR_MS, 3 * 24 * HOUR_MS, layout, overhead(), flatView(level));
     const shown = cloud.shownIds().map((id) => Number(id.slice(1)));
     const near = shown.filter((i) => Math.floor(i / 10) === 3).length;
     const far = shown.filter((i) => Math.floor(i / 10) === 0).length;
@@ -476,10 +339,8 @@ describe('mosaic levels', () => {
     let clock = 0;
     const cloud = new PhotoCloud(() => 'data:image/png;base64,', () => clock);
     cloud.setPhotos([{ id: 'a', t: T }]);
-    const layout = new LaneLayout([[], []], 2);
-    const camera = new THREE.PerspectiveCamera();
-    camera.updateMatrixWorld();
-    const level = { key: 'A', tileLong: 2, reach: 20, widthScale: 1, frameAt: straight, from: T - 10 * HOUR_MS, to: T + 10 * HOUR_MS, perDay: 4 };
+    const camera = overhead();
+    const level = { key: 'A', from: T - 10 * HOUR_MS, to: T + 10 * HOUR_MS, perDay: 4 };
     cloud.update(T, 2, 10 * HOUR_MS, 10 * HOUR_MS, layout, camera, flatView(level));
     clock = 1000;
     cloud.update(T, 2, 10 * HOUR_MS, 10 * HOUR_MS, layout, camera, flatView(level));

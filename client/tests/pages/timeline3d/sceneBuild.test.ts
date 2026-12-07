@@ -144,7 +144,10 @@ describe('ItemLayer', () => {
     layout: new LaneLayout([[], []], 2),
   };
 
-  it('builds gems (clustered) and span bars for a day, and maps hits back to keys', () => {
+  /** Each tappable shape's check-ins, as a list. */
+  const pickKeys = (layer: ItemLayer, group: THREE.Group) => layer.picksIn(group).map((p) => p.keys);
+
+  it('builds gems (clustered) and span bars for a day, each tappable as its check-ins', () => {
     const layer = new ItemLayer();
     layer.setLaneColors(new Map(lanes.map((l) => [l.id, new THREE.Color(l.color)])));
     layer.setItems([
@@ -159,15 +162,12 @@ describe('ItemLayer', () => {
     layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, ctx);
     const gems = group.children.find((c) => (c as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh;
     expect(gems.count).toBe(2);
-    expect(gems.userData.clusterKeys).toEqual([['location:a', 'location:b'], ['location:c']]);
-    const bar = group.children.find((c) => c.userData.keys) as THREE.Mesh;
-    expect(layer.keysForHit({ object: bar } as THREE.Intersection)).toEqual(['sleep:s']);
-    expect(layer.keysForHit({ object: gems, instanceId: 0 } as THREE.Intersection)).toEqual(['location:a', 'location:b']);
+    expect(pickKeys(layer, group)).toEqual([['location:a', 'location:b'], ['location:c'], ['sleep:s']]);
 
     // Labels appear for items near the camera only.
-    layer.updateLabels(DAY + 8 * HOUR_MS, 2, ctx);
+    layer.updateLabels(DAY + 8 * HOUR_MS, 2);
     expect(group.children.filter((c) => (c as THREE.Sprite).isSprite).length).toBeGreaterThan(0);
-    layer.updateLabels(DAY - 30 * 24 * HOUR_MS, 2, ctx);
+    layer.updateLabels(DAY - 30 * 24 * HOUR_MS, 2);
     expect(group.children.filter((c) => (c as THREE.Sprite).isSprite)).toHaveLength(0);
 
     layer.clearChunk(group);
@@ -181,13 +181,14 @@ describe('ItemLayer', () => {
     layer.setItems([track('location', 'poster', 12, null, '/api/v1/media/items/m1/image'), track('location', 'plain', 18, null)]);
     const group = new THREE.Group();
     layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, ctx);
-    const card = group.children.find((c) => c.userData.keys?.[0] === 'location:poster') as THREE.Mesh;
+    const card = group.children.find((c) => (c as THREE.Mesh).geometry?.type === 'BoxGeometry') as THREE.Mesh;
     expect(card).toBeTruthy();
+    expect(pickKeys(layer, group)).toEqual([['location:poster'], ['location:plain']]);
     expect(card.layers.mask).toBe(1 << LABEL_LAYER);
     const front = (card.material as THREE.Material[])[4] as THREE.MeshBasicMaterial;
     expect(front.map).toBeTruthy();
     const gems = group.children.find((c) => (c as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh;
-    expect(gems.userData.clusterKeys).toEqual([['location:plain']]);
+    expect(gems.count).toBe(1);
     layer.dispose();
   });
 
@@ -197,7 +198,7 @@ describe('ItemLayer', () => {
     layer.setItems([track('sleep', 'film', 20, 22, '/api/v1/media/items/m1/image')]);
     const group = new THREE.Group();
     layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, ctx);
-    const meshes = group.children.filter((c) => c.userData.keys?.[0] === 'sleep:film') as THREE.Mesh[];
+    const meshes = group.children.filter((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh[];
     expect(meshes).toHaveLength(2); // the bar and the picture on top
     const picture = meshes.find((m) => (m.material as THREE.MeshBasicMaterial).map)!;
     expect(picture.layers.mask).toBe(1 << LABEL_LAYER);
@@ -219,7 +220,7 @@ describe('ItemLayer', () => {
     ]);
     const group = new THREE.Group();
     layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, ctx);
-    const flat = group.children.find((c) => c.userData.keys?.[0] === 'location:moodish') as THREE.Mesh;
+    const flat = group.children.find((c) => ((c as THREE.Mesh).material as THREE.MeshBasicMaterial)?.map) as THREE.Mesh;
     const material = flat.material as THREE.MeshBasicMaterial;
     expect(material.map).toBeTruthy();
     expect(material.transparent).toBe(true);
@@ -228,8 +229,9 @@ describe('ItemLayer', () => {
     flat.geometry.computeBoundingBox();
     expect(flat.geometry.boundingBox!.max.y - flat.geometry.boundingBox!.min.y).toBeLessThan(0.3);
     const gems = group.children.find((c) => (c as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh;
-    expect(gems.userData.clusterKeys).toEqual([['location:unnamed']]);
-    layer.updateLabels(DAY + 12 * HOUR_MS, 2, ctx);
+    expect(gems.count).toBe(1);
+    expect(pickKeys(layer, group)).toEqual([['location:moodish'], ['location:unnamed']]);
+    layer.updateLabels(DAY + 12 * HOUR_MS, 2);
     expect(layer.labelSprites()).toHaveLength(0);
     layer.dispose();
   });
@@ -263,7 +265,7 @@ describe('ItemLayer', () => {
     };
     const group = new THREE.Group();
     layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, { ...ctx, extras });
-    const pictured = group.children.filter((c) => c.userData.keys?.[0] === 'sleep:session') as THREE.Mesh[];
+    const pictured = group.children.filter((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh[];
     // The bar, one record (the coverless run has none), and its cover laid along the rest of its 1.5 h run.
     expect(pictured).toHaveLength(3);
     const record = pictured.find((m) => m.geometry.type === 'PlaneGeometry')!;
@@ -290,15 +292,14 @@ describe('ItemLayer', () => {
     layer.setItems([track('location', 'cafe', 9, null, null, { pin: '<svg viewBox="0 0 24 24"><path d="M1 1"/></svg>', label: 'Cafe' })]);
     const group = new THREE.Group();
     layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, ctx);
-    const parts = group.children.filter((c) => c.userData.keys?.[0] === 'location:cafe');
-    const stem = parts.find((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh;
-    const head = parts.find((c) => (c as THREE.Sprite).isSprite) as THREE.Sprite;
+    const stem = group.children.find((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh;
+    const head = group.children.find((c) => (c as THREE.Sprite).isSprite) as THREE.Sprite;
     expect(stem.geometry.type).toBe('CylinderGeometry');
     expect(head.material.map).toBeTruthy();
     expect(head.layers.mask).toBe(1 << LABEL_LAYER);
     expect(head.position.y).toBeGreaterThan(stem.position.y);
     expect(group.children.some((c) => (c as THREE.InstancedMesh).isInstancedMesh)).toBe(false);
-    expect(layer.keysForHit({ object: head } as THREE.Intersection)).toEqual(['location:cafe']);
+    expect(pickKeys(layer, group)).toEqual([['location:cafe']]);
     layer.dispose();
   });
 
@@ -335,14 +336,13 @@ describe('ItemLayer', () => {
 
 describe('bending onto the curve', () => {
   it('patches mesh and sprite shaders to bend each vertex, and stops three.js culling by straight bounds', async () => {
-    const { bendObject, isBent } = await import('../../../src/pages/timeline3d/scene/bend');
+    const { bendObject } = await import('../../../src/pages/timeline3d/scene/bend');
     const group = new THREE.Group();
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial());
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial());
     group.add(mesh, sprite);
     bendObject(group);
     expect(mesh.frustumCulled).toBe(false);
-    expect(isBent(mesh.material)).toBe(true);
     const meshShader = {
       uniforms: {} as Record<string, unknown>,
       vertexShader: '#include <common>\nvoid main() {\n#include <project_vertex>\n}',
@@ -402,7 +402,7 @@ describe('ItemLayer picking and overview', () => {
     layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, ctx);
     const gems = group.children.find((c) => (c as THREE.InstancedMesh).isInstancedMesh)!;
     const dots = group.children.find((c) => (c as THREE.Points).isPoints) as THREE.Points;
-    const bar = group.children.find((c) => c.userData.keys?.[0] === 'sleep:s')!;
+    const bar = group.children.find((c) => (c as THREE.Mesh).isMesh && !(c as THREE.InstancedMesh).isInstancedMesh)!;
     expect(dots.geometry.getAttribute('position').count).toBe(2);
     expect([gems.visible, dots.visible, bar.visible]).toEqual([true, false, true]);
     layer.setOverview(true);

@@ -1,7 +1,7 @@
 /**
- * Things drawn on the track besides check-ins: the heart rate lane, the
- * photo lane, sleep stage colors. The page supplies them from its own data;
- * the scene asks for them a day at a time.
+ * Things drawn on the track besides check-ins: the heart rate lane, sleep
+ * stage colours, music sessions' album covers. The page supplies them from
+ * its own data; the scene asks for them a day at a time.
  */
 
 import type * as THREE from 'three';
@@ -27,7 +27,7 @@ export interface ExtrasContext {
 export interface SceneExtras {
   /**
    * Add a day's extra objects to `group` (positions relative to `dayStart`,
-   * see trackFrame). Objects that can be clicked carry `userData.keys`.
+   * in track space, see trackFrame). They're decoration: not tappable.
    * Returns what to dispose when the day is rebuilt or dropped.
    */
   buildDay?: (group: THREE.Group, dayStart: number, dayEnd: number, ctx: ExtrasContext) => { dispose: () => void };

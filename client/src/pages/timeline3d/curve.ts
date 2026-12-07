@@ -12,11 +12,15 @@
  * wanders far, and whenever the shape changes), so numbers stay small.
  */
 
-import { HOUR_MS } from './timeScale';
+import { DAY_MS, HOUR_MS } from './timeScale';
 import { headingFrom, headingTerms, heightAt, trackEnergyVersion, type Vec3 } from './track';
 
 /** Distance between samples along the track (world units). */
 export const CURVE_STEP = 0.5;
+/** How much of the curve (in time, either side of the camera) is worked out; days beyond it aren't drawn. */
+export const CURVE_REACH_MS = 50 * DAY_MS;
+/** The curve is worked out again around the camera once it has moved this far from where it was. */
+const CURVE_RECENTRE_MS = 10 * DAY_MS;
 
 export interface CurveFrame {
   pos: Vec3;
@@ -47,6 +51,8 @@ export class CurveTable {
   data = new Float32Array(0);
   /** Bumped on every rebuild (the GPU copy follows it). */
   version = 0;
+  /** The energy the table was worked out for (see trackEnergyVersion). */
+  private energyVersion = -1;
   /** What doesn't change with zoom, per sample: heading terms and height (see headingTerms). */
   private terms = new Float64Array(0);
   private heights = new Float32Array(0);
@@ -65,6 +71,29 @@ export class CurveTable {
     return this.count > 2 && i >= 1 && i <= this.count - 2;
   }
 
+  /** Moment of the last sample. */
+  get endMs(): number {
+    return this.startMs + (this.count - 1) * this.stepMs;
+  }
+
+  /**
+   * Keep the table worked out around the camera at `camTime` (CURVE_REACH_MS
+   * either side, never far past `now`), for this `exaggeration`: rebuilt when
+   * the shape changes (the exaggeration, or the energy), the camera wanders
+   * far from where it was worked out, or the present outgrows it. Returns
+   * whether it was rebuilt.
+   */
+  follow(camTime: number, now: number, exaggeration: number): boolean {
+    const stale =
+      this.energyVersion !== trackEnergyVersion() ||
+      Math.abs(exaggeration - this.exaggeration) > 1e-6 ||
+      Math.abs(camTime - this.anchorMs) > CURVE_RECENTRE_MS ||
+      !this.covers(Math.min(now, camTime + CURVE_REACH_MS - DAY_MS));
+    if (!stale) return false;
+    this.build(camTime, camTime - CURVE_REACH_MS, Math.min(camTime + CURVE_REACH_MS, now + 2 * DAY_MS), exaggeration);
+    return true;
+  }
+
   /** Rebuild over [fromMs, toMs], with its origin at `anchorMs`'s point. */
   build(anchorMs: number, fromMs: number, toMs: number, exaggeration: number) {
     const stepMs = this.stepMs;
@@ -77,6 +106,7 @@ export class CurveTable {
     this.anchorMs = anchorMs;
     this.startMs = anchorMs - before * stepMs;
     this.exaggeration = exaggeration;
+    this.energyVersion = trackEnergyVersion();
     // Zooming only changes the exaggeration: the rest is kept from last time.
     const key = `${this.startMs}:${count}:${trackEnergyVersion()}`;
     if (key !== this.termsKey) {
@@ -154,17 +184,10 @@ export class CurveTable {
     out.z = f.pos.z + f.right.z * across + f.up.z * p.y;
     return out;
   }
-
-  /** Centreline points between two moments, every `everyMs` (for bounds and tests). */
-  points(fromMs: number, toMs: number, everyMs: number): Vec3[] {
-    const out: Vec3[] = [];
-    for (let t = fromMs; t <= toMs; t += everyMs) out.push(this.frame(t).pos);
-    return out;
-  }
 }
 
 /** Frame vectors for a heading and a slope (rise per unit along the track). */
-export function frameFrom(pos: Vec3, heading: number, slope: number): CurveFrame {
+function frameFrom(pos: Vec3, heading: number, slope: number): CurveFrame {
   const s = Math.sin(heading);
   const c = Math.cos(heading);
   const tl = Math.hypot(1, slope);

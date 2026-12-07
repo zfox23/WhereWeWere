@@ -29,7 +29,7 @@ import WeatherModal from '../../../../plugins/location/ui/WeatherModal';
 import { describeWeather, formatTemp } from '../../../../plugins/location/ui/weatherFormat';
 import { HEART_LANE, PHOTO_LANE, useTrackExtras } from './useTrackExtras';
 import { PhotoDayGrid } from './PhotoDayGrid';
-import { DAY_MS, startOfLocalDay } from './timeScale';
+import { startOfLocalDay } from './timeScale';
 import { DEFAULT_ZOOM } from './zoom';
 import { dayParam, parseAt, parseZoom, viewParams, withoutViewParams } from './viewParams';
 import { supportedXRModes, type XRMode } from './xr';

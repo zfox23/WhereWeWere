@@ -75,16 +75,6 @@ export function itemIconMarkup(
   }
 }
 
-/** The plugin's flat track icon for an item, as an image URL, or null. */
-export function itemIcon(
-  plugin: CheckinTypeClient | undefined,
-  item: PluginTimelineEntry,
-  settings: Record<string, unknown> | undefined,
-): string | null {
-  const markup = itemIconMarkup(plugin, item, settings);
-  return markup ? markupToImage(markup) : null;
-}
-
 function escapeXml(text: string): string {
   return text.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }

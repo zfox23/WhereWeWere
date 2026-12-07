@@ -15,6 +15,7 @@ import { SLAB_LIFT, slabGeometry, stripGeometry } from './geometry';
 import { cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import { LABEL_CLASS } from './declutter';
 import { bendObject } from './bend';
+import { hash01 } from '../seeded';
 import type { TrackItem } from '../items';
 import type { LaneSpec } from './TimelineScene';
 import type { SceneExtras } from './extras';
@@ -160,13 +161,6 @@ interface DayState {
   ongoing: boolean;
   builtAt: number;
   start: number;
-}
-
-/** Deterministic small hash, for a stable twist per gem. */
-function hash(text: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-  return (h >>> 0) / 4294967296;
 }
 
 export class ItemLayer {
@@ -337,7 +331,6 @@ export class ItemLayer {
           const base = pointOnTrack(frame, centre, (PIN_STEM / 2) * size + 0.02);
           stem.position.set(base.x, base.y, base.z);
           stem.scale.setScalar(size);
-          stem.userData.keys = keys;
           group.add(stem);
           state.detail.push(stem);
           const headMaterial = new THREE.SpriteMaterial({ map: texture, transparent: true });
@@ -347,7 +340,6 @@ export class ItemLayer {
           const hp = pointOnTrack(frame, centre, headLift);
           head.position.set(hp.x, hp.y, hp.z);
           head.scale.set(PIN_HEAD * size, PIN_HEAD * size, 1);
-          head.userData.keys = keys;
           // Drawn after the glow, in its true colours.
           head.layers.set(LABEL_LAYER);
           group.add(head);
@@ -365,12 +357,11 @@ export class ItemLayer {
           const face = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: THREE.DoubleSide });
           state.disposables.push(flat, face);
           const mesh = new THREE.Mesh(flat, face);
-          mesh.userData.keys = c.members.map((m) => m.key);
           // Drawn with the text, after the glow, in its true colours.
           mesh.layers.set(LABEL_LAYER);
           group.add(mesh);
           state.detail.push(mesh);
-          state.picks.push({ keys: mesh.userData.keys, points: [pointOnTrack(frame, centre, 0.03)], radius: half });
+          state.picks.push({ keys: c.members.map((m) => m.key), points: [pointOnTrack(frame, centre, 0.03)], radius: half });
           top = 0.45;
         } else if (image) {
           const texture = this.textures.acquire(image);
@@ -385,12 +376,11 @@ export class ItemLayer {
           const p = pointOnTrack(frame, centre, lift);
           mesh.position.set(p.x, p.y, p.z);
           mesh.scale.setScalar(size);
-          mesh.userData.keys = c.members.map((m) => m.key);
           // Drawn with the text, after the glow, so the picture stays true.
           mesh.layers.set(LABEL_LAYER);
           group.add(mesh);
           state.detail.push(mesh);
-          state.picks.push({ keys: mesh.userData.keys, points: [p], radius: (POSTER_H / 2) * size });
+          state.picks.push({ keys: c.members.map((m) => m.key), points: [p], radius: (POSTER_H / 2) * size });
           top = lift + (POSTER_H / 2) * size + 0.2;
         } else {
           plain.push(c);
@@ -419,7 +409,7 @@ export class ItemLayer {
         const frame = trackFrame(c.at, start, U);
         const size = 1 + 0.22 * Math.log2(c.members.length);
         const p = pointOnTrack(frame, layout.centre(lane, c.at), GEM_LIFT * size);
-        const twist = hash(c.members[0].key);
+        const twist = hash01(`twist:${c.members[0].key}`);
         euler.set(0.35, twist * Math.PI * 2, 0.15);
         quat.setFromEuler(euler);
         matrix.compose(new THREE.Vector3(p.x, p.y, p.z), quat, new THREE.Vector3(size, size, size));
@@ -427,7 +417,6 @@ export class ItemLayer {
       });
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
-      mesh.userData.clusterKeys = plain.map((c) => c.members.map((m) => m.key));
       group.add(mesh);
       state.detail.push(mesh);
       state.disposables.push(mesh);
@@ -458,7 +447,6 @@ export class ItemLayer {
       const geometry = slabGeometry(item.start, endMs, start, U, centre, halfWidth, SPAN_HEIGHT, colorAt ?? undefined);
       state.disposables.push(geometry);
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.userData.keys = [item.key];
       group.add(mesh);
       // Picked along its length (a point every world unit or so).
       const pickEvery = HOUR_MS / U;
@@ -488,7 +476,6 @@ export class ItemLayer {
         const face = new THREE.MeshBasicMaterial({ map: texture });
         state.disposables.push(top, face);
         const picture = new THREE.Mesh(top, face);
-        picture.userData.keys = [item.key];
         // Drawn with the text, after the glow, so the picture stays true.
         picture.layers.set(LABEL_LAYER);
         group.add(picture);
@@ -514,7 +501,6 @@ export class ItemLayer {
           record.position.set(p.x, p.y, p.z);
           record.quaternion.copy(recordQuaternion(recFrame, 0));
           record.renderOrder = idx;
-          record.userData.keys = [item.key];
           record.layers.set(LABEL_LAYER);
           group.add(record);
           state.detail.push(record);
@@ -529,7 +515,6 @@ export class ItemLayer {
             const stripFace = new THREE.MeshBasicMaterial({ map: tiled });
             state.disposables.push(strip, stripFace);
             const rest = new THREE.Mesh(strip, stripFace);
-            rest.userData.keys = [item.key];
             rest.layers.set(LABEL_LAYER);
             group.add(rest);
           }
@@ -594,7 +579,7 @@ export class ItemLayer {
    * Show names for the items nearest the camera (at most MAX_LABELS), and
    * free the sprites of those that moved out of range.
    */
-  updateLabels(camTime: number, unitsPerHour: number, ctx: ItemLayerContext, behindUnits = 2, range = LABEL_RANGE) {
+  updateLabels(camTime: number, unitsPerHour: number, behindUnits = 2, range = LABEL_RANGE) {
     const candidates: { entry: LabelEntry; group: THREE.Group; ahead: number }[] = [];
     for (const [group, state] of this.days) {
       for (const entry of state.labels) {
@@ -650,17 +635,6 @@ export class ItemLayer {
     const out: THREE.Sprite[] = [];
     for (const state of this.days.values()) for (const l of state.labels) if (l.sprite) out.push(l.sprite);
     return out;
-  }
-
-  /** Item keys behind a raycast hit, or null when it isn't a check-in. */
-  keysForHit(hit: THREE.Intersection): string[] | null {
-    const obj = hit.object;
-    if ((obj as THREE.InstancedMesh).isInstancedMesh && hit.instanceId !== undefined) {
-      const keys = (obj.userData.clusterKeys as string[][] | undefined)?.[hit.instanceId];
-      if (keys) return keys;
-    }
-    const keys = obj.userData.keys as string[] | undefined;
-    return keys && keys.length ? keys : null;
   }
 
   dispose() {

@@ -99,10 +99,6 @@ export function bendMaterial(material: THREE.Material) {
   material.needsUpdate = true;
 }
 
-export function isBent(material: THREE.Material): boolean {
-  return patched.has(material);
-}
-
 /** Bend everything under `root` (and stop three.js culling it by its straight bounds). */
 export function bendObject(root: THREE.Object3D) {
   root.traverse((obj) => {

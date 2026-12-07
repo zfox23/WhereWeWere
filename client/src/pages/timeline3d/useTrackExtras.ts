@@ -1,7 +1,8 @@
 /**
- * Data for the 3D timeline beyond check-ins: the heart rate lane, the photo
- * lane, sleep stage colors and the weather at each day marker. Loaded for
- * the stretch of time around the camera and kept for the visit.
+ * Data for the 3D timeline beyond check-ins: the heart rate lane, photos
+ * (for the photo cloud), sleep stage colours, music sessions' album covers
+ * and each day's weather. Loaded for the stretch of time around the camera
+ * and kept for the visit.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -20,6 +21,7 @@ import type { TrackItem } from './items';
 import { windowKey, windowRange } from './windows';
 
 export const HEART_LANE = 'heart_rate';
+/** Not a lane any more: the id the filter panel shows and hides the photo cloud by. */
 export const PHOTO_LANE = 'photos';
 
 /** Heart rate mapped to the lane's height: this range fills it. */
