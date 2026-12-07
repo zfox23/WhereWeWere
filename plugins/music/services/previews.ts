@@ -127,16 +127,26 @@ export interface TopSong {
   artId: string | null;
   /** Whether a preview was found (its audio is at /music/previews/audio). */
   preview: boolean;
-  /** Not looked up yet (searches are rationed): ask again in a while. */
+  /**
+   * A higher song's preview is still to be looked up (searches are
+   * rationed): ask again in a while (this one plays meanwhile, if it can).
+   */
   previewPending: boolean;
 }
 
+/** How far down a period's most-played songs to go looking for one with a preview. */
+const FALLBACK_DEPTH = 10;
+
 /**
- * The most-played song between `from` and `to` (ties: more time listened,
- * then the latest play), with its preview looked up; null with no plays.
+ * The most-played song between `from` and `to` that has a preview (ties:
+ * more time listened, then the latest play), going down the period's songs
+ * past any without one (FALLBACK_DEPTH at most). While a higher one's
+ * preview is still to be looked up, the best one known to have a preview
+ * plays meanwhile, marked `previewPending` so it's asked for again. With
+ * no preview anywhere: the top song, without one. Null with no plays.
  */
 export async function getTopSong(userId: string, from: Date, to: Date): Promise<TopSong | null> {
-  const row = (
+  const rows = (
     await query(
       `SELECT ${songKeySql()} AS song_key, ${latestTitleSql()} AS title, ${fullestArtistsSql()} AS artists,
               (ARRAY_AGG(album ORDER BY played_at DESC))[1] AS album,
@@ -146,12 +156,23 @@ export async function getTopSong(userId: string, from: Date, to: Date): Promise<
         WHERE user_id = $1 AND played_at >= $2 AND played_at < $3
         GROUP BY ${songKeySql()}
         ORDER BY COUNT(*) DESC, SUM(COALESCE(listened_for, track_length, 0)) DESC, MAX(played_at) DESC
-        LIMIT 1`,
+        LIMIT ${FALLBACK_DEPTH}`,
       [userId, from.toISOString(), to.toISOString()],
     )
-  ).rows[0];
-  if (!row) return null;
-  const artists = Array.isArray(row.artists) ? (row.artists as string[]) : [];
+  ).rows;
+  if (rows.length === 0) return null;
+  let waiting = false;
+  for (const row of rows) {
+    const artists = Array.isArray(row.artists) ? (row.artists as string[]) : [];
+    const preview = await getPreviewUrl(userId, row.song_key, row.title, artists[0] ?? '', row.album);
+    if (preview.pending) waiting = true;
+    if (preview.url) return topSong(userId, row, true, waiting);
+  }
+  // None has a preview (yet): the top song, silent.
+  return topSong(userId, rows[0], false, waiting);
+}
+
+async function topSong(userId: string, row: Record<string, unknown>, preview: boolean, pending: boolean): Promise<TopSong> {
   const art = row.album_key
     ? (
         await query(
@@ -160,16 +181,15 @@ export async function getTopSong(userId: string, from: Date, to: Date): Promise<
         )
       ).rows[0]
     : undefined;
-  const preview = await getPreviewUrl(userId, row.song_key, row.title, artists[0] ?? '', row.album);
   return {
-    songKey: row.song_key,
-    title: row.title,
-    artists,
-    album: row.album ?? null,
-    plays: row.plays,
+    songKey: row.song_key as string,
+    title: row.title as string,
+    artists: Array.isArray(row.artists) ? (row.artists as string[]) : [],
+    album: (row.album as string | null) ?? null,
+    plays: row.plays as number,
     artId: art?.id ?? null,
-    preview: preview.url !== null,
-    previewPending: preview.pending,
+    preview,
+    previewPending: pending,
   };
 }
 

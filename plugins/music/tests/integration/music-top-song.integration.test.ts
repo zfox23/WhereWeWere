@@ -125,4 +125,21 @@ describe("the 3D timeline's top song for a period", () => {
     expect(found.body).toMatchObject({ preview: true, previewPending: false });
     expect(itunes.calls.filter((u) => u.includes('/search'))).toHaveLength(1);
   });
+
+  it("falls back to the next most-played song when the top one has no preview", async () => {
+    for (const day of [2, 3, 4]) await play('Nobody Knows', 'Band', `2026-03-0${day}T12:00:00Z`);
+    for (const day of [5, 6]) await play('Busy Song', 'Band', `2026-03-0${day}T12:00:00Z`);
+    const res = await request(app).get('/api/v1/music/top-song').query({ from: WEEK, to: NEXT });
+    expect(res.body).toMatchObject({ title: 'Busy Song', plays: 2, preview: true, previewPending: false });
+  });
+
+  it("plays the best song known to have a preview while a higher one's is still to look up", async () => {
+    await play('Busy Song', 'Band', '2026-03-05T12:00:00Z');
+    // Busy Song's preview is known already.
+    await request(app).get('/api/v1/music/top-song').query({ from: WEEK, to: NEXT });
+    for (const day of [2, 3, 4]) await play('Unheard Song', 'Band', `2026-03-0${day}T12:00:00Z`);
+    while (itunesLookups.take());
+    const res = await request(app).get('/api/v1/music/top-song').query({ from: WEEK, to: NEXT });
+    expect(res.body).toMatchObject({ title: 'Busy Song', preview: true, previewPending: true });
+  });
 });

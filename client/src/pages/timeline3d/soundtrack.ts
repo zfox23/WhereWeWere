@@ -194,9 +194,9 @@ export class SoundtrackPlayer {
     if (here !== this.settled.key) this.settled = { key: here, since: clock };
     if (clock - this.settled.since >= SETTLE_MS) {
       this.load(start, period, clock);
-      // The neighbours (for the crossfade) once this one's preview is settled, so they don't hold it up.
+      // The neighbours (for the crossfade) once this one has something to play (or never will), so they don't hold it up.
       const own = this.songs.get(here);
-      if (own && own !== 'loading' && !own.song?.previewPending) {
+      if (own && own !== 'loading' && (own.song?.preview || !own.song?.previewPending)) {
         for (const step of [-1, 1]) this.load(shiftPeriod(start, period, step), period, clock);
       }
     }
