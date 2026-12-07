@@ -580,6 +580,11 @@ export class ItemLayer {
     }
   }
 
+  /** Dot size as a multiple of the usual (they grow as the track widens). */
+  setDotScale(scale: number) {
+    this.dotMaterial.size = DOT_PX * scale;
+  }
+
   /** Tappable shapes in a day's group (track space, see PickShape). */
   picksIn(group: THREE.Group): PickShape[] {
     return this.days.get(group)?.picks ?? [];

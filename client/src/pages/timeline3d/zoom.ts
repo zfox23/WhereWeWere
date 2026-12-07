@@ -42,6 +42,18 @@ export function overheadFor(zoom: number): number {
   return outness(zoom, 10);
 }
 
+/** Widest the track is drawn, as a multiple of its built width, when fully zoomed out (room permitting). */
+export const MAX_WIDEN = 2.5;
+
+/**
+ * How much wider the track is drawn at this zoom: 1 until the overview,
+ * growing to `most` fully zoomed out.
+ */
+export function widenFor(zoom: number, most = MAX_WIDEN): number {
+  const t = zoom >= OVERVIEW_FROM_ZOOM ? 0 : smooth(Math.log(OVERVIEW_FROM_ZOOM / zoom) / Math.log(OVERVIEW_FROM_ZOOM / MIN_ZOOM));
+  return 1 + (Math.max(1, most) - 1) * t;
+}
+
 /** Item names and hour labels fade out as the camera pulls back past this. */
 export const LABELS_UNTIL_ZOOM = 1 / 2.5;
 /** Beyond this, gems become dots, records go and photos lie flat. */

@@ -51,7 +51,16 @@ const MEANDER_SWING = [0.5, 1.6] as const;
 const WIGGLE_SWING = [0.2, 0.02] as const;
 const DRIFT_SWING = [0, 1.5] as const;
 /** Share of the meander every day gets, however quiet: close in, zoomed out (so far views fill up). */
-const MEANDER_FLOOR = [0.06, 0.3] as const;
+const MEANDER_FLOOR = [0.06, 0.65] as const;
+
+/**
+ * What the curve guarantees at any zoom and energy (checked in the tests):
+ * its tightest turn's radius, and the least distance between separate
+ * stretches of its centreline (world units). How wide the track may grow
+ * when zoomed out comes from these.
+ */
+export const CURVE_MIN_RADIUS = 14;
+export const CURVE_MIN_SPACING = 28;
 
 /** Largest hill sizes (world units), reached on the most energetic days. */
 const MAX_HILL = { slow: 1.85, fast: 0.6 };

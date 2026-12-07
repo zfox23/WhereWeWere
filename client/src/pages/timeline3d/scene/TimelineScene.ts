@@ -30,16 +30,18 @@ import {
   NEAR_UNITS,
   nearHours,
 } from '../timeScale';
-import { LANE_WIDTH, pointOnTrack, SAFE_HALF_WIDTH, setTrackEnergy, trackFrame, trackWidth, type Vec3 } from '../track';
+import { CURVE_MIN_RADIUS, CURVE_MIN_SPACING, LANE_WIDTH, pointOnTrack, SAFE_HALF_WIDTH, setTrackEnergy, trackFrame, trackWidth, type Vec3 } from '../track';
 import { CurveTable } from '../curve';
 import {
   clampZoom,
   DEFAULT_ZOOM,
   exaggerationFor,
   LABELS_UNTIL_ZOOM,
+  MAX_WIDEN,
   OVERVIEW_FROM_ZOOM,
   overheadFor,
   photoFlatness,
+  widenFor,
 } from '../zoom';
 import { bendObject, CurveTexture } from './bend';
 import { emptyLayout, LaneLayout } from '../laneLayout';
@@ -606,8 +608,9 @@ export class TimelineScene {
       const p = this.curve.frame(Math.min(t, end)).pos;
       box.expandByPoint(this.scratch.set(p.x, p.y, p.z));
     }
-    // Room for the widest track, and for what stands on it.
-    box.expandByVector(this.scratch.set(SAFE_HALF_WIDTH, 3, SAFE_HALF_WIDTH));
+    // Room for the widest track (widened when zoomed out), and for what stands on it.
+    const reach = SAFE_HALF_WIDTH * MAX_WIDEN;
+    box.expandByVector(this.scratch.set(reach, 3, reach));
     this.dayBounds.set(start, box);
     return box;
   }
@@ -643,6 +646,7 @@ export class TimelineScene {
     );
     this.updateFog();
     this.ensureCurve(camTime, now);
+    this.curve.widthScale = this.widthScale();
     this.placeCamera(camTime);
     this.camera.updateMatrixWorld();
     this.world.updateMatrixWorld();
@@ -653,6 +657,8 @@ export class TimelineScene {
     const zoom = this.zoomLevel;
     const overview = zoom <= OVERVIEW_FROM_ZOOM;
     this.items.setOverview(overview);
+    // Dots grow with the track.
+    this.items.setDotScale(this.curve.widthScale);
     // Names only while close enough to read them.
     this.items.updateLabels(camTime, this.unitsPerHour, this.layerContext(), 2, zoom > LABELS_UNTIL_ZOOM ? undefined : 0);
     this.items.updateRecords(camTime, this.unitsPerHour, this.readingSpotAhead(camTime));
@@ -670,7 +676,10 @@ export class TimelineScene {
         frameAt: (ms) => this.curve.frame(ms),
         flatness,
         // Small, but a readable size on screen.
-        tileLong: Math.min(2.4, Math.max(0.8, this.viewDistance() * 0.012)),
+        tileLong: Math.min(7, Math.max(0.8, this.viewDistance() * 0.018)),
+        yaw: this.cameraYaw(camTime),
+        widthScale: this.curve.widthScale,
+        curveVersion: this.curve.version,
       },
     );
     this.declutter(dt);
@@ -693,8 +702,30 @@ export class TimelineScene {
    * way the track runs there. Pulled back, it rises and tilts toward
    * looking down, keeping its moment low on the screen.
    */
+  /**
+   * Which way the camera faces (a heading): along the track at its moment
+   * close in, easing to a fixed direction as it pulls back, so the view
+   * doesn't swing round as the switchbacks scroll past.
+   */
+  private cameraYaw(camTime: number): number {
+    return this.curve.frame(camTime).heading * (1 - overheadFor(this.zoomLevel));
+  }
+
+  /**
+   * How much wider than built the track is drawn: zoomed out it widens to
+   * fill more of the view, as far as the curve leaves room (its tightest
+   * turn and the gap between stretches, for every lane at full width).
+   */
+  private widthScale(): number {
+    if (this.xrMode) return 1;
+    const half = trackWidth(this.lanes.length) / 2 + 0.5;
+    const room = Math.min((CURVE_MIN_SPACING - 2) / (2 * half), (CURVE_MIN_RADIUS * 0.9) / half);
+    return widenFor(this.zoomLevel, room);
+  }
+
   private placeCamera(camTime: number) {
     const f = this.curve.frame(camTime);
+    const yaw = this.cameraYaw(camTime);
     const over = overheadFor(this.zoomLevel);
     const pitch = CHASE_PITCH + (OVERHEAD_PITCH - CHASE_PITCH) * over;
     const ndc = CHASE_MOMENT_NDC + (OVERHEAD_MOMENT_NDC - CHASE_MOMENT_NDC) * over;
@@ -704,8 +735,8 @@ export class TimelineScene {
     const down = pitch + below;
     const back = r * Math.cos(down);
     const up = r * Math.sin(down);
-    const fx = Math.sin(f.heading);
-    const fz = -Math.cos(f.heading);
+    const fx = Math.sin(yaw);
+    const fz = -Math.cos(yaw);
     this.camera.position.set(f.pos.x - fx * back, f.pos.y + up, f.pos.z - fz * back);
     this.camera.up.set(0, 1, 0);
     const look = this.scratch.set(fx * Math.cos(pitch), -Math.sin(pitch), fz * Math.cos(pitch));
@@ -995,6 +1026,8 @@ export class TimelineScene {
     const f = this.curve.frame(this.nowBuiltAt);
     this.futureGroup.position.set(f.pos.x, f.pos.y, f.pos.z);
     this.futureGroup.rotation.set(0, -f.heading, 0);
+    // As wide as the lanes it carries on from.
+    this.futureGroup.scale.set(this.curve.widthScale, 1, 1);
   }
 
   /**
@@ -1174,6 +1207,8 @@ export class TimelineScene {
       frameAt: (ms) => this.curve.frame(ms),
       flatness: 0,
       tileLong: 1,
+      yaw: 0,
+      widthScale: 1,
     });
     // No screen to declutter: every label in range shows.
     const sprites: THREE.Sprite[] = [...this.items.labelSprites()];

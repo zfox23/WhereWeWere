@@ -205,6 +205,12 @@ export interface PhotoView {
   flatness: number;
   /** A flat tile's longer side (world units). */
   tileLong: number;
+  /** Which way is up on screen (a heading, see headingAt): flat tiles are squared to it. */
+  yaw: number;
+  /** How much wider than built the track is drawn (see CurveTable.widthScale). */
+  widthScale: number;
+  /** Changes whenever the curve's shape does (the mosaic is kept until then). */
+  curveVersion?: number;
 }
 
 /** Straight track (no curve): for tests and before the curve is ready. */
@@ -213,52 +219,112 @@ const STRAIGHT_VIEW: PhotoView = {
   frameAt: () => ({ pos: { x: 0, y: 0, z: 0 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } }),
   flatness: 0,
   tileLong: 1,
+  yaw: 0,
+  widthScale: 1,
 };
 
-/** Gap between flat tiles, and between the track's edge and the first row. */
+/** Most photos lying flat at once (zoomed out there's room for more). */
+export const FLAT_PHOTO_BUDGET = 150;
+/** Gap between flat tiles, and between the track's edge and the nearest tile (world units). */
 const TILE_GAP = 0.35;
-/** Rows of flat tiles either side of the track. */
-const TILE_ROWS = 2;
+/** How many tiles deep a day's mosaic may grow away from the track, each side. */
+const MOSAIC_DEPTH = 8;
 
-export interface FlatTile {
-  id: string;
-  /** Sideways offset of the tile's centre from the centreline (track space). */
-  sideways: number;
+/** A stretch of track the mosaic keeps clear of: a centreline point and the clearance around it. */
+export interface TrackClearance {
+  x: number;
+  z: number;
+  r: number;
 }
 
 /**
- * Lay tiles flat beside the track without overlapping: each photo (in time
- * order) goes on its own side if there's room in a row there, else the
- * other side; one with no room anywhere is left out. Each tile takes
- * `along(id)` world units of track and `across(id)` of width.
+ * Zoomed out, photos fill the open space beside their day as a mosaic of
+ * flat tiles squared to the screen (up on screen is `yaw`): each photo, in
+ * time order, takes the nearest free spot beside the track at its moment,
+ * working outward row by row on its own side, then the other. A spot is
+ * free when the tile clears every stretch of track (`clearances`) and
+ * every tile already placed; a side stops at the first track it meets, so
+ * a photo never hops over to another stretch. A photo with no free spot is
+ * left out.
+ * Returns each placed tile's centre (x, z in the cloud's space).
  */
-export function packTiles(
+export function packMosaic(
   photos: CloudPhoto[],
-  unitsPerHour: number,
-  trackHalf: (t: number) => number,
-  along: (id: string) => number,
-  across: (id: string) => number,
-): Map<string, FlatTile> {
-  const out = new Map<string, FlatTile>();
-  // End of the last tile in each row, per side (distance along the track).
-  const rowEnd = [new Array<number>(TILE_ROWS).fill(-Infinity), new Array<number>(TILE_ROWS).fill(-Infinity)];
-  const rowWidth = (id: string) => across(id) + TILE_GAP;
-  for (const photo of [...photos].sort((a, b) => a.t - b.t)) {
-    const s = (photo.t / 3_600_000) * unitsPerHour;
-    const len = along(photo.id);
-    const preferred = hash01(`side:${photo.id}`) < 0.5 ? 0 : 1;
-    let placed = false;
-    for (const side of [preferred, 1 - preferred]) {
-      for (let row = 0; row < TILE_ROWS && !placed; row++) {
-        if (s - len / 2 < rowEnd[side][row] + TILE_GAP) continue;
-        rowEnd[side][row] = s + len / 2;
-        // Rows are as wide as the widest tile a row can hold (square-ish: its long side).
-        const offset = trackHalf(photo.t) + TILE_GAP + row * rowWidth(photo.id) + across(photo.id) / 2;
-        out.set(photo.id, { id: photo.id, sideways: side === 0 ? offset : -offset });
-        placed = true;
+  opts: {
+    frameAt: (ms: number) => CurveFrame;
+    /** Half the drawn track's width at a moment (world units). */
+    half: (t: number) => number;
+    /** A tile's size on screen axes (w across, h up). */
+    size: (id: string) => { w: number; h: number };
+    yaw: number;
+    clearances: TrackClearance[];
+  },
+): Map<string, { x: number; z: number }> {
+  const out = new Map<string, { x: number; z: number }>();
+  const cos = Math.cos(opts.yaw);
+  const sin = Math.sin(opts.yaw);
+  // Screen axes: u across (right), v up.
+  const toU = (x: number, z: number) => x * cos + z * sin;
+  const toV = (x: number, z: number) => x * sin - z * cos;
+  // Clearances bucketed on a grid, for quick lookups.
+  const cell = 16;
+  const grid = new Map<string, { u: number; v: number; r: number }[]>();
+  let maxR = 0;
+  for (const c of opts.clearances) {
+    const u = toU(c.x, c.z);
+    const v = toV(c.x, c.z);
+    maxR = Math.max(maxR, c.r);
+    const key = `${Math.floor(u / cell)},${Math.floor(v / cell)}`;
+    const list = grid.get(key);
+    if (list) list.push({ u, v, r: c.r });
+    else grid.set(key, [{ u, v, r: c.r }]);
+  }
+  const placed: { u: number; v: number; w: number; h: number }[] = [];
+  /** Whether a spot is free, taken by a tile, or on (another stretch of) track. */
+  const free = (u: number, v: number, w: number, h: number): 'free' | 'tile' | 'track' => {
+    const reach = Math.ceil((Math.max(w, h) / 2 + maxR) / cell);
+    const cu = Math.floor(u / cell);
+    const cv = Math.floor(v / cell);
+    for (let i = -reach; i <= reach; i++) {
+      for (let j = -reach; j <= reach; j++) {
+        for (const c of grid.get(`${cu + i},${cv + j}`) ?? []) {
+          const du = Math.max(0, Math.abs(c.u - u) - w / 2);
+          const dv = Math.max(0, Math.abs(c.v - v) - h / 2);
+          if (du * du + dv * dv < c.r * c.r) return 'track';
+        }
       }
-      if (placed) break;
     }
+    for (const p of placed) {
+      if (Math.abs(p.u - u) < (p.w + w) / 2 + TILE_GAP && Math.abs(p.v - v) < (p.h + h) / 2 + TILE_GAP) return 'tile';
+    }
+    return 'free';
+  };
+  for (const photo of [...photos].sort((a, b) => a.t - b.t)) {
+    const { w, h } = opts.size(photo.id);
+    const f = opts.frameAt(photo.t);
+    const step = Math.max(w, h) + TILE_GAP;
+    const first = hash01(`side:${photo.id}`) < 0.5 ? 1 : -1;
+    const start = opts.half(photo.t) + TILE_GAP + Math.max(w, h) / 2;
+    let spot: { x: number; z: number } | null = null;
+    // A side is done once it reaches track: a photo never hops over to another stretch.
+    const blocked = new Set<number>();
+    for (let row = 0; row < MOSAIC_DEPTH && !spot; row++) {
+      for (const side of [first, -first]) {
+        if (blocked.has(side)) continue;
+        const d = side * (start + row * step);
+        const x = f.pos.x + f.right.x * d;
+        const z = f.pos.z + f.right.z * d;
+        const u = toU(x, z);
+        const v = toV(x, z);
+        const state = free(u, v, w, h);
+        if (state === 'track') blocked.add(side);
+        if (state !== 'free') continue;
+        placed.push({ u, v, w, h });
+        spot = { x, z };
+        break;
+      }
+    }
+    if (spot) out.set(photo.id, spot);
   }
   return out;
 }
@@ -288,6 +354,7 @@ export class PhotoCloud {
   private faceCamera = new THREE.Quaternion();
   private lieFlat = new THREE.Quaternion();
   private basis = new THREE.Matrix4();
+  private mosaicCache: { key: string; layout: LaneLayout; tiles: Map<string, { x: number; z: number }> } | null = null;
   visible = true;
 
   /**
@@ -379,7 +446,8 @@ export class PhotoCloud {
     // Floating, they come from the next few days; lying flat, from all on screen.
     const ahead = flat > 0.5 ? aheadMs : Math.min(aheadMs, PHOTO_AHEAD_MS);
     const from = camTime - behindMs;
-    const wanted = this.visible ? pickVisible(this.photos, from, camTime + ahead, camTime) : [];
+    const budget = flat > 0.5 ? FLAT_PHOTO_BUDGET : PHOTO_BUDGET;
+    const wanted = this.visible ? pickVisible(this.photos, from, camTime + ahead, camTime, budget) : [];
     const keep = new Set(wanted.map((p) => p.id));
     for (const [id, entry] of this.active) {
       if (!keep.has(id)) {
@@ -391,16 +459,12 @@ export class PhotoCloud {
       if (!this.active.has(photo.id)) this.active.set(photo.id, this.create(photo));
     }
     const tileScale = view.tileLong / PHOTO_LONG;
-    const tiles =
-      flat > 0
-        ? packTiles(
-            wanted,
-            unitsPerHour,
-            (t) => layout.half(t),
-            (id) => this.size(id).h * tileScale,
-            () => view.tileLong,
-          )
-        : null;
+    const tiles = flat > 0 ? this.mosaic(wanted, from, camTime + ahead, layout, view, tileScale) : null;
+    // Flat tiles lie face up, squared to the screen.
+    const yc = Math.cos(view.yaw);
+    const ys = Math.sin(view.yaw);
+    this.basis.makeBasis(new THREE.Vector3(yc, 0, ys), new THREE.Vector3(ys, 0, -yc), new THREE.Vector3(0, 1, 0));
+    this.lieFlat.setFromRotationMatrix(this.basis);
     for (const photo of wanted) {
       const entry = this.active.get(photo.id) as ActivePhoto;
       const frame = trackFrame(photo.t, camTime, unitsPerHour);
@@ -420,21 +484,12 @@ export class PhotoCloud {
       let alpha = nearFade(this.photoPos.distanceTo(this.eye)) * farFade(photo.t, camTime, camTime + ahead);
       entry.group.scale.setScalar(1);
       if (tiles) {
-        // Lying flat: beside the track, face up, its top toward the present.
+        // Lying flat in the mosaic beside its day.
         const tile = tiles.get(photo.id);
-        this.trackPoint.x = tile?.sideways ?? sideways;
-        this.trackPoint.y = 0.06;
-        view.bend(this.trackPoint, this.bent);
-        const f = view.frameAt(photo.t);
-        this.basis.makeBasis(
-          new THREE.Vector3(f.right.x, f.right.y, f.right.z),
-          new THREE.Vector3(f.tangent.x, f.tangent.y, f.tangent.z),
-          new THREE.Vector3(f.up.x, f.up.y, f.up.z),
-        );
-        this.lieFlat.setFromRotationMatrix(this.basis);
+        if (tile) this.bent = { x: tile.x, y: view.frameAt(photo.t).pos.y + 0.06, z: tile.z };
         this.faceCamera.copy(entry.group.quaternion);
         entry.group.quaternion.slerpQuaternions(this.faceCamera, this.lieFlat, flat);
-        entry.group.position.lerp(this.photoPos.set(this.bent.x, this.bent.y, this.bent.z), flat);
+        if (tile) entry.group.position.lerp(this.photoPos.set(this.bent.x, this.bent.y, this.bent.z), flat);
         entry.group.scale.setScalar(1 + (tileScale - 1) * flat);
         // Flat tiles don't fade with distance; one with no room fades out.
         alpha = alpha + ((tile ? 1 : 0) - alpha) * flat;
@@ -448,6 +503,44 @@ export class PhotoCloud {
       entry.border.depthWrite = solid;
       entry.group.visible = alpha > 0.01;
     }
+  }
+
+  /** Lay out the zoomed-out mosaic (see packMosaic) for the photos shown. */
+  private mosaic(photos: CloudPhoto[], from: number, to: number, layout: LaneLayout, view: PhotoView, tileScale: number) {
+    // Worked out again only when something it depends on changes.
+    const key = [
+      photos.map((p) => `${p.id}:${this.active.get(p.id)?.aspect ?? 0}`).join(','),
+      view.curveVersion ?? Math.random(),
+      view.yaw.toFixed(3),
+      view.widthScale.toFixed(3),
+      tileScale.toFixed(3),
+      layout === this.mosaicCache?.layout,
+    ].join('|');
+    if (this.mosaicCache?.key === key) return this.mosaicCache.tiles;
+    const tiles = this.packMosaicFor(photos, from, to, layout, view, tileScale);
+    this.mosaicCache = { key, layout, tiles };
+    return tiles;
+  }
+
+  private packMosaicFor(photos: CloudPhoto[], from: number, to: number, layout: LaneLayout, view: PhotoView, tileScale: number) {
+    // The track to keep clear of, every couple of units over the stretch shown.
+    const clearances: TrackClearance[] = [];
+    // An hour apart: two world units at the usual scale.
+    const every = 3_600_000;
+    for (let t = from - every * 4; t <= to + every * 4; t += every) {
+      const p = view.frameAt(t).pos;
+      clearances.push({ x: p.x, z: p.z, r: layout.half(t) * view.widthScale + TILE_GAP });
+    }
+    return packMosaic(photos, {
+      frameAt: view.frameAt,
+      half: (t) => layout.half(t) * view.widthScale,
+      size: (id) => {
+        const s = this.size(id);
+        return { w: s.w * tileScale, h: s.h * tileScale };
+      },
+      yaw: view.yaw,
+      clearances,
+    });
   }
 
   /** A photo's floating size (world units). */

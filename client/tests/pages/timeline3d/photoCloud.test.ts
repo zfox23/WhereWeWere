@@ -9,7 +9,7 @@ import {
   PhotoCloud,
   photoAngle,
   pickVisible,
-  packTiles,
+  packMosaic,
   PHOTO_BUDGET,
   slotLength,
 } from '../../../src/pages/timeline3d/scene/photoCloud';
@@ -219,24 +219,53 @@ describe('photo placement', () => {
 });
 
 describe('flat tiles when zoomed out', () => {
-  it('packs tiles beside the track in rows, never overlapping, leaving out what has no room', () => {
+  it('packs a mosaic beside the track: clear of the track and of each other, outward from it', () => {
+    // A straight track along -z: a moment's point is 2 units per hour on.
+    const frameAt = (t: number) => ({
+      pos: { x: 0, y: 0, z: -((t - T) / HOUR_MS) * 2 },
+      heading: 0,
+      tangent: { x: 0, y: 0, z: -1 },
+      right: { x: 1, y: 0, z: 0 },
+      up: { x: 0, y: 1, z: 0 },
+    });
+    const clearances = Array.from({ length: 60 }, (_, i) => ({ x: 0, z: -i, r: 2.35 }));
     const photos = Array.from({ length: 40 }, (_, i) => ({ id: `p${i}`, t: T + i * 6 * 60_000 }));
-    // 40 photos 6 minutes apart (0.2 units) with 1-unit tiles: most can't fit.
-    const tiles = packTiles(photos, 2, () => 2, () => 1, () => 1);
-    expect(tiles.size).toBeGreaterThan(3);
-    expect(tiles.size).toBeLessThan(40);
-    const placed = photos.filter((p) => tiles.has(p.id)).map((p) => ({ s: (p.t / HOUR_MS) * 2, x: tiles.get(p.id)!.sideways }));
+    const tiles = packMosaic(photos, { frameAt, half: () => 2, size: () => ({ w: 1, h: 1 }), yaw: 0, clearances });
+    // 40 photos 0.2 units apart: they stack outward rather than being left out.
+    expect(tiles.size).toBeGreaterThan(20);
+    const placed = [...tiles.values()];
     for (const a of placed) {
-      // Clear of the track's edge (half width 2).
-      expect(Math.abs(a.x)).toBeGreaterThan(2.4);
+      // Clear of the track (half width 2) by its own half and a gap.
+      expect(Math.abs(a.x)).toBeGreaterThan(2.8);
       for (const b of placed) {
         if (a === b) continue;
-        const overlap = Math.abs(a.s - b.s) < 1 && Math.abs(a.x - b.x) < 1;
-        expect(overlap).toBe(false);
+        expect(Math.abs(a.x - b.x) < 1 && Math.abs(a.z - b.z) < 1).toBe(false);
       }
     }
-    // Both sides get used.
     expect(placed.some((p) => p.x > 0) && placed.some((p) => p.x < 0)).toBe(true);
+    expect(Math.max(...placed.map((p) => Math.abs(p.x)))).toBeGreaterThan(5);
+  });
+
+  it('keeps the mosaic off other stretches of track', () => {
+    const frameAt = () => ({ pos: { x: 0, y: 0, z: 0 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } });
+    // Other stretches of track run 5 units to either side, with open space beyond them.
+    const clearances = [
+      ...Array.from({ length: 21 }, (_, i) => ({ x: 5, z: i - 10, r: 2.35 })),
+      ...Array.from({ length: 21 }, (_, i) => ({ x: -5, z: i - 10, r: 2.35 })),
+      { x: 0, z: 0, r: 2.35 },
+    ];
+    const tiles = packMosaic([{ id: 'a', t: T }], { frameAt, half: () => 2, size: () => ({ w: 1, h: 1 }), yaw: 0, clearances });
+    // The gaps beside its own track are too narrow, and it doesn't hop over: left out.
+    expect(tiles.size).toBe(0);
+    // With the neighbours further off, it sits right beside its own track.
+    const roomy = packMosaic([{ id: 'a', t: T }], {
+      frameAt,
+      half: () => 2,
+      size: () => ({ w: 1, h: 1 }),
+      yaw: 0,
+      clearances: clearances.map((c) => ({ ...c, x: c.x * 2 })),
+    });
+    expect(Math.abs(roomy.get('a')!.x)).toBeCloseTo(2.85);
   });
 
   it('lays photos flat, face up and smaller, once zoomed out', () => {
@@ -251,6 +280,8 @@ describe('flat tiles when zoomed out', () => {
       frameAt: () => ({ pos: { x: 0, y: 0, z: 0 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } }),
       flatness: 1,
       tileLong: 0.95,
+      yaw: 0,
+      widthScale: 1,
     };
     cloud.update(T, 2, 30 * HOUR_MS, 30 * HOUR_MS, layout, camera, view);
     const g = cloud.group.children[0] as THREE.Group;

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DAY_MS, DEFAULT_UNITS_PER_HOUR, distanceAt, HOUR_MS, nearHours, timeAt } from '../../../src/pages/timeline3d/timeScale';
-import { headingAt, laneOffset, SAFE_HALF_WIDTH, setTrackEnergy, trackFrame, trackWidth } from '../../../src/pages/timeline3d/track';
+import { CURVE_MIN_RADIUS, CURVE_MIN_SPACING, headingAt, laneOffset, SAFE_HALF_WIDTH, setTrackEnergy, trackFrame, trackWidth } from '../../../src/pages/timeline3d/track';
 import { CurveTable } from '../../../src/pages/timeline3d/curve';
-import { clampZoom, DEFAULT_ZOOM, exaggerationFor, MAX_ZOOM, MIN_ZOOM, overheadFor, photoFlatness } from '../../../src/pages/timeline3d/zoom';
+import { clampZoom, DEFAULT_ZOOM, exaggerationFor, MAX_ZOOM, MIN_ZOOM, overheadFor, photoFlatness, widenFor } from '../../../src/pages/timeline3d/zoom';
 import { energyCurve, NEUTRAL_ENERGY } from '../../../src/pages/timeline3d/energy';
 import { clusterMoments } from '../../../src/pages/timeline3d/cluster';
 import {
@@ -40,6 +40,14 @@ describe('zoom', () => {
     expect(exaggerationFor(1 / 3)).toBeLessThan(exaggerationFor(1 / 6));
     expect(exaggerationFor(MIN_ZOOM)).toBe(1);
     expect(overheadFor(MIN_ZOOM)).toBe(1);
+  });
+
+  it('widens the track only past the overview, up to the room given', () => {
+    expect(widenFor(1)).toBe(1);
+    expect(widenFor(1 / 4)).toBe(1);
+    expect(widenFor(1 / 10)).toBeGreaterThan(1);
+    expect(widenFor(MIN_ZOOM, 2)).toBe(2);
+    expect(widenFor(MIN_ZOOM, 0.5)).toBe(1);
   });
 
   it('lays photos flat only once well pulled back', () => {
@@ -180,6 +188,7 @@ describe('track', () => {
         for (let i = 1; i < table.count - 1; i++) worst = Math.max(worst, Math.abs(d[(i + 1) * 4 + 3] - d[(i - 1) * 4 + 3]) / 1);
         // Curvature (radians per unit) times the half width: under 1 means no fold.
         expect(worst * SAFE_HALF_WIDTH, `${name} at ${x}`).toBeLessThan(0.75);
+        expect(1 / worst, `${name} at ${x}`).toBeGreaterThan(CURVE_MIN_RADIUS);
       }
     }
     setTrackEnergy(null);
@@ -195,6 +204,7 @@ describe('track', () => {
         for (let i = 0; i < table.count; i += 4) pts.push(i);
         let closest = Infinity;
         for (let a = 0; a < pts.length; a++) {
+          if (closest < CURVE_MIN_SPACING) break;
           for (let b = a + 1; b < pts.length; b++) {
             const i = pts[a];
             const j = pts[b];
@@ -203,7 +213,7 @@ describe('track', () => {
             closest = Math.min(closest, Math.hypot(d[i * 4] - d[j * 4], d[i * 4 + 2] - d[j * 4 + 2]));
           }
         }
-        expect(closest, `${name} at ${x}`).toBeGreaterThan(2 * SAFE_HALF_WIDTH + 4);
+        expect(closest, `${name} at ${x}`).toBeGreaterThan(CURVE_MIN_SPACING);
       }
     }
     setTrackEnergy(null);

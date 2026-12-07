@@ -37,6 +37,12 @@ export class CurveTable {
   anchorMs = 0;
   count = 0;
   exaggeration = 0;
+  /**
+   * How much wider than built the track is drawn: everything's sideways
+   * offset is stretched by this (zoomed out, so the track fills more of
+   * the view). Not part of the table: it can change every frame.
+   */
+  widthScale = 1;
   /** x, y, z, heading per sample. */
   data = new Float32Array(0);
   /** Bumped on every rebuild (the GPU copy follows it). */
@@ -142,9 +148,10 @@ export class CurveTable {
   bend(p: Vec3, zeroMs: number, out: Vec3 = { x: 0, y: 0, z: 0 }): Vec3 {
     const ms = zeroMs + (-p.z / this.unitsPerHour) * HOUR_MS;
     const f = this.frame(ms);
-    out.x = f.pos.x + f.right.x * p.x + f.up.x * p.y;
-    out.y = f.pos.y + f.right.y * p.x + f.up.y * p.y;
-    out.z = f.pos.z + f.right.z * p.x + f.up.z * p.y;
+    const across = p.x * this.widthScale;
+    out.x = f.pos.x + f.right.x * across + f.up.x * p.y;
+    out.y = f.pos.y + f.right.y * across + f.up.y * p.y;
+    out.z = f.pos.z + f.right.z * across + f.up.z * p.y;
     return out;
   }
 

@@ -27,6 +27,8 @@ const uniforms = {
   /** Fractional sample index of the camera's moment (z = 0 in track space). */
   uCurveCamIndex: { value: 0 },
   uCurveStep: { value: CURVE_STEP },
+  /** How much wider than built the track is drawn (zoomed out, see CurveTable.widthScale). */
+  uCurveWidthScale: { value: 1 },
   /** The world group's matrix (identity on the page; placed and scaled in a headset) and its inverse. */
   uCurveWorld: { value: new THREE.Matrix4() },
   uCurveWorldInv: { value: new THREE.Matrix4() },
@@ -38,6 +40,7 @@ uniform int uCurveWidth;
 uniform float uCurveCount;
 uniform float uCurveCamIndex;
 uniform float uCurveStep;
+uniform float uCurveWidthScale;
 uniform mat4 uCurveWorld;
 uniform mat4 uCurveWorldInv;
 vec4 curveSample(int i) {
@@ -57,7 +60,7 @@ vec3 curveBend(vec3 worldPos) {
   float m = (b.y - a.y) / uCurveStep;
   vec3 r = vec3(cos(h), 0.0, sin(h));
   vec3 u = normalize(vec3(-m * sin(h), 1.0, m * cos(h)));
-  return (uCurveWorld * vec4(c + r * p.x + u * p.y, 1.0)).xyz;
+  return (uCurveWorld * vec4(c + r * (p.x * uCurveWidthScale) + u * p.y, 1.0)).xyz;
 }
 `;
 
@@ -138,6 +141,7 @@ export class CurveTexture {
       uniforms.uCurveTex.value = texture;
       uniforms.uCurveCount.value = table.count;
     }
+    uniforms.uCurveWidthScale.value = table.widthScale;
     uniforms.uCurveCamIndex.value = (camTime - table.startMs) / ((CURVE_STEP / table.unitsPerHour) * HOUR_MS);
     uniforms.uCurveWorld.value.copy(world);
     uniforms.uCurveWorldInv.value.copy(world).invert();
