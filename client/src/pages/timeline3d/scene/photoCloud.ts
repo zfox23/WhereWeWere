@@ -143,10 +143,40 @@ export function nearFade(distance: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/**
+ * A picture frame: a ring `border` wide around a `w` by `h` photo, with
+ * nothing behind the photo (so a fading photo shows the scene, not white).
+ */
+export function frameGeometry(w: number, h: number, border: number): THREE.BufferGeometry {
+  const x0 = -w / 2 - border;
+  const x1 = -w / 2;
+  const x2 = w / 2;
+  const x3 = w / 2 + border;
+  const y0 = -h / 2 - border;
+  const y1 = -h / 2;
+  const y2 = h / 2;
+  const y3 = h / 2 + border;
+  // Four strips: bottom, top (full width), left, right (between them).
+  const quads: [number, number, number, number][] = [
+    [x0, y0, x3, y1],
+    [x0, y2, x3, y3],
+    [x0, y1, x1, y2],
+    [x2, y1, x3, y2],
+  ];
+  const positions: number[] = [];
+  for (const [ax, ay, bx, by] of quads) {
+    positions.push(ax, ay, 0, bx, ay, 0, bx, by, 0, ax, ay, 0, bx, by, 0, ax, by, 0);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  return g;
+}
+
 interface ActivePhoto {
   group: THREE.Group;
   face: THREE.MeshBasicMaterial;
   border: THREE.MeshBasicMaterial;
+  frame: THREE.Mesh;
   thumb: THREE.Texture;
   sharp: THREE.Texture | null;
   aspect: number;
@@ -177,8 +207,7 @@ export class PhotoCloud {
     const face = new THREE.MeshBasicMaterial({ map: thumb, side: THREE.DoubleSide, transparent: true });
     const borderMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true });
     const group = new THREE.Group();
-    const border = new THREE.Mesh(this.plane, borderMaterial);
-    border.position.z = -0.01;
+    const border = new THREE.Mesh(frameGeometry(1, 1, BORDER), borderMaterial);
     border.name = 'border';
     const image = new THREE.Mesh(this.plane, face);
     image.name = 'image';
@@ -188,7 +217,7 @@ export class PhotoCloud {
       m.layers.set(LABEL_LAYER);
       group.add(m);
     }
-    const entry: ActivePhoto = { group, face, border: borderMaterial, thumb, sharp: null, aspect: 4 / 3 };
+    const entry: ActivePhoto = { group, face, border: borderMaterial, frame: border, thumb, sharp: null, aspect: 4 / 3 };
     this.applyAspect(entry);
     this.group.add(group);
     return entry;
@@ -206,16 +235,17 @@ export class PhotoCloud {
   private applyAspect(entry: ActivePhoto) {
     const w = entry.aspect >= 1 ? PHOTO_LONG : PHOTO_LONG * entry.aspect;
     const h = entry.aspect >= 1 ? PHOTO_LONG / entry.aspect : PHOTO_LONG;
-    for (const child of entry.group.children) {
-      const pad = child.name === 'border' ? BORDER * 2 : 0;
-      child.scale.set(w + pad, h + pad, 1);
-    }
+    entry.group.getObjectByName('image')?.scale.set(w, h, 1);
+    // The frame is rebuilt at this size, so its edges stay an even width.
+    entry.frame.geometry.dispose();
+    entry.frame.geometry = frameGeometry(w, h, BORDER);
   }
 
   private dispose(entry: ActivePhoto) {
     this.group.remove(entry.group);
     entry.face.dispose();
     entry.border.dispose();
+    entry.frame.geometry.dispose();
     entry.thumb.dispose();
     entry.sharp?.dispose();
   }
@@ -264,6 +294,10 @@ export class PhotoCloud {
       const alpha = nearFade(this.photoPos.distanceTo(this.eye));
       entry.face.opacity = alpha;
       entry.border.opacity = alpha;
+      // While fading, don't hide what's behind it (no pop when it vanishes).
+      const solid = alpha > 0.99;
+      entry.face.depthWrite = solid;
+      entry.border.depthWrite = solid;
       entry.group.visible = alpha > 0.01;
       // Sharpen up close.
       if (!entry.sharp && Math.abs(away) < SHARP_WITHIN) {

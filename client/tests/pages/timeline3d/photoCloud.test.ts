@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   burstRepresentatives,
+  frameGeometry,
   photoOffset,
   nearFade,
   PhotoCloud,
@@ -130,6 +131,48 @@ describe('photo placement', () => {
     camera.updateMatrixWorld();
     cloud.update(T, 0.5, 20 * 24 * HOUR_MS, HOUR_MS, new LaneLayout([[]], 0.5), camera);
     expect(cloud.shownIds()).toEqual(['soon']);
+    cloud.disposeAll();
+  });
+
+  it('frames a photo with a ring, leaving nothing behind the image', () => {
+    const g = frameGeometry(2, 1, 0.1);
+    const pos = g.getAttribute('position');
+    g.computeBoundingBox();
+    expect(g.boundingBox!.max.x).toBeCloseTo(1.1);
+    expect(g.boundingBox!.max.y).toBeCloseTo(0.6);
+    // No triangle covers the middle of the photo.
+    const inside = (px: number, py: number) => {
+      for (let i = 0; i < pos.count; i += 3) {
+        const [ax, ay, bx, by, cx, cy] = [pos.getX(i), pos.getY(i), pos.getX(i + 1), pos.getY(i + 1), pos.getX(i + 2), pos.getY(i + 2)];
+        const d = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+        const u = ((bx - px) * (cy - py) - (cx - px) * (by - py)) / d;
+        const v = ((cx - px) * (ay - py) - (ax - px) * (cy - py)) / d;
+        if (u > 0 && v > 0 && u + v < 1) return true;
+      }
+      return false;
+    };
+    expect(inside(0, 0)).toBe(false);
+    expect(inside(0.9, 0.4)).toBe(false);
+    expect(inside(1.05, 0)).toBe(true); // on the frame
+  });
+
+  it('fades the whole photo and frame to transparent, without blocking what is behind', () => {
+    const cloud = new PhotoCloud(() => 'data:image/png;base64,');
+    cloud.setPhotos([{ id: 'p', t: T + 3 * HOUR_MS }]);
+    const layout = new LaneLayout([[]], 2);
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 5, 30);
+    camera.updateMatrixWorld();
+    cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
+    const group = cloud.group.children[0] as THREE.Group;
+    const materials = group.children.map((c) => (c as THREE.Mesh).material as THREE.MeshBasicMaterial);
+    expect(materials.every((m) => m.opacity === 1 && m.depthWrite)).toBe(true);
+    // Move the camera to 7 units away: partway through the fade.
+    camera.position.copy(group.position).add(new THREE.Vector3(0, 0, 7));
+    camera.updateMatrixWorld();
+    cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
+    expect(materials.every((m) => m.opacity > 0 && m.opacity < 1 && m.transparent && !m.depthWrite)).toBe(true);
+    expect(materials[0].opacity).toBe(materials[1].opacity);
     cloud.disposeAll();
   });
 });
