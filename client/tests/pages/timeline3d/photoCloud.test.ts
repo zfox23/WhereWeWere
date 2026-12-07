@@ -60,7 +60,7 @@ describe('photo placement', () => {
       const id = `p${i}`;
       const angle = photoAngle(id);
       const { sideways, up } = photoOffset(id, 3, angle);
-      expect(Math.abs(sideways)).toBeLessThan(3 + 2.6 + 4 + 1e-9);
+      expect(Math.abs(sideways)).toBeLessThan(3 + 2.6 + 9 + 1e-9);
       expect(up).toBeLessThan(1.2 + 1.5 + 1e-9);
       // The same every time.
       expect(photoOffset(id, 3, angle)).toEqual({ sideways, up });
@@ -340,6 +340,46 @@ describe('photos leaving', () => {
     clock += 1000;
     cloud.update(T + 40 * HOUR_MS, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
     expect(cloud.group.children).toHaveLength(0);
+    cloud.disposeAll();
+  });
+
+  it('reaches further out when allowed', () => {
+    const frameAt = () => ({ pos: { x: 0, y: 0, z: 0 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } });
+    const photos = Array.from({ length: 60 }, (_, i) => ({ id: `p${i}`, t: T }));
+    const opts = { frameAt, half: () => 2, size: () => ({ w: 1, h: 1 }), yaw: 0, clearances: [{ x: 0, z: 0, r: 2.35 }] };
+    const near = packMosaic(photos, { ...opts, maxOut: 3 });
+    const far = packMosaic(photos, { ...opts, maxOut: 20 });
+    expect(far.size).toBeGreaterThan(near.size);
+    expect(Math.max(...[...far.values()].map((t) => Math.abs(t.x)))).toBeGreaterThan(10);
+  });
+});
+
+describe('mosaic without pops', () => {
+  it('only shows photos that have room: none appears just to fade away', () => {
+    const cloud = new PhotoCloud(() => 'data:image/png;base64,', () => 0);
+    // Many photos at one moment, on a track with room for only a few tiles.
+    cloud.setPhotos(Array.from({ length: 40 }, (_, i) => ({ id: `p${i}`, t: T + 2 * HOUR_MS + i * 6 * 60_000 })));
+    const layout = new LaneLayout([[], []], 2);
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 300, 0);
+    camera.updateMatrixWorld();
+    const view = {
+      bend: (p: { x: number; y: number; z: number }, out: { x: number; y: number; z: number }) => Object.assign(out, p),
+      frameAt: (t: number) => ({ pos: { x: 0, y: 0, z: -((t - T) / HOUR_MS) * 2 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } }),
+      flatness: 1,
+      tileLong: 3,
+      yaw: 0,
+      widthScale: 1,
+      mosaicReach: 4,
+    };
+    cloud.update(T, 2, 30 * HOUR_MS, 30 * HOUR_MS, layout, camera, view);
+    const shown = cloud.shownIds().length;
+    expect(shown).toBeGreaterThan(0);
+    expect(shown).toBeLessThan(40);
+    // Laid out again, the same ones stay.
+    const before = cloud.shownIds().sort();
+    cloud.update(T, 2, 30 * HOUR_MS, 30 * HOUR_MS, layout, camera, view);
+    expect(cloud.shownIds().sort()).toEqual(before);
     cloud.disposeAll();
   });
 });

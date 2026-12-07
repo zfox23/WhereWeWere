@@ -684,6 +684,8 @@ export class TimelineScene {
         yaw: this.cameraYaw(camTime),
         widthScale: this.curve.widthScale,
         curveVersion: this.curve.version,
+        // Pulled further back, the mosaic may spread further out into the open space.
+        mosaicReach: Math.max(12, this.viewDistance() * 0.45),
       },
     );
     this.declutter(dt);

@@ -46,7 +46,7 @@ export const PHOTO_AHEAD_MS = 3 * 24 * 3_600_000;
 const PHOTO_LONG = 1.9;
 const BORDER = 0.07;
 /** How much further out than the nearest a photo may sit, sideways and upward (world units). */
-const SPREAD_SIDEWAYS = 4;
+const SPREAD_SIDEWAYS = 9;
 const SPREAD_UP = 1.5;
 /** Clearance from the track's edge for photos that have arrived. */
 const CONE_CLEARANCE = 2.6;
@@ -217,6 +217,8 @@ export interface PhotoView {
   widthScale: number;
   /** Changes whenever the curve's shape does (the mosaic is kept until then). */
   curveVersion?: number;
+  /** How far from the track the mosaic may reach (world units). */
+  mosaicReach?: number;
 }
 
 /** Straight track (no curve): for tests and before the curve is ready. */
@@ -230,7 +232,7 @@ const STRAIGHT_VIEW: PhotoView = {
 };
 
 /** Most photos lying flat at once (zoomed out there's room for more). */
-export const FLAT_PHOTO_BUDGET = 150;
+export const FLAT_PHOTO_BUDGET = 200;
 /** Gap between flat tiles, and between the track's edge and the nearest tile (world units). */
 const TILE_GAP = 0.35;
 /** How many tiles deep a day's mosaic may grow away from the track, each side. */
@@ -275,6 +277,8 @@ export function packMosaic(
     clearances: TrackClearance[];
     /** Where each photo sat last time (MosaicTile.spot): tried first, so tiles stay put. */
     previous?: Map<string, string>;
+    /** How far from the track's edge a tile may sit (world units); default MOSAIC_DEPTH tiles. */
+    maxOut?: number;
   },
 ): Map<string, MosaicTile> {
   const out = new Map<string, MosaicTile>();
@@ -296,7 +300,9 @@ export function packMosaic(
     if (list) list.push({ u, v, r: c.r });
     else grid.set(key, [{ u, v, r: c.r }]);
   }
-  const placed: { u: number; v: number; w: number; h: number }[] = [];
+  // Tiles placed so far, bucketed on the same kind of grid.
+  const placed = new Map<string, { u: number; v: number; w: number; h: number }[]>();
+  let maxTile = 0;
   /** Whether a spot is free, taken by a tile, or on (another stretch of) track. */
   const free = (u: number, v: number, w: number, h: number): 'free' | 'tile' | 'track' => {
     const reach = Math.ceil((Math.max(w, h) / 2 + maxR) / cell);
@@ -307,12 +313,17 @@ export function packMosaic(
         for (const c of grid.get(`${cu + i},${cv + j}`) ?? []) {
           const du = Math.max(0, Math.abs(c.u - u) - w / 2);
           const dv = Math.max(0, Math.abs(c.v - v) - h / 2);
-          if (du * du + dv * dv < c.r * c.r) return 'track';
+          if (du * du + dv * dv < c.r * c.r - 1e-6) return 'track';
         }
       }
     }
-    for (const p of placed) {
-      if (Math.abs(p.u - u) < (p.w + w) / 2 + TILE_GAP && Math.abs(p.v - v) < (p.h + h) / 2 + TILE_GAP) return 'tile';
+    const near = Math.ceil((Math.max(w, h) / 2 + maxTile / 2 + TILE_GAP) / cell);
+    for (let i = -near; i <= near; i++) {
+      for (let j = -near; j <= near; j++) {
+        for (const p of placed.get(`${cu + i},${cv + j}`) ?? []) {
+          if (Math.abs(p.u - u) < (p.w + w) / 2 + TILE_GAP && Math.abs(p.v - v) < (p.h + h) / 2 + TILE_GAP) return 'tile';
+        }
+      }
     }
     return 'free';
   };
@@ -331,7 +342,11 @@ export function packMosaic(
     let spot: MosaicTile | null = null;
     const take = (row: number, side: number, slide: number) => {
       const c = at(row, side, slide);
-      placed.push({ u: c.u, v: c.v, w, h });
+      const key = `${Math.floor(c.u / cell)},${Math.floor(c.v / cell)}`;
+      const list = placed.get(key);
+      if (list) list.push({ u: c.u, v: c.v, w, h });
+      else placed.set(key, [{ u: c.u, v: c.v, w, h }]);
+      maxTile = Math.max(maxTile, w, h);
       spot = { x: c.x, z: c.z, spot: `${row}:${side}:${slide}` };
     };
     const before = opts.previous?.get(photo.id);
@@ -342,7 +357,8 @@ export function packMosaic(
     }
     // A side is done once it reaches track: a photo never hops over to another stretch.
     const blocked = new Set<number>();
-    for (let row = 0; row < MOSAIC_DEPTH && !spot; row++) {
+    const rows = opts.maxOut === undefined ? MOSAIC_DEPTH : Math.max(1, Math.floor(opts.maxOut / step));
+    for (let row = 0; row < rows && !spot; row++) {
       for (const side of [first, -first]) {
         if (blocked.has(side) || spot) continue;
         // Straight out from its moment, else slid a tile along the track either way.
@@ -524,7 +540,16 @@ export class PhotoCloud {
     // into view doesn't reshuffle which photos show.
     const ideal = slotLength(camTime + ahead - from, budget);
     if (!this.slotMs || ideal >= this.slotMs * 2 || ideal <= this.slotMs / 4) this.slotMs = ideal;
-    const wanted = this.visible ? pickVisible(this.photos, from, camTime + ahead, camTime, budget, this.slotMs) : [];
+    const candidates = this.visible ? pickVisible(this.photos, from, camTime + ahead, camTime, budget, this.slotMs) : [];
+    // Lying flat, photos are laid out before any is shown, and only those
+    // with room show: none appears only to fade straight out again. Those
+    // already showing go first, so they keep their places.
+    const tileScale = view.tileLong / PHOTO_LONG;
+    const order = [...candidates].sort(
+      (a, b) => (this.active.get(a.id)?.born ?? Infinity) - (this.active.get(b.id)?.born ?? Infinity) || a.t - b.t,
+    );
+    const tiles = flat > 0 ? this.mosaic(order, from, camTime + ahead, layout, view) : null;
+    const wanted = tiles && flat > 0.5 ? candidates.filter((p) => tiles.has(p.id)) : candidates;
     const keep = new Set(wanted.map((p) => p.id));
     const now = this.now();
     for (const [id, entry] of this.active) {
@@ -558,10 +583,6 @@ export class PhotoCloud {
       gone.entry.face.depthWrite = false;
       gone.entry.border.depthWrite = false;
     }
-    const tileScale = view.tileLong / PHOTO_LONG;
-    // Those already showing are laid out first, so they keep their places.
-    const order = [...wanted].sort((a, b) => (this.active.get(a.id)?.born ?? 0) - (this.active.get(b.id)?.born ?? 0) || a.t - b.t);
-    const tiles = flat > 0 ? this.mosaic(order, from, camTime + ahead, layout, view, tileScale) : null;
     // Flat tiles lie face up, squared to the screen.
     const yc = Math.cos(view.yaw);
     const ys = Math.sin(view.yaw);
@@ -631,23 +652,24 @@ export class PhotoCloud {
   }
 
   /** Lay out the zoomed-out mosaic (see packMosaic) for the photos shown. */
-  private mosaic(photos: CloudPhoto[], from: number, to: number, layout: LaneLayout, view: PhotoView, tileScale: number) {
+  private mosaic(photos: CloudPhoto[], from: number, to: number, layout: LaneLayout, view: PhotoView) {
     // Worked out again only when something it depends on changes.
     const key = [
-      photos.map((p) => `${p.id}:${this.active.get(p.id)?.aspect ?? 0}`).join(','),
+      photos.map((p) => p.id).join(','),
       view.curveVersion ?? Math.random(),
       view.yaw.toFixed(3),
       view.widthScale.toFixed(3),
-      tileScale.toFixed(2),
+      view.tileLong.toFixed(2),
+      (view.mosaicReach ?? 0).toFixed(1),
       layout === this.mosaicCache?.layout,
     ].join('|');
     if (this.mosaicCache?.key === key) return this.mosaicCache.tiles;
-    const tiles = this.packMosaicFor(photos, from, to, layout, view, tileScale);
+    const tiles = this.packMosaicFor(photos, from, to, layout, view);
     this.mosaicCache = { key, layout, tiles };
     return tiles;
   }
 
-  private packMosaicFor(photos: CloudPhoto[], from: number, to: number, layout: LaneLayout, view: PhotoView, tileScale: number) {
+  private packMosaicFor(photos: CloudPhoto[], from: number, to: number, layout: LaneLayout, view: PhotoView) {
     // The track to keep clear of, every couple of units over the stretch shown.
     const clearances: TrackClearance[] = [];
     // An hour apart: two world units at the usual scale.
@@ -662,19 +684,13 @@ export class PhotoCloud {
       previous,
       frameAt: view.frameAt,
       half: (t) => layout.half(t) * view.widthScale,
-      size: (id) => {
-        const s = this.size(id);
-        return { w: s.w * tileScale, h: s.h * tileScale };
-      },
+      // Every tile gets a square as big as its long side, so its shape
+      // (known only once its thumbnail loads) never changes the layout.
+      size: () => ({ w: view.tileLong, h: view.tileLong }),
+      maxOut: view.mosaicReach,
       yaw: view.yaw,
       clearances,
     });
-  }
-
-  /** A photo's floating size (world units). */
-  private size(id: string): { w: number; h: number } {
-    const aspect = this.active.get(id)?.aspect ?? 4 / 3;
-    return aspect >= 1 ? { w: PHOTO_LONG, h: PHOTO_LONG / aspect } : { w: PHOTO_LONG * aspect, h: PHOTO_LONG };
   }
 
   /** Photo ids currently shown (for tests). */
