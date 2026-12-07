@@ -156,7 +156,7 @@ export const client: CheckinTypeClientPlugin = {
   ),
   detailPage: (props) => <LocationCheckInDetail {...props} />,
   timelineCard: LocationCardAdapter,
-  // On the 3D timeline: a map pin with the venue category's icon in its head.
+  // On the 3D timeline: a round badge with the venue category's icon, lying flat on the lane.
   timelineIcon: ({ item, size }) => (
     <CategoryIcon icon={(item.data as { category_icon?: string | null } | null)?.category_icon} size={size} />
   ),

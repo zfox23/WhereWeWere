@@ -286,20 +286,29 @@ describe('ItemLayer', () => {
     layer.dispose();
   });
 
-  it('stands a map pin with the icon in its head instead of a gem', () => {
+  it('lays a location flat on the lane as a round badge with its icon, the size of a mood icon', () => {
     const layer = new ItemLayer();
     layer.setLaneColors(new Map(lanes.map((l) => [l.id, new THREE.Color(l.color)])));
-    layer.setItems([track('location', 'cafe', 9, null, null, { pin: '<svg viewBox="0 0 24 24"><path d="M1 1"/></svg>', label: 'Cafe' })]);
+    layer.setItems([
+      track('location', 'cafe', 9, null, null, { pin: '<svg viewBox="0 0 24 24"><path d="M1 1"/></svg>', label: 'Cafe' }),
+      track('location', 'mood', 15, null, null, { icon: 'data:image/svg+xml,x', label: null }),
+    ]);
     const group = new THREE.Group();
     layer.buildChunk(group, DAY, DAY + 24 * HOUR_MS, DAY + 48 * HOUR_MS, ctx);
-    const stem = group.children.find((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh;
-    const head = group.children.find((c) => (c as THREE.Sprite).isSprite) as THREE.Sprite;
-    expect(stem.geometry.type).toBe('CylinderGeometry');
-    expect(head.material.map).toBeTruthy();
-    expect(head.layers.mask).toBe(1 << LABEL_LAYER);
-    expect(head.position.y).toBeGreaterThan(stem.position.y);
+    // No stem, nothing standing up or turning to face the camera.
+    expect(group.children.some((c) => (c as THREE.Sprite).isSprite)).toBe(false);
     expect(group.children.some((c) => (c as THREE.InstancedMesh).isInstancedMesh)).toBe(false);
-    expect(pickKeys(layer, group)).toEqual([['location:cafe']]);
+    const [badge, icon] = group.children.filter((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh[];
+    expect((badge.material as THREE.MeshBasicMaterial).map).toBeTruthy();
+    expect((badge.material as THREE.MeshBasicMaterial).transparent).toBe(true);
+    expect(badge.layers.mask).toBe(1 << LABEL_LAYER);
+    // Flat on the lane, and as big as a mood icon.
+    badge.geometry.computeBoundingBox();
+    icon.geometry.computeBoundingBox();
+    const box = badge.geometry.boundingBox!;
+    expect(box.max.y - box.min.y).toBeLessThan(0.3);
+    expect(box.max.x - box.min.x).toBeCloseTo(icon.geometry.boundingBox!.max.x - icon.geometry.boundingBox!.min.x);
+    expect(pickKeys(layer, group)).toEqual([['location:cafe'], ['location:mood']]);
     layer.dispose();
   });
 

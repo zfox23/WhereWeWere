@@ -26,7 +26,7 @@ export interface TrackItem {
   image: string | null;
   /** Image URL of an icon drawn flat on the track instead of a gem (e.g. a mood face). */
   icon: string | null;
-  /** Icon markup to put in a map pin's head instead of a gem (e.g. a venue category). */
+  /** Icon markup to put in a round badge lying flat on the lane instead of a gem (e.g. a venue category). */
   pin: string | null;
   /** CSS colour the lane takes on from this item until the next tinted one. */
   tint: string | null;

@@ -49,9 +49,6 @@ const POSTER_D = 0.05;
 const DOT_PX = 5;
 /** Size of an icon lying flat on the lane. */
 const ICON_SIZE = 0.8;
-/** A map pin: its stem's height and its round head's size. */
-const PIN_STEM = 0.5;
-const PIN_HEAD = 0.56;
 
 /**
  * Textures shared between days, loaded once per URL and freed when the
@@ -174,8 +171,6 @@ export class ItemLayer {
   /** A record: a square as wide as a bar, hinged on its bottom edge. */
   private recordGeometry = new THREE.PlaneGeometry(SPAN_HALF_WIDTH * 2, SPAN_HALF_WIDTH * 2).translate(0, SPAN_HALF_WIDTH, 0);
   private scratchQuat = new THREE.Quaternion();
-  /** A pin's stem: a narrow cone, point down on the lane. */
-  private pinStemGeometry = new THREE.CylinderGeometry(0.075, 0, PIN_STEM, 16);
   private textures = new TextureCache();
   private days = new Map<THREE.Group, DayState>();
   private dotMaterial = new THREE.PointsMaterial({ size: DOT_PX, sizeAttenuation: false, vertexColors: true });
@@ -319,38 +314,14 @@ export class ItemLayer {
         const icon = c.members.find((m) => m.icon)?.icon ?? null;
         const pin = c.members.find((m) => m.pin)?.pin ?? null;
         let top: number;
-        if (pin) {
-          // A map pin: a stem standing on the lane and a round head with the
-          // icon (white on the lane's colour) that always faces the camera.
-          const laneColor = this.laneColors.get(type) ?? new THREE.Color('#9ca3af');
-          const url = pinHeadImage(pin, `#${laneColor.getHexString()}`);
-          const texture = this.textures.acquire(url);
-          state.disposables.push({ dispose: () => this.textures.release(url) });
-          const keys = c.members.map((m) => m.key);
-          const stem = new THREE.Mesh(this.pinStemGeometry, material);
-          const base = pointOnTrack(frame, centre, (PIN_STEM / 2) * size + 0.02);
-          stem.position.set(base.x, base.y, base.z);
-          stem.scale.setScalar(size);
-          group.add(stem);
-          state.detail.push(stem);
-          const headMaterial = new THREE.SpriteMaterial({ map: texture, transparent: true });
-          state.disposables.push(headMaterial);
-          const head = new THREE.Sprite(headMaterial);
-          const headLift = PIN_STEM * size + (PIN_HEAD * size) / 2 - 0.06;
-          const hp = pointOnTrack(frame, centre, headLift);
-          head.position.set(hp.x, hp.y, hp.z);
-          head.scale.set(PIN_HEAD * size, PIN_HEAD * size, 1);
-          // Drawn after the glow, in its true colours.
-          head.layers.set(LABEL_LAYER);
-          group.add(head);
-          state.detail.push(head);
-          state.picks.push({ keys, points: [base, hp], radius: (PIN_HEAD * size) / 2 });
-          top = headLift + (PIN_HEAD * size) / 2 + 0.2;
-        } else if (icon) {
-          // An icon (e.g. a mood face) lies flat on the lane, upright as seen
-          // from the camera, instead of a gem.
-          const texture = this.textures.acquire(icon);
-          state.disposables.push({ dispose: () => this.textures.release(icon) });
+        // A location's pin (its round head: the category icon in white on
+        // the lane's colour) or an icon (e.g. a mood face) lies flat on the
+        // lane, upright as seen from the camera, instead of a gem.
+        const laneColor = this.laneColors.get(type) ?? new THREE.Color('#9ca3af');
+        const flatImage = pin ? pinHeadImage(pin, `#${laneColor.getHexString()}`) : icon;
+        if (flatImage) {
+          const texture = this.textures.acquire(flatImage);
+          state.disposables.push({ dispose: () => this.textures.release(flatImage) });
           const half = (ICON_SIZE * size) / 2;
           const halfMs = (half / U) * HOUR_MS;
           const flat = stripGeometry(c.at - halfMs, c.at + halfMs, start, U, (t) => layout.centre(lane, t) - half, (t) => layout.centre(lane, t) + half, 0.03, true);
@@ -642,7 +613,6 @@ export class ItemLayer {
     for (const g of this.gems) g.dispose();
     this.posterGeometry.dispose();
     this.recordGeometry.dispose();
-    this.pinStemGeometry.dispose();
     this.textures.dispose();
     for (const m of this.gemMaterials.values()) m.dispose();
     for (const m of this.spanMaterials.values()) m.dispose();

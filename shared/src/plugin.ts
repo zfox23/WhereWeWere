@@ -912,8 +912,8 @@ export interface CheckinTypeClientPlugin {
   timelineIcon?: AnyComponent<{ item: PluginTimelineEntry; settings?: Record<string, unknown>; size: number }>;
   /**
    * How the icon is drawn: 'flat' (default) lies on the lane in its own
-   * colours; 'pin' stands it on a map pin, white on the lane's colour in the
-   * pin's round head, turned toward the camera.
+   * colours; 'pin' puts it, white, in a round badge of the lane's colour
+   * (like a map pin's head), also lying flat on the lane.
    */
   timelineIconStyle?: 'flat' | 'pin';
   /**

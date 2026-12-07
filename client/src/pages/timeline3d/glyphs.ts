@@ -82,7 +82,7 @@ function escapeXml(text: string): string {
 const pinCache = new Map<string, string>();
 
 /**
- * A map pin's round head: the icon in white (an emoji in its own colours)
+ * A location's round badge (like a map pin's head): the icon in white (an emoji in its own colours)
  * on a disc of `color` with a white rim, as an SVG data URL.
  */
 export function pinHeadImage(markup: string, color: string): string {
