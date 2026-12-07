@@ -680,7 +680,7 @@ export class TimelineScene {
         frameAt: (ms) => this.curve.frame(ms),
         flatness,
         // Small, but a readable size on screen.
-        tileLong: Math.min(16, Math.max(0.8, this.viewDistance() * 0.04)),
+        tileLong: Math.min(32, Math.max(0.8, this.viewDistance() * 0.08)),
         yaw: this.cameraYaw(camTime),
         widthScale: this.curve.widthScale,
         curveVersion: this.curve.version,

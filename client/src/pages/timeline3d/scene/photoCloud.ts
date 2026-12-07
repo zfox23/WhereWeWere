@@ -97,8 +97,14 @@ export function slotLength(spanMs: number, budget = PHOTO_BUDGET): number {
  * lowest seeded score in it), at most `budget`, nearest `focus` first when
  * over budget. `photos` must be sorted by time.
  */
-export function pickVisible(photos: CloudPhoto[], from: number, to: number, focus: number, budget = PHOTO_BUDGET): CloudPhoto[] {
-  const slot = slotLength(to - from, budget);
+export function pickVisible(
+  photos: CloudPhoto[],
+  from: number,
+  to: number,
+  focus: number,
+  budget = PHOTO_BUDGET,
+  slot = slotLength(to - from, budget),
+): CloudPhoto[] {
   const best = new Map<number, { photo: CloudPhoto; score: number }>();
   for (const p of photos) {
     if (p.t < from || p.t > to) continue;
@@ -237,10 +243,19 @@ export interface TrackClearance {
   r: number;
 }
 
+export interface MosaicTile {
+  x: number;
+  z: number;
+  /** Which spot it took (row, side, slide), to try first next time. */
+  spot: string;
+}
+
 /**
  * Zoomed out, photos fill the open space beside their day as a mosaic of
  * flat tiles squared to the screen (up on screen is `yaw`): each photo, in
- * time order, takes the nearest free spot beside the track at its moment,
+ * the order given (the caller puts those already showing first, so they
+ * keep their places and newcomers fill the gaps), goes back to its spot
+ * from last time if that's still free, else takes the nearest free spot beside the track at its moment,
  * working outward row by row on its own side, then the other. A spot is
  * free when the tile clears every stretch of track (`clearances`) and
  * every tile already placed; a side stops at the first track it meets, so
@@ -258,9 +273,11 @@ export function packMosaic(
     size: (id: string) => { w: number; h: number };
     yaw: number;
     clearances: TrackClearance[];
+    /** Where each photo sat last time (MosaicTile.spot): tried first, so tiles stay put. */
+    previous?: Map<string, string>;
   },
-): Map<string, { x: number; z: number }> {
-  const out = new Map<string, { x: number; z: number }>();
+): Map<string, MosaicTile> {
+  const out = new Map<string, MosaicTile>();
   const cos = Math.cos(opts.yaw);
   const sin = Math.sin(opts.yaw);
   // Screen axes: u across (right), v up.
@@ -299,39 +316,51 @@ export function packMosaic(
     }
     return 'free';
   };
-  for (const photo of [...photos].sort((a, b) => a.t - b.t)) {
+  for (const photo of photos) {
     const { w, h } = opts.size(photo.id);
     const f = opts.frameAt(photo.t);
     const step = Math.max(w, h) + TILE_GAP;
     const first = hash01(`side:${photo.id}`) < 0.5 ? 1 : -1;
     const start = opts.half(photo.t) + TILE_GAP + Math.max(w, h) / 2;
-    let spot: { x: number; z: number } | null = null;
+    const at = (row: number, side: number, slide: number) => {
+      const d = side * (start + row * step);
+      const x = f.pos.x + f.right.x * d + f.tangent.x * slide * step;
+      const z = f.pos.z + f.right.z * d + f.tangent.z * slide * step;
+      return { x, z, u: toU(x, z), v: toV(x, z) };
+    };
+    let spot: MosaicTile | null = null;
+    const take = (row: number, side: number, slide: number) => {
+      const c = at(row, side, slide);
+      placed.push({ u: c.u, v: c.v, w, h });
+      spot = { x: c.x, z: c.z, spot: `${row}:${side}:${slide}` };
+    };
+    const before = opts.previous?.get(photo.id);
+    if (before) {
+      const [row, side, slide] = before.split(':').map(Number);
+      const c = at(row, side, slide);
+      if (free(c.u, c.v, w, h) === 'free') take(row, side, slide);
+    }
     // A side is done once it reaches track: a photo never hops over to another stretch.
     const blocked = new Set<number>();
     for (let row = 0; row < MOSAIC_DEPTH && !spot; row++) {
       for (const side of [first, -first]) {
         if (blocked.has(side) || spot) continue;
-        const d = side * (start + row * step);
         // Straight out from its moment, else slid a tile along the track either way.
-        for (const slide of [0, step, -step]) {
-          const x = f.pos.x + f.right.x * d + f.tangent.x * slide;
-          const z = f.pos.z + f.right.z * d + f.tangent.z * slide;
-          const u = toU(x, z);
-          const v = toV(x, z);
-          const state = free(u, v, w, h);
+        for (const slide of [0, 1, -1]) {
+          const c = at(row, side, slide);
+          const state = free(c.u, c.v, w, h);
           // Track straight out ends this side; a slid spot on track is just skipped.
           if (state === 'track' && slide === 0) blocked.add(side);
           if (state !== 'free') {
             if (blocked.has(side)) break;
             continue;
           }
-          placed.push({ u, v, w, h });
-          spot = { x, z };
+          take(row, side, slide);
           break;
         }
       }
     }
-    if (spot) out.set(photo.id, spot);
+    if (spot) out.set(photo.id, spot as MosaicTile);
   }
   return out;
 }
@@ -345,7 +374,27 @@ interface ActivePhoto {
   aspect: number;
   /** When it appeared (performance.now), to fade it in. */
   born: number;
+  /** Its opacity last frame (a leaving photo fades out from there). */
+  alpha: number;
+  /** Its mosaic spot, and a glide from where it was when the spot changed. */
+  spot: string | null;
+  glide: { x: number; z: number; at: number } | null;
+  /** Whether it has room in the mosaic (0..1), eased so it fades rather than pops; and when that was last eased. */
+  room: number;
+  roomAt: number;
 }
+
+/** A photo no longer wanted, fading out before it's freed. */
+interface LeavingPhoto {
+  entry: ActivePhoto;
+  /** When it started leaving, and its opacity then. */
+  at: number;
+  from: number;
+}
+
+/** How long a dropped photo takes to fade out, and a moved tile to glide to its new spot (ms). */
+const LEAVE_MS = 450;
+const GLIDE_MS = 500;
 
 export class PhotoCloud {
   readonly group = new THREE.Group();
@@ -361,7 +410,10 @@ export class PhotoCloud {
   private faceCamera = new THREE.Quaternion();
   private lieFlat = new THREE.Quaternion();
   private basis = new THREE.Matrix4();
-  private mosaicCache: { key: string; layout: LaneLayout; tiles: Map<string, { x: number; z: number }> } | null = null;
+  private mosaicCache: { key: string; layout: LaneLayout; tiles: Map<string, MosaicTile> } | null = null;
+  private leaving = new Map<string, LeavingPhoto>();
+  /** The flat mosaic's sampling slot, changed only when well off (see update). */
+  private slotMs = 0;
   visible = true;
 
   /**
@@ -396,14 +448,27 @@ export class PhotoCloud {
       group.add(m);
     }
     // Until the thumbnail loads (and gives the photo's shape), assume 4:3.
-    const entry: ActivePhoto = { group, face, border: borderMaterial, frame: border, thumb, aspect: 4 / 3, born: this.now() };
+    const entry: ActivePhoto = {
+      group,
+      face,
+      border: borderMaterial,
+      frame: border,
+      thumb,
+      aspect: 4 / 3,
+      born: this.now(),
+      alpha: 0,
+      spot: null,
+      glide: null,
+      room: 1,
+      roomAt: this.now(),
+    };
     this.applyAspect(entry);
     this.group.add(group);
     return entry;
   }
 
   private fitAspect(id: string, texture: THREE.Texture) {
-    const entry = this.active.get(id);
+    const entry = this.active.get(id) ?? this.leaving.get(id)?.entry;
     const img = texture.image as { width?: number; height?: number } | undefined;
     if (!entry || !img?.width || !img.height) return;
     entry.aspect = img.width / img.height;
@@ -454,19 +519,49 @@ export class PhotoCloud {
     const ahead = flat > 0.5 ? aheadMs : Math.min(aheadMs, PHOTO_AHEAD_MS);
     const from = camTime - behindMs;
     const budget = flat > 0.5 ? FLAT_PHOTO_BUDGET : PHOTO_BUDGET;
-    const wanted = this.visible ? pickVisible(this.photos, from, camTime + ahead, camTime, budget) : [];
+    // The sampling slot follows the stretch shown, but only when it's well
+    // off (twice too short, or four times too long), so more track coming
+    // into view doesn't reshuffle which photos show.
+    const ideal = slotLength(camTime + ahead - from, budget);
+    if (!this.slotMs || ideal >= this.slotMs * 2 || ideal <= this.slotMs / 4) this.slotMs = ideal;
+    const wanted = this.visible ? pickVisible(this.photos, from, camTime + ahead, camTime, budget, this.slotMs) : [];
     const keep = new Set(wanted.map((p) => p.id));
+    const now = this.now();
     for (const [id, entry] of this.active) {
       if (!keep.has(id)) {
-        this.dispose(entry);
+        // Fade out from where it was, rather than vanishing.
         this.active.delete(id);
+        if (entry.alpha > 0.01) this.leaving.set(id, { entry, at: now, from: entry.alpha });
+        else this.dispose(entry);
       }
     }
     for (const photo of wanted) {
-      if (!this.active.has(photo.id)) this.active.set(photo.id, this.create(photo));
+      if (this.active.has(photo.id)) continue;
+      const back = this.leaving.get(photo.id);
+      if (back) {
+        // Wanted again while fading out: carry on from its opacity now.
+        this.leaving.delete(photo.id);
+        const alpha = back.from * (1 - smooth01((now - back.at) / LEAVE_MS));
+        back.entry.born = now - alpha * APPEAR_MS;
+        this.active.set(photo.id, back.entry);
+      } else this.active.set(photo.id, this.create(photo));
+    }
+    for (const [id, gone] of this.leaving) {
+      const alpha = gone.from * (1 - smooth01((now - gone.at) / LEAVE_MS));
+      if (alpha <= 0.01) {
+        this.dispose(gone.entry);
+        this.leaving.delete(id);
+        continue;
+      }
+      gone.entry.face.opacity = alpha;
+      gone.entry.border.opacity = alpha;
+      gone.entry.face.depthWrite = false;
+      gone.entry.border.depthWrite = false;
     }
     const tileScale = view.tileLong / PHOTO_LONG;
-    const tiles = flat > 0 ? this.mosaic(wanted, from, camTime + ahead, layout, view, tileScale) : null;
+    // Those already showing are laid out first, so they keep their places.
+    const order = [...wanted].sort((a, b) => (this.active.get(a.id)?.born ?? 0) - (this.active.get(b.id)?.born ?? 0) || a.t - b.t);
+    const tiles = flat > 0 ? this.mosaic(order, from, camTime + ahead, layout, view, tileScale) : null;
     // Flat tiles lie face up, squared to the screen.
     const yc = Math.cos(view.yaw);
     const ys = Math.sin(view.yaw);
@@ -491,17 +586,40 @@ export class PhotoCloud {
       let alpha = nearFade(this.photoPos.distanceTo(this.eye)) * farFade(photo.t, camTime, camTime + ahead);
       entry.group.scale.setScalar(1);
       if (tiles) {
-        // Lying flat in the mosaic beside its day.
+        // Lying flat in the mosaic beside its day, gliding there when its spot changes.
         const tile = tiles.get(photo.id);
-        if (tile) this.bent = { x: tile.x, y: view.frameAt(photo.t).pos.y + 0.06, z: tile.z };
+        if (tile) {
+          let x = tile.x;
+          let z = tile.z;
+          if (entry.spot && tile.spot !== entry.spot && entry.group.visible) {
+            entry.glide = { x: entry.group.position.x, z: entry.group.position.z, at: now };
+          }
+          entry.spot = tile.spot;
+          if (entry.glide) {
+            const k = smooth01((now - entry.glide.at) / GLIDE_MS);
+            if (k >= 1) entry.glide = null;
+            else {
+              x = entry.glide.x + (x - entry.glide.x) * k;
+              z = entry.glide.z + (z - entry.glide.z) * k;
+            }
+          }
+          this.bent = { x, y: view.frameAt(photo.t).pos.y + 0.06, z };
+        } else {
+          entry.spot = null;
+          entry.glide = null;
+        }
         this.faceCamera.copy(entry.group.quaternion);
         entry.group.quaternion.slerpQuaternions(this.faceCamera, this.lieFlat, flat);
         if (tile) entry.group.position.lerp(this.photoPos.set(this.bent.x, this.bent.y, this.bent.z), flat);
         entry.group.scale.setScalar(1 + (tileScale - 1) * flat);
-        // Flat tiles don't fade with distance; one with no room fades out.
-        alpha = alpha + ((tile ? 1 : 0) - alpha) * flat;
+        // Flat tiles don't fade with distance; one with no room fades out (gently).
+        const step = Math.min(1, (now - entry.roomAt) / LEAVE_MS);
+        entry.room += ((tile ? 1 : 0) - entry.room) * step;
+        entry.roomAt = now;
+        alpha = alpha + (entry.room - alpha) * flat;
       }
       alpha *= appear;
+      entry.alpha = alpha;
       entry.face.opacity = alpha;
       entry.border.opacity = alpha;
       // While fading, don't hide what's behind it (no pop when it vanishes).
@@ -520,7 +638,7 @@ export class PhotoCloud {
       view.curveVersion ?? Math.random(),
       view.yaw.toFixed(3),
       view.widthScale.toFixed(3),
-      tileScale.toFixed(3),
+      tileScale.toFixed(2),
       layout === this.mosaicCache?.layout,
     ].join('|');
     if (this.mosaicCache?.key === key) return this.mosaicCache.tiles;
@@ -538,7 +656,10 @@ export class PhotoCloud {
       const p = view.frameAt(t).pos;
       clearances.push({ x: p.x, z: p.z, r: layout.half(t) * view.widthScale + TILE_GAP });
     }
+    const previous = new Map<string, string>();
+    for (const [id, entry] of this.active) if (entry.spot) previous.set(id, entry.spot);
     return packMosaic(photos, {
+      previous,
       frameAt: view.frameAt,
       half: (t) => layout.half(t) * view.widthScale,
       size: (id) => {
@@ -563,7 +684,9 @@ export class PhotoCloud {
 
   disposeAll() {
     for (const entry of this.active.values()) this.dispose(entry);
+    for (const gone of this.leaving.values()) this.dispose(gone.entry);
     this.active.clear();
+    this.leaving.clear();
     this.plane.dispose();
   }
 }

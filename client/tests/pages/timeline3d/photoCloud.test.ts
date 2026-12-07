@@ -293,4 +293,53 @@ describe('flat tiles when zoomed out', () => {
     expect(g.scale.x).toBeCloseTo(0.5);
     cloud.disposeAll();
   });
+
+  it('keeps tiles where they were when a newcomer arrives (it fills a gap instead)', () => {
+    const frameAt = (t: number) => ({
+      pos: { x: 0, y: 0, z: -((t - T) / HOUR_MS) * 2 },
+      heading: 0,
+      tangent: { x: 0, y: 0, z: -1 },
+      right: { x: 1, y: 0, z: 0 },
+      up: { x: 0, y: 1, z: 0 },
+    });
+    const clearances = Array.from({ length: 60 }, (_, i) => ({ x: 0, z: -i, r: 2.35 }));
+    const opts = { frameAt, half: () => 2, size: () => ({ w: 1, h: 1 }), yaw: 0, clearances };
+    const photos = Array.from({ length: 12 }, (_, i) => ({ id: `p${i}`, t: T + i * 12 * 60_000 }));
+    const first = packMosaic(photos, opts);
+    const previous = new Map([...first].map(([id, tile]) => [id, tile.spot]));
+    // A newcomer in the middle of them, laid out last.
+    const second = packMosaic([...photos, { id: 'new', t: T + 66 * 60_000 }], { ...opts, previous });
+    for (const [id, tile] of first) expect(second.get(id)).toEqual(tile);
+    expect(second.has('new')).toBe(true);
+  });
+});
+
+describe('photos leaving', () => {
+  it('fade out instead of vanishing, then are freed', () => {
+    let clock = 0;
+    const cloud = new PhotoCloud(() => 'data:image/png;base64,', () => clock);
+    cloud.setPhotos([{ id: 'a', t: T + 20 * HOUR_MS }]);
+    const layout = new LaneLayout([[], []], 2);
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 5, 8);
+    camera.updateMatrixWorld();
+    cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
+    clock = 2000;
+    cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
+    const g = cloud.group.children[0] as THREE.Group;
+    const face = (g.getObjectByName('image') as THREE.Mesh).material as THREE.MeshBasicMaterial;
+    expect(face.opacity).toBeGreaterThan(0.5);
+    // Out of the window now: still there, fading.
+    cloud.update(T + 40 * HOUR_MS, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
+    expect(cloud.shownIds()).toEqual([]);
+    clock += 200;
+    cloud.update(T + 40 * HOUR_MS, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
+    expect(cloud.group.children).toHaveLength(1);
+    expect(face.opacity).toBeLessThan(0.9);
+    expect(face.opacity).toBeGreaterThan(0);
+    clock += 1000;
+    cloud.update(T + 40 * HOUR_MS, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
+    expect(cloud.group.children).toHaveLength(0);
+    cloud.disposeAll();
+  });
 });
