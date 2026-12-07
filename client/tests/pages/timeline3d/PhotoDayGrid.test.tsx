@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PhotoDayGrid } from '../../../src/pages/timeline3d/PhotoDayGrid';
+import { GHOST_CLICK_MS, PhotoDayGrid } from '../../../src/pages/timeline3d/PhotoDayGrid';
 
 const photos = ['a', 'b', 'c'].map((id) => ({ id, thumbhash: null, originalFileName: `${id}.jpg`, localDateTime: '2026-12-05T10:00:00.000Z' }));
 
@@ -27,5 +27,16 @@ describe('PhotoDayGrid', () => {
     render(<PhotoDayGrid dateLabel="x" photos={photos} highlight="a" immichUrl={null} onClose={() => {}} />);
     expect(screen.queryAllByRole('link')).toHaveLength(0);
     expect(screen.getAllByRole('img')).toHaveLength(3);
+  });
+
+  it("ignores the tap's own click landing on a photo as the grid opens, but not later taps", () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(10_000);
+    render(<PhotoDayGrid dateLabel="x" photos={photos} highlight="b" immichUrl="https://photos.example" onClose={() => {}} />);
+    const link = screen.getAllByRole('link')[1];
+    // The click that follows the opening tap: not followed.
+    expect(fireEvent.click(link)).toBe(false);
+    now.mockReturnValue(10_000 + GHOST_CLICK_MS + 1);
+    expect(fireEvent.click(link)).toBe(true);
+    now.mockRestore();
   });
 });
