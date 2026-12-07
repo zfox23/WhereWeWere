@@ -121,6 +121,10 @@ const CHASE_MOMENT_NDC = 0.54;
 const OVERHEAD_MOMENT_NDC = 0.3;
 /** Distance from the camera to its moment in the chase view, as a share of the framing distance. */
 const CHASE_DISTANCE = 0.8;
+/** A busy interval covering all time (for the overview's full-width lanes). */
+const ALWAYS_MS = 1e15;
+/** The overview switches on past OVERVIEW_FROM_ZOOM and off again a little closer in, so a pinch there doesn't flicker. */
+const OVERVIEW_HYSTERESIS = 1.08;
 /** Drawing order of the future paths' fills and edges (see buildFuture). */
 const FUTURE_FILL_ORDER = 10;
 const FUTURE_EDGE_ORDER = 20;
@@ -252,6 +256,11 @@ export class TimelineScene {
   /** Fade state by label identity, so a label rebuilt with its day keeps its opacity. */
   private labelFade = new Map<string, { alpha: number; shown: boolean }>();
   private layout: LaneLayout = emptyLayout(0, DEFAULT_UNITS_PER_HOUR);
+  /** Lanes swelling around their check-ins (close up), and every lane at full width (the overview). */
+  private detailLayout: LaneLayout = this.layout;
+  private overviewLayout: LaneLayout = this.layout;
+  /** Whether the overview is on (gems as dots, full-width lanes). */
+  private overview = false;
   /** Lane colour over time for tinted lanes (e.g. mood), by lane id. */
   private tints = new Map<string, (t: number) => THREE.Color | null>();
 
@@ -398,7 +407,15 @@ export class TimelineScene {
     this.lanes.forEach((lane, i) => {
       if (lane.bare) busy[i] = [];
     });
-    this.layout = new LaneLayout(busy, this.unitsPerHour);
+    this.detailLayout = new LaneLayout(busy, this.unitsPerHour);
+    // Zoomed out, every lane (but a bare one) is at full width all along,
+    // so the track reads as a broad band rather than a thread.
+    const always = [{ start: -ALWAYS_MS, end: ALWAYS_MS }];
+    this.overviewLayout = new LaneLayout(
+      this.lanes.map((lane) => (lane.bare ? [] : always)),
+      this.unitsPerHour,
+    );
+    this.layout = this.overview ? this.overviewLayout : this.detailLayout;
     this.tints = new Map();
     for (const id of ids) {
       const tint = this.items.tintFor(id);
@@ -644,6 +661,7 @@ export class TimelineScene {
       framedWidthTarget(this.layout, camTime, this.unitsPerHour, this.fullWidth()),
       dt,
     );
+    this.updateOverview();
     this.updateFog();
     this.ensureCurve(camTime, now);
     this.curve.widthScale = this.widthScale();
@@ -655,8 +673,7 @@ export class TimelineScene {
     this.updateNow(camTime, now);
     this.updateCursor(camTime);
     const zoom = this.zoomLevel;
-    const overview = zoom <= OVERVIEW_FROM_ZOOM;
-    this.items.setOverview(overview);
+    this.items.setOverview(this.overview);
     // Dots grow with the track.
     this.items.setDotScale(this.curve.widthScale);
     // Names only while close enough to read them.
@@ -676,7 +693,7 @@ export class TimelineScene {
         frameAt: (ms) => this.curve.frame(ms),
         flatness,
         // Small, but a readable size on screen.
-        tileLong: Math.min(7, Math.max(0.8, this.viewDistance() * 0.018)),
+        tileLong: Math.min(16, Math.max(0.8, this.viewDistance() * 0.04)),
         yaw: this.cameraYaw(camTime),
         widthScale: this.curve.widthScale,
         curveVersion: this.curve.version,
@@ -712,14 +729,30 @@ export class TimelineScene {
   }
 
   /**
+   * Switch the overview on or off with the zoom. Its lanes are all full
+   * width, so the days are rebuilt (nearest first, a few a frame).
+   */
+  private updateOverview() {
+    const on = this.overview
+      ? this.zoomLevel < OVERVIEW_FROM_ZOOM * OVERVIEW_HYSTERESIS
+      : this.zoomLevel < OVERVIEW_FROM_ZOOM / OVERVIEW_HYSTERESIS;
+    if (on === this.overview || this.xrMode) return;
+    this.overview = on;
+    this.layout = on ? this.overviewLayout : this.detailLayout;
+    this.trackVersion++;
+    this.itemsVersion++;
+    this.nowBuiltAt = 0;
+  }
+
+  /**
    * How much wider than built the track is drawn: zoomed out it widens to
    * fill more of the view, as far as the curve leaves room (its tightest
    * turn and the gap between stretches, for every lane at full width).
    */
   private widthScale(): number {
     if (this.xrMode) return 1;
-    const half = trackWidth(this.lanes.length) / 2 + 0.5;
-    const room = Math.min((CURVE_MIN_SPACING - 2) / (2 * half), (CURVE_MIN_RADIUS * 0.9) / half);
+    const half = trackWidth(this.lanes.length) / 2;
+    const room = Math.min((CURVE_MIN_SPACING - 1.5) / (2 * half), (CURVE_MIN_RADIUS * 0.95) / half);
     return widenFor(this.zoomLevel, room);
   }
 

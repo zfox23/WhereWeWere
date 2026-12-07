@@ -228,7 +228,7 @@ export const FLAT_PHOTO_BUDGET = 150;
 /** Gap between flat tiles, and between the track's edge and the nearest tile (world units). */
 const TILE_GAP = 0.35;
 /** How many tiles deep a day's mosaic may grow away from the track, each side. */
-const MOSAIC_DEPTH = 8;
+const MOSAIC_DEPTH = 12;
 
 /** A stretch of track the mosaic keeps clear of: a centreline point and the clearance around it. */
 export interface TrackClearance {
@@ -310,18 +310,25 @@ export function packMosaic(
     const blocked = new Set<number>();
     for (let row = 0; row < MOSAIC_DEPTH && !spot; row++) {
       for (const side of [first, -first]) {
-        if (blocked.has(side)) continue;
+        if (blocked.has(side) || spot) continue;
         const d = side * (start + row * step);
-        const x = f.pos.x + f.right.x * d;
-        const z = f.pos.z + f.right.z * d;
-        const u = toU(x, z);
-        const v = toV(x, z);
-        const state = free(u, v, w, h);
-        if (state === 'track') blocked.add(side);
-        if (state !== 'free') continue;
-        placed.push({ u, v, w, h });
-        spot = { x, z };
-        break;
+        // Straight out from its moment, else slid a tile along the track either way.
+        for (const slide of [0, step, -step]) {
+          const x = f.pos.x + f.right.x * d + f.tangent.x * slide;
+          const z = f.pos.z + f.right.z * d + f.tangent.z * slide;
+          const u = toU(x, z);
+          const v = toV(x, z);
+          const state = free(u, v, w, h);
+          // Track straight out ends this side; a slid spot on track is just skipped.
+          if (state === 'track' && slide === 0) blocked.add(side);
+          if (state !== 'free') {
+            if (blocked.has(side)) break;
+            continue;
+          }
+          placed.push({ u, v, w, h });
+          spot = { x, z };
+          break;
+        }
       }
     }
     if (spot) out.set(photo.id, spot);

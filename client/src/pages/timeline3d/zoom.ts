@@ -43,7 +43,7 @@ export function overheadFor(zoom: number): number {
 }
 
 /** Widest the track is drawn, as a multiple of its built width, when fully zoomed out (room permitting). */
-export const MAX_WIDEN = 2.5;
+export const MAX_WIDEN = 3;
 
 /**
  * How much wider the track is drawn at this zoom: 1 until the overview,
