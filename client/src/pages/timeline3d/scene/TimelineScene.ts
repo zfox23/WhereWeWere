@@ -258,6 +258,8 @@ export class TimelineScene {
   // Input state.
   private pointers = new Map<number, { x: number; y: number; startX: number; startY: number; at: number }>();
   private pinchDistance = 0;
+  /** A tap waiting for its click (see onClick). */
+  private tap: { x: number; y: number } | null = null;
   private raycaster = new THREE.Raycaster();
   private scratch = new THREE.Vector3();
   private scratchMatrix = new THREE.Matrix4();
@@ -1313,6 +1315,7 @@ export class TimelineScene {
     el.addEventListener('pointermove', this.onPointerMove);
     el.addEventListener('pointerup', this.onPointerUp);
     el.addEventListener('pointercancel', this.onPointerCancel);
+    el.addEventListener('click', this.onClick);
   }
 
   private detachInput() {
@@ -1322,6 +1325,7 @@ export class TimelineScene {
     el.removeEventListener('pointermove', this.onPointerMove);
     el.removeEventListener('pointerup', this.onPointerUp);
     el.removeEventListener('pointercancel', this.onPointerCancel);
+    el.removeEventListener('click', this.onClick);
   }
 
   /** Pulled back, a drag covers more time. */
@@ -1349,6 +1353,7 @@ export class TimelineScene {
     // Only the main mouse button drags and picks.
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const p = this.localPoint(e);
+    this.tap = null;
     this.renderer.domElement.setPointerCapture?.(e.pointerId);
     this.pointers.set(e.pointerId, { ...p, startX: p.x, startY: p.y, at: performance.now() });
     if (this.pointers.size === 1) {
@@ -1394,16 +1399,27 @@ export class TimelineScene {
     if (this.pointers.size === 0) {
       this.scroller.dragEnd(performance.now(), Date.now());
       const moved = Math.hypot(tracked.x - tracked.startX, tracked.y - tracked.startY);
-      if (moved < 8 && performance.now() - tracked.at < 600) {
-        const keys = this.pickAt(tracked.x, tracked.y);
-        this.opts.onPick?.(keys ? { keys, x: tracked.x, y: tracked.y } : null);
-      }
+      // A tap: acted on at the click that follows (see onClick).
+      this.tap = moved < 8 && performance.now() - tracked.at < 600 ? { x: tracked.x, y: tracked.y } : null;
     } else if (this.pointers.size === 1) {
       // One finger left after a pinch: continue as a drag from here.
       const [rest] = [...this.pointers.values()];
       this.scroller.dragStart(rest.y, performance.now());
       this.pinchDistance = 0;
     }
+  };
+
+  /**
+   * A tap picks on the canvas's own click, not as the finger lifts: what
+   * it opens (a card, the photo grid) appears after the click is spent,
+   * so the click can't land on it.
+   */
+  private onClick = () => {
+    const tap = this.tap;
+    this.tap = null;
+    if (!tap) return;
+    const keys = this.pickAt(tap.x, tap.y);
+    this.opts.onPick?.(keys ? { keys, x: tap.x, y: tap.y } : null);
   };
 
   private onPointerCancel = (e: PointerEvent) => {

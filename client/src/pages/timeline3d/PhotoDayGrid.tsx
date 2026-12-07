@@ -4,14 +4,7 @@
  * Each photo opens in Immich.
  */
 
-/**
- * The grid opens as the finger lifts, and the browser then sends a click
- * to whatever is under it: often a photo in the grid that has just
- * appeared there. Clicks this soon after opening are ignored.
- */
-export const GHOST_CLICK_MS = 500;
-
-import { useEffect, useRef, type MouseEvent } from 'react';
+import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { immich as immichApi, type DayPhoto } from '../../api/client';
 
@@ -30,14 +23,9 @@ export function PhotoDayGrid({
   onClose: () => void;
 }) {
   const highlighted = useRef<HTMLElement | null>(null);
-  const openedAt = useRef(performance.now());
   useEffect(() => {
-    openedAt.current = performance.now();
     highlighted.current?.scrollIntoView?.({ block: 'center' });
   }, [highlight]);
-  const ignoreGhostClick = (e: MouseEvent) => {
-    if (performance.now() - openedAt.current < GHOST_CLICK_MS) e.preventDefault();
-  };
 
   return (
     <div
@@ -80,7 +68,6 @@ export function PhotoDayGrid({
               href={`${immichUrl}/photos/${photo.id}`}
               target="_blank"
               rel="noreferrer"
-              onClick={ignoreGhostClick}
               aria-current={isHighlight ? 'true' : undefined}
               className={`block rounded-lg ${ring}`}
             >
