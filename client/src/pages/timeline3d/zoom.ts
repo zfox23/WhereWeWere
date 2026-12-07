@@ -37,6 +37,15 @@ export function exaggerationFor(zoom: number): number {
   return outness(zoom, 12);
 }
 
+/**
+ * How far the camera has settled from facing along the track to its fixed
+ * direction (0..1): fully by the time photos lie flat, so their mosaic is
+ * square to the screen.
+ */
+export function fixedHeadingFor(zoom: number): number {
+  return outness(zoom, 3);
+}
+
 /** How far the camera has tilted from the chase view toward looking down (0..1). */
 export function overheadFor(zoom: number): number {
   return outness(zoom, 10);
@@ -67,4 +76,31 @@ export function photoFlatness(zoom: number): number {
   const a = Math.log(1 / 2);
   const b = Math.log(OVERVIEW_FROM_ZOOM);
   return smooth((Math.log(zoom) - a) / (b - a));
+}
+
+/**
+ * Zoomed-out photo mosaic levels: about a week, about two and a half
+ * weeks, and a month or more on screen. Within a level the mosaic's tile
+ * size and layout are fixed, so photos stay put while you zoom and scroll;
+ * they're laid out again only when the zoom crosses into another level.
+ * `zoom` is the level's typical zoom (it sets the tile size), `until` the
+ * zoom where the next level takes over, and `perDay` the most photos a
+ * day may offer.
+ */
+export const MOSAIC_LEVELS = [
+  { zoom: 1 / 4, until: 1 / 6.5, perDay: 10 },
+  { zoom: 1 / 11, until: 1 / 20, perDay: 6 },
+  { zoom: 1 / 32, until: 0, perDay: 4 },
+] as const;
+
+/** How far past a boundary the zoom must go before the level changes (so a pinch there doesn't flip it). */
+const LEVEL_HYSTERESIS = 1.1;
+
+/** The mosaic level (index into MOSAIC_LEVELS) for a zoom, staying at `current` near a boundary. */
+export function mosaicLevel(zoom: number, current = -1): number {
+  const plain = MOSAIC_LEVELS.findIndex((level) => zoom > level.until);
+  if (current < 0 || current >= MOSAIC_LEVELS.length) return plain;
+  const outer = MOSAIC_LEVELS[current].until;
+  const inner = current > 0 ? MOSAIC_LEVELS[current - 1].until : Infinity;
+  return zoom > outer / LEVEL_HYSTERESIS && zoom < inner * LEVEL_HYSTERESIS ? current : plain;
 }

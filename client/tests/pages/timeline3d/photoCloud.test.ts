@@ -10,6 +10,7 @@ import {
   photoAngle,
   pickVisible,
   packMosaic,
+  levelOrder,
   PHOTO_BUDGET,
   slotLength,
 } from '../../../src/pages/timeline3d/scene/photoCloud';
@@ -380,6 +381,66 @@ describe('mosaic without pops', () => {
     const before = cloud.shownIds().sort();
     cloud.update(T, 2, 30 * HOUR_MS, 30 * HOUR_MS, layout, camera, view);
     expect(cloud.shownIds().sort()).toEqual(before);
+    cloud.disposeAll();
+  });
+});
+
+describe('mosaic levels', () => {
+  it('orders a level by day, taking turns, each day best first, capped per day', () => {
+    const day = (d: number, h: number) => T + d * 24 * HOUR_MS + h * HOUR_MS;
+    const photos = [
+      ...Array.from({ length: 6 }, (_, i) => ({ id: `a${i}`, t: day(0, i) })),
+      { id: 'b0', t: day(1, 1) },
+      ...Array.from({ length: 3 }, (_, i) => ({ id: `c${i}`, t: day(2, i) })),
+    ];
+    const order = levelOrder(photos, day(-1, 0), day(5, 0), 2);
+    expect(order).toHaveLength(5);
+    // First round: one from each day, in day order; then the second round.
+    expect(order.slice(0, 3).map((p) => p.id[0])).toEqual(['a', 'b', 'c']);
+    expect(order.slice(3).map((p) => p.id[0])).toEqual(['a', 'c']);
+    // Fixed: the same photos give the same order however they're passed in.
+    expect(levelOrder([...photos].reverse(), day(-1, 0), day(5, 0), 2)).toEqual(order);
+  });
+
+  it('keeps photos in place as the camera scrolls', () => {
+    const cloud = new PhotoCloud(() => 'data:image/png;base64,', () => 0);
+    cloud.setPhotos(Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, t: T + i * 2 * HOUR_MS })));
+    const layout = new LaneLayout([[], []], 2);
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 300, 0);
+    camera.updateMatrixWorld();
+    const frameAt = (t: number) => ({ pos: { x: 0, y: 0, z: -((t - T) / HOUR_MS) * 2 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } });
+    const level = { key: 'L0', tileLong: 2, reach: 8, widthScale: 1, frameAt, from: T - 24 * HOUR_MS, to: T + 80 * HOUR_MS, perDay: 10 };
+    const view = {
+      bend: (p: { x: number; y: number; z: number }, out: { x: number; y: number; z: number }) => Object.assign(out, p),
+      frameAt,
+      flatness: 1,
+      tileLong: 5,
+      yaw: 0,
+      widthScale: 1,
+      level,
+    };
+    const positions = () => {
+      const out = new Map<string, string>();
+      for (const g of cloud.group.children) {
+        const id = (g.children[0].userData.keys[0] as string).slice(6);
+        if (cloud.shownIds().includes(id)) out.set(id, `${g.position.x.toFixed(3)},${g.position.z.toFixed(3)}`);
+      }
+      return out;
+    };
+    cloud.update(T + 20 * HOUR_MS, 2, 20 * HOUR_MS, 20 * HOUR_MS, layout, camera, view);
+    const first = positions();
+    expect(first.size).toBeGreaterThan(5);
+    // Scrolled on by ten hours: those still on screen haven't moved.
+    cloud.update(T + 30 * HOUR_MS, 2, 20 * HOUR_MS, 20 * HOUR_MS, layout, camera, view);
+    const second = positions();
+    let shared = 0;
+    for (const [id, pos] of second) {
+      if (!first.has(id)) continue;
+      shared++;
+      expect(pos).toBe(first.get(id));
+    }
+    expect(shared).toBeGreaterThan(3);
     cloud.disposeAll();
   });
 });

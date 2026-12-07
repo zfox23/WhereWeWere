@@ -219,6 +219,48 @@ export interface PhotoView {
   curveVersion?: number;
   /** How far from the track the mosaic may reach (world units). */
   mosaicReach?: number;
+  /** A fixed mosaic level (see zoom.ts MOSAIC_LEVELS): when given, the mosaic comes from it. */
+  level?: MosaicLevelView;
+}
+
+/**
+ * A mosaic level as the scene gives it: its tile size and reach, the
+ * track's width and shape it's laid out for (the most zoomed-out of the
+ * level, so it fits throughout), and the stretch of time it covers.
+ */
+export interface MosaicLevelView {
+  /** Changes when any of the rest does (a new level, a resize, new energy). */
+  key: string;
+  tileLong: number;
+  reach: number;
+  widthScale: number;
+  frameAt: (ms: number) => CurveFrame;
+  from: number;
+  to: number;
+  perDay: number;
+}
+
+/**
+ * The photos a mosaic level lays out, in the order it lays them: each
+ * day's photos ranked by a fixed seeded score (at most `perDay`), and
+ * days taking turns, best first, so a busy day can't take all the room.
+ * Depends only on the photos, never on the camera.
+ */
+export function levelOrder(photos: CloudPhoto[], from: number, to: number, perDay: number): CloudPhoto[] {
+  const days = new Map<number, CloudPhoto[]>();
+  for (const p of photos) {
+    if (p.t < from || p.t > to) continue;
+    const day = new Date(p.t).setHours(0, 0, 0, 0);
+    const list = days.get(day);
+    if (list) list.push(p);
+    else days.set(day, [p]);
+  }
+  const ranked = [...days.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, list]) => list.sort((a, b) => hash01(`rank:${a.id}`) - hash01(`rank:${b.id}`)).slice(0, perDay));
+  const out: CloudPhoto[] = [];
+  for (let rank = 0; rank < perDay; rank++) for (const list of ranked) if (list[rank]) out.push(list[rank]);
+  return out;
 }
 
 /** Straight track (no curve): for tests and before the curve is ready. */
@@ -482,6 +524,7 @@ export class PhotoCloud {
   private basis = new THREE.Matrix4();
   private mosaicCache: { key: string; layout: LaneLayout; tiles: Map<string, MosaicTile>; at: number } | null = null;
   private leaving = new Map<string, LeavingPhoto>();
+  private levelCache: { key: string; layout: LaneLayout; ids: string; tiles: Map<string, MosaicTile> } | null = null;
   /** The flat mosaic's sampling slot, changed only when well off (see update). */
   private slotMs = 0;
   /** The time scale, from the last update. */
@@ -597,15 +640,39 @@ export class PhotoCloud {
     // into view doesn't reshuffle which photos show.
     const ideal = slotLength(camTime + ahead - from, budget);
     if (!this.slotMs || ideal >= this.slotMs * 2 || ideal <= this.slotMs / 4) this.slotMs = ideal;
-    const candidates = this.visible ? pickVisible(this.photos, from, camTime + ahead, camTime, budget, this.slotMs) : [];
+    const level = flat > 0 && this.visible ? view.level : undefined;
+    const levelTiles = level ? this.levelMosaic(level, layout) : null;
+    // Lying flat at a mosaic level, the photos are those the level placed
+    // that are on screen (nearest first, within the budget).
+    const candidates = !this.visible
+      ? []
+      : levelTiles && flat > 0.5
+        ? this.photos
+            .filter((p) => p.t >= from && p.t <= camTime + ahead && levelTiles.has(p.id))
+            .sort((a, b) => Math.abs(a.t - camTime) - Math.abs(b.t - camTime))
+            .slice(0, budget)
+        : pickVisible(this.photos, from, camTime + ahead, camTime, budget, this.slotMs);
     // Lying flat, photos are laid out before any is shown, and only those
     // with room show: none appears only to fade straight out again. Those
     // already showing go first, so they keep their places.
-    const tileScale = view.tileLong / PHOTO_LONG;
-    const order = [...candidates].sort(
-      (a, b) => (this.active.get(a.id)?.born ?? Infinity) - (this.active.get(b.id)?.born ?? Infinity) || a.t - b.t,
-    );
-    const tiles = flat > 0 ? this.mosaic(order, from, camTime + ahead, layout, view) : null;
+    const tileScale = (level?.tileLong ?? view.tileLong) / PHOTO_LONG;
+    let tiles: Map<string, MosaicTile> | null = null;
+    if (level && levelTiles) {
+      // Fixed spots, following the track as it is now.
+      tiles = new Map();
+      for (const p of candidates) {
+        const tile = levelTiles.get(p.id);
+        const parts = tile ? parseSpot(tile.spot) : null;
+        if (!tile || !parts) continue;
+        const { x, z } = spotPosition(view.frameAt(p.t), layout.half(p.t) * level.widthScale, level.tileLong, ...parts);
+        tiles.set(p.id, { x, z, scale: tile.scale, spot: `${level.key}|${tile.spot}` });
+      }
+    } else if (flat > 0) {
+      const order = [...candidates].sort(
+        (a, b) => (this.active.get(a.id)?.born ?? Infinity) - (this.active.get(b.id)?.born ?? Infinity) || a.t - b.t,
+      );
+      tiles = this.mosaic(order, from, camTime + ahead, layout, view);
+    }
     const wanted = tiles && flat > 0.5 ? candidates.filter((p) => tiles.has(p.id)) : candidates;
     const keep = new Set(wanted.map((p) => p.id));
     const now = this.now();
@@ -706,6 +773,41 @@ export class PhotoCloud {
       entry.border.depthWrite = solid;
       entry.group.visible = alpha > 0.01;
     }
+  }
+
+  /**
+   * A mosaic level's layout: every photo it covers (see levelOrder),
+   * packed on the level's track shape. Laid out again only when the level
+   * or its photos change; photos placed before go back to their spots.
+   */
+  private levelMosaic(level: MosaicLevelView, layout: LaneLayout): Map<string, MosaicTile> {
+    const order = levelOrder(this.photos, level.from, level.to, level.perDay);
+    const ids = order.map((p) => p.id).join(',');
+    const cache = this.levelCache;
+    if (cache && cache.key === level.key && cache.layout === layout && cache.ids === ids) return cache.tiles;
+    const clearances: TrackClearance[] = [];
+    const every = 3_600_000;
+    const pad = (level.reach + 2 * level.tileLong) / this.unitsPerHour * every;
+    for (let t = level.from - pad; t <= level.to + pad; t += every) {
+      const p = level.frameAt(t).pos;
+      clearances.push({ x: p.x, z: p.z, r: layout.half(t) * level.widthScale + TILE_GAP, t });
+    }
+    const previous = new Map<string, string>();
+    if (cache && cache.key === level.key) for (const [id, tile] of cache.tiles) previous.set(id, tile.spot);
+    // Those placed before go first, so newly loaded photos only fill gaps.
+    const ordered = [...order.filter((p) => previous.has(p.id)), ...order.filter((p) => !previous.has(p.id))];
+    const tiles = packMosaic(ordered, {
+      previous,
+      frameAt: level.frameAt,
+      half: (t) => layout.half(t) * level.widthScale,
+      size: () => ({ w: level.tileLong, h: level.tileLong }),
+      maxOut: level.reach,
+      ownMs: ((level.reach + 3 * level.tileLong) / this.unitsPerHour) * every,
+      yaw: 0,
+      clearances,
+    });
+    this.levelCache = { key: level.key, layout, ids, tiles };
+    return tiles;
   }
 
   /** Lay out the zoomed-out mosaic (see packMosaic) for the photos shown. */

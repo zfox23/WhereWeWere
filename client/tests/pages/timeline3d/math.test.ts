@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DAY_MS, DEFAULT_UNITS_PER_HOUR, distanceAt, HOUR_MS, nearHours, timeAt } from '../../../src/pages/timeline3d/timeScale';
 import { CURVE_MIN_RADIUS, CURVE_MIN_SPACING, headingAt, laneOffset, SAFE_HALF_WIDTH, setTrackEnergy, trackFrame, trackWidth } from '../../../src/pages/timeline3d/track';
 import { CurveTable } from '../../../src/pages/timeline3d/curve';
-import { clampZoom, DEFAULT_ZOOM, exaggerationFor, MAX_ZOOM, MIN_ZOOM, overheadFor, photoFlatness, widenFor } from '../../../src/pages/timeline3d/zoom';
+import { clampZoom, DEFAULT_ZOOM, exaggerationFor, MAX_ZOOM, MIN_ZOOM, overheadFor, photoFlatness, widenFor, mosaicLevel, MOSAIC_LEVELS } from '../../../src/pages/timeline3d/zoom';
 import { energyCurve, NEUTRAL_ENERGY } from '../../../src/pages/timeline3d/energy';
 import { clusterMoments } from '../../../src/pages/timeline3d/cluster';
 import {
@@ -48,6 +48,18 @@ describe('zoom', () => {
     expect(widenFor(1 / 10)).toBeGreaterThan(1);
     expect(widenFor(MIN_ZOOM, 2)).toBe(2);
     expect(widenFor(MIN_ZOOM, 0.5)).toBe(1);
+  });
+
+  it('picks the mosaic level by zoom, holding it near a boundary', () => {
+    expect(mosaicLevel(1 / 3)).toBe(0);
+    expect(mosaicLevel(1 / 10)).toBe(1);
+    expect(mosaicLevel(MIN_ZOOM)).toBe(MOSAIC_LEVELS.length - 1);
+    const edge = MOSAIC_LEVELS[0].until;
+    // Just past the boundary: a fresh pick moves on, the current level holds.
+    expect(mosaicLevel(edge * 0.97)).toBe(1);
+    expect(mosaicLevel(edge * 0.97, 0)).toBe(0);
+    expect(mosaicLevel(edge * 0.8, 0)).toBe(1);
+    expect(mosaicLevel(edge * 1.03, 1)).toBe(1);
   });
 
   it('lays photos flat only once well pulled back', () => {

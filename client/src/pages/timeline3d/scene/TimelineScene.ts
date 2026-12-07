@@ -32,6 +32,7 @@ import {
 } from '../timeScale';
 import { CURVE_MIN_RADIUS, CURVE_MIN_SPACING, LANE_WIDTH, pointOnTrack, SAFE_HALF_WIDTH, setTrackEnergy, trackFrame, trackWidth, type Vec3 } from '../track';
 import { CurveTable } from '../curve';
+import type { MosaicLevelView } from './photoCloud';
 import {
   clampZoom,
   DEFAULT_ZOOM,
@@ -41,6 +42,10 @@ import {
   OVERVIEW_FROM_ZOOM,
   overheadFor,
   photoFlatness,
+  fixedHeadingFor,
+  MIN_ZOOM,
+  MOSAIC_LEVELS,
+  mosaicLevel,
   widenFor,
 } from '../zoom';
 import { bendObject, CurveTexture } from './bend';
@@ -199,6 +204,12 @@ export class TimelineScene {
   private curve = new CurveTable(DEFAULT_UNITS_PER_HOUR);
   private curveTexture = new CurveTexture();
   private curveDirty = true;
+  /** The track's shape for the photo mosaic's level (see mosaicLevelView). */
+  private levelCurve = new CurveTable(DEFAULT_UNITS_PER_HOUR);
+  private levelIndex = -1;
+  private levelEnergy = -1;
+  /** Bumped when the energy (and so the track's shape) changes. */
+  private curveVersionForEnergy = 0;
   /** Where each day lies (world bounds), for the curve as last worked out. */
   private dayBounds = new Map<number, THREE.Box3>();
   private dayBoundsVersion = -1;
@@ -418,6 +429,7 @@ export class TimelineScene {
     setTrackEnergy(fn);
     // The track's shape changes; what's on it doesn't (it's built straight).
     this.curveDirty = true;
+    this.curveVersionForEnergy++;
     this.nowBuiltAt = 0;
   }
 
@@ -553,7 +565,10 @@ export class TimelineScene {
 
   /** Distance from the camera to the near point that fits the framed width across the screen. */
   private fitDistance(): number {
-    const width = this.framedWidth > 0 ? this.framedWidth : this.fullWidth();
+    return this.fitDistanceFor(this.framedWidth > 0 ? this.framedWidth : this.fullWidth());
+  }
+
+  private fitDistanceFor(width: number): number {
     const vfov = THREE.MathUtils.degToRad(VERTICAL_FOV);
     const hHalf = Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
     return Math.max(6, (width / 2 / Math.tan(hHalf)) * 1.05);
@@ -686,6 +701,7 @@ export class TimelineScene {
         curveVersion: this.curve.version,
         // Pulled further back, the mosaic may spread further out into the open space.
         mosaicReach: Math.max(12, this.viewDistance() * 0.45),
+        level: flatness > 0 ? this.mosaicLevelView(camTime, now) : undefined,
       },
     );
     this.declutter(dt);
@@ -714,7 +730,7 @@ export class TimelineScene {
    * doesn't swing round as the switchbacks scroll past.
    */
   private cameraYaw(camTime: number): number {
-    return this.curve.frame(camTime).heading * (1 - overheadFor(this.zoomLevel));
+    return this.curve.frame(camTime).heading * (1 - fixedHeadingFor(this.zoomLevel));
   }
 
   /** Switch the overview (gems as dots) on or off with the zoom. */
@@ -729,11 +745,52 @@ export class TimelineScene {
    * fill more of the view, as far as the curve leaves room (its tightest
    * turn and the gap between stretches, for every lane at full width).
    */
-  private widthScale(): number {
+  private widthScale(zoom = this.zoomLevel): number {
     if (this.xrMode) return 1;
     const half = trackWidth(this.lanes.length) / 2;
     const room = Math.min((CURVE_MIN_SPACING - 1.5) / (2 * half), (CURVE_MIN_RADIUS * 0.95) / half);
-    return widenFor(this.zoomLevel, room);
+    return widenFor(zoom, room);
+  }
+
+  /**
+   * The photo mosaic's level for this zoom (see zoom.ts MOSAIC_LEVELS):
+   * fixed tile size and reach, laid out on the track as it is at the
+   * level's most zoomed-out (widest, most winding), so it fits throughout.
+   */
+  private mosaicLevelView(camTime: number, now: number): MosaicLevelView | undefined {
+    if (this.xrMode) return undefined;
+    const index = mosaicLevel(this.zoomLevel, this.levelIndex);
+    if (index < 0) return undefined;
+    const level = MOSAIC_LEVELS[index];
+    const outer = level.until || MIN_ZOOM;
+    const to = Math.min(camTime + CURVE_REACH_MS, now + DAY_MS);
+    if (
+      index !== this.levelIndex ||
+      this.levelEnergy !== this.curveVersionForEnergy ||
+      Math.abs(camTime - this.levelCurve.anchorMs) > CURVE_RECENTRE_MS ||
+      !this.levelCurve.covers(Math.min(now, camTime + CURVE_REACH_MS - DAY_MS))
+    ) {
+      this.levelIndex = index;
+      this.levelEnergy = this.curveVersionForEnergy;
+      this.levelCurve.build(camTime, camTime - CURVE_REACH_MS, to, exaggerationFor(outer));
+    }
+    // Sized for a typical view at this level (framing every lane, so a resize is all that changes it).
+    const distance = (this.fitDistanceFor(this.fullWidth()) * CHASE_DISTANCE) / level.zoom;
+    const tileLong = Math.min(32, distance * 0.08);
+    const reach = distance * 0.45;
+    const widthScale = this.widthScale(outer);
+    return {
+      key: `${index}:${tileLong.toFixed(1)}:${widthScale.toFixed(2)}:${this.levelEnergy}`,
+      tileLong,
+      reach,
+      widthScale,
+      frameAt: (ms) => this.levelCurve.frame(ms),
+      // The level's own stretch (moved only when the camera wanders far), so
+      // scrolling doesn't change which photos it lays out.
+      from: this.levelCurve.startMs + DAY_MS,
+      to: Math.min(now, this.levelCurve.startMs + (this.levelCurve.count - 1) * this.levelCurve.stepMs - DAY_MS),
+      perDay: level.perDay,
+    };
   }
 
   private placeCamera(camTime: number) {
