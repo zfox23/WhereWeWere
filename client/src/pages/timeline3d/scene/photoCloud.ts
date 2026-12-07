@@ -231,6 +231,13 @@ export interface PhotoView {
 export interface MosaicLevelView {
   /** Changes when any of the rest does (a new level, a resize, new energy). */
   key: string;
+  /**
+   * Most photos a day shows by its distance from the camera's moment, as
+   * a share of the stretch on screen (0 at the camera, 1 at the edge of
+   * view): the layout places up to `perDay`, and days far from the camera
+   * show only their best few. Defaults to every placed photo.
+   */
+  shownPerDay?: (share: number) => number;
   tileLong: number;
   reach: number;
   widthScale: number;
@@ -246,7 +253,13 @@ export interface MosaicLevelView {
  * days taking turns, best first, so a busy day can't take all the room.
  * Depends only on the photos, never on the camera.
  */
-export function levelOrder(photos: CloudPhoto[], from: number, to: number, perDay: number): CloudPhoto[] {
+export function levelOrder(
+  photos: CloudPhoto[],
+  from: number,
+  to: number,
+  perDay: number,
+  ranks?: Map<string, number>,
+): CloudPhoto[] {
   const days = new Map<number, CloudPhoto[]>();
   for (const p of photos) {
     if (p.t < from || p.t > to) continue;
@@ -259,7 +272,13 @@ export function levelOrder(photos: CloudPhoto[], from: number, to: number, perDa
     .sort((a, b) => a[0] - b[0])
     .map(([, list]) => list.sort((a, b) => hash01(`rank:${a.id}`) - hash01(`rank:${b.id}`)).slice(0, perDay));
   const out: CloudPhoto[] = [];
-  for (let rank = 0; rank < perDay; rank++) for (const list of ranked) if (list[rank]) out.push(list[rank]);
+  for (let rank = 0; rank < perDay; rank++) {
+    for (const list of ranked) {
+      if (!list[rank]) continue;
+      out.push(list[rank]);
+      ranks?.set(list[rank].id, rank);
+    }
+  }
   return out;
 }
 
@@ -488,7 +507,9 @@ interface ActivePhoto {
   alpha: number;
   /** Its mosaic spot, and a glide from where it was when the spot changed. */
   spot: string | null;
-  glide: { x: number; z: number; at: number } | null;
+  glide: { x: number; z: number; size: number; at: number } | null;
+  /** Where it was drawn last frame, and how big (the start of any glide). */
+  shown: { x: number; z: number; size: number } | null;
   /** Whether it has room in the mosaic (0..1), eased so it fades rather than pops; and when that was last eased. */
   room: number;
   roomAt: number;
@@ -502,11 +523,11 @@ interface LeavingPhoto {
   from: number;
 }
 
-/** How long a dropped photo takes to fade out, and a moved tile to glide to its new spot (ms). */
+/** How long a dropped photo takes to fade out, and a moved tile to glide to its new spot and size (ms). */
 const LEAVE_MS = 450;
 /** Fastest the mosaic is laid out again from scratch while things change (ms). */
 const REPACK_MS = 250;
-const GLIDE_MS = 500;
+const GLIDE_MS = 700;
 
 export class PhotoCloud {
   readonly group = new THREE.Group();
@@ -525,6 +546,8 @@ export class PhotoCloud {
   private mosaicCache: { key: string; layout: LaneLayout; tiles: Map<string, MosaicTile>; at: number } | null = null;
   private leaving = new Map<string, LeavingPhoto>();
   private levelCache: { key: string; layout: LaneLayout; ids: string; tiles: Map<string, MosaicTile> } | null = null;
+  /** Each laid-out photo's rank within its day (0 = its best). */
+  private levelRanks = new Map<string, number>();
   /** The flat mosaic's sampling slot, changed only when well off (see update). */
   private slotMs = 0;
   /** The time scale, from the last update. */
@@ -574,6 +597,7 @@ export class PhotoCloud {
       alpha: 0,
       spot: null,
       glide: null,
+      shown: null,
       room: 1,
       roomAt: this.now(),
     };
@@ -648,7 +672,14 @@ export class PhotoCloud {
       ? []
       : levelTiles && flat > 0.5
         ? this.photos
-            .filter((p) => p.t >= from && p.t <= camTime + ahead && levelTiles.has(p.id))
+            .filter((p) => {
+              if (p.t < from || p.t > camTime + ahead || !levelTiles.has(p.id)) return false;
+              if (!level?.shownPerDay) return true;
+              // Days near the camera show more of their photos.
+              const span = p.t < camTime ? camTime - from : ahead;
+              const share = span > 0 ? Math.abs(p.t - camTime) / span : 0;
+              return (this.levelRanks.get(p.id) ?? 0) < level.shownPerDay(share);
+            })
             .sort((a, b) => Math.abs(a.t - camTime) - Math.abs(b.t - camTime))
             .slice(0, budget)
         : pickVisible(this.photos, from, camTime + ahead, camTime, budget, this.slotMs);
@@ -733,11 +764,14 @@ export class PhotoCloud {
       if (tiles) {
         // Lying flat in the mosaic beside its day, gliding there when its spot changes.
         const tile = tiles.get(photo.id);
+        let size = tileScale * (tile?.scale ?? 1);
         if (tile) {
           let x = tile.x;
           let z = tile.z;
-          if (entry.spot && tile.spot !== entry.spot && entry.group.visible) {
-            entry.glide = { x: entry.group.position.x, z: entry.group.position.z, at: now };
+          // A new spot (e.g. at another mosaic level): glide there, and to
+          // the new size, from exactly where and how big it was drawn.
+          if (entry.spot && tile.spot !== entry.spot && entry.shown && entry.group.visible) {
+            entry.glide = { ...entry.shown, at: now };
           }
           entry.spot = tile.spot;
           if (entry.glide) {
@@ -746,17 +780,20 @@ export class PhotoCloud {
             else {
               x = entry.glide.x + (x - entry.glide.x) * k;
               z = entry.glide.z + (z - entry.glide.z) * k;
+              size = entry.glide.size + (size - entry.glide.size) * k;
             }
           }
           this.bent = { x, y: view.frameAt(photo.t).pos.y + 0.06, z };
+          entry.shown = { x, z, size };
         } else {
           entry.spot = null;
           entry.glide = null;
+          entry.shown = null;
         }
         this.faceCamera.copy(entry.group.quaternion);
         entry.group.quaternion.slerpQuaternions(this.faceCamera, this.lieFlat, flat);
         if (tile) entry.group.position.lerp(this.photoPos.set(this.bent.x, this.bent.y, this.bent.z), flat);
-        entry.group.scale.setScalar(1 + (tileScale * (tile?.scale ?? 1) - 1) * flat);
+        entry.group.scale.setScalar(1 + (size - 1) * flat);
         // Flat tiles don't fade with distance; one with no room fades out (gently).
         const step = Math.min(1, (now - entry.roomAt) / LEAVE_MS);
         entry.room += ((tile ? 1 : 0) - entry.room) * step;
@@ -781,10 +818,12 @@ export class PhotoCloud {
    * or its photos change; photos placed before go back to their spots.
    */
   private levelMosaic(level: MosaicLevelView, layout: LaneLayout): Map<string, MosaicTile> {
-    const order = levelOrder(this.photos, level.from, level.to, level.perDay);
+    const ranks = new Map<string, number>();
+    const order = levelOrder(this.photos, level.from, level.to, level.perDay, ranks);
     const ids = order.map((p) => p.id).join(',');
     const cache = this.levelCache;
     if (cache && cache.key === level.key && cache.layout === layout && cache.ids === ids) return cache.tiles;
+    this.levelRanks = ranks;
     const clearances: TrackClearance[] = [];
     const every = 3_600_000;
     const pad = (level.reach + 2 * level.tileLong) / this.unitsPerHour * every;

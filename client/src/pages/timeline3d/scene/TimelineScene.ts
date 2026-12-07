@@ -776,7 +776,7 @@ export class TimelineScene {
     }
     // Sized for a typical view at this level (framing every lane, so a resize is all that changes it).
     const distance = (this.fitDistanceFor(this.fullWidth()) * CHASE_DISTANCE) / level.zoom;
-    const tileLong = Math.min(32, distance * 0.08);
+    const tileLong = Math.min(40, distance * level.tile);
     const reach = distance * 0.45;
     const widthScale = this.widthScale(outer);
     return {
@@ -790,6 +790,8 @@ export class TimelineScene {
       from: this.levelCurve.startMs + DAY_MS,
       to: Math.min(now, this.levelCurve.startMs + (this.levelCurve.count - 1) * this.levelCurve.stepMs - DAY_MS),
       perDay: level.perDay,
+      // All of a day's photos near the camera, its best few at the edge of view.
+      shownPerDay: (share) => level.perDay + (level.farPerDay - level.perDay) * Math.min(1, Math.max(0, share) / 0.7),
     };
   }
 

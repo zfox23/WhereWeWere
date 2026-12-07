@@ -443,4 +443,58 @@ describe('mosaic levels', () => {
     expect(shared).toBeGreaterThan(3);
     cloud.disposeAll();
   });
+
+  const straight = (t: number) => ({ pos: { x: 0, y: 0, z: -((t - T) / HOUR_MS) * 2 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } });
+  const flatView = (level: object) => ({
+    bend: (p: { x: number; y: number; z: number }, out: { x: number; y: number; z: number }) => Object.assign(out, p),
+    frameAt: straight,
+    flatness: 1,
+    tileLong: 5,
+    yaw: 0,
+    widthScale: 1,
+    level: level as never,
+  });
+
+  it('shows more of each day near the camera than far from it', () => {
+    const cloud = new PhotoCloud(() => 'data:image/png;base64,', () => 0);
+    // Ten photos a day for six days, the camera at the middle.
+    cloud.setPhotos(Array.from({ length: 60 }, (_, i) => ({ id: `p${i}`, t: T + Math.floor(i / 10) * 24 * HOUR_MS + (i % 10) * HOUR_MS })));
+    const layout = new LaneLayout([[], []], 2);
+    const camera = new THREE.PerspectiveCamera();
+    camera.updateMatrixWorld();
+    const level = { key: 'L', tileLong: 0.5, reach: 40, widthScale: 1, frameAt: straight, from: T - 48 * HOUR_MS, to: T + 200 * HOUR_MS, perDay: 10, shownPerDay: (share: number) => 10 - 8 * Math.min(1, share) };
+    const cam = T + 3 * 24 * HOUR_MS;
+    cloud.update(cam, 2, 3 * 24 * HOUR_MS, 3 * 24 * HOUR_MS, layout, camera, flatView(level));
+    const shown = cloud.shownIds().map((id) => Number(id.slice(1)));
+    const near = shown.filter((i) => Math.floor(i / 10) === 3).length;
+    const far = shown.filter((i) => Math.floor(i / 10) === 0).length;
+    expect(near).toBeGreaterThan(far + 3);
+    cloud.disposeAll();
+  });
+
+  it('glides from where a tile was drawn when the level changes, rather than snapping', () => {
+    let clock = 0;
+    const cloud = new PhotoCloud(() => 'data:image/png;base64,', () => clock);
+    cloud.setPhotos([{ id: 'a', t: T }]);
+    const layout = new LaneLayout([[], []], 2);
+    const camera = new THREE.PerspectiveCamera();
+    camera.updateMatrixWorld();
+    const level = { key: 'A', tileLong: 2, reach: 20, widthScale: 1, frameAt: straight, from: T - 10 * HOUR_MS, to: T + 10 * HOUR_MS, perDay: 4 };
+    cloud.update(T, 2, 10 * HOUR_MS, 10 * HOUR_MS, layout, camera, flatView(level));
+    clock = 1000;
+    cloud.update(T, 2, 10 * HOUR_MS, 10 * HOUR_MS, layout, camera, flatView(level));
+    const g = cloud.group.children[0];
+    const before = { x: g.position.x, s: g.scale.x };
+    // A level with tiles twice as big: a moment later, it has barely moved or grown.
+    const bigger = { ...level, key: 'B', tileLong: 4 };
+    clock = 1001;
+    cloud.update(T, 2, 10 * HOUR_MS, 10 * HOUR_MS, layout, camera, flatView(bigger));
+    expect(g.position.x).toBeCloseTo(before.x, 1);
+    expect(g.scale.x).toBeCloseTo(before.s, 1);
+    // Once the glide is done, it's at its new size.
+    clock = 3000;
+    cloud.update(T, 2, 10 * HOUR_MS, 10 * HOUR_MS, layout, camera, flatView(bigger));
+    expect(g.scale.x).toBeCloseTo(before.s * 2, 1);
+    cloud.disposeAll();
+  });
 });

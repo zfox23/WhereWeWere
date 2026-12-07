@@ -84,13 +84,15 @@ export function photoFlatness(zoom: number): number {
  * size and layout are fixed, so photos stay put while you zoom and scroll;
  * they're laid out again only when the zoom crosses into another level.
  * `zoom` is the level's typical zoom (it sets the tile size), `until` the
- * zoom where the next level takes over, and `perDay` the most photos a
- * day may offer.
+ * zoom where the next level takes over, `perDay` the most photos a day
+ * may offer (all shown near the camera, falling to `farPerDay` at the
+ * edge of view), and `tile` a tile's long side as a share of the view's
+ * distance.
  */
 export const MOSAIC_LEVELS = [
-  { zoom: 1 / 4, until: 1 / 6.5, perDay: 10 },
-  { zoom: 1 / 11, until: 1 / 20, perDay: 6 },
-  { zoom: 1 / 32, until: 0, perDay: 4 },
+  { zoom: 1 / 4, until: 1 / 6.5, perDay: 16, farPerDay: 4, tile: 0.13 },
+  { zoom: 1 / 11, until: 1 / 20, perDay: 6, farPerDay: 6, tile: 0.08 },
+  { zoom: 1 / 32, until: 0, perDay: 4, farPerDay: 4, tile: 0.08 },
 ] as const;
 
 /** How far past a boundary the zoom must go before the level changes (so a pinch there doesn't flip it). */
