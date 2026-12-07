@@ -9,12 +9,10 @@
  *   with the lowest seeded score in it, so coverage is even from near to
  *   far and photos don't come and go as you scroll (the grid only changes
  *   with the zoom).
- * - Placement: each photo has a fixed direction around the track (from its
- *   id: either side, from a little below level up to about 60°, never
- *   straight overhead) and sits further out the further ahead of the
- *   camera's moment it is, so the cloud opens like a cone into the distance
- *   (wider sideways than upward). Photos glide in as they come near, then
- *   hold their place once they've arrived.
+ * - Placement: each photo has a fixed place beside the track at its time
+ *   (from its id: either side, from a little below level up to about 60°,
+ *   never straight overhead, a few units out at most). Photos stay put as
+ *   the camera moves.
  * - Look: the photo's own shape, about 1.6 lanes on its long side, with a
  *   thin white border, always turned to face the camera, fading into the
  *   fog, and fading out when the camera comes close. Drawn after the glow
@@ -43,10 +41,9 @@ export const PHOTO_AHEAD_MS = 3 * 24 * 3_600_000;
 /** A photo's longer side (world units): a little over one and a half lanes. */
 const PHOTO_LONG = 1.9;
 const BORDER = 0.07;
-/** How far the cone opens sideways: extra distance from the track per unit ahead of the camera's moment. */
-const CONE_SLOPE_SIDEWAYS = 0.15;
-/** And upward: photos rise only a little with distance. */
-const CONE_SLOPE_UP = 0.05;
+/** How much further out than the nearest a photo may sit, sideways and upward (world units). */
+const SPREAD_SIDEWAYS = 4;
+const SPREAD_UP = 1.5;
 /** Clearance from the track's edge for photos that have arrived. */
 const CONE_CLEARANCE = 2.6;
 /** Height of the lowest photos' band above the track. */
@@ -127,15 +124,16 @@ export function photoAngle(id: string): number {
 }
 
 /**
- * Where a photo sits off the track's centreline (sideways, up), `ahead`
- * units ahead of the camera's moment. The cone narrows as a photo comes
- * nearer and holds once it has arrived (behind the camera it stays put,
- * rather than swinging back out).
+ * Where a photo sits off the track's centreline (sideways, up): fixed for
+ * each photo (seeded from its id), so photos stay put as the camera moves.
+ * Each is somewhere between just clear of the track's edge and a few units
+ * further out, along its direction (see photoAngle).
  */
-export function coneOffset(trackHalf: number, ahead: number, angle: number): { sideways: number; up: number } {
-  const a = Math.max(0, ahead);
-  const sideways = Math.cos(angle) * (trackHalf + CONE_CLEARANCE + CONE_SLOPE_SIDEWAYS * a);
-  const up = Math.max(0, Math.sin(angle)) * (CONE_BASE_UP + CONE_SLOPE_UP * a) + Math.min(0, Math.sin(angle)) * CONE_BASE_UP;
+export function photoOffset(id: string, trackHalf: number, angle: number): { sideways: number; up: number } {
+  const spread = hash01(`spread:${id}`);
+  const sideways = Math.cos(angle) * (trackHalf + CONE_CLEARANCE + SPREAD_SIDEWAYS * spread);
+  const lift = Math.sin(angle);
+  const up = lift >= 0 ? lift * (CONE_BASE_UP + SPREAD_UP * spread) : lift * CONE_BASE_UP;
   return { sideways, up };
 }
 
@@ -251,7 +249,7 @@ export class PhotoCloud {
       }
       const away = ((photo.t - camTime) / HOUR_MS) * unitsPerHour;
       const frame = trackFrame(photo.t, camTime, unitsPerHour);
-      const { sideways, up } = coneOffset(layout.half(photo.t), away, photoAngle(photo.id));
+      const { sideways, up } = photoOffset(photo.id, layout.half(photo.t), photoAngle(photo.id));
       const { pos, right, up: u } = frame;
       this.photoPos.set(
         pos.x + right.x * sideways + u.x * up,

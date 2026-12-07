@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   burstRepresentatives,
-  coneOffset,
+  photoOffset,
   nearFade,
   PhotoCloud,
   photoAngle,
@@ -52,19 +52,16 @@ describe('photo sampling', () => {
 });
 
 describe('photo placement', () => {
-  it('opens like a cone ahead, wider sideways than upward, and holds once arrived', () => {
-    const side = (ahead: number) => coneOffset(3, ahead, 0).sideways;
-    const up = (ahead: number) => coneOffset(3, ahead, Math.PI / 3).up;
-    expect(side(0)).toBeGreaterThan(3);
-    expect(side(40)).toBeGreaterThan(side(10) + 3);
-    // A tight cone: even far ahead it stays within a few track-widths.
-    expect(side(100)).toBeLessThan(25);
-    // Upward it rises far less than sideways.
-    expect(up(40) - up(0)).toBeLessThan((side(40) - side(0)) / 2);
-    // Behind the camera's moment it stays where it arrived (no swinging back out).
-    expect(coneOffset(3, -10, 0.5)).toEqual(coneOffset(3, 0, 0.5));
-    // Left is the mirror of right.
-    expect(coneOffset(3, 10, Math.PI).sideways).toBeCloseTo(-side(10));
+  it('gives each photo a fixed place: clear of the track, a few units out at most, low', () => {
+    for (let i = 0; i < 200; i++) {
+      const id = `p${i}`;
+      const angle = photoAngle(id);
+      const { sideways, up } = photoOffset(id, 3, angle);
+      expect(Math.abs(sideways)).toBeLessThan(3 + 2.6 + 4 + 1e-9);
+      expect(up).toBeLessThan(1.2 + 1.5 + 1e-9);
+      // The same every time.
+      expect(photoOffset(id, 3, angle)).toEqual({ sideways, up });
+    }
   });
 
   it('directions are to either side, never straight overhead', () => {
@@ -100,7 +97,12 @@ describe('photo placement', () => {
     const byId = (id: string) => groups.find((g) => g.children[0].userData.keys[0] === `photo:${id}`)!;
     const near = byId('near');
     const far = byId('far');
-    expect(Math.abs(far.position.x)).toBeGreaterThan(Math.abs(near.position.x) + 5);
+    // Photos stay put as the camera moves (relative to the track).
+    const before = { x: near.position.x, y: near.position.y, z: near.position.z };
+    cloud.update(T + HOUR_MS, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
+    expect(near.position.x).toBeCloseTo(before.x);
+    expect(near.position.z).toBeCloseTo(before.z + 2); // the camera moved 1 h (2 units) closer to it
+    cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
     // Each faces the camera.
     for (const g of [near, far]) {
       const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(g.quaternion);
