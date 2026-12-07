@@ -175,10 +175,22 @@ describe('Timeline3D', () => {
     expect(screen.getByTestId('path').textContent).toBe('/summary/2026-11-20');
   });
 
-  it('orders lanes with sleep beside the heart rate line at the far right', () => {
+  it('orders lanes left to right: notes, food, scuba, health, tracks, location, music, media, mood, sleep, heart rate', () => {
     renderPage();
     const lanes = sceneInstances[0].lanes as { id: string; bare?: boolean }[];
-    expect(lanes.slice(-2).map((l) => l.id)).toEqual(['sleep', 'heart_rate']);
+    expect(lanes.map((l) => l.id)).toEqual([
+      'notes',
+      'food',
+      'scuba',
+      'health',
+      'tracks',
+      'location',
+      'music',
+      'media',
+      'mood',
+      'sleep',
+      'heart_rate',
+    ]);
     expect(lanes.at(-1)!.bare).toBe(true);
     expect(lanes.filter((l) => l.bare)).toHaveLength(1);
   });

@@ -54,6 +54,8 @@ const VIEW_URL_DELAY_MS = 500;
 /** Reload the newest week this often while the page is open. */
 const REFRESH_MS = 5 * 60_000;
 const PLUGIN_IDS = allClientPlugins().map((p) => p.id);
+/** The 3D view's lanes, left to right (the heart rate line comes last; see legendLanes). */
+const LANE_ORDER = ['notes', 'food', 'scuba', 'health', 'tracks', 'location', 'music', 'media', 'mood', 'sleep'];
 const HEART_COLOR = '#ef4444';
 
 /** A lane: a check-in type, or the heart rate line or the photos. */
@@ -148,8 +150,11 @@ export default function Timeline3D() {
 
   const colors = usePluginColors(PLUGIN_IDS, '#9ca3af');
   const photosEnabled = Boolean(integrations.immich_url);
-  // Left to right: photos, the check-in types, sleep, then the heart rate
-  // line at the far right (sleep sits beside it: they go together at night).
+  // Left to right: the rarer types at the edge (their occasional widening
+  // doesn't shove the busy ones), location and music in the middle where
+  // the camera looks, related lanes side by side (tracks by location, media
+  // by music), and the wellbeing lanes at the right: mood, sleep, then the
+  // heart rate line. (Photos float in a cloud; listed only for the toggle.)
   const legendLanes: LegendLane[] = useMemo(() => {
     const plugin = (p: ReturnType<typeof allClientPlugins>[number]): LegendLane => ({
       id: p.id,
@@ -157,12 +162,12 @@ export default function Timeline3D() {
       color: colors[p.id] ?? '#9ca3af',
       icon: p.client.icon as LegendLane['icon'],
     });
-    const plugins = allClientPlugins();
-    const sleep = plugins.find((p) => p.id === 'sleep');
+    // Types not in LANE_ORDER (added later) go at the far left.
+    const rank = (id: string) => LANE_ORDER.indexOf(id);
+    const plugins = [...allClientPlugins()].sort((a, b) => rank(a.id) - rank(b.id));
     return [
       ...(photosEnabled ? [{ id: PHOTO_LANE, title: 'Photos', color: PHOTO_COLOR, icon: ImageIcon }] : []),
-      ...plugins.filter((p) => p !== sleep).map(plugin),
-      ...(sleep ? [plugin(sleep)] : []),
+      ...plugins.map(plugin),
       { id: HEART_LANE, title: 'Heart rate', color: HEART_COLOR, icon: Activity },
     ];
   }, [colors, photosEnabled]);
