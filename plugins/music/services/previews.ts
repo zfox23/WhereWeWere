@@ -9,11 +9,13 @@
  *
  * Apple allows about 20 searches a minute, so lookups are capped (across
  * all users) below that, and pause for a while if Apple says "too many".
- * A song that couldn't be looked up yet comes back `previewPending` (and
- * nothing is remembered), for the client to ask again later.
+ * A song that can't be looked up straight away is queued (newest first:
+ * that's where someone is looking) and looked up as the cap allows; until
+ * then it comes back `previewPending`, for the client to ask again soon.
  */
 
 import { query } from '../../../server/src/db';
+import { runAsUser } from '../../../server/src/auth/context';
 import { fetchPublic } from '../../../server/src/services/publicFetch';
 import { fullestArtistsSql, latestTitleSql, songKeySql } from './identity';
 import { pickTrack, searchTerm, type TrackCandidate } from './spotifyMatch';
@@ -62,6 +64,57 @@ export class LookupLimiter {
 }
 
 export const itunesLookups = new LookupLimiter();
+
+interface QueuedLookup {
+  userId: string;
+  songKey: string;
+  title: string;
+  artist: string;
+  album: string | null;
+}
+
+/** Most lookups waiting at once (the oldest are dropped: nobody's looking there any more). */
+const MAX_QUEUED = 60;
+/** How often the queue tries for a free search (ms). */
+const QUEUE_TICK_MS = 1000;
+
+/** Songs waiting for a search, newest last. */
+const queue = new Map<string, QueuedLookup>();
+let pumping: ReturnType<typeof setTimeout> | null = null;
+
+function enqueue(job: QueuedLookup) {
+  const key = `${job.userId}|${job.songKey}`;
+  queue.delete(key); // asked again: to the front of the line
+  queue.set(key, job);
+  for (const old of queue.keys()) {
+    if (queue.size <= MAX_QUEUED) break;
+    queue.delete(old);
+  }
+  pump();
+}
+
+/** Look queued songs up, newest first, as searches come free. */
+function pump() {
+  if (pumping) return;
+  pumping = setTimeout(async () => {
+    pumping = null;
+    while (queue.size > 0 && itunesLookups.take()) {
+      const [key, job] = [...queue.entries()].pop() as [string, QueuedLookup];
+      queue.delete(key);
+      // Outside any request: run as the user who asked.
+      await runAsUser(job.userId, () => lookUp(job)).catch(() => {});
+    }
+    if (queue.size > 0) pump();
+  }, QUEUE_TICK_MS);
+  pumping.unref?.();
+}
+
+/** For tests: forget the queue. */
+export function clearLookupQueue() {
+  queue.clear();
+  if (pumping) clearTimeout(pumping);
+  pumping = null;
+}
 
 export interface TopSong {
   songKey: string;
@@ -152,7 +205,21 @@ export async function getPreviewUrl(
   if (known && (known.preview_url || Date.now() - new Date(known.looked_up_at).getTime() < RETRY_MISSING_MS)) {
     return { url: known.preview_url ?? null, pending: false };
   }
-  if (!itunesLookups.take()) return { url: null, pending: true };
+  const job = { userId, songKey, title, artist, album };
+  if (!itunesLookups.take()) {
+    enqueue(job);
+    return { url: null, pending: true };
+  }
+  const url = await lookUp(job);
+  return url === undefined ? { url: null, pending: true } : { url, pending: false };
+}
+
+/**
+ * Search iTunes for a song's preview and remember the answer (a URL, or
+ * null for no confident match). Undefined when the search failed (nothing
+ * remembered; searching pauses if Apple turned it away).
+ */
+async function lookUp({ userId, songKey, title, artist, album }: QueuedLookup): Promise<string | null | undefined> {
   let url: string | null = null;
   try {
     const term = `${searchTerm(artist)} ${searchTerm(title)}`;
@@ -166,14 +233,14 @@ export async function getPreviewUrl(
     // Turned away: give Apple a rest.
     if (/HTTP (403|429)/.test(String(err))) itunesLookups.pause();
     // Unreachable or odd: try again next time rather than remembering "no match".
-    return { url: null, pending: true };
+    return undefined;
   }
   await query(
     `INSERT INTO music_previews (user_id, song_key, preview_url, looked_up_at) VALUES ($1, $2, $3, NOW())
      ON CONFLICT (user_id, song_key) DO UPDATE SET preview_url = EXCLUDED.preview_url, looked_up_at = NOW()`,
     [userId, songKey, url],
   );
-  return { url, pending: false };
+  return url;
 }
 
 /** A song's preview audio (looked up before), fetched from Apple; null when it has none. */

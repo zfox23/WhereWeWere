@@ -28,7 +28,7 @@ import {
   teardownIntegrationDatabase,
 } from '../../../../server/tests/helpers/testDb';
 import { createTestUser } from '../../../../server/tests/helpers/auth';
-import { itunesLookups } from '../../services/previews';
+import { clearLookupQueue, itunesLookups } from '../../services/previews';
 
 const WEEK = '2026-03-02T00:00:00.000Z';
 const NEXT = '2026-03-09T00:00:00.000Z';
@@ -49,6 +49,7 @@ describe("the 3D timeline's top song for a period", () => {
     itunes.calls.length = 0;
     itunes.refuse = false;
     itunesLookups.reset();
+    clearLookupQueue();
   });
   afterAll(teardownIntegrationDatabase);
 
@@ -88,6 +89,7 @@ describe("the 3D timeline's top song for a period", () => {
   });
 
   it('rations searches: past the limit, or once Apple refuses, the preview is still to look up (and not remembered as missing)', async () => {
+    clearLookupQueue();
     await play('Busy Song', 'Band', '2026-03-03T12:00:00Z');
     // The minute's searches used up.
     while (itunesLookups.take());
@@ -97,15 +99,30 @@ describe("the 3D timeline's top song for a period", () => {
     expect((await query('SELECT * FROM music_previews')).rows).toHaveLength(0);
 
     // Apple refuses: still to look up, and searching pauses.
+    clearLookupQueue();
     itunesLookups.reset();
     itunes.refuse = true;
     expect((await request(app).get('/api/v1/music/top-song').query({ from: WEEK, to: NEXT })).body.previewPending).toBe(true);
     expect(itunesLookups.take()).toBe(false);
 
     // Later, it's found.
+    clearLookupQueue();
     itunesLookups.reset();
     itunes.refuse = false;
     const found = await request(app).get('/api/v1/music/top-song').query({ from: WEEK, to: NEXT });
     expect(found.body).toMatchObject({ preview: true, previewPending: false });
+  });
+
+  it('looks queued songs up by itself as searches come free, newest first', async () => {
+    await play('Busy Song', 'Band', '2026-03-03T12:00:00Z');
+    while (itunesLookups.take());
+    expect((await request(app).get('/api/v1/music/top-song').query({ from: WEEK, to: NEXT })).body.previewPending).toBe(true);
+    // A search comes free: the queue looks it up without being asked again.
+    itunesLookups.reset();
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(itunes.calls.filter((u) => u.includes('/search'))).toHaveLength(1);
+    const found = await request(app).get('/api/v1/music/top-song').query({ from: WEEK, to: NEXT });
+    expect(found.body).toMatchObject({ preview: true, previewPending: false });
+    expect(itunes.calls.filter((u) => u.includes('/search'))).toHaveLength(1);
   });
 });

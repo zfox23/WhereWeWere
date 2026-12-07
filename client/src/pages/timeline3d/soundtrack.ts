@@ -17,8 +17,10 @@
  *
  * Songs are only asked for once the camera has stayed in a period a moment
  * (SETTLE_MS), so flying past periods (a jump to a far date) asks for
- * nothing on the way. The server rations its preview searches; a song
- * whose preview it couldn't look up yet is asked for again a while later.
+ * nothing on the way; the periods either side only once the camera's own
+ * is answered. The server rations its preview searches (queueing the
+ * rest); a song whose preview it hasn't looked up yet is asked for again
+ * a few seconds later.
  */
 
 import { music, previewAudioUrl, type TopSong } from '../../../../plugins/music/ui/api';
@@ -41,8 +43,12 @@ const GAIN_SMOOTHING = 0.05;
 const MAX_BUFFERS = 8;
 /** How long the camera stays in a period before its song (and its neighbours') is asked for (ms). */
 export const SETTLE_MS = 400;
-/** How long before asking again for a song whose preview the server hadn't looked up yet (ms). */
-export const RETRY_PENDING_MS = 30_000;
+/**
+ * How long before asking again for a song whose preview the server hadn't
+ * looked up yet (ms). Cheap: the server queues the search and answers from
+ * what it knows.
+ */
+export const RETRY_PENDING_MS = 4_000;
 
 /** The start (local) of the period holding `ms`. */
 export function periodStart(ms: number, period: Period): number {
@@ -187,7 +193,12 @@ export class SoundtrackPlayer {
     const clock = this.clock();
     if (here !== this.settled.key) this.settled = { key: here, since: clock };
     if (clock - this.settled.since >= SETTLE_MS) {
-      for (const step of [0, -1, 1]) this.load(shiftPeriod(start, period, step), period, clock);
+      this.load(start, period, clock);
+      // The neighbours (for the crossfade) once this one's preview is settled, so they don't hold it up.
+      const own = this.songs.get(here);
+      if (own && own !== 'loading' && !own.song?.previewPending) {
+        for (const step of [-1, 1]) this.load(shiftPeriod(start, period, step), period, clock);
+      }
     }
 
     // How loud each song should be: periods with the same song add up.

@@ -155,7 +155,11 @@ describe('SoundtrackPlayer', () => {
     const midWeek = MONDAY + 3 * 24 * HOUR;
     player.tick(midWeek, 'week'); // starts loading
     await flush();
-    player.tick(NEXT_MONDAY, 'week'); // songs known: start loading previews
+    player.tick(NEXT_MONDAY, 'week'); // its own week's song...
+    await flush();
+    player.tick(NEXT_MONDAY, 'week'); // ...then its neighbours', and the previews
+    await flush();
+    player.tick(NEXT_MONDAY, 'week');
     await flush();
     await flush();
     player.tick(NEXT_MONDAY, 'week'); // the previews start, fading in from the top of the loop
@@ -205,8 +209,12 @@ describe('SoundtrackPlayer', () => {
     // Ten weeks in ten frames (a jump to a far date).
     for (let i = 0; i < 10; i++) player.tick(MONDAY + i * 7 * 24 * HOUR + 3 * 24 * HOUR);
     expect(asked).toEqual([]);
-    // Then it stays: the week and those either side, once.
-    for (let i = 0; i < 40; i++) player.tick(MONDAY + 9 * 7 * 24 * HOUR + 3 * 24 * HOUR);
+    // Then it stays: its own week first, then those either side, each once.
+    const there = MONDAY + 9 * 7 * 24 * HOUR + 3 * 24 * HOUR;
+    for (let i = 0; i < 40; i++) player.tick(there);
+    expect(asked).toEqual([periodStart(there, 'week')]);
+    await flush();
+    for (let i = 0; i < 40; i++) player.tick(there);
     await flush();
     expect(asked).toHaveLength(3);
   });
