@@ -226,4 +226,26 @@ describe('SoundtrackPlayer', () => {
     await flush();
     expect(asked.filter((w) => w === MONDAY).length).toBe(first + 1);
   });
+
+  it('carries on when the system lets go of the audio (e.g. after a date picker), unless paused', () => {
+    const ctx = new FakeContext() as FakeContext & { onstatechange: (() => void) | null };
+    vi.stubGlobal('AudioContext', function AudioContext() {
+      return ctx;
+    });
+    const player = new SoundtrackPlayer(async () => null, async () => new ArrayBuffer(8));
+    player.unlock();
+    ctx.resume.mockClear();
+    // Interrupted by the system: it asks to resume.
+    ctx.state = 'interrupted';
+    ctx.onstatechange?.();
+    expect(ctx.resume).toHaveBeenCalledTimes(1);
+    // Paused by us: it stays paused.
+    player.pause();
+    ctx.state = 'suspended';
+    ctx.onstatechange?.();
+    expect(ctx.resume).toHaveBeenCalledTimes(1);
+    // Turned on again (from a tap): resumes.
+    player.unlock();
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+  });
 });

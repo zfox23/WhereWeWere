@@ -119,6 +119,8 @@ interface Deck {
  */
 export class SoundtrackPlayer {
   private ctx: AudioContext | null = null;
+  /** Whether audio should be running (on, and not paused by us). */
+  private wanted = false;
   /** Songs by period and its start ("week:1772409600000"), and when each arrived. */
   private songs = new Map<string, { song: TopSong | null; at: number } | 'loading'>();
   /** The period the camera is in, and since when (see SETTLE_MS). */
@@ -136,10 +138,22 @@ export class SoundtrackPlayer {
     private clock: () => number = () => performance.now(),
   ) {}
 
-  /** Start (or resume) audio: must run inside a tap's handler. */
+  /**
+   * Start (or resume) audio: must run inside a tap's handler (or another
+   * gesture), at least the first time.
+   */
   unlock() {
-    if (!this.ctx) this.ctx = new AudioContext();
-    void this.ctx.resume().catch(() => {});
+    this.wanted = true;
+    if (!this.ctx) {
+      const ctx = new AudioContext();
+      this.ctx = ctx;
+      // The system can pause audio under us (a phone's date picker, a call,
+      // another app): when it lets go, carry on if we're still wanted.
+      ctx.onstatechange = () => {
+        if (this.wanted && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {});
+      };
+    }
+    if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
   }
 
   get running(): boolean {
@@ -148,12 +162,13 @@ export class SoundtrackPlayer {
 
   /** Fade everything out and pause the audio. */
   pause() {
+    this.wanted = false;
     const ctx = this.ctx;
     if (!ctx) return;
     for (const deck of this.decks.values()) deck.gain.gain.setTargetAtTime(0, ctx.currentTime, GAIN_SMOOTHING);
     this.playing = [];
     setTimeout(() => {
-      if (this.playing.length === 0) void ctx.suspend().catch(() => {});
+      if (!this.wanted) void ctx.suspend().catch(() => {});
     }, 400);
   }
 
@@ -205,6 +220,7 @@ export class SoundtrackPlayer {
 
   /** Stop and free everything. */
   dispose() {
+    this.wanted = false;
     for (const [key, deck] of this.decks) this.stopDeck(key, deck);
     void this.ctx?.close().catch(() => {});
     this.ctx = null;

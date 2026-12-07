@@ -63,13 +63,20 @@ export function useSoundtrack(cameraTime: () => number | null, available: boolea
       return;
     }
     const p = getPlayer();
-    // Turned on in an earlier visit: the first tap anywhere starts the audio.
-    const unlock = () => p.unlock();
-    if (!p.running) {
-      p.unlock();
-      window.addEventListener('pointerdown', unlock, { once: true });
-      window.addEventListener('keydown', unlock, { once: true });
-    }
+    p.unlock();
+    // Browsers only start audio from a gesture, and the system can pause it
+    // (a phone's date picker, a call): while it's on but not playing, the
+    // next tap, key, picked date or return to the page starts it again.
+    const resume = () => {
+      if (!p.running) p.unlock();
+    };
+    const resumeWhenShown = () => {
+      if (document.visibilityState === 'visible') resume();
+    };
+    const gestures = ['pointerdown', 'pointerup', 'keydown', 'change'] as const;
+    for (const type of gestures) window.addEventListener(type, resume, true);
+    window.addEventListener('focus', resume);
+    document.addEventListener('visibilitychange', resumeWhenShown);
     let frame = 0;
     let reportedAt = 0;
     let reported = '';
@@ -90,8 +97,9 @@ export function useSoundtrack(cameraTime: () => number | null, available: boolea
     frame = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(frame);
-      window.removeEventListener('pointerdown', unlock);
-      window.removeEventListener('keydown', unlock);
+      for (const type of gestures) window.removeEventListener(type, resume, true);
+      window.removeEventListener('focus', resume);
+      document.removeEventListener('visibilitychange', resumeWhenShown);
     };
   }, [on, available, cameraTime, period]);
 

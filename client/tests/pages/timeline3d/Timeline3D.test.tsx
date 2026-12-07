@@ -221,6 +221,13 @@ describe('Timeline3D', () => {
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
     fireEvent.keyDown(window, { key: 'm' });
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    // Paused by the system (a phone's date picker): the next tap anywhere resumes it.
+    fireEvent.keyDown(window, { key: 'm' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    unlock.mockClear();
+    fireEvent.pointerDown(document.body);
+    expect(unlock).toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'm' });
     // The period: a week unless chosen otherwise, remembered.
     expect(within(panel).getByRole('radio', { name: 'Week' }).getAttribute('aria-checked')).toBe('true');
     fireEvent.click(within(panel).getByRole('radio', { name: '3 days' }));
