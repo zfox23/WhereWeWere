@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   burstRepresentatives,
-  coneRadius,
+  coneOffset,
+  nearFade,
   PhotoCloud,
   photoAngle,
   pickVisible,
@@ -27,7 +28,8 @@ describe('photo sampling', () => {
   });
 
   it('slots are a power-of-two number of minutes, steady as the span breathes', () => {
-    expect(slotLength(30 * 60 * 60_000)).toBe(64 * 60_000);
+    expect(slotLength(30 * 60 * 60_000, 30)).toBe(64 * 60_000);
+    expect(slotLength(30 * 60 * 60_000, 65)).toBe(32 * 60_000);
     expect(slotLength(31 * 60 * 60_000)).toBe(slotLength(30 * 60 * 60_000));
   });
 
@@ -50,37 +52,66 @@ describe('photo sampling', () => {
 });
 
 describe('photo placement', () => {
-  it('opens like a cone: further from the camera, further from the track', () => {
-    expect(coneRadius(3, 0)).toBeGreaterThan(3);
-    expect(coneRadius(3, 40)).toBeGreaterThan(coneRadius(3, 10) + 20);
-    expect(coneRadius(3, -10)).toBe(coneRadius(3, 10));
+  it('opens like a cone ahead, wider sideways than upward, and holds once arrived', () => {
+    const side = (ahead: number) => coneOffset(3, ahead, 0).sideways;
+    const up = (ahead: number) => coneOffset(3, ahead, Math.PI / 3).up;
+    expect(side(0)).toBeGreaterThan(3);
+    expect(side(40)).toBeGreaterThan(side(10) + 8);
+    // Upward it rises far less than sideways.
+    expect(up(40) - up(0)).toBeLessThan((side(40) - side(0)) / 2);
+    // Behind the camera's moment it stays where it arrived (no swinging back out).
+    expect(coneOffset(3, -10, 0.5)).toEqual(coneOffset(3, 0, 0.5));
+    // Left is the mirror of right.
+    expect(coneOffset(3, 10, Math.PI).sideways).toBeCloseTo(-side(10));
   });
 
-  it('directions run from the right, over the top, to the left', () => {
-    for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) {
-      const a = photoAngle(id);
-      expect(a).toBeGreaterThanOrEqual(-0.25);
-      expect(a).toBeLessThanOrEqual(Math.PI + 0.25);
+  it('directions are to either side, never straight overhead', () => {
+    for (let i = 0; i < 200; i++) {
+      const a = photoAngle(`p${i}`);
+      const fromVertical = Math.abs(a - Math.PI / 2);
+      expect(fromVertical).toBeGreaterThan(0.4);
+      expect(a).toBeGreaterThanOrEqual(-0.21);
+      expect(a).toBeLessThanOrEqual(Math.PI + 0.21);
     }
   });
 
-  it('floats photos around the track, facing back along it, and clears them when hidden', () => {
+  it('fades out as the camera comes close', () => {
+    expect(nearFade(30)).toBe(1);
+    expect(nearFade(2)).toBe(0);
+    expect(nearFade(7)).toBeGreaterThan(0);
+    expect(nearFade(7)).toBeLessThan(1);
+  });
+
+  it('floats photos around the track, facing the camera, and clears them when hidden', () => {
     const cloud = new PhotoCloud(() => 'data:image/png;base64,');
     cloud.setPhotos([
-      { id: 'near', t: T + 0.5 * HOUR_MS },
+      { id: 'near', t: T + 3 * HOUR_MS },
       { id: 'far', t: T + 20 * HOUR_MS },
     ]);
     const layout = new LaneLayout([[], []], 2);
-    cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout);
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 5, 8);
+    camera.updateMatrixWorld();
+    cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
     expect(cloud.shownIds().sort()).toEqual(['far', 'near']);
     const groups = cloud.group.children as THREE.Group[];
-    const dist = (g: THREE.Group) => Math.hypot(g.position.x, g.position.y);
-    const [near, far] = groups[0].children[0].userData.keys[0] === 'photo:near' ? groups : [groups[1], groups[0]];
-    expect(dist(far)).toBeGreaterThan(dist(near) + 10);
-    // Faces back toward the camera's end of the track (+z).
-    expect(new THREE.Vector3(0, 0, 1).applyQuaternion(near.quaternion).z).toBeGreaterThan(0.8);
+    const byId = (id: string) => groups.find((g) => g.children[0].userData.keys[0] === `photo:${id}`)!;
+    const near = byId('near');
+    const far = byId('far');
+    expect(Math.abs(far.position.x)).toBeGreaterThan(Math.abs(near.position.x) + 5);
+    // Each faces the camera.
+    for (const g of [near, far]) {
+      const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(g.quaternion);
+      const toCamera = camera.position.clone().sub(g.position).normalize();
+      expect(normal.dot(toCamera)).toBeGreaterThan(0.99);
+    }
+    // A photo right at the camera fades away.
+    camera.position.copy(near.position).add(new THREE.Vector3(0, 0, 1));
+    camera.updateMatrixWorld();
+    cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
+    expect(near.visible).toBe(false);
     cloud.visible = false;
-    cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout);
+    cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
     expect(cloud.shownIds()).toEqual([]);
     cloud.disposeAll();
   });

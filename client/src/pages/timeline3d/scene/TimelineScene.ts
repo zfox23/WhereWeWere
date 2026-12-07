@@ -535,7 +535,8 @@ export class TimelineScene {
     this.updateNow(camTime, now);
     this.items.updateLabels(camTime, this.unitsPerHour, this.layerContext());
     this.items.updateRecords(camTime, this.unitsPerHour, this.readingSpotAhead(camTime));
-    this.photoCloud.update(camTime, this.unitsPerHour, this.aheadMs(), (2 / this.unitsPerHour) * HOUR_MS, this.layout);
+    this.camera.updateMatrixWorld();
+    this.photoCloud.update(camTime, this.unitsPerHour, this.aheadMs(), (2 / this.unitsPerHour) * HOUR_MS, this.layout, this.camera);
     this.declutter(dt);
 
     if (t - this.lastReported > 200 && this.reportedTime !== camTime) {
@@ -961,7 +962,7 @@ export class TimelineScene {
     this.updateNow(camTime, now);
     this.items.updateLabels(camTime, U, this.layerContext(), NEAR_UNITS * 0.6);
     this.items.updateRecords(camTime, U, XR_READING_SPOT_M / s);
-    this.photoCloud.update(camTime, U, this.aheadMs(), this.aheadMs(), this.layout);
+    this.photoCloud.update(camTime, U, this.aheadMs(), this.aheadMs(), this.layout, this.renderer.xr.getCamera());
     // No screen to declutter: every label in range shows.
     const sprites: THREE.Sprite[] = [...this.items.labelSprites()];
     if (this.nowLabel) sprites.push(this.nowLabel);

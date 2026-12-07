@@ -9,13 +9,16 @@
  *   far and photos don't come and go as you scroll (the grid only changes
  *   with the zoom).
  * - Placement: each photo has a fixed direction around the track (from its
- *   id: left, overhead or right) and sits further from the track the further
- *   it is from the camera's moment, so the cloud opens like a cone into the
- *   distance and photos glide in toward the track as they come near.
+ *   id: either side, from a little below level up to about 60°, never
+ *   straight overhead) and sits further out the further ahead of the
+ *   camera's moment it is, so the cloud opens like a cone into the distance
+ *   (wider sideways than upward). Photos glide in as they come near, then
+ *   hold their place once they've arrived.
  * - Look: the photo's own shape, about two lanes on its long side, with a
- *   thin white border, facing back along the track, fading into the fog,
- *   drawn after the glow in its true colours. Thumbnails first, swapped for
- *   Immich's sharper preview up close.
+ *   thin white border, always turned to face the camera, fading into the
+ *   fog, and fading out when the camera comes close. Drawn after the glow
+ *   in its true colours. Thumbnails first, swapped for Immich's sharper
+ *   preview up close.
  */
 
 import * as THREE from 'three';
@@ -31,16 +34,23 @@ export interface CloudPhoto {
 }
 
 /** Most photos on screen at once. */
-export const PHOTO_BUDGET = 30;
+export const PHOTO_BUDGET = 65;
 /** Photos closer together than this are one burst. */
 export const BURST_GAP_MS = 5 * 60_000;
 /** A photo's longer side (world units): about two lanes. */
 const PHOTO_LONG = 2.4;
 const BORDER = 0.07;
-/** How far the cone opens: extra distance from the track per unit away from the camera's moment. */
-const CONE_SLOPE = 0.75;
-/** Clearance from the track's edge for the nearest photos. */
-const CONE_CLEARANCE = 1.8;
+/** How far the cone opens sideways: extra distance from the track per unit ahead of the camera's moment. */
+const CONE_SLOPE_SIDEWAYS = 0.38;
+/** And upward: photos rise only a little with distance. */
+const CONE_SLOPE_UP = 0.1;
+/** Clearance from the track's edge for photos that have arrived. */
+const CONE_CLEARANCE = 2.6;
+/** Height of the lowest photos' band above the track. */
+const CONE_BASE_UP = 1.2;
+/** Photos fade out as the camera comes within these distances (world units). */
+const FADE_START = 10;
+const FADE_END = 4;
 /** Swap the thumbnail for the sharp preview within this distance of the camera's moment. */
 const SHARP_WITHIN = NEAR_UNITS * 0.5;
 
@@ -100,19 +110,42 @@ export function pickVisible(photos: CloudPhoto[], from: number, to: number, focu
   return picked.sort((a, b) => Math.abs(a.t - focus) - Math.abs(b.t - focus)).slice(0, budget);
 }
 
-/** A photo's fixed direction around the track: from a little below level on the right, over the top, to a little below on the left. */
+/** Highest a photo's direction rises from level (radians): never straight overhead, where it would hide the track. */
+const MAX_ELEVATION = 1.05;
+
+/**
+ * A photo's fixed direction around the track (radians, 0 = right, π = left):
+ * either side, from a little below level up to about 60°, never in the
+ * column straight above the track.
+ */
 export function photoAngle(id: string): number {
-  return -0.25 + hash01(`angle:${id}`) * (Math.PI + 0.5);
+  const elevation = -0.2 + hash01(`elevation:${id}`) * (MAX_ELEVATION + 0.2);
+  return hash01(`side:${id}`) < 0.5 ? elevation : Math.PI - elevation;
 }
 
-/** How far from the track's centreline a photo sits, `away` units from the camera's moment. */
-export function coneRadius(trackHalf: number, away: number): number {
-  return trackHalf + CONE_CLEARANCE + CONE_SLOPE * Math.abs(away);
+/**
+ * Where a photo sits off the track's centreline (sideways, up), `ahead`
+ * units ahead of the camera's moment. The cone narrows as a photo comes
+ * nearer and holds once it has arrived (behind the camera it stays put,
+ * rather than swinging back out).
+ */
+export function coneOffset(trackHalf: number, ahead: number, angle: number): { sideways: number; up: number } {
+  const a = Math.max(0, ahead);
+  const sideways = Math.cos(angle) * (trackHalf + CONE_CLEARANCE + CONE_SLOPE_SIDEWAYS * a);
+  const up = Math.max(0, Math.sin(angle)) * (CONE_BASE_UP + CONE_SLOPE_UP * a) + Math.min(0, Math.sin(angle)) * CONE_BASE_UP;
+  return { sideways, up };
+}
+
+/** How opaque a photo is at `distance` from the camera: fades out as the camera gets close. */
+export function nearFade(distance: number): number {
+  const t = Math.max(0, Math.min(1, (distance - FADE_END) / (FADE_START - FADE_END)));
+  return t * t * (3 - 2 * t);
 }
 
 interface ActivePhoto {
   group: THREE.Group;
   face: THREE.MeshBasicMaterial;
+  border: THREE.MeshBasicMaterial;
   thumb: THREE.Texture;
   sharp: THREE.Texture | null;
   aspect: number;
@@ -124,11 +157,9 @@ export class PhotoCloud {
   private active = new Map<string, ActivePhoto>();
   private loader = new THREE.TextureLoader();
   private plane = new THREE.PlaneGeometry(1, 1);
-  private borderMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  private basis = new THREE.Matrix4();
-  private x = new THREE.Vector3();
-  private y = new THREE.Vector3();
-  private z = new THREE.Vector3();
+  private eye = new THREE.Vector3();
+  private eyeWorld = new THREE.Vector3();
+  private photoPos = new THREE.Vector3();
   visible = true;
 
   constructor(private urlFor: (id: string, size: 'thumbnail' | 'preview') => string) {}
@@ -141,9 +172,11 @@ export class PhotoCloud {
   private create(photo: CloudPhoto): ActivePhoto {
     const thumb = this.loader.load(this.urlFor(photo.id, 'thumbnail'), (t) => this.fitAspect(photo.id, t));
     thumb.colorSpace = THREE.SRGBColorSpace;
-    const face = new THREE.MeshBasicMaterial({ map: thumb, side: THREE.DoubleSide });
+    // Each photo has its own materials so it can fade on its own.
+    const face = new THREE.MeshBasicMaterial({ map: thumb, side: THREE.DoubleSide, transparent: true });
+    const borderMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true });
     const group = new THREE.Group();
-    const border = new THREE.Mesh(this.plane, this.borderMaterial);
+    const border = new THREE.Mesh(this.plane, borderMaterial);
     border.position.z = -0.01;
     border.name = 'border';
     const image = new THREE.Mesh(this.plane, face);
@@ -154,7 +187,7 @@ export class PhotoCloud {
       m.layers.set(LABEL_LAYER);
       group.add(m);
     }
-    const entry: ActivePhoto = { group, face, thumb, sharp: null, aspect: 4 / 3 };
+    const entry: ActivePhoto = { group, face, border: borderMaterial, thumb, sharp: null, aspect: 4 / 3 };
     this.applyAspect(entry);
     this.group.add(group);
     return entry;
@@ -181,15 +214,23 @@ export class PhotoCloud {
   private dispose(entry: ActivePhoto) {
     this.group.remove(entry.group);
     entry.face.dispose();
+    entry.border.dispose();
     entry.thumb.dispose();
     entry.sharp?.dispose();
   }
 
   /**
    * Place the cloud for the camera at `camTime`: which photos show (between
-   * `behindMs` before and `aheadMs` after it) and where they float.
+   * `behindMs` before and `aheadMs` after it), where they float, turning
+   * them to face `camera`, and fading out those it comes close to.
    */
-  update(camTime: number, unitsPerHour: number, aheadMs: number, behindMs: number, layout: LaneLayout) {
+  update(camTime: number, unitsPerHour: number, aheadMs: number, behindMs: number, layout: LaneLayout, camera: THREE.Camera) {
+    // The camera's position in the cloud's own space (scaled around you in a headset).
+    // (Read from the camera's world matrix: in a headset it's set directly.)
+    this.eyeWorld.setFromMatrixPosition(camera.matrixWorld);
+    this.group.updateWorldMatrix(true, false);
+    this.eye.copy(this.eyeWorld);
+    this.group.worldToLocal(this.eye);
     const wanted = this.visible ? pickVisible(this.photos, camTime - behindMs, camTime + aheadMs, camTime) : [];
     const keep = new Set(wanted.map((p) => p.id));
     for (const [id, entry] of this.active) {
@@ -206,22 +247,22 @@ export class PhotoCloud {
       }
       const away = ((photo.t - camTime) / HOUR_MS) * unitsPerHour;
       const frame = trackFrame(photo.t, camTime, unitsPerHour);
-      const angle = photoAngle(photo.id);
-      const radius = coneRadius(layout.half(photo.t), away);
-      const sideways = Math.cos(angle) * radius;
-      const up = Math.sin(angle) * radius;
-      const { pos, right, up: u, tangent } = frame;
-      entry.group.position.set(
+      const { sideways, up } = coneOffset(layout.half(photo.t), away, photoAngle(photo.id));
+      const { pos, right, up: u } = frame;
+      this.photoPos.set(
         pos.x + right.x * sideways + u.x * up,
         pos.y + right.y * sideways + u.y * up,
         pos.z + right.z * sideways + u.z * up,
       );
-      // Facing back along the track, toward the camera's end.
-      this.x.set(right.x, right.y, right.z);
-      this.y.set(u.x, u.y, u.z);
-      this.z.set(-tangent.x, -tangent.y, -tangent.z);
-      this.basis.makeBasis(this.x, this.y, this.z);
-      entry.group.quaternion.setFromRotationMatrix(this.basis);
+      entry.group.position.copy(this.photoPos);
+      // Face the camera (turning left-right and up-down, never rolling).
+      entry.group.up.set(0, 1, 0);
+      entry.group.lookAt(this.eyeWorld);
+      // Fade out as the camera comes close.
+      const alpha = nearFade(this.photoPos.distanceTo(this.eye));
+      entry.face.opacity = alpha;
+      entry.border.opacity = alpha;
+      entry.group.visible = alpha > 0.01;
       // Sharpen up close.
       if (!entry.sharp && Math.abs(away) < SHARP_WITHIN) {
         const sharp = this.loader.load(this.urlFor(photo.id, 'preview'), () => {
@@ -245,6 +286,5 @@ export class PhotoCloud {
     for (const entry of this.active.values()) this.dispose(entry);
     this.active.clear();
     this.plane.dispose();
-    this.borderMaterial.dispose();
   }
 }
