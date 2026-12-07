@@ -280,7 +280,7 @@ describe('flat tiles when zoomed out', () => {
       bend: (p: { x: number; y: number; z: number }, out: { x: number; y: number; z: number }) => Object.assign(out, p),
       frameAt: () => ({ pos: { x: 0, y: 0, z: 0 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } }),
       flatness: 1,
-      tileLong: 0.95,
+      tileLong: 1.45,
       yaw: 0,
       widthScale: 1,
     };

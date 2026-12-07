@@ -42,8 +42,8 @@ export const PHOTO_BUDGET = 110;
 export const BURST_GAP_MS = 5 * 60_000;
 /** Only photos from this far ahead of the camera's moment show. */
 export const PHOTO_AHEAD_MS = 3 * 24 * 3_600_000;
-/** A photo's longer side (world units): a little over one and a half lanes. */
-const PHOTO_LONG = 1.9;
+/** A photo's longer side (world units): nearly two and a half lanes. */
+const PHOTO_LONG = 2.9;
 const BORDER = 0.07;
 /** How much further out than the nearest a photo may sit, sideways and upward (world units). */
 const SPREAD_SIDEWAYS = 9;
