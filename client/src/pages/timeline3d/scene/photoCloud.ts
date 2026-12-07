@@ -243,14 +243,23 @@ export interface TrackClearance {
   x: number;
   z: number;
   r: number;
+  /** The moment there; without one, it counts as another stretch of track. */
+  t?: number;
 }
 
 export interface MosaicTile {
   x: number;
   z: number;
-  /** Which spot it took (row, side, slide), to try first next time. */
+  /** Which spot it took (size, row, side, slide), to try first next time. */
   spot: string;
+  /** Its size as a share of a full tile (tight spots get smaller tiles). */
+  scale: number;
 }
+
+/** Tile sizes tried, as shares of a full tile: a photo with no room at full size tries smaller. */
+const TILE_SIZES = [1, 0.5];
+/** How far a tile may slide along the track from its moment, in tiles. */
+const SLIDES = [0, 1, -1, 2, -2];
 
 /**
  * Zoomed out, photos fill the open space beside their day as a mosaic of
@@ -265,6 +274,32 @@ export interface MosaicTile {
  * left out.
  * Returns each placed tile's centre (x, z in the cloud's space).
  */
+/**
+ * Where a mosaic spot is: `row` tiles out from the track's edge (half
+ * width `half`) on `side` (1 right, -1 left), slid `slide` tiles along the
+ * track, for a tile `size` across at `scale`.
+ */
+export function spotPosition(
+  f: CurveFrame,
+  half: number,
+  size: number,
+  scale: number,
+  row: number,
+  side: number,
+  slide: number,
+): { x: number; z: number } {
+  const tile = size * scale;
+  const step = tile + TILE_GAP;
+  const d = side * (half + TILE_GAP + tile / 2 + row * step);
+  return { x: f.pos.x + f.right.x * d + f.tangent.x * slide * step, z: f.pos.z + f.right.z * d + f.tangent.z * slide * step };
+}
+
+/** A spot's parts (see MosaicTile.spot), or null if it doesn't read as one. */
+function parseSpot(spot: string): [number, number, number, number] | null {
+  const parts = spot.split(':').map(Number);
+  return parts.length === 4 && parts.every(Number.isFinite) ? (parts as [number, number, number, number]) : null;
+}
+
 export function packMosaic(
   photos: CloudPhoto[],
   opts: {
@@ -279,6 +314,12 @@ export function packMosaic(
     previous?: Map<string, string>;
     /** How far from the track's edge a tile may sit (world units); default MOSAIC_DEPTH tiles. */
     maxOut?: number;
+    /**
+     * Track within this long (ms) of a photo's moment is its own stretch:
+     * its tiles work round it. Any other track ends the search on that side,
+     * so a photo never hops over to another stretch.
+     */
+    ownMs?: number;
   },
 ): Map<string, MosaicTile> {
   const out = new Map<string, MosaicTile>();
@@ -287,40 +328,55 @@ export function packMosaic(
   // Screen axes: u across (right), v up.
   const toU = (x: number, z: number) => x * cos + z * sin;
   const toV = (x: number, z: number) => x * sin - z * cos;
-  // Clearances bucketed on a grid, for quick lookups.
-  const cell = 16;
-  const grid = new Map<string, { u: number; v: number; r: number }[]>();
+  // Clearances bucketed on a grid, for quick lookups (cells about a tile across).
+  let biggest = 0;
+  for (const photo of photos) {
+    const size = opts.size(photo.id);
+    biggest = Math.max(biggest, size.w, size.h);
+  }
+  const cell = Math.max(16, biggest);
+  const grid = new Map<number, { u: number; v: number; r: number; t: number }[]>();
+  // Numeric cell keys (strings made the lookups the slow part).
+  const cellKey = (i: number, j: number) => i * 1_000_003 + j;
   let maxR = 0;
   for (const c of opts.clearances) {
     const u = toU(c.x, c.z);
     const v = toV(c.x, c.z);
     maxR = Math.max(maxR, c.r);
-    const key = `${Math.floor(u / cell)},${Math.floor(v / cell)}`;
+    const key = cellKey(Math.floor(u / cell), Math.floor(v / cell));
     const list = grid.get(key);
-    if (list) list.push({ u, v, r: c.r });
-    else grid.set(key, [{ u, v, r: c.r }]);
+    const entry = { u, v, r: c.r, t: c.t ?? Number.NaN };
+    if (list) list.push(entry);
+    else grid.set(key, [entry]);
   }
   // Tiles placed so far, bucketed on the same kind of grid.
-  const placed = new Map<string, { u: number; v: number; w: number; h: number }[]>();
+  const placed = new Map<number, { u: number; v: number; w: number; h: number }[]>();
   let maxTile = 0;
   /** Whether a spot is free, taken by a tile, or on (another stretch of) track. */
-  const free = (u: number, v: number, w: number, h: number): 'free' | 'tile' | 'track' => {
+  const ownMs = opts.ownMs ?? 0;
+  /** Whether a spot is free, taken by a tile, on the photo's own stretch of track, or on another. */
+  const free = (u: number, v: number, w: number, h: number, t: number): 'free' | 'tile' | 'own' | 'other' => {
+    let own = false;
     const reach = Math.ceil((Math.max(w, h) / 2 + maxR) / cell);
     const cu = Math.floor(u / cell);
     const cv = Math.floor(v / cell);
     for (let i = -reach; i <= reach; i++) {
       for (let j = -reach; j <= reach; j++) {
-        for (const c of grid.get(`${cu + i},${cv + j}`) ?? []) {
+        for (const c of grid.get(cellKey(cu + i, cv + j)) ?? []) {
           const du = Math.max(0, Math.abs(c.u - u) - w / 2);
           const dv = Math.max(0, Math.abs(c.v - v) - h / 2);
-          if (du * du + dv * dv < c.r * c.r - 1e-6) return 'track';
+          if (du * du + dv * dv < c.r * c.r - 1e-6) {
+            if (!(Math.abs(c.t - t) <= ownMs)) return 'other';
+            own = true;
+          }
         }
       }
     }
+    if (own) return 'own';
     const near = Math.ceil((Math.max(w, h) / 2 + maxTile / 2 + TILE_GAP) / cell);
     for (let i = -near; i <= near; i++) {
       for (let j = -near; j <= near; j++) {
-        for (const p of placed.get(`${cu + i},${cv + j}`) ?? []) {
+        for (const p of placed.get(cellKey(cu + i, cv + j)) ?? []) {
           if (Math.abs(p.u - u) < (p.w + w) / 2 + TILE_GAP && Math.abs(p.v - v) < (p.h + h) / 2 + TILE_GAP) return 'tile';
         }
       }
@@ -328,51 +384,47 @@ export function packMosaic(
     return 'free';
   };
   for (const photo of photos) {
-    const { w, h } = opts.size(photo.id);
+    const full = opts.size(photo.id);
     const f = opts.frameAt(photo.t);
-    const step = Math.max(w, h) + TILE_GAP;
     const first = hash01(`side:${photo.id}`) < 0.5 ? 1 : -1;
-    const start = opts.half(photo.t) + TILE_GAP + Math.max(w, h) / 2;
-    const at = (row: number, side: number, slide: number) => {
-      const d = side * (start + row * step);
-      const x = f.pos.x + f.right.x * d + f.tangent.x * slide * step;
-      const z = f.pos.z + f.right.z * d + f.tangent.z * slide * step;
-      return { x, z, u: toU(x, z), v: toV(x, z) };
+    const at = (scale: number, row: number, side: number, slide: number) => {
+      const { x, z } = spotPosition(f, opts.half(photo.t), Math.max(full.w, full.h), scale, row, side, slide);
+      return { x, z, u: toU(x, z), v: toV(x, z), w: full.w * scale, h: full.h * scale };
     };
     let spot: MosaicTile | null = null;
-    const take = (row: number, side: number, slide: number) => {
-      const c = at(row, side, slide);
-      const key = `${Math.floor(c.u / cell)},${Math.floor(c.v / cell)}`;
+    const tryAt = (scale: number, row: number, side: number, slide: number) => {
+      const c = at(scale, row, side, slide);
+      const state = free(c.u, c.v, c.w, c.h, photo.t);
+      if (state !== 'free') return state;
+      const key = cellKey(Math.floor(c.u / cell), Math.floor(c.v / cell));
       const list = placed.get(key);
-      if (list) list.push({ u: c.u, v: c.v, w, h });
-      else placed.set(key, [{ u: c.u, v: c.v, w, h }]);
-      maxTile = Math.max(maxTile, w, h);
-      spot = { x: c.x, z: c.z, spot: `${row}:${side}:${slide}` };
+      if (list) list.push({ u: c.u, v: c.v, w: c.w, h: c.h });
+      else placed.set(key, [{ u: c.u, v: c.v, w: c.w, h: c.h }]);
+      maxTile = Math.max(maxTile, c.w, c.h);
+      spot = { x: c.x, z: c.z, spot: `${scale}:${row}:${side}:${slide}`, scale };
+      return state;
     };
     const before = opts.previous?.get(photo.id);
-    if (before) {
-      const [row, side, slide] = before.split(':').map(Number);
-      const c = at(row, side, slide);
-      if (free(c.u, c.v, w, h) === 'free') take(row, side, slide);
-    }
-    // A side is done once it reaches track: a photo never hops over to another stretch.
-    const blocked = new Set<number>();
-    const rows = opts.maxOut === undefined ? MOSAIC_DEPTH : Math.max(1, Math.floor(opts.maxOut / step));
-    for (let row = 0; row < rows && !spot; row++) {
-      for (const side of [first, -first]) {
-        if (blocked.has(side) || spot) continue;
-        // Straight out from its moment, else slid a tile along the track either way.
-        for (const slide of [0, 1, -1]) {
-          const c = at(row, side, slide);
-          const state = free(c.u, c.v, w, h);
-          // Track straight out ends this side; a slid spot on track is just skipped.
-          if (state === 'track' && slide === 0) blocked.add(side);
-          if (state !== 'free') {
-            if (blocked.has(side)) break;
-            continue;
+    const parts = before ? parseSpot(before) : null;
+    if (parts) tryAt(...parts);
+    for (const scale of TILE_SIZES) {
+      if (spot) break;
+      const step = Math.max(full.w, full.h) * scale + TILE_GAP;
+      const rows = opts.maxOut === undefined ? MOSAIC_DEPTH : Math.max(1, Math.floor(opts.maxOut / step));
+      // A side is done once it reaches another stretch of track straight out.
+      const blocked = new Set<number>();
+      for (let row = 0; row < rows && !spot; row++) {
+        for (const side of [first, -first]) {
+          if (blocked.has(side) || spot) continue;
+          // Straight out from its moment, else slid along the track either way.
+          for (const slide of SLIDES) {
+            const state = tryAt(scale, row, side, slide);
+            if (state === 'free') break;
+            if (state === 'other' && slide === 0) {
+              blocked.add(side);
+              break;
+            }
           }
-          take(row, side, slide);
-          break;
         }
       }
     }
@@ -410,6 +462,8 @@ interface LeavingPhoto {
 
 /** How long a dropped photo takes to fade out, and a moved tile to glide to its new spot (ms). */
 const LEAVE_MS = 450;
+/** Fastest the mosaic is laid out again from scratch while things change (ms). */
+const REPACK_MS = 250;
 const GLIDE_MS = 500;
 
 export class PhotoCloud {
@@ -426,10 +480,12 @@ export class PhotoCloud {
   private faceCamera = new THREE.Quaternion();
   private lieFlat = new THREE.Quaternion();
   private basis = new THREE.Matrix4();
-  private mosaicCache: { key: string; layout: LaneLayout; tiles: Map<string, MosaicTile> } | null = null;
+  private mosaicCache: { key: string; layout: LaneLayout; tiles: Map<string, MosaicTile>; at: number } | null = null;
   private leaving = new Map<string, LeavingPhoto>();
   /** The flat mosaic's sampling slot, changed only when well off (see update). */
   private slotMs = 0;
+  /** The time scale, from the last update. */
+  private unitsPerHour = 2;
   visible = true;
 
   /**
@@ -531,6 +587,7 @@ export class PhotoCloud {
     this.eye.copy(this.eyeWorld);
     this.group.worldToLocal(this.eye);
     const flat = view.flatness;
+    this.unitsPerHour = unitsPerHour;
     // Floating, they come from the next few days; lying flat, from all on screen.
     const ahead = flat > 0.5 ? aheadMs : Math.min(aheadMs, PHOTO_AHEAD_MS);
     const from = camTime - behindMs;
@@ -632,7 +689,7 @@ export class PhotoCloud {
         this.faceCamera.copy(entry.group.quaternion);
         entry.group.quaternion.slerpQuaternions(this.faceCamera, this.lieFlat, flat);
         if (tile) entry.group.position.lerp(this.photoPos.set(this.bent.x, this.bent.y, this.bent.z), flat);
-        entry.group.scale.setScalar(1 + (tileScale - 1) * flat);
+        entry.group.scale.setScalar(1 + (tileScale * (tile?.scale ?? 1) - 1) * flat);
         // Flat tiles don't fade with distance; one with no room fades out (gently).
         const step = Math.min(1, (now - entry.roomAt) / LEAVE_MS);
         entry.room += ((tile ? 1 : 0) - entry.room) * step;
@@ -664,8 +721,23 @@ export class PhotoCloud {
       layout === this.mosaicCache?.layout,
     ].join('|');
     if (this.mosaicCache?.key === key) return this.mosaicCache.tiles;
+    const now = this.now();
+    if (this.mosaicCache && now - this.mosaicCache.at < REPACK_MS) {
+      // Laid out moments ago (e.g. mid-pinch): keep each tile's spot and
+      // only move it with the track; newcomers wait for the next layout.
+      const moved = new Map<string, MosaicTile>();
+      for (const photo of photos) {
+        const tile = this.mosaicCache.tiles.get(photo.id);
+        const parts = tile ? parseSpot(tile.spot) : null;
+        if (!tile || !parts) continue;
+        const half = layout.half(photo.t) * view.widthScale;
+        const { x, z } = spotPosition(view.frameAt(photo.t), half, view.tileLong, ...parts);
+        moved.set(photo.id, { ...tile, x, z });
+      }
+      return moved;
+    }
     const tiles = this.packMosaicFor(photos, from, to, layout, view);
-    this.mosaicCache = { key, layout, tiles };
+    this.mosaicCache = { key, layout, tiles, at: now };
     return tiles;
   }
 
@@ -676,7 +748,7 @@ export class PhotoCloud {
     const every = 3_600_000;
     for (let t = from - every * 4; t <= to + every * 4; t += every) {
       const p = view.frameAt(t).pos;
-      clearances.push({ x: p.x, z: p.z, r: layout.half(t) * view.widthScale + TILE_GAP });
+      clearances.push({ x: p.x, z: p.z, r: layout.half(t) * view.widthScale + TILE_GAP, t });
     }
     const previous = new Map<string, string>();
     for (const [id, entry] of this.active) if (entry.spot) previous.set(id, entry.spot);
@@ -688,6 +760,8 @@ export class PhotoCloud {
       // (known only once its thumbnail loads) never changes the layout.
       size: () => ({ w: view.tileLong, h: view.tileLong }),
       maxOut: view.mosaicReach,
+      // Track within reach of a tile, measured along the track, is the photo's own.
+      ownMs: (((view.mosaicReach ?? view.tileLong * MOSAIC_DEPTH) + 3 * view.tileLong) / this.unitsPerHour) * 3_600_000,
       yaw: view.yaw,
       clearances,
     });
