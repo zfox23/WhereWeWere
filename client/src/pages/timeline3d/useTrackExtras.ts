@@ -6,18 +6,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { daySummaries, immich as immichApi, weather as weatherApi, type DayPhoto } from '../../api/client';
+import { daySummaries, weather as weatherApi, type DayPhoto } from '../../api/client';
 import { health as healthApi } from '../../../../plugins/health/ui/api';
 import { sleepEntries, type SleepNight } from '../../../../plugins/sleep/ui/api';
 import { STAGE_ROWS } from '../../../../plugins/sleep/ui/stageColors';
 import { albumArtUrl, music as musicApi } from '../../../../plugins/music/ui/api';
-import { albumStretches, recordQuaternion, type AlbumStretch } from './records';
-import { LABEL_LAYER } from './scene/labels';
+import { albumStretches, type AlbumStretch } from './records';
 import { describeWeather, formatTemp, type WeatherSummary } from '../../../../plugins/location/ui/weatherFormat';
-import { clusterMoments } from './cluster';
 import { DAY_MS, HOUR_MS } from './timeScale';
-import { pointOnTrack, trackFrame } from './track';
-import type { Interval } from './laneLayout';
 import { waveGeometry } from './scene/geometry';
 import type { SceneExtras } from './scene/extras';
 import type { TrackItem } from './items';
@@ -31,7 +27,6 @@ const BPM_LOW = 40;
 const BPM_HIGH = 170;
 /** A gap longer than this between readings breaks the line. */
 const HR_GAP_MS = 20 * 60_000;
-const PHOTO_SIZE = 0.62;
 /** Half the heart rate line's width. */
 const HEART_HALF_WIDTH = 0.07;
 
@@ -62,8 +57,6 @@ export function heartColor(bpm: number): THREE.Color {
   }
   return last[1].clone();
 }
-/** Below this zoom (units per hour), photo cards are plain tiles, not thumbnails. */
-const THUMBNAIL_MIN_ZOOM = 1;
 /** Rebuild the scene at most this often while data streams in. */
 const BUMP_DELAY_MS = 300;
 
@@ -109,6 +102,10 @@ export interface TrackExtras {
   /** The day's weather (by its local midnight), once loaded. */
   weather: (dayStart: number) => WeatherSummary | undefined;
   photo: (id: string) => DayPhoto | undefined;
+  /** Every loaded photo with the moment it was taken, for the photo cloud. */
+  allPhotos: () => { id: string; t: number }[];
+  /** A day's photos (YYYY-MM-DD) in the order they were taken. */
+  photosForDay: (date: string) => DayPhoto[];
 }
 
 export function useTrackExtras(opts: {
@@ -279,20 +276,6 @@ export function useTrackExtras(opts: {
 
   const extras = useMemo<SceneExtras>(
     () => ({
-      // The photo lane is busy around each photo. (The heart rate line has
-      // no lane surface, so it never widens.)
-      laneIntervals: (laneId) => {
-        const out: Interval[] = [];
-        if (laneId === PHOTO_LANE) {
-          for (const list of photos.current.values()) {
-            for (const p of list) {
-              const t = photoTime(p.localDateTime);
-              if (Number.isFinite(t)) out.push({ start: t, end: t });
-            }
-          }
-        }
-        return out;
-      },
       recordsFor: (item) => {
         if (item.type !== 'music') return null;
         const stretches = sessionAlbums.current.get(item.item.id);
@@ -339,52 +322,6 @@ export function useTrackExtras(opts: {
           }
         }
 
-        const photoLane = ctx.laneIndex(PHOTO_LANE);
-        const dayPhotos = photoLane >= 0 ? photos.current.get(localDate(dayStart + HOUR_MS)) ?? [] : [];
-        if (dayPhotos.length) {
-          const moments = dayPhotos
-            .map((p) => ({ key: p.id, type: PHOTO_LANE, start: photoTime(p.localDateTime) }))
-            .filter((p) => Number.isFinite(p.start) && p.start >= dayStart && p.start < dayEnd);
-          // Each photo is a record, like the music albums: flat on its lane
-          // until it reaches the reading spot, then easing up to a propped
-          // lean (the scene tilts it every frame). Tapping one opens the
-          // burst it belongs to (photos within a card's length of each other).
-          const bursts = clusterMoments(moments, (PHOTO_SIZE / U) * HOUR_MS);
-          const plane = new THREE.PlaneGeometry(PHOTO_SIZE, PHOTO_SIZE).translate(0, PHOTO_SIZE / 2, 0);
-          geometries.push(plane);
-          const tileColor = ctx.laneColor(PHOTO_LANE) ?? new THREE.Color('#a3e635');
-          const thumbs = U >= THUMBNAIL_MIN_ZOOM;
-          const loader = new THREE.TextureLoader();
-          const tile = new THREE.MeshBasicMaterial({ color: tileColor, side: THREE.DoubleSide });
-          materials.push(tile);
-          let index = 0;
-          for (const burst of bursts) {
-            const keys = burst.members.map((m) => `photo:${m.key}`);
-            for (const photo of [...burst.members].sort((a, b) => a.start - b.start)) {
-              const frame = trackFrame(photo.start, dayStart, U);
-              const p = pointOnTrack(frame, ctx.layout.centre(photoLane, photo.start), 0.03 + index * 0.002);
-              let material = tile;
-              if (thumbs) {
-                const texture = loader.load(immichApi.thumbnailUrl(photo.key));
-                texture.colorSpace = THREE.SRGBColorSpace;
-                textures.push(texture);
-                material = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide });
-                materials.push(material);
-              }
-              const mesh = new THREE.Mesh(plane, material);
-              mesh.position.set(p.x, p.y, p.z);
-              mesh.quaternion.copy(recordQuaternion(frame, 0));
-              mesh.renderOrder = index;
-              mesh.userData.keys = keys;
-              // Drawn after the glow, in the photo's true colours.
-              mesh.layers.set(LABEL_LAYER);
-              group.add(mesh);
-              ctx.addRecord(mesh, photo.start, frame);
-              index++;
-            }
-          }
-        }
-
         return {
           dispose: () => {
             for (const g of geometries) g.dispose();
@@ -398,7 +335,15 @@ export function useTrackExtras(opts: {
   );
 
   const photo = useCallback((id: string) => photoById.current.get(id), []);
+  const allPhotos = useCallback(
+    () => [...photoById.current.values()].map((p) => ({ id: p.id, t: photoTime(p.localDateTime) })).filter((p) => Number.isFinite(p.t)),
+    [],
+  );
+  const photosForDay = useCallback(
+    (date: string) => [...(photos.current.get(date) ?? [])].sort((a, b) => photoTime(a.localDateTime) - photoTime(b.localDateTime)),
+    [],
+  );
   const weatherFor = useCallback((dayStart: number) => weather.current.get(localDate(dayStart)), []);
 
-  return { extras, version, weatherVersion, caption, weather: weatherFor, photo };
+  return { extras, version, weatherVersion, caption, weather: weatherFor, photo, allPhotos, photosForDay };
 }

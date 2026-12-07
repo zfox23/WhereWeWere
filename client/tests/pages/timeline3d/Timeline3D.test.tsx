@@ -26,6 +26,8 @@ const { timelineListMock, sceneInstances, FakeScene } = vi.hoisted(() => {
     }
     setExtras() {}
     setEnergy = vi.fn();
+    setPhotos = vi.fn();
+    setPhotosVisible = vi.fn();
     enterXR = vi.fn(() => Promise.resolve());
     refreshExtras() {}
     refreshDayCaptions() {}

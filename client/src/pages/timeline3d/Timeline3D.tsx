@@ -28,6 +28,7 @@ import ExpandableFAB from '../../components/ExpandableFAB';
 import WeatherModal from '../../../../plugins/location/ui/WeatherModal';
 import { describeWeather, formatTemp } from '../../../../plugins/location/ui/weatherFormat';
 import { HEART_LANE, PHOTO_LANE, useTrackExtras } from './useTrackExtras';
+import { PhotoDayGrid } from './PhotoDayGrid';
 import { DAY_MS, DEFAULT_UNITS_PER_HOUR, startOfLocalDay } from './timeScale';
 import { dayParam, parseAt, parseZoom, viewParams, withoutViewParams } from './viewParams';
 import { supportedXRModes, type XRMode } from './xr';
@@ -163,7 +164,8 @@ export default function Timeline3D() {
   const lanes: LaneSpec[] = useMemo(
     () =>
       legendLanes
-        .filter((l) => !laneVisibility.hidden.has(l.id))
+        // Photos aren't a lane: they float in a cloud around the track.
+        .filter((l) => !laneVisibility.hidden.has(l.id) && l.id !== PHOTO_LANE)
         // The heart rate line needs no lane surface under it.
         .map((l) => ({ id: l.id, color: l.color, title: l.title, bare: l.id === HEART_LANE })),
     [legendLanes, laneVisibility.hidden],
@@ -177,6 +179,7 @@ export default function Timeline3D() {
     if (!host || !supported) return;
     const scene = new TimelineScene(host, {
       reducedMotion: prefersReducedMotion(),
+      photoUrl: (id, size) => immichApi.thumbnailUrl(id, size),
       initialTime: initialView.current.at ?? undefined,
       initialZoom: initialView.current.zoom ?? undefined,
       onZoom: setZoomLevel,
@@ -232,6 +235,12 @@ export default function Timeline3D() {
     if (energy) sceneRef.current?.setEnergy(energy);
   }, [energy]);
   useEffect(() => {
+    if (extras.version) sceneRef.current?.setPhotos(extras.allPhotos());
+  }, [extras.version, extras.allPhotos]);
+  useEffect(() => {
+    sceneRef.current?.setPhotosVisible(photosEnabled && !laneVisibility.hidden.has(PHOTO_LANE));
+  }, [photosEnabled, laneVisibility.hidden]);
+  useEffect(() => {
     if (extras.version) sceneRef.current?.refreshExtras();
   }, [extras.version]);
 
@@ -262,6 +271,8 @@ export default function Timeline3D() {
     () => (picked?.keys ?? []).filter((k) => k.startsWith('photo:')).map((k) => k.slice('photo:'.length)),
     [picked],
   );
+  // The day of the tapped photo (its grid shows the whole day).
+  const pickedDay = pickedPhotos.length ? extras.photo(pickedPhotos[0])?.localDateTime.slice(0, 10) ?? null : null;
   const pickedItems = useMemo(
     () => (picked?.keys ?? []).map((k) => byKey.get(k)).filter((it): it is TimelineItem => Boolean(it)),
     [picked, byKey],
@@ -549,46 +560,14 @@ export default function Timeline3D() {
       )}
 
       {/* Detail card */}
-      {picked && pickedPhotos.length > 0 && (
-        <div
-          role="dialog"
-          aria-label="Photos"
-          className="absolute z-50 inset-x-2 bottom-2 md:inset-x-auto md:right-4 md:top-16 md:bottom-4 md:w-[26rem] max-h-[70%] md:max-h-none flex flex-col rounded-2xl border border-white/15 bg-white/95 dark:bg-gray-900/95 shadow-2xl"
-        >
-          <div className="flex items-center justify-between px-3 py-2 border-b border-gray-200/70 dark:border-gray-700/70">
-            <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">
-              {pickedPhotos.length === 1 ? 'Photo' : `${pickedPhotos.length} photos`}
-            </span>
-            <button
-              type="button"
-              onClick={() => setPicked(null)}
-              className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
-              aria-label="Close"
-            >
-              <X size={16} />
-            </button>
-          </div>
-          <div className="overflow-y-auto p-2 grid grid-cols-2 gap-2">
-            {pickedPhotos.map((id) => {
-              const meta = extras.photo(id);
-              const img = (
-                <img
-                  src={immichApi.thumbnailUrl(id, 'preview')}
-                  alt={meta?.originalFileName ?? 'Photo'}
-                  loading="lazy"
-                  className="w-full aspect-square object-cover rounded-xl bg-gray-100 dark:bg-gray-800"
-                />
-              );
-              return integrations.immich_url ? (
-                <a key={id} href={`${integrations.immich_url}/photos/${id}`} target="_blank" rel="noreferrer">
-                  {img}
-                </a>
-              ) : (
-                <div key={id}>{img}</div>
-              );
-            })}
-          </div>
-        </div>
+      {picked && pickedPhotos.length > 0 && pickedDay && (
+        <PhotoDayGrid
+          dateLabel={MODAL_DATE.format(parseAt(pickedDay) ?? Date.now())}
+          photos={extras.photosForDay(pickedDay)}
+          highlight={pickedPhotos[0]}
+          immichUrl={integrations.immich_url ?? null}
+          onClose={() => setPicked(null)}
+        />
       )}
 
       {picked && pickedItems.length > 0 && (

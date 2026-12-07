@@ -43,6 +43,7 @@ import { futurePathSpec, futureStripGeometry } from './futurePaths';
 import { cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import { QualityGovernor } from './quality';
 import { framedWidthTarget, stepFramedWidth } from './framing';
+import { PhotoCloud, type CloudPhoto } from './photoCloud';
 import { chooseLabels, LABEL_CLASS, spriteRect, type LabelCandidate } from './declutter';
 import { ItemLayer, type ItemLayerContext } from './itemLayer';
 import type { TrackItem } from '../items';
@@ -76,6 +77,8 @@ export interface SceneOptions {
   onCameraTime?: (ms: number) => void;
   /** The zoom changed (units per hour). */
   onZoom?: (unitsPerHour: number) => void;
+  /** Image URL for a photo (Immich thumbnail or preview), for the photo cloud. */
+  photoUrl?: (id: string, size: 'thumbnail' | 'preview') => string;
   /** A headset session started (its mode) or ended (null). */
   onXRChange?: (mode: XRMode | null) => void;
 }
@@ -173,6 +176,7 @@ export class TimelineScene {
   private laneMaterials = new Map<string, { fill: THREE.MeshBasicMaterial; edge: THREE.MeshBasicMaterial }>();
   /** Everything on the track. Identity on the page; placed and scaled around you in a headset. */
   private world = new THREE.Group();
+  private photoCloud: PhotoCloud;
   private xrMode: XRMode | null = null;
   /** Metres per world unit in a headset. */
   private xrMetresPerUnit = 1;
@@ -229,6 +233,8 @@ export class TimelineScene {
     this.scene.add(this.camera);
     this.scene.add(this.world);
     this.world.add(this.nowGroup);
+    this.photoCloud = new PhotoCloud(opts.photoUrl ?? ((id, size) => `/api/v1/immich/thumbnail/${id}?size=${size}`));
+    this.world.add(this.photoCloud.group);
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -303,6 +309,16 @@ export class TimelineScene {
   setExtras(extras: SceneExtras | null) {
     this.extras = extras;
     this.relayout();
+  }
+
+  /** Photos for the cloud around the track (all loaded ones; it samples them). */
+  setPhotos(photos: CloudPhoto[]) {
+    this.photoCloud.setPhotos(photos);
+  }
+
+  /** Show or hide the photo cloud. */
+  setPhotosVisible(visible: boolean) {
+    this.photoCloud.visible = visible;
   }
 
   /** Something the extras depend on changed (e.g. new heart rate data). */
@@ -397,6 +413,7 @@ export class TimelineScene {
     this.chunks.clear();
     this.clearNow();
     this.items.dispose();
+    this.photoCloud.disposeAll();
     for (const m of Object.values(this.materials)) m.dispose();
     for (const m of this.laneMaterials.values()) {
       m.fill.dispose();
@@ -518,6 +535,7 @@ export class TimelineScene {
     this.updateNow(camTime, now);
     this.items.updateLabels(camTime, this.unitsPerHour, this.layerContext());
     this.items.updateRecords(camTime, this.unitsPerHour, this.readingSpotAhead(camTime));
+    this.photoCloud.update(camTime, this.unitsPerHour, this.aheadMs(), (2 / this.unitsPerHour) * HOUR_MS, this.layout);
     this.declutter(dt);
 
     if (t - this.lastReported > 200 && this.reportedTime !== camTime) {
@@ -943,6 +961,7 @@ export class TimelineScene {
     this.updateNow(camTime, now);
     this.items.updateLabels(camTime, U, this.layerContext(), NEAR_UNITS * 0.6);
     this.items.updateRecords(camTime, U, XR_READING_SPOT_M / s);
+    this.photoCloud.update(camTime, U, this.aheadMs(), this.aheadMs(), this.layout);
     // No screen to declutter: every label in range shows.
     const sprites: THREE.Sprite[] = [...this.items.labelSprites()];
     if (this.nowLabel) sprites.push(this.nowLabel);
@@ -1077,6 +1096,7 @@ export class TimelineScene {
     this.raycaster.setFromCamera(ndc, this.camera);
     const targets: THREE.Object3D[] = [];
     for (const chunk of this.chunks.values()) targets.push(chunk.items);
+    targets.push(this.photoCloud.group);
     const hits = this.raycaster.intersectObjects(targets, true);
     for (const hit of hits) {
       const keys = this.items.keysForHit(hit);
