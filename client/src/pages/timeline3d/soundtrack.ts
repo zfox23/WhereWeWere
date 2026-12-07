@@ -1,22 +1,37 @@
 /**
- * The 3D timeline's soundtrack: each calendar week's most-played song (a
- * 30-second preview, looped) plays while the camera is in that week.
+ * The 3D timeline's soundtrack: each period's (calendar day's, week's or
+ * month's) most-played song (a 30-second preview, looped) plays while the
+ * camera is in that period.
  *
- * - Weeks run Monday to Sunday, local time.
- * - Mixing follows the camera's position: within FADE_MS either side of a
- *   week boundary, the two weeks' songs crossfade (equal power), so halfway
+ * - Periods are local: days from midnight, 3-day stretches from midnight
+ *   (counted from a fixed date, so they don't move), weeks from Monday,
+ *   months from the 1st.
+ * - Mixing follows the camera's position: near a period boundary (see
+ *   FADE_MS), the two periods' songs crossfade (equal power), so halfway
  *   across the boundary both play equally, and stopping holds the blend.
  * - Each preview loops, fading in at its start and out at its end.
  *
  * Played through Web Audio (gain per song), which works on phones too
  * (iOS ignores an audio element's volume). Previews come from this server,
  * so they're same-origin and can be decoded.
+ *
+ * Songs are only asked for once the camera has stayed in a period a moment
+ * (SETTLE_MS), so flying past periods (a jump to a far date) asks for
+ * nothing on the way. The server rations its preview searches; a song
+ * whose preview it couldn't look up yet is asked for again a while later.
  */
 
-import { music, previewAudioUrl, type WeekSong } from '../../../../plugins/music/ui/api';
+import { music, previewAudioUrl, type TopSong } from '../../../../plugins/music/ui/api';
 
-/** How far either side of a week boundary the crossfade reaches. */
-export const FADE_MS = 12 * 3_600_000;
+export type Period = 'day' | '3days' | 'week' | 'month';
+export const PERIODS: Period[] = ['day', '3days', 'week', 'month'];
+
+const HOUR_MS = 3_600_000;
+/** How far either side of a boundary the crossfade reaches, by period. */
+export const FADE_MS: Record<Period, number> = { day: 3 * HOUR_MS, '3days': 6 * HOUR_MS, week: 12 * HOUR_MS, month: 48 * HOUR_MS };
+
+/** The local calendar date as a day count (whole days; DST doesn't matter). */
+const dayNumber = (d: Date) => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / (24 * HOUR_MS));
 /** A preview's fade in at its start and out at its end (seconds). */
 const LOOP_FADE_IN = 1;
 const LOOP_FADE_OUT = 1.5;
@@ -24,51 +39,56 @@ const LOOP_FADE_OUT = 1.5;
 const GAIN_SMOOTHING = 0.05;
 /** Decoded previews kept at once. */
 const MAX_BUFFERS = 8;
+/** How long the camera stays in a period before its song (and its neighbours') is asked for (ms). */
+export const SETTLE_MS = 400;
+/** How long before asking again for a song whose preview the server hadn't looked up yet (ms). */
+export const RETRY_PENDING_MS = 30_000;
 
-/** Local Monday 00:00 at or before `ms`. */
-export function weekStartOf(ms: number): number {
+/** The start (local) of the period holding `ms`. */
+export function periodStart(ms: number, period: Period): number {
   const d = new Date(ms);
   d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  if (period === 'week') d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  if (period === '3days') d.setDate(d.getDate() - (((dayNumber(d) % 3) + 3) % 3));
+  if (period === 'month') d.setDate(1);
   return d.getTime();
 }
 
-/** The Monday a week after `weekStart` (local, so DST weeks are right). */
-export function nextWeekStart(weekStart: number): number {
-  const d = new Date(weekStart);
-  d.setDate(d.getDate() + 7);
+/** The start of the period `steps` periods after (or before) the one starting at `start` (local, so DST is right). */
+export function shiftPeriod(start: number, period: Period, steps: number): number {
+  const d = new Date(start);
+  if (period === 'day') d.setDate(d.getDate() + steps);
+  else if (period === '3days') d.setDate(d.getDate() + 3 * steps);
+  else if (period === 'week') d.setDate(d.getDate() + 7 * steps);
+  else d.setMonth(d.getMonth() + steps);
   return d.getTime();
 }
 
-/** The Monday a week before `weekStart`. */
-export function previousWeekStart(weekStart: number): number {
-  const d = new Date(weekStart);
-  d.setDate(d.getDate() - 7);
-  return d.getTime();
-}
-
-export interface WeekWeight {
-  week: number;
+export interface PeriodWeight {
+  /** The period's start. */
+  start: number;
   weight: number;
 }
 
 /**
- * How loud each week's song is with the camera at `ms`: just its own week's
- * away from boundaries; near one, both sides', crossfading with the position.
+ * How loud each period's song is with the camera at `ms`: just its own
+ * period's away from boundaries; near one, both sides', crossfading with
+ * the position.
  */
-export function weekMix(ms: number): WeekWeight[] {
-  const week = weekStartOf(ms);
-  const next = nextWeekStart(week);
-  const fade = (boundary: number, before: number, after: number): WeekWeight[] => {
-    const x = (ms - (boundary - FADE_MS)) / (2 * FADE_MS);
+export function periodMix(ms: number, period: Period): PeriodWeight[] {
+  const start = periodStart(ms, period);
+  const next = shiftPeriod(start, period, 1);
+  const reach = FADE_MS[period];
+  const fade = (boundary: number, before: number, after: number): PeriodWeight[] => {
+    const x = (ms - (boundary - reach)) / (2 * reach);
     return [
-      { week: before, weight: Math.cos((x * Math.PI) / 2) },
-      { week: after, weight: Math.sin((x * Math.PI) / 2) },
+      { start: before, weight: Math.cos((x * Math.PI) / 2) },
+      { start: after, weight: Math.sin((x * Math.PI) / 2) },
     ];
   };
-  if (ms - week < FADE_MS) return fade(week, previousWeekStart(week), week);
-  if (next - ms < FADE_MS) return fade(next, week, next);
-  return [{ week, weight: 1 }];
+  if (ms - start < reach) return fade(start, shiftPeriod(start, period, -1), start);
+  if (next - ms < reach) return fade(next, start, next);
+  return [{ start, weight: 1 }];
 }
 
 /** A looping preview's loudness at `position` seconds into its `duration`: fading in at the start, out at the end. */
@@ -78,7 +98,7 @@ export function loopEnvelope(position: number, duration: number): number {
 }
 
 export interface NowPlaying {
-  song: WeekSong;
+  song: TopSong;
   /** How loud it is in the mix (0..1). */
   weight: number;
 }
@@ -93,23 +113,27 @@ interface Deck {
 }
 
 /**
- * Plays the weeks' songs for wherever the camera is (see the top of this
+ * Plays the periods' songs for wherever the camera is (see the top of this
  * file). Call `unlock` from a tap (browsers only start audio in response to
- * one), then `tick` every frame with the camera's moment.
+ * one), then `tick` every frame with the camera's moment and the period.
  */
 export class SoundtrackPlayer {
   private ctx: AudioContext | null = null;
-  private songs = new Map<number, WeekSong | null | 'loading'>();
+  /** Songs by period and its start ("week:1772409600000"), and when each arrived. */
+  private songs = new Map<string, { song: TopSong | null; at: number } | 'loading'>();
+  /** The period the camera is in, and since when (see SETTLE_MS). */
+  private settled = { key: '', since: 0 };
   private buffers = new Map<string, AudioBuffer | null | 'loading'>();
   private decks = new Map<string, Deck>();
   private playing: NowPlaying[] = [];
 
   constructor(
-    private loadSong: (from: number, to: number) => Promise<WeekSong | null> = music.weekSong,
+    private loadSong: (from: number, to: number) => Promise<TopSong | null> = music.topSong,
     private loadAudio: (songKey: string) => Promise<ArrayBuffer> = (key) => fetch(previewAudioUrl(key)).then((r) => {
       if (!r.ok) throw new Error(`Preview ${r.status}`);
       return r.arrayBuffer();
     }),
+    private clock: () => number = () => performance.now(),
   ) {}
 
   /** Start (or resume) audio: must run inside a tap's handler. */
@@ -138,17 +162,23 @@ export class SoundtrackPlayer {
     return this.playing;
   }
 
-  /** Mix for the camera at `camTime`, loading what's needed (and the weeks either side). */
-  tick(camTime: number) {
+  /** Mix for the camera at `camTime`, loading what's needed (and the periods either side). */
+  tick(camTime: number, period: Period) {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
-    const week = weekStartOf(camTime);
-    for (const w of [week, previousWeekStart(week), nextWeekStart(week)]) this.song(w);
+    const start = periodStart(camTime, period);
+    // Ask for songs only once the camera has stayed in this period a moment.
+    const here = `${period}:${start}`;
+    const clock = this.clock();
+    if (here !== this.settled.key) this.settled = { key: here, since: clock };
+    if (clock - this.settled.since >= SETTLE_MS) {
+      for (const step of [0, -1, 1]) this.load(shiftPeriod(start, period, step), period, clock);
+    }
 
-    // How loud each song should be: weeks with the same song add up.
-    const loudness = new Map<string, { song: WeekSong; weight: number }>();
-    for (const { week: w, weight } of weekMix(camTime)) {
-      const song = this.song(w);
+    // How loud each song should be: periods with the same song add up.
+    const loudness = new Map<string, { song: TopSong; weight: number }>();
+    for (const { start: s, weight } of periodMix(camTime, period)) {
+      const song = this.song(s, period);
       if (!song?.preview || weight <= 0) continue;
       const held = loudness.get(song.songKey);
       loudness.set(song.songKey, { song, weight: Math.min(1, (held?.weight ?? 0) + weight) });
@@ -180,17 +210,26 @@ export class SoundtrackPlayer {
     this.ctx = null;
   }
 
-  /** A week's song, once loaded (starting the load the first time it's asked for). */
-  private song(week: number): WeekSong | null {
-    const held = this.songs.get(week);
-    if (held === undefined) {
-      this.songs.set(week, 'loading');
-      this.loadSong(week, nextWeekStart(week))
-        .then((song) => this.songs.set(week, song))
-        .catch(() => this.songs.delete(week));
-      return null;
-    }
-    return held === 'loading' ? null : held;
+  /** A period's song, if it has been loaded. */
+  private song(start: number, period: Period): TopSong | null {
+    const held = this.songs.get(`${period}:${start}`);
+    return held && held !== 'loading' ? held.song : null;
+  }
+
+  /** Load a period's song if it isn't (or its preview was still to be looked up a while ago). */
+  private load(start: number, period: Period, clock: number) {
+    const key = `${period}:${start}`;
+    const held = this.songs.get(key);
+    if (held === 'loading') return;
+    if (held && !(held.song?.previewPending && clock - held.at >= RETRY_PENDING_MS)) return;
+    // Marked as asked now, so the next frames don't ask again while this one's out.
+    if (held) held.at = clock;
+    else this.songs.set(key, 'loading');
+    this.loadSong(start, shiftPeriod(start, period, 1))
+      .then((song) => this.songs.set(key, { song, at: this.clock() }))
+      .catch(() => {
+        if (this.songs.get(key) === 'loading') this.songs.delete(key);
+      });
   }
 
   /** A song's decoded preview, once loaded (starting the load the first time). */

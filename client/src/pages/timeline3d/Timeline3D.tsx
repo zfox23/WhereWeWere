@@ -297,7 +297,9 @@ export default function Timeline3D() {
   }, [pickedItems, integrations.immich_url, photosMap]);
 
   // Keyboard: Escape closes the card or the filters; arrows and Page keys
-  // move through time, Home goes back to now, +/- zoom.
+  // move through time, Home goes back to now, +/- zoom, M mutes and unmutes.
+  const toggleSoundtrack = soundtrack.toggle;
+  const soundtrackAvailable = PLUGIN_IDS.includes('music');
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target instanceof Element ? e.target : null;
@@ -311,6 +313,10 @@ export default function Timeline3D() {
       }
       // Space on a focused button presses it.
       if (e.key === ' ' && target?.closest('button, a')) return;
+      if ((e.key === 'm' || e.key === 'M') && soundtrackAvailable) {
+        toggleSoundtrack();
+        return;
+      }
       const scene = sceneRef.current;
       if (!scene) return;
       const step: Record<string, number> = { ArrowDown: 0.15, ArrowUp: -0.15, PageDown: 0.9, PageUp: -0.9, ' ': e.shiftKey ? -0.9 : 0.9 };
@@ -328,7 +334,7 @@ export default function Timeline3D() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [picked, showFilters, weatherModalDay]);
+  }, [picked, showFilters, weatherModalDay, toggleSoundtrack, soundtrackAvailable]);
 
   // Keep the present up to date: reload the newest week when the tab comes
   // back into view, and every few minutes while it is open.
@@ -547,7 +553,7 @@ export default function Timeline3D() {
         </div>
       )}
 
-      <NowPlayingCard playing={soundtrack.playing} />
+      <NowPlayingCard playing={soundtrack.playing} period={soundtrack.period} />
       <ExpandableFAB />
 
       {weatherModalDay !== null && (

@@ -1,21 +1,30 @@
 /**
- * The 3D timeline's soundtrack switch (see soundtrack.ts): on or off
- * (remembered), what's playing, and the frame loop that mixes for the
- * camera's moment while it's on.
+ * The 3D timeline's soundtrack (see soundtrack.ts): on or off and its
+ * period (a day, week or month; both remembered), what's playing, and the
+ * frame loop that mixes for the camera's moment while it's on.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SoundtrackPlayer, type NowPlaying } from './soundtrack';
+import { PERIODS, SoundtrackPlayer, type NowPlaying, type Period } from './soundtrack';
 
 const STORAGE_KEY = 'timeline3d.soundtrack';
+const PERIOD_KEY = 'timeline3d.soundtrackPeriod';
 /** How often the now-playing details are refreshed (ms). */
 const REPORT_MS = 250;
 
-function remembered(): boolean {
+function recall(key: string): string | null {
   try {
-    return localStorage.getItem(STORAGE_KEY) === 'on';
+    return localStorage.getItem(key);
   } catch {
-    return false;
+    return null;
+  }
+}
+
+function remember(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Not remembered: fine.
   }
 }
 
@@ -23,7 +32,15 @@ function remembered(): boolean {
 const signature = (playing: NowPlaying[]) => playing.map((p) => `${p.song.songKey}:${p.weight.toFixed(2)}`).join('|');
 
 export function useSoundtrack(cameraTime: () => number | null, available: boolean) {
-  const [on, setOn] = useState(() => available && remembered());
+  const [on, setOn] = useState(() => available && recall(STORAGE_KEY) === 'on');
+  const [period, setPeriodState] = useState<Period>(() => {
+    const saved = recall(PERIOD_KEY) as Period | null;
+    return saved && PERIODS.includes(saved) ? saved : 'week';
+  });
+  const setPeriod = useCallback((next: Period) => {
+    remember(PERIOD_KEY, next);
+    setPeriodState(next);
+  }, []);
   const [playing, setPlaying] = useState<NowPlaying[]>([]);
   const player = useRef<SoundtrackPlayer | null>(null);
   const getPlayer = () => (player.current ??= new SoundtrackPlayer());
@@ -35,11 +52,7 @@ export function useSoundtrack(cameraTime: () => number | null, available: boolea
     const next = !onRef.current;
     if (next) getPlayer().unlock();
     else player.current?.pause();
-    try {
-      localStorage.setItem(STORAGE_KEY, next ? 'on' : 'off');
-    } catch {
-      // Not remembered: fine.
-    }
+    remember(STORAGE_KEY, next ? 'on' : 'off');
     setOn(next);
   }, []);
 
@@ -64,7 +77,7 @@ export function useSoundtrack(cameraTime: () => number | null, available: boolea
       frame = requestAnimationFrame(loop);
       const camTime = cameraTime();
       if (camTime === null) return;
-      p.tick(camTime);
+      p.tick(camTime, period);
       if (t - reportedAt < REPORT_MS) return;
       reportedAt = t;
       const now = p.nowPlaying();
@@ -80,7 +93,7 @@ export function useSoundtrack(cameraTime: () => number | null, available: boolea
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
     };
-  }, [on, available, cameraTime]);
+  }, [on, available, cameraTime, period]);
 
   useEffect(
     () => () => {
@@ -90,5 +103,5 @@ export function useSoundtrack(cameraTime: () => number | null, available: boolea
     [],
   );
 
-  return { on: on && available, toggle, playing };
+  return { on: on && available, toggle, period, setPeriod, playing };
 }

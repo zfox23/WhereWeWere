@@ -1,12 +1,13 @@
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const itunes = vi.hoisted(() => ({ calls: [] as string[] }));
+const itunes = vi.hoisted(() => ({ calls: [] as string[], refuse: false }));
 vi.mock('../../../../server/src/services/publicFetch', async (actual) => ({
   ...(await actual<typeof import('../../../../server/src/services/publicFetch')>()),
   fetchPublic: vi.fn(async (url: string) => {
     itunes.calls.push(url);
     if (url.startsWith('https://itunes.apple.com/search')) {
+      if (itunes.refuse) throw new Error('HTTP 429');
       const term = new URL(url).searchParams.get('term') ?? '';
       const results = term.includes('Nobody')
         ? []
@@ -27,6 +28,7 @@ import {
   teardownIntegrationDatabase,
 } from '../../../../server/tests/helpers/testDb';
 import { createTestUser } from '../../../../server/tests/helpers/auth';
+import { itunesLookups } from '../../services/previews';
 
 const WEEK = '2026-03-02T00:00:00.000Z';
 const NEXT = '2026-03-09T00:00:00.000Z';
@@ -40,11 +42,13 @@ async function play(title: string, artist: string, at: string) {
   ]);
 }
 
-describe("the 3D timeline's weekly song", () => {
+describe("the 3D timeline's top song for a period", () => {
   beforeAll(setupIntegrationDatabase);
   beforeEach(async () => {
     await resetIntegrationDatabase();
     itunes.calls.length = 0;
+    itunes.refuse = false;
+    itunesLookups.reset();
   });
   afterAll(teardownIntegrationDatabase);
 
@@ -52,11 +56,11 @@ describe("the 3D timeline's weekly song", () => {
     for (const day of [2, 3, 4]) await play('Busy Song', 'Band', `2026-03-0${day}T12:00:00Z`);
     await play('Quiet Song', 'Band', '2026-03-05T12:00:00Z');
     await play('Busy Song', 'Band', '2026-03-10T12:00:00Z'); // next week: doesn't count
-    const res = await request(app).get('/api/v1/music/week-song').query({ from: WEEK, to: NEXT });
+    const res = await request(app).get('/api/v1/music/top-song').query({ from: WEEK, to: NEXT });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ title: 'Busy Song', artists: ['Band'], plays: 3, preview: true });
     // Asked again: the match is remembered.
-    await request(app).get('/api/v1/music/week-song').query({ from: WEEK, to: NEXT });
+    await request(app).get('/api/v1/music/top-song').query({ from: WEEK, to: NEXT });
     expect(itunes.calls.filter((u) => u.includes('/search'))).toHaveLength(1);
 
     const audio = await request(app).get('/api/v1/music/previews/audio').query({ song_key: res.body.songKey });
@@ -66,18 +70,42 @@ describe("the 3D timeline's weekly song", () => {
   });
 
   it('says so when a week has no plays or its song has no preview, and keeps previews to their owner', async () => {
-    expect((await request(app).get('/api/v1/music/week-song').query({ from: WEEK, to: NEXT })).body).toBeNull();
+    expect((await request(app).get('/api/v1/music/top-song').query({ from: WEEK, to: NEXT })).body).toBeNull();
     await play('Nobody Knows', 'Band', '2026-03-03T12:00:00Z');
-    const res = await request(app).get('/api/v1/music/week-song').query({ from: WEEK, to: NEXT });
+    const res = await request(app).get('/api/v1/music/top-song').query({ from: WEEK, to: NEXT });
     expect(res.body).toMatchObject({ title: 'Nobody Knows', preview: false });
     expect((await request(app).get('/api/v1/music/previews/audio').query({ song_key: res.body.songKey })).status).toBe(404);
     const other = await createTestUser('other');
-    expect((await request(app).get('/api/v1/music/week-song').query({ from: WEEK, to: NEXT }).set('Cookie', other.cookie)).body).toBeNull();
+    expect((await request(app).get('/api/v1/music/top-song').query({ from: WEEK, to: NEXT }).set('Cookie', other.cookie)).body).toBeNull();
   });
 
-  it('refuses spans that are missing, backwards or longer than a week', async () => {
-    expect((await request(app).get('/api/v1/music/week-song')).status).toBe(400);
-    expect((await request(app).get('/api/v1/music/week-song').query({ from: NEXT, to: WEEK })).status).toBe(400);
-    expect((await request(app).get('/api/v1/music/week-song').query({ from: '2026-01-01T00:00:00Z', to: NEXT })).status).toBe(400);
+  it('refuses spans that are missing, backwards or longer than a month', async () => {
+    expect((await request(app).get('/api/v1/music/top-song')).status).toBe(400);
+    expect((await request(app).get('/api/v1/music/top-song').query({ from: NEXT, to: WEEK })).status).toBe(400);
+    expect((await request(app).get('/api/v1/music/top-song').query({ from: '2026-01-01T00:00:00Z', to: NEXT })).status).toBe(400);
+    // A month is fine.
+    expect((await request(app).get('/api/v1/music/top-song').query({ from: '2026-02-08T00:00:00Z', to: NEXT })).status).toBe(200);
+  });
+
+  it('rations searches: past the limit, or once Apple refuses, the preview is still to look up (and not remembered as missing)', async () => {
+    await play('Busy Song', 'Band', '2026-03-03T12:00:00Z');
+    // The minute's searches used up.
+    while (itunesLookups.take());
+    const held = await request(app).get('/api/v1/music/top-song').query({ from: WEEK, to: NEXT });
+    expect(held.body).toMatchObject({ title: 'Busy Song', preview: false, previewPending: true });
+    expect(itunes.calls).toHaveLength(0);
+    expect((await query('SELECT * FROM music_previews')).rows).toHaveLength(0);
+
+    // Apple refuses: still to look up, and searching pauses.
+    itunesLookups.reset();
+    itunes.refuse = true;
+    expect((await request(app).get('/api/v1/music/top-song').query({ from: WEEK, to: NEXT })).body.previewPending).toBe(true);
+    expect(itunesLookups.take()).toBe(false);
+
+    // Later, it's found.
+    itunesLookups.reset();
+    itunes.refuse = false;
+    const found = await request(app).get('/api/v1/music/top-song').query({ from: WEEK, to: NEXT });
+    expect(found.body).toMatchObject({ preview: true, previewPending: false });
   });
 });

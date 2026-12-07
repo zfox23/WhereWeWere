@@ -206,7 +206,8 @@ describe('Timeline3D', () => {
     });
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
-    const toggle = within(screen.getByRole('dialog', { name: 'Filters' })).getByRole('button', { name: /each week's top song/ });
+    const panel = screen.getByRole('dialog', { name: 'Filters' });
+    const toggle = within(panel).getByRole('button', { name: /Play the top song/ });
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
@@ -215,6 +216,16 @@ describe('Timeline3D', () => {
     expect(localStorage.getItem('timeline3d.soundtrack')).toBe('on');
     fireEvent.click(toggle);
     expect(localStorage.getItem('timeline3d.soundtrack')).toBe('off');
+    // M mutes and unmutes too.
+    fireEvent.keyDown(window, { key: 'm' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.keyDown(window, { key: 'm' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    // The period: a week unless chosen otherwise, remembered.
+    expect(within(panel).getByRole('radio', { name: 'Week' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(within(panel).getByRole('radio', { name: '3 days' }));
+    expect(within(panel).getByRole('radio', { name: '3 days' }).getAttribute('aria-checked')).toBe('true');
+    expect(localStorage.getItem('timeline3d.soundtrackPeriod')).toBe('3days');
     vi.unstubAllGlobals();
   });
 

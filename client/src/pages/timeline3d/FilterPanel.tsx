@@ -11,6 +11,9 @@ import Filters, { type PluginFilterSpec } from '../../components/filters/Filters
 import { allClientPlugins } from '../../plugins/registry';
 import type { LaneVisibility } from './laneVisibility';
 import type { LegendLane } from './Timeline3D';
+import { PERIODS, type Period } from './soundtrack';
+
+const PERIOD_LABEL: Record<Period, string> = { day: 'Day', '3days': '3 days', week: 'Week', month: 'Month' };
 
 const PLUGINS = allClientPlugins();
 
@@ -27,8 +30,8 @@ export function FilterPanel({
   lanes: LaneVisibility;
   /** Lanes that aren't check-in types (heart rate, photos): shown and hidden here. */
   extraLanes?: LegendLane[];
-  /** Each week's top song playing as you fly through (when music is set up). */
-  soundtrack?: { on: boolean; toggle: () => void };
+  /** Each period's top song playing as you fly through (when music is set up). */
+  soundtrack?: { on: boolean; toggle: () => void; period: Period; setPeriod: (period: Period) => void };
   onClose: () => void;
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -171,8 +174,28 @@ export function FilterPanel({
             }`}
           >
             <Music size={14} />
-            Play each week&apos;s top song
+            Play the top song
+            <kbd className="ml-1 rounded border border-current/30 px-1 text-[10px] opacity-60 max-sm:hidden">M</kbd>
           </button>
+          <div role="radiogroup" aria-label="Top song of each" className="flex items-center gap-1.5">
+            <span className="text-xs text-gray-500 dark:text-gray-400">Of each</span>
+            {PERIODS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                role="radio"
+                aria-checked={soundtrack.period === p}
+                onClick={() => soundtrack.setPeriod(p)}
+                className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  soundtrack.period === p
+                    ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300'
+                    : 'border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-gray-800/60 text-gray-600 dark:text-gray-300'
+                }`}
+              >
+                {PERIOD_LABEL[p]}
+              </button>
+            ))}
+          </div>
         </section>
       )}
 

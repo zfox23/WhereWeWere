@@ -117,7 +117,7 @@ import {
   type ScrobbleEdit,
 } from './services/scrobbles';
 import { daySummary } from './daySummary';
-import { getPreviewAudio, getWeekSong } from './services/previews';
+import { getPreviewAudio, getTopSong } from './services/previews';
 
 const MAX_UTC_OFFSET_MS = 14 * 60 * 60 * 1000;
 const ALL_PER_PAGE = 1_000_000;
@@ -592,23 +592,23 @@ musicRouter.post('/albums/backfill/cancel', (_req: Request, res: Response) => {
   res.json(getBackfillStatus(userId));
 });
 
-// The 3D timeline's weekly soundtrack: ?from=&to= (ISO instants, a week at most).
-musicRouter.get('/week-song', async (req: Request, res: Response) => {
+// The 3D timeline's soundtrack: a period's top song, ?from=&to= (ISO instants, a month at most).
+musicRouter.get('/top-song', async (req: Request, res: Response) => {
   try {
     const from = new Date(String(req.query.from ?? ''));
     const to = new Date(String(req.query.to ?? ''));
     const span = to.getTime() - from.getTime();
-    if (!Number.isFinite(span) || span <= 0 || span > 8 * 24 * 3600 * 1000) {
-      return res.status(400).json({ error: 'from and to must be a week or less apart' });
+    if (!Number.isFinite(span) || span <= 0 || span > 32 * 24 * 3600 * 1000) {
+      return res.status(400).json({ error: 'from and to must be a month or less apart' });
     }
-    res.json(await getWeekSong(currentUserId(), from, to));
+    res.json(await getTopSong(currentUserId(), from, to));
   } catch (err) {
-    console.error('Error finding the week\'s song:', err);
-    res.status(500).json({ error: "Failed to find the week's song" });
+    console.error('Error finding the top song:', err);
+    res.status(500).json({ error: 'Failed to find the top song' });
   }
 });
 
-// A song's 30-second preview (looked up by /week-song), passed through from Apple.
+// A song's 30-second preview (looked up by /top-song), passed through from Apple.
 musicRouter.get('/previews/audio', async (req: Request, res: Response) => {
   try {
     const songKey = typeof req.query.song_key === 'string' && req.query.song_key.length <= 2000 ? req.query.song_key : '';

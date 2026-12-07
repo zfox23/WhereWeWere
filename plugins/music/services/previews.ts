@@ -1,11 +1,16 @@
 /**
- * Music plugin: the 3D timeline's weekly soundtrack. Each week's most-played
- * song, and a 30-second preview of it from Apple's iTunes Search API
+ * Music plugin: the 3D timeline's soundtrack. A period's (a day's, week's
+ * or month's) most-played song, and a 30-second preview of it from Apple's iTunes Search API
  * (matched by title and artist like Spotify links, see spotifyMatch.ts).
  *
  * A match (or "no confident match") is kept in `music_previews`; no match is
  * asked again after a while. The preview's audio is passed through this
  * server, so the browser can mix it (Web Audio needs same-origin audio).
+ *
+ * Apple allows about 20 searches a minute, so lookups are capped (across
+ * all users) below that, and pause for a while if Apple says "too many".
+ * A song that couldn't be looked up yet comes back `previewPending` (and
+ * nothing is remembered), for the client to ask again later.
  */
 
 import { query } from '../../../server/src/db';
@@ -21,24 +26,63 @@ const MAX_PREVIEW_BYTES = 4 * 1024 * 1024;
 /** Only Apple's preview hosts are fetched for audio. */
 const PREVIEW_HOST = /(^|\.)(itunes|apple)\.com$/;
 
-export interface WeekSong {
+/**
+ * Searches allowed in any minute, and the pause after Apple turns one away
+ * (403 or 429). Shared by everyone using this server.
+ */
+export class LookupLimiter {
+  private recent: number[] = [];
+  private pausedUntil = 0;
+
+  constructor(
+    private perMinute = 15,
+    private pauseMs = 120_000,
+    private now: () => number = Date.now,
+  ) {}
+
+  /** Take a slot for a search now, or false when none is free. */
+  take(): boolean {
+    const now = this.now();
+    if (now < this.pausedUntil) return false;
+    this.recent = this.recent.filter((t) => now - t < 60_000);
+    if (this.recent.length >= this.perMinute) return false;
+    this.recent.push(now);
+    return true;
+  }
+
+  /** Apple said "too many": stop searching for a while. */
+  pause() {
+    this.pausedUntil = this.now() + this.pauseMs;
+  }
+
+  reset() {
+    this.recent = [];
+    this.pausedUntil = 0;
+  }
+}
+
+export const itunesLookups = new LookupLimiter();
+
+export interface TopSong {
   songKey: string;
   title: string;
   artists: string[];
   album: string | null;
-  /** Plays in the week. */
+  /** Plays in the period. */
   plays: number;
   /** The album's cover (see albumArtUrl), when there is one. */
   artId: string | null;
   /** Whether a preview was found (its audio is at /music/previews/audio). */
   preview: boolean;
+  /** Not looked up yet (searches are rationed): ask again in a while. */
+  previewPending: boolean;
 }
 
 /**
  * The most-played song between `from` and `to` (ties: more time listened,
  * then the latest play), with its preview looked up; null with no plays.
  */
-export async function getWeekSong(userId: string, from: Date, to: Date): Promise<WeekSong | null> {
+export async function getTopSong(userId: string, from: Date, to: Date): Promise<TopSong | null> {
   const row = (
     await query(
       `SELECT ${songKeySql()} AS song_key, ${latestTitleSql()} AS title, ${fullestArtistsSql()} AS artists,
@@ -63,7 +107,7 @@ export async function getWeekSong(userId: string, from: Date, to: Date): Promise
         )
       ).rows[0]
     : undefined;
-  const previewUrl = await getPreviewUrl(userId, row.song_key, row.title, artists[0] ?? '', row.album);
+  const preview = await getPreviewUrl(userId, row.song_key, row.title, artists[0] ?? '', row.album);
   return {
     songKey: row.song_key,
     title: row.title,
@@ -71,7 +115,8 @@ export async function getWeekSong(userId: string, from: Date, to: Date): Promise
     album: row.album ?? null,
     plays: row.plays,
     artId: art?.id ?? null,
-    preview: previewUrl !== null,
+    preview: preview.url !== null,
+    previewPending: preview.pending,
   };
 }
 
@@ -89,14 +134,25 @@ export function itunesCandidates(results: unknown[]): TrackCandidate[] {
   });
 }
 
-/** The song's preview URL (looked up and kept on first ask), or null when there's no confident match. */
-export async function getPreviewUrl(userId: string, songKey: string, title: string, artist: string, album: string | null): Promise<string | null> {
+/**
+ * The song's preview URL (looked up and kept on first ask), or null when
+ * there's no confident match; `pending` when it couldn't be looked up just
+ * now (searches rationed, or Apple unreachable), with nothing remembered.
+ */
+export async function getPreviewUrl(
+  userId: string,
+  songKey: string,
+  title: string,
+  artist: string,
+  album: string | null,
+): Promise<{ url: string | null; pending: boolean }> {
   const known = (
     await query(`SELECT preview_url, looked_up_at FROM music_previews WHERE user_id = $1 AND song_key = $2`, [userId, songKey])
   ).rows[0];
   if (known && (known.preview_url || Date.now() - new Date(known.looked_up_at).getTime() < RETRY_MISSING_MS)) {
-    return known.preview_url ?? null;
+    return { url: known.preview_url ?? null, pending: false };
   }
+  if (!itunesLookups.take()) return { url: null, pending: true };
   let url: string | null = null;
   try {
     const term = `${searchTerm(artist)} ${searchTerm(title)}`;
@@ -106,16 +162,18 @@ export async function getPreviewUrl(userId: string, songKey: string, title: stri
     });
     const results = (JSON.parse(body.toString('utf8')) as { results?: unknown[] }).results ?? [];
     url = pickTrack(itunesCandidates(results), { title, artist, album });
-  } catch {
+  } catch (err) {
+    // Turned away: give Apple a rest.
+    if (/HTTP (403|429)/.test(String(err))) itunesLookups.pause();
     // Unreachable or odd: try again next time rather than remembering "no match".
-    return null;
+    return { url: null, pending: true };
   }
   await query(
     `INSERT INTO music_previews (user_id, song_key, preview_url, looked_up_at) VALUES ($1, $2, $3, NOW())
      ON CONFLICT (user_id, song_key) DO UPDATE SET preview_url = EXCLUDED.preview_url, looked_up_at = NOW()`,
     [userId, songKey, url],
   );
-  return url;
+  return { url, pending: false };
 }
 
 /** A song's preview audio (looked up before), fetched from Apple; null when it has none. */

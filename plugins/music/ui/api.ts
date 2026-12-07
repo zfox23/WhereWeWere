@@ -78,8 +78,8 @@ export class NearDuplicateError extends Error {
   }
 }
 
-/** A week's most-played song (see the music server's /week-song). */
-export interface WeekSong {
+/** A period's most-played song (see the music server's /top-song). */
+export interface TopSong {
   songKey: string;
   title: string;
   artists: string[];
@@ -88,15 +88,17 @@ export interface WeekSong {
   artId: string | null;
   /** Whether a 30-second preview was found (see previewAudioUrl). */
   preview: boolean;
+  /** Not looked up yet (the server rations its searches): ask again in a while. */
+  previewPending: boolean;
 }
 
 /** A song's 30-second preview audio, passed through the server (same origin, so the browser can mix it). */
 export const previewAudioUrl = (songKey: string) => `/api/v1/music/previews/audio?${new URLSearchParams({ song_key: songKey })}`;
 
 export const music = {
-  /** The most-played song between two instants (a week at most), or null. */
-  weekSong: (from: number, to: number) =>
-    request<WeekSong | null>(`/music/week-song?${new URLSearchParams({ from: new Date(from).toISOString(), to: new Date(to).toISOString() })}`),
+  /** The most-played song between two instants (a month at most), or null. */
+  topSong: (from: number, to: number) =>
+    request<TopSong | null>(`/music/top-song?${new URLSearchParams({ from: new Date(from).toISOString(), to: new Date(to).toISOString() })}`),
   suggest: (artist: string, title: string) =>
     request<{ suggestions: SongSuggestion[]; catalog_unavailable: boolean }>(
       `/music/suggest?${new URLSearchParams({ artist, title })}`,
