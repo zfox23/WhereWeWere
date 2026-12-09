@@ -101,6 +101,42 @@ export function spotPosition(f: CurveFrame, half: number, size: number, spot: Mo
   };
 }
 
+const rankScores = new Map<string, number>();
+
+/** A photo's fixed score for its rank in its day (lowest first), remembered. */
+function rankScore(id: string): number {
+  let score = rankScores.get(id);
+  if (score === undefined) {
+    score = hash01(`rank:${id}`);
+    rankScores.set(id, score);
+  }
+  return score;
+}
+
+/** Index of the first of `photos` (sorted by time) at or after `t`. */
+export function firstAtOrAfter(photos: MosaicPhoto[], t: number): number {
+  let lo = 0;
+  let hi = photos.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (photos[mid].t < t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Index of the first of `photos` (sorted by time) after `t`. */
+export function firstAfter(photos: MosaicPhoto[], t: number): number {
+  let lo = 0;
+  let hi = photos.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (photos[mid].t <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /** The photos a level lays out, in the order it lays them (see the top of this file), with each one's rank in its day. */
 export function levelOrder(
   photos: MosaicPhoto[],
@@ -117,9 +153,16 @@ export function levelOrder(
     if (list) list.push(p);
     else days.set(day, [p]);
   }
+  // Each photo's score worked out once (not once per comparison).
   const ranked = [...days.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([, list]) => list.sort((a, b) => hash01(`rank:${a.id}`) - hash01(`rank:${b.id}`)).slice(0, perDay));
+    .map(([, list]) =>
+      list
+        .map((p) => ({ p, score: rankScore(p.id) }))
+        .sort((a, b) => a.score - b.score)
+        .slice(0, perDay)
+        .map((r) => r.p),
+    );
   const out: MosaicPhoto[] = [];
   for (let rank = 0; rank < perDay; rank++) {
     for (const list of ranked) {
@@ -277,10 +320,31 @@ export class LevelMosaic {
   tiles = new Map<string, MosaicTile>();
   /** Each laid-out photo's rank in its day (0 = its best). */
   ranks = new Map<string, number>();
+  /** The laid-out photos, in time order. */
+  placed: MosaicPhoto[] = [];
+  /** What the photo order was last worked out from (see update). */
+  private orderOf: { photos: MosaicPhoto[]; from: number; to: number; perDay: number } | null = null;
 
+  /**
+   * `photos` must be sorted by time. Cheap when nothing changed: the order
+   * is worked out again only when the photos in the level's stretch, or
+   * its cap per day, change (its end follows the clock every frame, but
+   * no photo is newer than now, so that changes nothing).
+   */
   update(level: MosaicLevel, photos: MosaicPhoto[], layout: LaneLayout, unitsPerHour: number) {
+    const lo = firstAtOrAfter(photos, level.from);
+    const hi = firstAfter(photos, level.to);
+    const was = this.orderOf;
+    const sameOrder =
+      was !== null &&
+      was.photos === photos &&
+      was.perDay === level.perDay &&
+      firstAtOrAfter(photos, was.from) === lo &&
+      firstAfter(photos, was.to) === hi;
+    if (sameOrder && level.key === this.key && layout === this.layout) return;
     const ranks = new Map<string, number>();
     const order = levelOrder(photos, level.from, level.to, level.perDay, ranks);
+    this.orderOf = { photos, from: level.from, to: level.to, perDay: level.perDay };
     const ids = order.map((p) => p.id).join(',');
     if (level.key === this.key && layout === this.layout && ids === this.ids) return;
     const previous = level.key === this.key ? new Map<string, MosaicSpot>(this.tiles) : new Map<string, MosaicSpot>();
@@ -307,5 +371,6 @@ export class LevelMosaic {
     this.layout = layout;
     this.ids = ids;
     this.ranks = ranks;
+    this.placed = order.filter((p) => this.tiles.has(p.id)).sort((a, b) => a.t - b.t);
   }
 }

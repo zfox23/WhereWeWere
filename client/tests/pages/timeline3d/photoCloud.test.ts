@@ -390,3 +390,13 @@ describe('lying flat in a mosaic level', () => {
     cloud.disposeAll();
   });
 });
+
+describe('nearestFirst', () => {
+  it('takes photos nearest the focus first, within the stretch, up to the budget', async () => {
+    const { nearestFirst } = await import('../../../src/pages/timeline3d/scene/photoCloud');
+    const photos = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => ({ id: `p${i}`, t: i * 10 }));
+    expect(nearestFirst(photos, 42, 0, 90, () => true, 4).map((p) => p.t)).toEqual([40, 50, 30, 60]);
+    expect(nearestFirst(photos, 42, 25, 55, () => true, 10).map((p) => p.t)).toEqual([40, 50, 30]);
+    expect(nearestFirst(photos, 42, 0, 90, (p) => p.t % 20 === 0, 3).map((p) => p.t)).toEqual([40, 60, 20]);
+  });
+});

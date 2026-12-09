@@ -35,7 +35,7 @@ import { LABEL_LAYER } from './labels';
 import type { LaneLayout } from '../laneLayout';
 import { hash01 } from '../seeded';
 import { blurredTexture } from './blur';
-import { LevelMosaic, spotKey, spotPosition, type MosaicLevel, type MosaicPhoto } from './mosaic';
+import { firstAtOrAfter, LevelMosaic, spotKey, spotPosition, type MosaicLevel, type MosaicPhoto } from './mosaic';
 
 export type CloudPhoto = MosaicPhoto;
 
@@ -99,8 +99,9 @@ export function pickVisible(
   slot = slotLength(to - from, budget),
 ): CloudPhoto[] {
   const best = new Map<number, { photo: CloudPhoto; score: number }>();
-  for (const p of photos) {
-    if (p.t < from || p.t > to) continue;
+  for (let i = firstAtOrAfter(photos, from); i < photos.length; i++) {
+    const p = photos[i];
+    if (p.t > to) break;
     const key = Math.floor(p.t / slot);
     const score = hash01(p.id);
     const held = best.get(key);
@@ -417,22 +418,15 @@ export class PhotoCloud {
     if (!level || flat <= 0) return { wanted: sampled(), places: null };
 
     this.mosaic.update(level, this.photos, layout, unitsPerHour);
-    const { tiles, ranks } = this.mosaic;
+    const { tiles, ranks, placed } = this.mosaic;
     const shown = (p: CloudPhoto) => {
-      if (p.t < from || p.t > to || !tiles.has(p.id)) return false;
       if (!level.shownPerDay) return true;
       // Days near the camera show more of their photos.
       const span = p.t < camTime ? camTime - from : to - camTime;
       const share = span > 0 ? Math.abs(p.t - camTime) / span : 0;
       return (ranks.get(p.id) ?? 0) < level.shownPerDay(share);
     };
-    const wanted =
-      flat > 0.5
-        ? this.photos
-            .filter(shown)
-            .sort((a, b) => Math.abs(a.t - camTime) - Math.abs(b.t - camTime))
-            .slice(0, FLAT_PHOTO_BUDGET)
-        : sampled();
+    const wanted = flat > 0.5 ? nearestFirst(placed, camTime, from, to, shown, FLAT_PHOTO_BUDGET) : sampled();
     // Each tile's spot, following the track as it is now.
     const places = new Map<string, FlatPlace>();
     const size = level.tileLong / PHOTO_LONG;
@@ -646,6 +640,34 @@ export class PhotoCloud {
     this.leaving.clear();
     this.plane.dispose();
   }
+}
+
+/**
+ * Up to `budget` of `photos` (sorted by time) between `from` and `to` that
+ * pass `keep`, nearest `focus` first: walked outward from it both ways, so
+ * only those taken are looked at.
+ */
+export function nearestFirst<P extends { t: number }>(
+  photos: P[],
+  focus: number,
+  from: number,
+  to: number,
+  keep: (p: P) => boolean,
+  budget: number,
+): P[] {
+  const out: P[] = [];
+  let after = firstAtOrAfter(photos, focus);
+  let before = after - 1;
+  while (out.length < budget) {
+    const a = after < photos.length && photos[after].t <= to ? photos[after] : null;
+    const b = before >= 0 && photos[before].t >= from ? photos[before] : null;
+    if (!a && !b) break;
+    const p = a && (!b || a.t - focus <= focus - b.t) ? a : (b as P);
+    if (p === a) after++;
+    else before--;
+    if (keep(p)) out.push(p);
+  }
+  return out;
 }
 
 /** A blurred photo's face before its blurred copy exists. */

@@ -95,3 +95,24 @@ describe('levelOrder', () => {
     expect(levelOrder([...photos].reverse(), day(-1, 0), day(5, 0), 2)).toEqual(order);
   });
 });
+
+describe('LevelMosaic order cache', () => {
+  it('lays out again when photos join the stretch, not when only the clock moves', async () => {
+    const { LevelMosaic } = await import('../../../src/pages/timeline3d/scene/mosaic');
+    const { emptyLayout } = await import('../../../src/pages/timeline3d/laneLayout');
+    const layout = emptyLayout(3, 2);
+    const frameAt = straight;
+    const photos = Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, t: T + i * HOUR_MS }));
+    const level = { key: 'k', tileLong: 1, reach: 6, widthScale: 1, frameAt, from: T - HOUR_MS, to: T + 3.5 * HOUR_MS, perDay: 16 };
+    const mosaic = new LevelMosaic();
+    mosaic.update(level, photos, layout, 2);
+    const tiles = mosaic.tiles;
+    expect(mosaic.placed.map((p) => p.id)).toEqual(['p0', 'p1', 'p2', 'p3']);
+    // The clock moves on: nothing new in the stretch, nothing laid out again.
+    mosaic.update({ ...level, to: level.to + 60_000 }, photos, layout, 2);
+    expect(mosaic.tiles).toBe(tiles);
+    // The stretch reaches another photo: it's laid out.
+    mosaic.update({ ...level, to: T + 4.5 * HOUR_MS }, photos, layout, 2);
+    expect(mosaic.placed.map((p) => p.id)).toEqual(['p0', 'p1', 'p2', 'p3', 'p4']);
+  });
+});
