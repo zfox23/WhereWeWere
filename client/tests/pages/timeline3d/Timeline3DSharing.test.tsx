@@ -159,7 +159,7 @@ const mine = {
 
 const theirs = { ...mine, id: 'c2', user_id: SAM.id, venue_name: "Sam's Diner" };
 
-type Group = { id: string; name: string; laneIds: string[]; together: unknown[]; gap: (t: number) => number };
+type Group = { id: string; name: string; laneIds: string[]; gap: (t: number) => number };
 
 describe('Timeline3D with people who share', () => {
   beforeEach(() => {
@@ -190,7 +190,11 @@ describe('Timeline3D with people who share', () => {
     expect(types).toEqual([`@${SAM.id}/location`, 'location']);
 
     await waitFor(() => expect((sceneInstances[0].groups as Group[]).length).toBe(1));
-    await waitFor(() => expect((sceneInstances[0].groups as Group[])[0].together).toHaveLength(1));
+    // Once their proximity loads, their track closes in while you were together.
+    await waitFor(() => {
+      const g = (sceneInstances[0].groups as Group[])[0];
+      expect(g.gap(Date.now() - 1.5 * 3_600_000)).toBeLessThan(g.gap(Date.now() - 30 * 86_400_000));
+    });
     const group = (sceneInstances[0].groups as Group[])[0];
     expect(group.name).toBe('Sam');
     // Only the types they share: location, on their side.

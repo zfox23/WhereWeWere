@@ -97,14 +97,14 @@ export interface LaneSpec {
 /**
  * Someone else's track beside the main one (see LaneLayout groups): its
  * lanes, which side it's on and how far out it sits over time (closer when
- * you were nearer each other), and when you were together (bridged).
+ * you were nearer each other: level and right alongside while together).
  */
 export interface TrackGroupSpec {
   /** Their account id. */
   id: string;
   /** Their name, floated over their track. */
   name: string;
-  /** Their colour (CSS), for the name and the bridges. */
+  /** Their colour (CSS), for their name. */
   color: string;
   /** Their lanes' ids, in order; every one must be in the lanes given with them. */
   laneIds: string[];
@@ -116,8 +116,6 @@ export interface TrackGroupSpec {
   depth?: (t: number) => number;
   /** The most `depth` ever is (for working out what's on screen). */
   maxDepth?: number;
-  /** When you were together: drawn as a glowing bridge between the tracks. */
-  together: Interval[];
 }
 
 export interface PickResult {
@@ -262,7 +260,7 @@ export class TimelineScene {
   /** Their photos, floating around their tracks. */
   private groupClouds = new Map<string, PhotoCloud>();
   private groupPhotosVisible = true;
-  private groupMaterials = new Map<string, { bridge: THREE.MeshBasicMaterial; edge: THREE.MeshBasicMaterial; day: THREE.MeshBasicMaterial }>();
+  private groupMaterials = new Map<string, { day: THREE.MeshBasicMaterial }>();
   private laneColors = new Map<string, THREE.Color>();
   private chunks = new Map<number, Chunk>();
   private trackVersion = 0;
@@ -426,25 +424,10 @@ export class TimelineScene {
 
   private setGroups(groups: TrackGroupSpec[]) {
     this.groups = groups;
-    for (const m of this.groupMaterials.values()) {
-      m.bridge.dispose();
-      m.edge.dispose();
-      m.day.dispose();
-    }
+    for (const m of this.groupMaterials.values()) m.day.dispose();
     this.groupMaterials.clear();
     for (const g of groups) {
-      const color = cssToColor(g.color);
       this.groupMaterials.set(g.id, {
-        // Additive, so the bridge glows (and the bloom picks it up).
-        bridge: new THREE.MeshBasicMaterial({
-          color: color.clone().multiplyScalar(0.55),
-          transparent: true,
-          opacity: 0.55,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        }),
-        edge: new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(1.1), side: THREE.DoubleSide }),
         day: new THREE.MeshBasicMaterial({ color: 0xdbe4ff, transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
       });
     }
@@ -669,11 +652,7 @@ export class TimelineScene {
     this.photoCloud.disposeAll();
     for (const cloud of this.groupClouds.values()) cloud.disposeAll();
     for (const sprite of this.groupLabels.values()) disposeLabel(sprite);
-    for (const m of this.groupMaterials.values()) {
-      m.bridge.dispose();
-      m.edge.dispose();
-      m.day.dispose();
-    }
+    for (const m of this.groupMaterials.values()) m.day.dispose();
     for (const m of Object.values(this.materials)) m.dispose();
     for (const m of this.laneMaterials.values()) {
       m.fill.dispose();
@@ -1257,8 +1236,7 @@ export class TimelineScene {
       add(stripGeometry(chunk.start, laneEnd, chunk.start, U, (t) => right(t) - EDGE, right, 0.01, false, edgeAt), edge);
     });
 
-    // Other people's tracks: a faint day line across each, and a glowing
-    // bridge to the main track while you were together.
+    // Other people's tracks: a faint day line across each.
     this.groups.forEach((g, gi) => {
       const mats = this.groupMaterials.get(g.id);
       if (!mats || laneEnd <= chunk.start) return;
@@ -1267,18 +1245,6 @@ export class TimelineScene {
       const hi = (t: number) => Math.max(edges(t).inner, edges(t).outer);
       const dayMs = (0.06 / U) * HOUR_MS;
       add(stripGeometry(chunk.start, chunk.start + dayMs, chunk.start, U, lo, hi, 0.015), mats.day);
-      for (const span of g.together) {
-        const from = Math.max(span.start, chunk.start);
-        const to = Math.min(span.end, laneEnd);
-        if (to <= from) continue;
-        // From the main track's edge on their side to their inner edge.
-        const mainEdge = (t: number) => g.side * layout.half(t);
-        const left = (t: number) => Math.min(mainEdge(t), edges(t).inner);
-        const right = (t: number) => Math.max(mainEdge(t), edges(t).inner);
-        add(stripGeometry(from, to, chunk.start, U, left, right, 0.005), mats.bridge);
-        add(stripGeometry(from, to, chunk.start, U, left, (t) => left(t) + EDGE, 0.012), mats.edge);
-        add(stripGeometry(from, to, chunk.start, U, (t) => right(t) - EDGE, right, 0.012), mats.edge);
-      }
     });
 
     const half = layout.half(chunk.start) + 0.25;

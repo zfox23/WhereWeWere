@@ -447,7 +447,6 @@ export default function Timeline3D() {
         // Below yours while you were apart, so your photos float clear of it.
         depth: depthFor(pair),
         maxDepth: SINK_DEPTH,
-        together: pair?.together ?? [],
       };
     });
     return { allLanes: [...main, ...groupLanes], groups: specs };
