@@ -1,6 +1,7 @@
 import type {
   CompanionSummary,
   ListeningBefore,
+  TimelineItem,
   TimestampReconciliationScanResult,
 } from '../types';
 
@@ -451,6 +452,69 @@ export const immich = {
     ),
   thumbnailUrl: (assetId: string, size: 'thumbnail' | 'preview' = 'thumbnail') =>
     `${API_BASE}/immich/thumbnail/${assetId}?size=${size}`,
+};
+
+// Sharing between accounts on this instance
+export interface SharePerson {
+  id: string;
+  username: string;
+  display_name: string | null;
+}
+
+/** What an owner shares: check-in types (or all of them) and/or their Immich photos. */
+export interface ShareInput {
+  all_types: boolean;
+  checkin_types: string[];
+  share_immich: boolean;
+}
+
+export interface OutgoingShare extends ShareInput {
+  id: string;
+  grantee: SharePerson;
+  /** Whether they have switched it on for their timelines. */
+  grantee_showing: boolean;
+  /** False while their account is disabled. */
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IncomingShare extends ShareInput {
+  id: string;
+  owner: SharePerson;
+  /** Your choice: their check-ins on your timelines. */
+  show_checkins: boolean;
+  /** Your choice: their photos on your timelines. */
+  show_photos: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+type PhotoList = { id: string; thumbhash: string | null; originalFileName: string }[];
+
+export const sharing = {
+  list: () => request<{ outgoing: OutgoingShare[]; incoming: IncomingShare[] }>('/sharing'),
+  share: (username: string, input: ShareInput) =>
+    request<{ id: string }>('/sharing/outgoing', { method: 'POST', body: JSON.stringify({ username, ...input }) }),
+  update: (id: string, input: ShareInput) =>
+    request<void>(`/sharing/outgoing/${id}`, { method: 'PATCH', body: JSON.stringify(input) }),
+  revoke: (id: string) => request<void>(`/sharing/outgoing/${id}`, { method: 'DELETE' }),
+  setView: (id: string, prefs: { show_checkins?: boolean; show_photos?: boolean }) =>
+    request<void>(`/sharing/incoming/${id}`, { method: 'PATCH', body: JSON.stringify(prefs) }),
+  remove: (id: string) => request<void>(`/sharing/incoming/${id}`, { method: 'DELETE' }),
+  /** One check-in someone shared (a timeline row). */
+  item: (ownerId: string, type: string, id: string) =>
+    request<TimelineItem>(`/sharing/from/${ownerId}/item/${encodeURIComponent(type)}/${id}`),
+  /** Photos around the owner's own (shared) check-ins. */
+  photosForCheckins: (ownerId: string, checkinIds: string[]) =>
+    request<Record<string, PhotoList>>(`/sharing/from/${ownerId}/immich/photos?checkin_ids=${checkinIds.join(',')}`),
+  /** The owner's photos taken around your own check-ins. */
+  photosAround: (ownerId: string, checkinIds: string[]) =>
+    request<Record<string, PhotoList>>(`/sharing/from/${ownerId}/immich/around?checkin_ids=${checkinIds.join(',')}`),
+  dayPhotos: (ownerId: string, date: string) =>
+    request<{ enabled: boolean; assets: DayPhoto[] }>(`/sharing/from/${ownerId}/immich/day/${date}`),
+  thumbnailUrl: (ownerId: string, assetId: string, size: 'thumbnail' | 'preview' = 'thumbnail') =>
+    `${API_BASE}/sharing/from/${ownerId}/immich/thumbnail/${assetId}?size=${size}`,
 };
 
 // Music listening shown on other check-ins' timeline cards

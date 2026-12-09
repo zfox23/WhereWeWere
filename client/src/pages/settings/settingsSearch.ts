@@ -22,6 +22,10 @@ export const CORE_SECTION_KEYWORDS: Record<string, string[]> = {
     'Dawarich', 'Immich', 'Photos', 'Location history', 'LLM', 'AI', 'Model', 'API key', 'Permissions',
     'Reasoning level', 'Context window', 'Image support',
   ],
+  sharing: [
+    'Share with someone', 'Shared with you', 'You share with', 'Stop sharing', 'Username', 'All data',
+    'Immich photos', 'Family', 'Partner', 'Friends', 'Together',
+  ],
   data: [
     'Backup & Restore', 'Export', 'Import', 'Download', 'Jobs', 'Timestamp Reconciliation',
     'Timezones', 'Start Over', 'Danger zone', 'Delete all data',
