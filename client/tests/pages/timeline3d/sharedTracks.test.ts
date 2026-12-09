@@ -75,9 +75,11 @@ describe('track gap from proximity', () => {
     const gap = gapFor(p);
     expect(gap(T)).toBeCloseTo(NEAR_GAP);
     expect(gap(T + 10 * H)).toBeGreaterThan(FAR_GAP * 0.9);
-    // Eases rather than jumps around a together span.
-    expect(gap(T + H / 2 + 10 * 60_000)).toBeGreaterThan(NEAR_GAP);
-    expect(gap(T + H / 2 + 10 * 60_000)).toBeLessThan(gap(T + 5 * H));
+    // Stays alongside for a while after a together span, then eases out.
+    expect(gap(T + H / 2 + H)).toBeCloseTo(NEAR_GAP);
+    const easing = gap(T + H / 2 + 2.5 * H);
+    expect(easing).toBeGreaterThan(NEAR_GAP);
+    expect(easing).toBeLessThan(gap(T + 10 * H));
     expect(gapFor(null)(T)).toBeCloseTo(NEAR_GAP + (FAR_GAP - NEAR_GAP) * UNKNOWN_FARNESS);
   });
 });
@@ -163,23 +165,29 @@ describe('sinking other tracks while apart', () => {
     expect(depthFor(null)(T)).toBeCloseTo(SINK_DEPTH * UNKNOWN_FARNESS);
   });
 
-  it('rises from the depths within about an hour, not in a jump, and unknown is far', () => {
+  it('stays level around a together span, then sinks along a smooth S-curve; unknown is far', () => {
     expect(UNKNOWN_FARNESS).toBe(1);
     const p = mergeProximity([
       {
         samples: [],
-        together: [{ start: T, end: T + H, place: null, closest: 5 }],
+        together: [{ start: T, end: T + H / 2, place: null, closest: 5 }],
         sources: { a: { checkins: true, photos: true }, b: { checkins: true, photos: true } },
       },
     ]);
     const depth = depthFor(p);
-    const before = [3, 1.5, 0.75, 0.5, 0.25, 0.05].map((h) => depth(T - h * H));
-    for (let i = 1; i < before.length; i++) expect(before[i]).toBeLessThanOrEqual(before[i - 1]);
-    expect(before[0]).toBeGreaterThan(SINK_DEPTH * 0.95);
-    expect(before[3]).toBeGreaterThan(0);
-    expect(before[3]).toBeLessThan(SINK_DEPTH * 0.6);
-    expect(before[5]).toBeLessThan(SINK_DEPTH * 0.05);
-    expect(depth(T + H / 2)).toBe(0);
+    // Level through the span and an hour and a half either side.
+    for (const h of [-1.5, -1, -0.25, 0.25, 1.5, 2]) expect(depth(T + h * H)).toBe(0);
+    // Then down gently, never a jump, to full depth about four hours on.
+    const after = [2.25, 3, 4, 5, 6, 8].map((h) => depth(T + H / 2 + h * H));
+    for (let i = 1; i < after.length; i++) expect(after[i]).toBeGreaterThanOrEqual(after[i - 1]);
+    expect(after[0]).toBeLessThan(SINK_DEPTH * 0.1);
+    expect(after[2]).toBeGreaterThan(SINK_DEPTH * 0.2);
+    expect(after[2]).toBeLessThan(SINK_DEPTH * 0.8);
+    expect(after[5]).toBeGreaterThan(SINK_DEPTH * 0.95);
+    // No step anywhere: within 15 minutes it never moves more than a few units.
+    for (let m = -8 * 60; m < 8 * 60; m += 15) {
+      expect(Math.abs(depth(T + (m + 15) * 60_000) - depth(T + m * 60_000))).toBeLessThan(SINK_DEPTH * 0.12);
+    }
   });
 });
 

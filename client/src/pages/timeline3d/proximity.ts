@@ -15,10 +15,16 @@ export const NEAR_GAP = 0.45;
 export const FAR_GAP = 6;
 /** How far below yours another person's track sinks when you were furthest apart (world units). */
 export const SINK_DEPTH = 24;
-/** A track rises from the depths over this long before a together span (and sinks over this long after). */
-const DEPTH_RAMP_MS = 60 * 60_000;
+/**
+ * Around a together span a track stays level and alongside for this long
+ * either side (sparse sightings make spans short; better to look together
+ * a little too long than to spike up and straight back down)...
+ */
+const TOGETHER_HOLD_MS = 90 * 60_000;
+/** ...then sinks over this long (an S-curve), and rises the same way before one. */
+const DEPTH_RAMP_MS = 4 * 60 * 60_000;
 /** Depth follows farness averaged over about this long either side, so it rolls rather than jumps. */
-const DEPTH_SMOOTH_MS = 40 * 60_000;
+const DEPTH_SMOOTH_MS = 90 * 60_000;
 /** Real distances mapped onto the gap: this close is "together", this far is as far as it goes. */
 const NEAR_METERS = 250;
 const FAR_METERS = 50_000;
@@ -28,8 +34,17 @@ export const UNKNOWN_FARNESS = 1;
 const REACH_MS = 50 * 60_000;
 /** Samples further from t than this are ignored. */
 const SEARCH_MS = 3 * 60 * 60_000;
-/** Tracks ease together over this long before a together span (and apart after). */
-const TOGETHER_RAMP_MS = 25 * 60_000;
+/** Sideways, tracks ease together over this long before a together span's hold (and apart after). */
+const TOGETHER_RAMP_MS = 2 * 60 * 60_000;
+
+/**
+ * How much of the farness shows at `toTogether` from a together span:
+ * none within the hold, then easing in over `rampMs`.
+ */
+function togetherPull(toTogether: number, rampMs: number): number {
+  if (toTogether <= TOGETHER_HOLD_MS) return 0;
+  return smooth((toTogether - TOGETHER_HOLD_MS) / rampMs);
+}
 
 /** 0 (together, or within NEAR_METERS) .. 1 (FAR_METERS or more). */
 export function farnessOfMeters(d: number): number {
@@ -103,7 +118,7 @@ export function farnessAt(p: PairProximity, t: number, rampMs = TOGETHER_RAMP_MS
   let f = UNKNOWN_FARNESS + (known - UNKNOWN_FARNESS) * confidence;
   // Together: right alongside, easing in and out.
   const toTogether = timeToTogether(p, t);
-  if (toTogether < rampMs) f = Math.min(f, smooth(toTogether / rampMs) * f);
+  if (toTogether < TOGETHER_HOLD_MS + rampMs) f = Math.min(f, togetherPull(toTogether, rampMs) * f);
   return f;
 }
 
@@ -128,7 +143,7 @@ export function depthFor(p: PairProximity | null, depth = SINK_DEPTH): (t: numbe
   if (!p) return () => depth * UNKNOWN_FARNESS;
   return (t) => {
     const toTogether = timeToTogether(p, t);
-    if (toTogether === 0) return 0;
+    if (toTogether <= TOGETHER_HOLD_MS) return 0;
     // Farness averaged over a few hours, so a deep track rolls up and down.
     let sum = 0;
     let weight = 0;
@@ -137,7 +152,7 @@ export function depthFor(p: PairProximity | null, depth = SINK_DEPTH): (t: numbe
       sum += w * farnessAt(p, t + (k * DEPTH_SMOOTH_MS) / 4, DEPTH_RAMP_MS);
       weight += w;
     }
-    const f = Math.min(sum / weight, smooth(toTogether / DEPTH_RAMP_MS));
+    const f = Math.min(sum / weight, togetherPull(toTogether, DEPTH_RAMP_MS));
     return depth * f;
   };
 }
