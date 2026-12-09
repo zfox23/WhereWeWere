@@ -162,6 +162,24 @@ describe('sinking other tracks while apart', () => {
     expect(depthFor(p)(T + 10 * H)).toBeGreaterThan(SINK_DEPTH * 0.9);
     expect(depthFor(null)(T)).toBeCloseTo(SINK_DEPTH * UNKNOWN_FARNESS);
   });
+
+  it('rises from the depths over hours, not in a jump, and unknown is far', () => {
+    expect(UNKNOWN_FARNESS).toBe(1);
+    const p = mergeProximity([
+      {
+        samples: [],
+        together: [{ start: T, end: T + H, place: null, closest: 5 }],
+        sources: { a: { checkins: true, photos: true }, b: { checkins: true, photos: true } },
+      },
+    ]);
+    const depth = depthFor(p);
+    const before = [6, 3, 2, 1, 0.5, 0.1].map((h) => depth(T - h * H));
+    for (let i = 1; i < before.length; i++) expect(before[i]).toBeLessThanOrEqual(before[i - 1]);
+    expect(before[0]).toBeGreaterThan(SINK_DEPTH * 0.9);
+    expect(before[3]).toBeGreaterThan(0);
+    expect(before[3]).toBeLessThan(SINK_DEPTH * 0.6);
+    expect(depth(T + H / 2)).toBe(0);
+  });
 });
 
 describe('photo frames', () => {

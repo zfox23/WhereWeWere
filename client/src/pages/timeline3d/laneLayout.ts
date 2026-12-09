@@ -87,6 +87,8 @@ export interface LaneGroup {
   maxGap: number;
   /** How far below the main track it sits at t (0: level). */
   depth?: (t: number) => number;
+  /** The most `depth` ever is. */
+  maxDepth?: number;
 }
 
 export class LaneLayout {
@@ -109,6 +111,11 @@ export class LaneLayout {
     this.rampMs = (RAMP_UNITS / unitsPerHour) * HOUR_MS;
     this.groups = groups;
     this.mainCount = groups.length ? Math.min(...groups.map((g) => g.first)) : intervals.length;
+  }
+
+  /** The deepest any group can sink. */
+  get maxDepth(): number {
+    return Math.max(0, ...this.groups.map((g) => g.maxDepth ?? 0));
   }
 
   /**

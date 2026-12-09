@@ -27,7 +27,7 @@ import { OwnerDot } from '../../sharing/OwnerDot';
 import { SharedCard, sharedDetailPath } from '../../sharing/SharedCard';
 import { OWN_EXTRAS, sharedExtrasSource, type ExtrasSource } from './extrasSource';
 import { useProximity } from './useProximity';
-import { depthFor, FAR_GAP, gapFor } from './proximity';
+import { depthFor, FAR_GAP, gapFor, SINK_DEPTH } from './proximity';
 import type { TrackExtras } from './useTrackExtras';
 import { useTimelineWindows } from './useTimelineWindows';
 import { useDayEnergy } from './useDayEnergy';
@@ -433,6 +433,7 @@ export default function Timeline3D() {
         maxGap: far,
         // Below yours while you were apart, so your photos float clear of it.
         depth: depthFor(pair),
+        maxDepth: SINK_DEPTH,
         together: pair?.together ?? [],
       };
     });

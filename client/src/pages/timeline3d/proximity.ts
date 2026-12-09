@@ -1,8 +1,10 @@
 /**
  * How far apart two people's tracks sit in the 3D view, from how far apart
  * they really were (see the server's services/proximity.ts): side by side
- * when together, drifting out as the real distance grows (on a log scale),
- * and at a middling distance when there's nothing to go on.
+ * when together, drifting out and sinking far below as the real distance
+ * grows (on a log scale), and far away when there's nothing to go on.
+ * Most of the distance is depth: sideways, the curve's tightest turns only
+ * leave room for a few units before a track would fold over itself.
  */
 
 import type { Proximity } from '../../api/client';
@@ -10,14 +12,18 @@ import type { Interval } from './laneLayout';
 
 /** Gap between tracks when together, and when furthest apart (world units). */
 export const NEAR_GAP = 0.45;
-export const FAR_GAP = 4.5;
+export const FAR_GAP = 6;
 /** How far below yours another person's track sinks when you were furthest apart (world units). */
-export const SINK_DEPTH = 3;
+export const SINK_DEPTH = 24;
+/** A track rises from the depths over this long before a together span (and sinks over this long after). */
+const DEPTH_RAMP_MS = 3 * 60 * 60_000;
+/** Depth follows farness averaged over about this long either side, so it rolls rather than jumps. */
+const DEPTH_SMOOTH_MS = 2 * 60 * 60_000;
 /** Real distances mapped onto the gap: this close is "together", this far is as far as it goes. */
 const NEAR_METERS = 250;
 const FAR_METERS = 50_000;
-/** Farness with nothing to go on. */
-export const UNKNOWN_FARNESS = 0.8;
+/** Farness with nothing to go on: as far as it goes. */
+export const UNKNOWN_FARNESS = 1;
 /** How far in time a sample speaks for (the weight halves about here). */
 const REACH_MS = 50 * 60_000;
 /** Samples further from t than this are ignored. */
@@ -73,7 +79,7 @@ export function mergeProximity(parts: Proximity[]): PairProximity {
  * rougher it is; blended toward UNKNOWN_FARNESS when there's little to go
  * on, and pulled to 0 in and just around together spans.
  */
-export function farnessAt(p: PairProximity, t: number): number {
+export function farnessAt(p: PairProximity, t: number, rampMs = TOGETHER_RAMP_MS): number {
   const { samples } = p;
   let lo = 0;
   let hi = samples.length;
@@ -96,16 +102,19 @@ export function farnessAt(p: PairProximity, t: number): number {
   const confidence = Math.min(1, weight / 0.6);
   let f = UNKNOWN_FARNESS + (known - UNKNOWN_FARNESS) * confidence;
   // Together: right alongside, easing in and out.
-  let toTogether = Infinity;
-  for (const span of p.together) {
-    if (t >= span.start && t <= span.end) {
-      toTogether = 0;
-      break;
-    }
-    toTogether = Math.min(toTogether, t < span.start ? span.start - t : t - span.end);
-  }
-  if (toTogether < TOGETHER_RAMP_MS) f = Math.min(f, smooth(toTogether / TOGETHER_RAMP_MS) * f);
+  const toTogether = timeToTogether(p, t);
+  if (toTogether < rampMs) f = Math.min(f, smooth(toTogether / rampMs) * f);
   return f;
+}
+
+/** Time from t to the nearest together span (0 inside one; Infinity with none). */
+function timeToTogether(p: PairProximity, t: number): number {
+  let best = Infinity;
+  for (const span of p.together) {
+    if (t >= span.start && t <= span.end) return 0;
+    best = Math.min(best, t < span.start ? span.start - t : t - span.end);
+  }
+  return best;
 }
 
 /** The gap function for a track: `far` scales the furthest it drifts (crowded sides drift less). */
@@ -117,5 +126,18 @@ export function gapFor(p: PairProximity | null, far = FAR_GAP): (t: number) => n
 /** How far below the main track another track sits over time: level while together, sinking as you drift apart. */
 export function depthFor(p: PairProximity | null, depth = SINK_DEPTH): (t: number) => number {
   if (!p) return () => depth * UNKNOWN_FARNESS;
-  return (t) => depth * farnessAt(p, t);
+  return (t) => {
+    const toTogether = timeToTogether(p, t);
+    if (toTogether === 0) return 0;
+    // Farness averaged over a few hours, so a deep track rolls up and down.
+    let sum = 0;
+    let weight = 0;
+    for (let k = -4; k <= 4; k++) {
+      const w = Math.exp(-(k * k) / 8);
+      sum += w * farnessAt(p, t + (k * DEPTH_SMOOTH_MS) / 4, DEPTH_RAMP_MS);
+      weight += w;
+    }
+    const f = Math.min(sum / weight, smooth(toTogether / DEPTH_RAMP_MS));
+    return depth * f;
+  };
 }

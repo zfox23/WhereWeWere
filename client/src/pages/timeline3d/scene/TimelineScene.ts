@@ -114,6 +114,8 @@ export interface TrackGroupSpec {
   maxGap: number;
   /** How far below the main track it sits over time (0: level, while together). */
   depth?: (t: number) => number;
+  /** The most `depth` ever is (for working out what's on screen). */
+  maxDepth?: number;
   /** When you were together: drawn as a glowing bridge between the tracks. */
   together: Interval[];
 }
@@ -551,7 +553,7 @@ export class TimelineScene {
     for (const g of this.groups) {
       const indices = g.laneIds.map((id) => ids.indexOf(id)).filter((i) => i >= 0);
       if (indices.length === 0) continue;
-      groups.push({ first: Math.min(...indices), count: indices.length, side: g.side, gap: g.gap, maxGap: g.maxGap, depth: g.depth });
+      groups.push({ first: Math.min(...indices), count: indices.length, side: g.side, gap: g.gap, maxGap: g.maxGap, depth: g.depth, maxDepth: g.maxDepth });
     }
     this.layout = new LaneLayout(busy, this.unitsPerHour, groups);
     this.dayBounds.clear();
@@ -770,7 +772,9 @@ export class TimelineScene {
     }
     // Room for the widest track (widened when zoomed out), and for what stands on it.
     const reach = Math.max(SAFE_HALF_WIDTH, this.layout.maxExtent) * MAX_WIDEN;
+    // Other people's tracks may have sunk far below.
     box.expandByVector(this.scratch.set(reach, 3, reach));
+    box.min.y -= this.layout.maxDepth;
     this.dayBounds.set(start, box);
     return box;
   }

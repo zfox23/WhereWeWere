@@ -26,7 +26,8 @@ Their check-ins and photos carry a small dot with their initial, in a colour of 
 ### 3D timeline
 
 - Each person you show gets their own track beside yours, with lanes for the types they share (and their heart rate, sleep stages and album covers when they share Health, Sleep or Music) and their photos floating around it.
-- Their track drifts closer to yours the nearer you really were to each other (on a log scale), runs right alongside while you were together, joined by a glowing bridge, and sits at a middling distance when there's nothing to go on.
+- Their track's distance from yours follows how near you really were to each other (on a log scale). When you were far apart, or there's nothing to go on, it sinks deep below yours and fades into the fog. Over a few hours before you were together it rises up to run right alongside, joined by a glowing bridge.
+- Your photos stay up around your own track; theirs sink with theirs. Photos are framed white when they're yours and in the person's colour when they're theirs.
 - **Whose timeline** (top bar) puts anyone's track in the middle, the one the camera follows, with yours beside it.
 
 ### Together
