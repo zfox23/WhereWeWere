@@ -55,6 +55,8 @@ export function createImportUpload({
       }
     },
     limits: { fileSize },
+    // Browsers send file names as UTF-8; multer's default (latin1) would turn "Résumé.pdf" into "RÃ©sumÃ©.pdf".
+    defParamCharset: 'utf8',
   });
   // multer resumes from stream callbacks, which would drop the signed-in
   // user's context before the plugin's handler runs: every middleware this

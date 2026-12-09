@@ -4,7 +4,7 @@
  * plugin's timeline branch); the body and companions are envelope columns.
  */
 
-import { Mic, NotebookPen, Users } from 'lucide-react';
+import { Mic, NotebookPen, Paperclip, Users } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import type { CheckinCardProps } from 'wwp-shared';
 import { CardShell } from '../../../client/src/components/checkin-card/CardShell';
@@ -21,6 +21,7 @@ interface NoteData {
   word_count?: number;
   truncated?: boolean;
   audio_count?: number;
+  file_count?: number;
 }
 
 export function NoteCard({ item, compact = false }: CheckinCardProps) {
@@ -33,6 +34,7 @@ export function NoteCard({ item, compact = false }: CheckinCardProps) {
   const body = (item as { notes?: string | null }).notes ?? '';
   const heading = data.title || 'Note';
   const audioCount = Number(data.audio_count ?? 0);
+  const fileCount = Number(data.file_count ?? 0);
 
   if (compact) {
     return (
@@ -67,6 +69,15 @@ export function NoteCard({ item, compact = false }: CheckinCardProps) {
               className="inline-flex items-center gap-1 rounded-full bg-rose-50 dark:bg-rose-900/20 px-2 py-0.5 text-xs font-medium text-rose-600 dark:text-rose-300"
             >
               <Mic size={11} /> {audioCount === 1 ? 'Audio' : `${audioCount} audio`}
+            </Link>
+          )}
+          {fileCount > 0 && (
+            <Link
+              to={detailTo}
+              title="Download the files on the note"
+              className="inline-flex items-center gap-1 rounded-full bg-gray-100 dark:bg-gray-800 px-2 py-0.5 text-xs font-medium text-gray-600 dark:text-gray-300"
+            >
+              <Paperclip size={11} /> {fileCount === 1 ? '1 file' : `${fileCount} files`}
             </Link>
           )}
         </div>

@@ -57,7 +57,7 @@ If behind Traefik/Caddy/Nginx, set:
 TRUST_PROXY=true
 ```
 
-Serve the app over HTTPS: browsers only allow microphone access (audio notes) and notifications (Web Push) on HTTPS or `localhost`. If your proxy sits in front of the bundled nginx, allow large request bodies on `/api/v1/backup/` (restoring a backup that includes audio can be many GB) and use long timeouts there. See [Audio notes](audio-notes.md).
+Serve the app over HTTPS: browsers only allow microphone access (audio notes) and notifications (Web Push) on HTTPS or `localhost`. If your proxy sits in front of the bundled nginx, allow large request bodies on `/api/v1/backup/` (restoring a backup that includes audio or note attachments can be many GB) and use long timeouts there. Files attached to notes are limited to 500 MB each, the bundled nginx's request limit for the rest of the API. See [Audio notes](audio-notes.md).
 
 ## Notifications
 

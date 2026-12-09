@@ -10,6 +10,8 @@ const api = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   tags: vi.fn(),
+  uploadFiles: vi.fn(),
+  removeFile: vi.fn(),
 }));
 
 vi.mock('../ui/api', async (importOriginal) => ({
@@ -69,6 +71,51 @@ describe('NoteCheckIn', () => {
       companions: [],
     });
     expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it('saves a note that is only a file, then attaches the file to it', async () => {
+    api.create.mockResolvedValue({ id: 'n1' });
+    api.uploadFiles.mockResolvedValue([{ id: 'f1', note_id: 'n1', filename: 'export.zip', mime: 'application/zip', bytes: 2, sha256: 'x', position: 0, created_at: '' }]);
+    const { onCreated } = renderForm();
+    const file = new File(['PK'], 'export.zip', { type: 'application/zip' });
+    await userEvent.upload(screen.getByLabelText('Attach files'), file);
+    expect(screen.getByText('export.zip')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /Save note/ }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('n1'), { timeout: 3000 });
+    expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ title: null, body: '', pending_files: true }));
+    expect(api.uploadFiles).toHaveBeenCalledWith('n1', [file]);
+  });
+
+  it('keeps a new note saved when its files fail, and retries without creating it twice', async () => {
+    api.create.mockResolvedValue({ id: 'n1' });
+    api.update.mockResolvedValue({ id: 'n1' });
+    api.uploadFiles.mockRejectedValueOnce(new Error('A file is larger than 500 MB')).mockResolvedValueOnce([]);
+    const { onCreated } = renderForm();
+    fireEvent.change(screen.getByLabelText('Title (optional)'), { target: { value: 'With a file' } });
+    await userEvent.upload(screen.getByLabelText('Attach files'), new File(['x'], 'big.bin'));
+    await userEvent.click(screen.getByRole('button', { name: /Save note/ }));
+    expect(await screen.findByText(/The note is saved, but its files weren't updated: A file is larger than 500 MB/)).toBeTruthy();
+    expect(onCreated).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: /Save note/ }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('n1'), { timeout: 3000 });
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(api.update).toHaveBeenCalledWith('n1', expect.objectContaining({ title: 'With a file' }));
+  });
+
+  it('removes files marked for removal when an edited note is saved', async () => {
+    api.get.mockResolvedValue({
+      id: 'n9', title: 'Old', body: '', checked_in_at: '2024-01-01T12:00:00.000Z', checkin_timezone: 'UTC', tags: [], companions: [],
+      files: [{ id: 'f9', note_id: 'n9', filename: 'old.pdf', mime: 'application/pdf', bytes: 2048, sha256: 'x', position: 0, created_at: '' }],
+    });
+    api.update.mockResolvedValue({ id: 'n9' });
+    api.removeFile.mockResolvedValue({ id: 'f9' });
+    renderForm({ editId: 'n9' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove old.pdf' }));
+    expect(screen.getByText('Removed on save')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /Save changes/ }));
+    await waitFor(() => expect(api.removeFile).toHaveBeenCalledWith('f9'));
   });
 
   it('refuses an invalid zone or an empty note', async () => {

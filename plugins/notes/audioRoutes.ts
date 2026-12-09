@@ -292,7 +292,8 @@ export function registerAudioRoutes(router: Router): void {
         `SELECT 1 FROM note_audio a JOIN note_checkins n ON n.id = a.note_id
           WHERE a.id = $1 AND a.user_id = $2
             AND COALESCE(btrim(n.title), '') = '' AND n.body !~ '\\S'
-            AND NOT EXISTS (SELECT 1 FROM note_audio o WHERE o.note_id = n.id AND o.id <> a.id)`,
+            AND NOT EXISTS (SELECT 1 FROM note_audio o WHERE o.note_id = n.id AND o.id <> a.id)
+            AND NOT EXISTS (SELECT 1 FROM note_files f WHERE f.note_id = n.id)`,
         [id, userId],
       );
       if ((sole.rowCount ?? 0) > 0) {

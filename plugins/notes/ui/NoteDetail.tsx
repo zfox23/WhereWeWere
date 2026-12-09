@@ -14,6 +14,7 @@ import { usePageTitle } from '../../../client/src/utils/pageTitle';
 import { CopyMarkdownButton } from '../../../client/src/components/CopyMarkdownButton';
 import { notes, type Note } from './api';
 import { NoteAudioList } from './audio/AudioPlayer';
+import { NoteFileList } from './NoteFiles';
 import { noteToMarkdown } from './noteMarkdown';
 import { RelatedNotes } from './RelatedNotes';
 import { TagChip, tagTimelinePath } from './TagChip';
@@ -106,6 +107,8 @@ export default function NoteDetail() {
         )}
 
         <NoteAudioList noteId={row.id} />
+
+        <NoteFileList files={row.files ?? []} />
 
         {row.body && <MarkdownNote note={row.body} />}
 

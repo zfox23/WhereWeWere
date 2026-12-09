@@ -4,7 +4,8 @@
  */
 
 import { isValidTimeZone } from 'wwp-shared';
-import { query } from '../../../server/src/db';
+import type { PoolClient } from 'pg';
+import { pool, query } from '../../../server/src/db';
 import { isUuid } from '../../../server/src/services/batching';
 import { MAX_BODY_LENGTH, MAX_TAG_LENGTH, MAX_TITLE_LENGTH, TAG_PALETTE } from '../manifest';
 
@@ -17,6 +18,22 @@ export interface Queryable {
 export const db: Queryable = { query };
 
 export class InputError extends Error {}
+
+/** Run `fn` in one transaction on its own pooled client. */
+export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
 
 export interface NoteTag {
   id: string;
@@ -33,6 +50,8 @@ export interface NoteRow {
   checkin_timezone: string | null;
   source: 'manual' | 'import';
   source_filename: string | null;
+  /** What an imported note was made from, in the source's terms (e.g. a LinkedIn post URL). */
+  source_ref: string | null;
   content_hash: string;
   word_count: number;
   created_at: string | Date;
@@ -42,7 +61,7 @@ export interface NoteRow {
 
 /** Columns a note row is stored with (generated columns excluded): backup + restore. */
 export const NOTE_STORED_COLUMNS = `id, user_id, title, body, checked_in_at, checkin_timezone,
-  source, source_filename, created_at, updated_at`;
+  source, source_filename, created_at, updated_at, source_ref`;
 
 /** A correlated subquery: the note's tags as a JSON array (alphabetical). */
 export function tagsJsonSql(noteIdExpr: string): string {
@@ -54,7 +73,7 @@ export function tagsJsonSql(noteIdExpr: string): string {
 }
 
 export const NOTE_SELECT = `n.id, n.user_id, n.title, n.body, n.checked_in_at, n.checkin_timezone,
-  n.source, n.source_filename, n.content_hash, n.word_count, n.created_at, n.updated_at,
+  n.source, n.source_filename, n.source_ref, n.content_hash, n.word_count, n.created_at, n.updated_at,
   ${tagsJsonSql('n.id')} AS tags`;
 
 export async function loadNote(userId: string, id: string, executor: Queryable = db): Promise<NoteRow | null> {
@@ -105,7 +124,8 @@ export function normalizeBody(text: string): string {
   return text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/\s+$/, '');
 }
 
-export function parseNoteInput(body: Record<string, unknown>, hasAudio = false): NoteInput {
+/** `hasAttachments`: the note has (or is about to get) audio or files, so it may be otherwise empty. */
+export function parseNoteInput(body: Record<string, unknown>, hasAttachments = false): NoteInput {
   const rawTitle = body.title;
   if (rawTitle != null && typeof rawTitle !== 'string') throw new InputError('title must be a string');
   const title = typeof rawTitle === 'string' ? rawTitle.trim() : '';
@@ -115,7 +135,9 @@ export function parseNoteInput(body: Record<string, unknown>, hasAudio = false):
   if (typeof rawBody !== 'string') throw new InputError('body must be a string');
   const text = normalizeBody(rawBody);
   if (text.length > MAX_BODY_LENGTH) throw new InputError(`The note is too long (max ${MAX_BODY_LENGTH} characters)`);
-  if (!title && !/\S/.test(text) && !hasAudio) throw new InputError('Write something, record audio, or at least give the note a title');
+  if (!title && !/\S/.test(text) && !hasAttachments) {
+    throw new InputError('Write something, record audio, attach a file, or at least give the note a title');
+  }
 
   let checkedInAt = new Date().toISOString();
   if (body.checked_in_at != null) {

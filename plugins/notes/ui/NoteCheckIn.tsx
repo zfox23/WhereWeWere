@@ -1,7 +1,7 @@
 /**
  * Note check-in page (create + edit via ?edit=<id>): optional title, a
- * markdown editor, tags, companions, and an editable date/time in an
- * editable time zone. Unsaved text is kept as a local draft.
+ * markdown editor, audio, file attachments, tags, companions, and an editable
+ * date/time in an editable time zone. Unsaved text is kept as a local draft.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,7 +15,8 @@ import { deviceTimezone } from '../../../client/src/utils/slugify';
 import { utcToZonedLocalValue, zonedLocalToIso } from '../../../client/src/utils/zoned';
 import { usePageTitle } from '../../../client/src/utils/pageTitle';
 import { MAX_TITLE_LENGTH } from '../manifest';
-import { notes, type NoteInput } from './api';
+import { notes, type NoteFile, type NoteInput } from './api';
+import { NoteFilesField } from './NoteFiles';
 import { MarkdownEditor } from './MarkdownEditor';
 import TagChipInput from './TagChipInput';
 import { TimezoneInput } from './TimezoneInput';
@@ -54,6 +55,21 @@ export default function NoteCheckIn({ editId = null, dateParam = null, onCreated
   const onServerCount = useCallback((n: number) => setServerAudioCount(n), []);
   const onRecordingChange = useCallback((live: boolean) => setRecordingLive(live), []);
 
+  // Files: what the note has (edit mode), which of those to remove, and new ones to attach on save.
+  const [existingFiles, setExistingFiles] = useState<NoteFile[]>([]);
+  const [removedFiles, setRemovedFiles] = useState<Set<string>>(new Set());
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  // A new note saved whose files then failed to upload: saving again updates it instead of creating another.
+  const savedId = useRef<string | null>(editId);
+  const toggleRemoveFile = useCallback((id: string) => {
+    setRemovedFiles((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [tags, setTags] = useState<string[]>([]);
@@ -88,6 +104,7 @@ export default function NoteCheckIn({ editId = null, dateParam = null, onCreated
         setBody(row.body);
         setTags(names);
         setCompanions(row.companions);
+        setExistingFiles(row.files ?? []);
         setTimezone(tz);
         setDateTime(local);
         setLoaded({ title: row.title ?? '', body: row.body, tags: names, dateTime: local, timezone: tz, iso: row.checked_in_at });
@@ -134,8 +151,9 @@ export default function NoteCheckIn({ editId = null, dateParam = null, onCreated
       setError('Stop the recording before saving.');
       return null;
     }
-    if (!title.trim() && !body.trim() && localAudio.length === 0 && serverAudioCount === 0) {
-      setError('Write something, record audio, or at least give the note a title.');
+    const fileCount = existingFiles.length - removedFiles.size + pendingFiles.length;
+    if (!title.trim() && !body.trim() && localAudio.length === 0 && serverAudioCount === 0 && fileCount === 0) {
+      setError('Write something, record audio, attach a file, or at least give the note a title.');
       return null;
     }
     const unchanged = loaded && loaded.dateTime === dateTime && loaded.timezone === tz;
@@ -162,8 +180,10 @@ export default function NoteCheckIn({ editId = null, dateParam = null, onCreated
       const audioIds = chosen.flatMap((m) => (m.serverId ? [m.serverId] : []));
       if (audioIds.length > 0) input.audio_ids = audioIds;
       if (chosen.some((m) => !m.serverId)) input.pending_audio = true;
-      const saved = editId ? await notes.update(editId, input) : await notes.create(input);
-      const id = editId ?? saved.id;
+      if (pendingFiles.length > 0) input.pending_files = true;
+      const saved = savedId.current ? await notes.update(savedId.current, input) : await notes.create(input);
+      const id = saved.id;
+      savedId.current = id;
       for (const m of chosen) {
         // Recordings fully uploaded and attached are done with; the others keep their local
         // audio and are attached to this note once the upload completes.
@@ -171,6 +191,27 @@ export default function NoteCheckIn({ editId = null, dateParam = null, onCreated
         else await updateRecording(m.id, { noteId: id }).catch(() => {});
       }
       if (user) void processUploads(user.id);
+      // New files first, so removing the last old one never leaves the note empty in between.
+      try {
+        if (pendingFiles.length > 0) {
+          const added = await notes.uploadFiles(id, pendingFiles);
+          setExistingFiles((prev) => [...prev, ...added]);
+          setPendingFiles([]);
+        }
+        for (const fileId of removedFiles) {
+          await notes.removeFile(fileId);
+          setExistingFiles((prev) => prev.filter((f) => f.id !== fileId));
+          setRemovedFiles((prev) => {
+            const next = new Set(prev);
+            next.delete(fileId);
+            return next;
+          });
+        }
+      } catch (err) {
+        setError(`The note is saved, but its files weren't updated: ${err instanceof Error ? err.message : 'upload failed'}. Save again to retry.`);
+        setSaving(false);
+        return;
+      }
       clearDraft(key);
       if (editId) navigate(`/notes/${editId}`);
       else onCreated(id);
@@ -255,6 +296,14 @@ export default function NoteCheckIn({ editId = null, dateParam = null, onCreated
             onRecordingChange={onRecordingChange}
           />
         )}
+
+        <NoteFilesField
+          existing={existingFiles}
+          removed={removedFiles}
+          onToggleRemove={toggleRemoveFile}
+          pending={pendingFiles}
+          onPendingChange={setPendingFiles}
+        />
 
         <div>
           <span className={labelClass}>Tags</span>

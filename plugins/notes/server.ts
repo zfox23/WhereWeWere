@@ -17,7 +17,9 @@
  *   GET             /graph                 nodes + similarity edges for the Similarity Web
  *   GET             /stats                 Profile > Notes (?from=&to=)
  *   GET             /analysis/status       embedding setup + how many notes need analysis
- * Mounted at /api/v1/import/notes (audio files: see audioImportRoutes.ts):
+ *   (file attachments: see fileRoutes.ts; audio: audioRoutes.ts)
+ * Mounted at /api/v1/import/notes (audio files: see audioImportRoutes.ts; a
+ * LinkedIn data export: linkedinImportRoutes.ts):
  *   POST            /preview               plan an upload of .md/.markdown/.txt files
  *   POST            /                      import the selected files
  *
@@ -53,9 +55,13 @@ import {
 import { HEX_COLOR_RE, MAX_TAG_LENGTH } from './manifest';
 import { registerAudioRoutes } from './audioRoutes';
 import { registerAudioImportRoutes } from './audioImportRoutes';
+import { registerFileRoutes } from './fileRoutes';
+import { registerLinkedInImportRoutes } from './linkedinImportRoutes';
 import { kickTranscription, startTranscriptionWorker } from './services/transcription';
 import { planAudioBackup, restoreAudioBackup } from './services/audioBackup';
 import { scheduleAudioFileCleanup } from './services/audioFiles';
+import { planFileBackup, restoreFileBackup } from './services/fileBackup';
+import { listNoteFiles, noteFileRowGone, noteHasFiles, scheduleNoteFileCleanup } from './services/noteFiles';
 import {
   InputError,
   NOTE_SELECT,
@@ -71,6 +77,7 @@ import {
   resolveTags,
   setNoteTags,
   tagsJsonSql,
+  withTransaction,
   type NoteRow,
 } from './services/notesRepo';
 import {
@@ -95,7 +102,9 @@ const TIMELINE_BODY_CHARS = 6000;
 const router = Router();
 const importRouter = Router();
 registerAudioRoutes(router);
+registerFileRoutes(router);
 registerAudioImportRoutes(importRouter);
+registerLinkedInImportRoutes(importRouter);
 
 function asRecordArray(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
@@ -138,21 +147,6 @@ function dateRange(req: Request, params: unknown[]): string {
 // Check-in CRUD
 // ---------------------------------------------------------------------------
 
-async function withTransaction<T>(fn: (client: import('pg').PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
-}
-
 async function noteThemes(noteId: string) {
   const result = await query(
     `SELECT t.id, t.label, t.color, m.rank
@@ -185,25 +179,28 @@ router.get('/checkins/:id', async (req: Request, res: Response) => {
   try {
     const row = await loadNote(currentUserId(), id);
     if (!row) return res.status(404).json({ error: 'Note not found' });
-    const [companions, themes] = await Promise.all([getCompanions('notes', id), noteThemes(id)]);
-    res.json({ ...row, companions, themes });
+    const [companions, themes, files] = await Promise.all([
+      getCompanions('notes', id), noteThemes(id), listNoteFiles(db, currentUserId(), id),
+    ]);
+    res.json({ ...row, companions, themes, files });
   } catch (err) {
     sendError(res, err, 'Failed to get note');
   }
 });
 
 /**
- * The form saved a recording whose upload hasn't started yet (it has no server id to send), so the
- * note may be empty for now: the device keeps the audio and attaches it as soon as the upload lands.
+ * The form saved a recording whose upload hasn't started yet (it has no server id to send), or
+ * files it uploads right after saving, so the note may be empty for now: the attachments follow.
  */
-function awaitingAudio(body: unknown): boolean {
-  return (body as { pending_audio?: unknown } | null)?.pending_audio === true;
+function awaitingAttachments(body: unknown): boolean {
+  const b = body as { pending_audio?: unknown; pending_files?: unknown } | null;
+  return b?.pending_audio === true || b?.pending_files === true;
 }
 
 router.post('/checkins', async (req: Request, res: Response) => {
   try {
     const audioIds = parseAudioIds(req.body?.audio_ids);
-    const input = parseNoteInput(req.body ?? {}, audioIds.length > 0 || awaitingAudio(req.body));
+    const input = parseNoteInput(req.body ?? {}, audioIds.length > 0 || awaitingAttachments(req.body));
     const out = await withTransaction(async (client) => {
       const result = await client.query(
         `INSERT INTO note_checkins (user_id, title, body, checked_in_at, checkin_timezone)
@@ -228,10 +225,11 @@ router.put('/checkins/:id', async (req: Request, res: Response) => {
   try {
     const audioIds = parseAudioIds(req.body?.audio_ids);
     const out = await withTransaction(async (client) => {
-      // An empty note is fine as long as audio stays attached to it.
+      // An empty note is fine as long as audio or a file stays attached to it.
       const input = parseNoteInput(
         req.body ?? {},
-        audioIds.length > 0 || awaitingAudio(req.body) || await noteHasAudio(client, currentUserId(), id),
+        audioIds.length > 0 || awaitingAttachments(req.body)
+          || await noteHasAudio(client, currentUserId(), id) || await noteHasFiles(client, currentUserId(), id),
       );
       const result = await client.query(
         `UPDATE note_checkins SET title = $3, body = $4, checked_in_at = $5, checkin_timezone = $6
@@ -257,9 +255,12 @@ router.delete('/checkins/:id', async (req: Request, res: Response) => {
   try {
     const userId = currentUserId();
     let audio: { id: string; mime: string }[] = [];
+    let fileIds: string[] = [];
     const deleted = await withTransaction(async (client) => {
       // The rows go with the note (cascade); remember them so their files can follow.
       audio = (await client.query('SELECT id, mime FROM note_audio WHERE note_id = $1 AND user_id = $2', [id, userId])).rows;
+      fileIds = (await client.query('SELECT id FROM note_files WHERE note_id = $1 AND user_id = $2', [id, userId])).rows
+        .map((r: { id: string }) => r.id);
       const result = await client.query('DELETE FROM note_checkins WHERE id = $1 AND user_id = $2', [id, userId]);
       if ((result.rowCount ?? 0) === 0) return false;
       await deleteCompanionsForCheckins('notes', [id], client);
@@ -267,6 +268,7 @@ router.delete('/checkins/:id', async (req: Request, res: Response) => {
     });
     if (!deleted) return res.status(404).json({ error: 'Note not found' });
     scheduleAudioFileCleanup(userId, audio, audioRowGone);
+    scheduleNoteFileCleanup(userId, fileIds, (fid) => noteFileRowGone(db, fid));
     res.json({ message: 'Note deleted', id });
   } catch (err) {
     sendError(res, err, 'Failed to delete note');
@@ -839,7 +841,7 @@ const LLM_EXCERPT_CHARS = 600;
 const NOTE_INSERT_SQL = `
   INSERT INTO note_checkins (${NOTE_STORED_COLUMNS})
   VALUES ($1, $2, $3, $4, $5::timestamptz, $6, $7, $8,
-          COALESCE($9::timestamptz, NOW()), COALESCE($10::timestamptz, NOW()))
+          COALESCE($9::timestamptz, NOW()), COALESCE($10::timestamptz, NOW()), $11)
   ON CONFLICT (id) DO NOTHING`;
 
 // ---------------------------------------------------------------------------
@@ -871,7 +873,8 @@ export const server: CheckinTypeServerPlugin = {
           'tags', ${tagsJsonSql('n.id')},
           'word_count', n.word_count,
           'truncated', length(n.body) > ${TIMELINE_BODY_CHARS},
-          'audio_count', (SELECT COUNT(*) FROM note_audio a WHERE a.note_id = n.id AND a.status <> 'uploading')
+          'audio_count', (SELECT COUNT(*) FROM note_audio a WHERE a.note_id = n.id AND a.status <> 'uploading'),
+          'file_count', (SELECT COUNT(*) FROM note_files f WHERE f.note_id = n.id)
         )`,
         timezone: 'n.checkin_timezone',
       })}
@@ -931,7 +934,7 @@ export const server: CheckinTypeServerPlugin = {
         const title = typeof row.title === 'string' && row.title.trim() ? row.title : null;
         const body = typeof row.body === 'string' ? row.body : '';
         const at = row.checked_in_at ? new Date(String(row.checked_in_at)) : null;
-        // A note may be audio only (its audio restores right after the notes), so empty text is fine.
+        // A note may be audio or files only (they restore right after the notes), so empty text is fine.
         if (!isUuid(row.id) || !at || Number.isNaN(at.getTime())) {
           errors?.push(`Skipped a note with missing or invalid fields (${String(row.id ?? 'no id')}).`);
           continue;
@@ -943,19 +946,27 @@ export const server: CheckinTypeServerPlugin = {
           typeof row.source_filename === 'string' ? row.source_filename : null,
           row.created_at ?? null,
           row.updated_at ?? null,
+          typeof row.source_ref === 'string' && row.source_ref ? row.source_ref.slice(0, 2000) : null,
         ]);
         if ((result.rowCount ?? 0) > 0) inserted++;
       }
       // Audio attachments (originals + transcripts) ride in the bundle's files.
       if (await restoreAudioBackup(client, user_id, filesDir, errors) > 0) kickTranscription();
+      // File attachments (originals) too.
+      await restoreFileBackup(client, user_id, filesDir, errors);
     } finally {
       if (ownsClient) client.release();
     }
     return inserted;
   },
 
-  // Original audio and an index of its metadata + transcripts (see services/audioBackup.ts).
-  backupFiles: ({ user_id }) => planAudioBackup(user_id),
+  // Original audio and an index of its metadata + transcripts (see services/audioBackup.ts),
+  // and attached files with their index (services/fileBackup.ts), staged in one temp folder.
+  backupFiles: async ({ user_id }) => {
+    const audio = await planAudioBackup(user_id);
+    const files = await planFileBackup(user_id, audio.tempDir);
+    return { files: [...audio.files, ...files.files], tempDir: audio.tempDir ?? files.tempDir };
+  },
 
   // Restore runs in one transaction, so every insert below is guarded: a row
   // whose note/tag/theme didn't restore (or a tag name already taken by a
@@ -1046,6 +1057,8 @@ export const server: CheckinTypeServerPlugin = {
     // removed once the surrounding transaction is known to have committed.
     const audio = await run.query('DELETE FROM note_audio WHERE user_id = $1 RETURNING id, mime', [user_id]);
     scheduleAudioFileCleanup(user_id, audio.rows, audioRowGone, 30_000);
+    const files = await run.query('DELETE FROM note_files WHERE user_id = $1 RETURNING id', [user_id]);
+    scheduleNoteFileCleanup(user_id, files.rows.map((r: { id: string }) => r.id), (fid) => noteFileRowGone(db, fid), 30_000);
     const companions = await run.query(
       `DELETE FROM companions WHERE checkin_type = 'notes'
          AND checkin_id IN (SELECT id FROM note_checkins WHERE user_id = $1) RETURNING id`,
@@ -1053,7 +1066,8 @@ export const server: CheckinTypeServerPlugin = {
     );
     const rows = await run.query('DELETE FROM note_checkins WHERE user_id = $1 RETURNING id', [user_id]);
     const themes = await run.query('DELETE FROM note_themes WHERE user_id = $1 RETURNING id', [user_id]);
-    return (companions.rowCount ?? 0) + (rows.rowCount ?? 0) + (themes.rowCount ?? 0) + (audio.rowCount ?? 0);
+    return (companions.rowCount ?? 0) + (rows.rowCount ?? 0) + (themes.rowCount ?? 0) + (audio.rowCount ?? 0)
+      + (files.rowCount ?? 0);
   },
 
   resetSettings: async ({ user_id, client }) => {

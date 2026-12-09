@@ -49,6 +49,18 @@ export interface NoteAudioWithTranscript extends NoteAudio {
   segments: TranscriptSegment[];
 }
 
+/** A file attached to a note (any type; downloaded as is). */
+export interface NoteFile {
+  id: string;
+  note_id: string;
+  filename: string;
+  mime: string;
+  bytes: number;
+  sha256: string;
+  position: number;
+  created_at: string;
+}
+
 export interface NoteTagSummary extends NoteTag {
   note_count: number;
   word_count: number;
@@ -76,6 +88,8 @@ export interface Note {
   tags: NoteTag[];
   companions: string[];
   themes: NoteThemeRef[];
+  /** Attached files (the single-note endpoint includes them). */
+  files?: NoteFile[];
 }
 
 export interface NoteInput {
@@ -90,6 +104,8 @@ export interface NoteInput {
   audio_ids?: string[];
   /** Recordings are on their way but have no server id yet (their upload hasn't started): allow an otherwise empty note. */
   pending_audio?: boolean;
+  /** Files will be attached right after saving: allow an otherwise empty note. */
+  pending_files?: boolean;
 }
 
 export interface RelatedNote {
@@ -242,6 +258,15 @@ function rangeQuery(from?: string, to?: string): string {
   return s ? `?${s}` : '';
 }
 
+async function postForm<T>(url: string, form: FormData): Promise<T> {
+  const res = await apiFetch(url, { method: 'POST', body: form });
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({}));
+    throw new Error(error.error || error.message || `Request failed: ${res.status}`);
+  }
+  return res.json();
+}
+
 async function postImportForm<T>(path: string, files: File[], fields: Record<string, string>): Promise<T> {
   const form = new FormData();
   form.append('meta', JSON.stringify(files.map((f) => ({ name: f.name, lastModified: f.lastModified || null }))));
@@ -277,6 +302,14 @@ export const notes = {
     request<{ ok: boolean; message: string }>(`${BASE}/diarization/test`, { method: 'POST', body: JSON.stringify({ api_url: apiUrl }) }),
   retranscribe: (audioId: string) => request<{ id: string }>(`${BASE}/audio/${audioId}/retranscribe`, { method: 'POST' }),
   removeAudio: (audioId: string) => request<{ id: string }>(`${BASE}/audio/${audioId}`, { method: 'DELETE' }),
+  files: (noteId: string) => request<NoteFile[]>(`${BASE}/checkins/${noteId}/files`),
+  uploadFiles: (noteId: string, files: File[]) => {
+    const form = new FormData();
+    for (const file of files) form.append('files', file, file.name);
+    return postForm<NoteFile[]>(`/api/v1${BASE}/checkins/${noteId}/files`, form);
+  },
+  removeFile: (fileId: string) => request<{ id: string }>(`${BASE}/files/${fileId}`, { method: 'DELETE' }),
+  fileUrl: (fileId: string) => `/api/v1${BASE}/files/${fileId}`,
   testTranscription: (data: { api_url: string; model: string; api_key: string }) =>
     request<{ ok: boolean; message: string }>(`${BASE}/transcription/test`, { method: 'POST', body: JSON.stringify(data) }),
   tags: () => request<NoteTagSummary[]>(`${BASE}/tags`),
@@ -316,6 +349,68 @@ export const notesImport = {
       selected: JSON.stringify(selected),
       tags: JSON.stringify(tags),
     }),
+};
+
+export type LinkedInKind = 'share' | 'article' | 'recommendation_received' | 'recommendation_given';
+
+export interface LinkedInPreviewRow {
+  index: number;
+  kind: LinkedInKind;
+  source_file: string;
+  title: string;
+  excerpt: string;
+  checked_in_at: string;
+  timezone: string;
+  local_date: string;
+  tz_source: TimezoneSource;
+  duplicate: 'imported' | 'batch' | null;
+  draft: boolean;
+  selected_default: boolean;
+  error: string | null;
+  word_count: number;
+}
+
+export interface LinkedInPreview {
+  filename: string;
+  bytes: number;
+  export_date: string | null;
+  file_count: number;
+  /** A note that already has this exact .zip attached. */
+  existing_archive_note_id: string | null;
+  default_tag: string;
+  total: number;
+  selected: number;
+  fallback_count: number;
+  duplicate_count: number;
+  skipped_reposts: number;
+  counts: Record<LinkedInKind, number>;
+  rows: LinkedInPreviewRow[];
+}
+
+export interface LinkedInImportResult {
+  imported: number;
+  skipped: number;
+  imported_ids: string[];
+  archive_note_id: string | null;
+}
+
+function linkedinForm(file: File, fields: Record<string, string>): FormData {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.append(key, value);
+  form.append('file', file, file.name);
+  return form;
+}
+
+export const linkedinImport = {
+  preview: (file: File, fallbackTimezone: string) =>
+    postForm<LinkedInPreview>('/api/v1/import/notes/linkedin/preview', linkedinForm(file, { fallback_timezone: fallbackTimezone })),
+  run: (file: File, opts: { fallbackTimezone: string; selected: number[]; tag: string; keepArchive: boolean }) =>
+    postForm<LinkedInImportResult>('/api/v1/import/notes/linkedin', linkedinForm(file, {
+      fallback_timezone: opts.fallbackTimezone,
+      selected: JSON.stringify(opts.selected),
+      tag: opts.tag,
+      keep_archive: String(opts.keepArchive),
+    })),
 };
 
 export type AudioImportTimeSource = 'filename' | 'file_modified' | 'default_evening' | 'missing';
