@@ -70,6 +70,8 @@ const SHARE_BASE = {
   share_immich: false,
   show_checkins: true,
   show_photos: false,
+  // Sam's own choice in Settings > Display > 3D Timeline.
+  lane_colors: { theme: 'custom', custom: { location: '#123456' } },
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
 };
@@ -210,6 +212,27 @@ describe('Timeline3D with people who share', () => {
     expect(group.name).toBe('You');
     // Their main track has only what they share.
     expect((sceneInstances[0].lanes as { id: string }[]).filter((l) => !l.id.startsWith('@')).map((l) => l.id)).toEqual(['location']);
+  });
+
+  it('colours your lanes your way and theirs the way they chose', async () => {
+    const { settings } = await import('../../../src/api/client');
+    vi.spyOn(settings, 'get').mockResolvedValue({ lane_colors: { theme: 'custom', custom: { location: '#abcdef' } } });
+    renderPage();
+    act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 6 * 3_600_000));
+    await waitFor(() => {
+      const lanes = sceneInstances[0].lanes as { id: string; color: string }[];
+      expect(lanes.find((l) => l.id === 'location')?.color).toBe('#abcdef');
+      expect(lanes.find((l) => l.id === `@${SAM.id}/location`)?.color).toBe('#123456');
+    });
+
+    // On their timeline, their colours go in the middle and yours beside it.
+    fireEvent.click(await screen.findByRole('button', { name: /Whose timeline/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Sam's timeline/ }));
+    await waitFor(() => {
+      const lanes = sceneInstances[0].lanes as { id: string; color: string }[];
+      expect(lanes.find((l) => l.id === 'location')?.color).toBe('#123456');
+      expect(lanes.find((l) => l.id === `@${ME}/location`)?.color).toBe('#abcdef');
+    });
   });
 
   it('opens their check-in as shared, marked with their dot', async () => {

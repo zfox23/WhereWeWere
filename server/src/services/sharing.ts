@@ -9,6 +9,7 @@
  * the share first. A disabled owner or grantee suspends the share.
  */
 
+import { normalizeLaneColors, type LaneColors } from 'wwp-shared';
 import { query } from '../db';
 import { allPlugins } from '../plugins/registry';
 import { isUuid } from './batching';
@@ -100,6 +101,8 @@ export interface IncomingShare {
   share_location_history: boolean;
   show_checkins: boolean;
   show_photos: boolean;
+  /** The owner's 3D Timeline lane colours. */
+  lane_colors: LaneColors;
   created_at: string;
   updated_at: string;
 }
@@ -116,8 +119,10 @@ export async function listShares(userId: string): Promise<{ outgoing: OutgoingSh
       [userId],
     ),
     query(
-      `SELECT ${SHARE_COLUMNS}, o.username AS other_username, o.display_name AS other_display_name
+      `SELECT ${SHARE_COLUMNS}, o.username AS other_username, o.display_name AS other_display_name,
+              os.lane_colors AS owner_lane_colors
        FROM shares s ${BOTH_ACTIVE}
+       LEFT JOIN user_settings os ON os.user_id = s.owner_id
        WHERE s.grantee_id = $1
        ORDER BY lower(o.username)`,
       [userId],
@@ -145,6 +150,8 @@ export async function listShares(userId: string): Promise<{ outgoing: OutgoingSh
       share_location_history: r.share_location_history === true,
       show_checkins: r.show_checkins,
       show_photos: r.show_photos,
+      // Their 3D Timeline lane colours, so their track looks as they chose.
+      lane_colors: normalizeLaneColors(r.owner_lane_colors),
       created_at: r.created_at,
       updated_at: r.updated_at,
     })),

@@ -7,14 +7,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { Activity, CalendarDays, Check, ExternalLink, Glasses, Image as ImageIcon, List, Loader2, Minus, Plus, SlidersHorizontal, Users, X } from 'lucide-react';
+import { CalendarDays, Check, ExternalLink, Glasses, List, Loader2, Minus, Plus, SlidersHorizontal, Users, X } from 'lucide-react';
 import { settings as settingsApi, immich as immichApi, sharing as sharingApi, type IncomingShare, type SharePerson } from '../../api/client';
 import type { ImmichAsset, TimelineItem } from '../../types';
-import type { PluginTimelineEntry } from 'wwp-shared';
+import { normalizeLaneColors, type LaneColors, type PluginTimelineEntry } from 'wwp-shared';
 import { allClientPlugins, getClientPlugin, timelineDetailPath } from '../../plugins/registry';
 import { PluginTimelineCard } from '../../plugins/autoCard';
 import { plugins as pluginApi } from '../../plugins/api';
-import { usePluginColors } from '../../components/daySummary/usePluginColors';
 import { usePageTitle } from '../../utils/pageTitle';
 import { prefersReducedMotion } from '../../appearance';
 import { personLaneId, TimelineScene, type LaneSpec, type PickResult, type TrackGroupSpec } from './scene/TimelineScene';
@@ -33,12 +32,12 @@ import type { TrackExtras } from './useTrackExtras';
 import { useTimelineWindows } from './useTimelineWindows';
 import { useDayEnergy } from './useDayEnergy';
 import { useLaneVisibility } from './laneVisibility';
-import type { ComponentType, CSSProperties } from 'react';
 import { FilterPanel, filterParamNames } from './FilterPanel';
 import ExpandableFAB from '../../components/ExpandableFAB';
 import WeatherModal from '../../../../plugins/location/ui/WeatherModal';
 import { describeWeather, formatTemp } from '../../../../plugins/location/ui/weatherFormat';
 import { HEART_LANE, PHOTO_LANE, useTrackExtras } from './useTrackExtras';
+import { resolveLaneColors, useLaneList, type LegendLane } from './laneColors';
 import { PhotoDayGrid } from './PhotoDayGrid';
 import { NowPlayingCard } from './NowPlayingCard';
 import { AutoplayControls } from './AutoplayControls';
@@ -67,18 +66,7 @@ const VIEW_URL_DELAY_MS = 500;
 /** Reload the newest week this often while the page is open. */
 const REFRESH_MS = 5 * 60_000;
 const PLUGIN_IDS = allClientPlugins().map((p) => p.id);
-/** The 3D view's lanes, left to right (the heart rate line comes last; see legendLanes). */
-const LANE_ORDER = ['notes', 'food', 'scuba', 'health', 'tracks', 'location', 'music', 'media', 'mood', 'sleep'];
-const HEART_COLOR = '#ef4444';
-
-/** A lane: a check-in type, or the heart rate line or the photos. */
-export interface LegendLane {
-  id: string;
-  title: string;
-  color: string;
-  icon: ComponentType<{ size?: number; className?: string; style?: CSSProperties }>;
-}
-const PHOTO_COLOR = '#a3e635';
+export type { LegendLane } from './laneColors';
 
 const MODAL_DATE = new Intl.DateTimeFormat(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
 
@@ -135,6 +123,8 @@ interface Person {
   /** Their photos show (when Immich is set up / shared). */
   photos: boolean;
   source: ExtrasSource;
+  /** Their lane colours (Settings > Display > 3D Timeline); null: yours, loaded separately. */
+  laneColors: LaneColors | null;
 }
 
 function personFromShare(share: IncomingShare): Person {
@@ -145,6 +135,7 @@ function personFromShare(share: IncomingShare): Person {
     types: new Set(share.show_checkins ? share.checkin_types : []),
     photos: share.show_photos && share.share_immich,
     source: sharedExtrasSource(share.owner.id),
+    laneColors: share.lane_colors ?? null,
   };
 }
 
@@ -244,29 +235,24 @@ export default function Timeline3D() {
   const [weatherModalDay, setWeatherModalDay] = useState<number | null>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
 
-  const colors = usePluginColors(PLUGIN_IDS, '#9ca3af');
   const photosEnabled = Boolean(integrations.immich_url);
   // Left to right: the rarer types at the edge (their occasional widening
   // doesn't shove the busy ones), location and music in the middle where
   // the camera looks, related lanes side by side (tracks by location, media
   // by music), and the wellbeing lanes at the right: mood, sleep, then the
   // heart rate line. (Photos float in a cloud; listed only for the toggle.)
+  // Coloured by your choice in Settings > Display > 3D Timeline.
+  const laneList = useLaneList();
+  const [myLaneColors, setMyLaneColors] = useState<LaneColors | null>(null);
   const legendLanes: LegendLane[] = useMemo(() => {
-    const plugin = (p: ReturnType<typeof allClientPlugins>[number]): LegendLane => ({
-      id: p.id,
-      title: p.strings.title,
-      color: colors[p.id] ?? '#9ca3af',
-      icon: p.client.icon as LegendLane['icon'],
-    });
-    // Types not in LANE_ORDER (added later) go at the far left.
-    const rank = (id: string) => LANE_ORDER.indexOf(id);
-    const plugins = [...allClientPlugins()].sort((a, b) => rank(a.id) - rank(b.id));
-    return [
-      ...(photosEnabled ? [{ id: PHOTO_LANE, title: 'Photos', color: PHOTO_COLOR, icon: ImageIcon }] : []),
-      ...plugins.map(plugin),
-      { id: HEART_LANE, title: 'Heart rate', color: HEART_COLOR, icon: Activity },
-    ];
-  }, [colors, photosEnabled]);
+    const mine = resolveLaneColors(laneList, myLaneColors);
+    return laneList.filter((l) => photosEnabled || l.id !== PHOTO_LANE).map((l) => ({ ...l, color: mine[l.id] }));
+  }, [laneList, myLaneColors, photosEnabled]);
+  /** A person's colour for each lane: yours, or the one they chose on their account. */
+  const laneColorsOf = useCallback(
+    (p: Person) => (p.isMe ? null : resolveLaneColors(laneList, p.laneColors)),
+    [laneList],
+  );
   const allLaneIds = useMemo(() => legendLanes.map((l) => l.id), [legendLanes]);
   const laneVisibility = useLaneVisibility(allLaneIds, PLUGIN_IDS);
   const lanes: LaneSpec[] = useMemo(
@@ -293,6 +279,7 @@ export default function Timeline3D() {
       types: null,
       photos: photosEnabled,
       source: OWN_EXTRAS,
+      laneColors: null,
     };
     const others = (shares ?? [])
       .filter((sh) => sh.show_checkins || (sh.show_photos && sh.share_immich))
@@ -416,8 +403,12 @@ export default function Timeline3D() {
   // alternating right and left.
   const pairOf = proximity.pair;
   const { allLanes, groups } = useMemo(() => {
-    const lanesOf = (p: Person) =>
-      lanes.filter((l) => (l.id === HEART_LANE ? p.isMe || Boolean(p.types?.has('health')) : !p.types || p.types.has(l.id)));
+    const lanesOf = (p: Person) => {
+      const theirs = laneColorsOf(p);
+      return lanes
+        .filter((l) => (l.id === HEART_LANE ? p.isMe || Boolean(p.types?.has('health')) : !p.types || p.types.has(l.id)))
+        .map((l) => (theirs ? { ...l, color: theirs[l.id] ?? l.color } : l));
+    };
     const main = lanesOf(focus);
     const besides = people.filter((p) => p.id !== focusId);
     const perSide = { 1: 0, [-1]: 0 } as Record<1 | -1, number>;
@@ -447,7 +438,7 @@ export default function Timeline3D() {
       };
     });
     return { allLanes: [...main, ...groupLanes], groups: specs };
-  }, [lanes, people, focus, focusId, pairOf]);
+  }, [lanes, people, focus, focusId, pairOf, laneColorsOf]);
   useEffect(() => {
     sceneRef.current?.setLanes(allLanes, groups);
   }, [allLanes, groups]);
@@ -524,6 +515,7 @@ export default function Timeline3D() {
           dawarich_url: s.dawarich_url ? s.dawarich_url.replace(/\/+$/, '') : null,
         });
         if (s.distance_unit === 'imperial') setDistanceUnit('imperial');
+        setMyLaneColors(normalizeLaneColors(s.lane_colors));
       })
       .catch(() => {});
     Promise.all(

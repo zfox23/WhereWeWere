@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { randomUUID } from 'crypto';
-import { pickValidAppearance } from 'wwp-shared';
+import { normalizeLaneColors, pickValidAppearance } from 'wwp-shared';
 import { deleteWallpaper, findWallpaper, restoreWallpaperFromBackup } from '../services/wallpaper';
 import multer from 'multer';
 import { pool, query } from '../db';
@@ -81,6 +81,8 @@ interface BackupSettings {
   distance_unit: string | null;
   /** Display knobs (shared/src/appearance.ts); absent in older backups. */
   appearance?: unknown;
+  /** 3D Timeline lane colours (shared/src/laneColors.ts); absent in older backups. */
+  lane_colors?: unknown;
   created_at?: string;
   updated_at?: string;
 }
@@ -278,9 +280,9 @@ async function runRestore(
          user_id, dawarich_url, dawarich_api_key,
          immich_url, immich_api_key,
          theme, system_light_theme, system_dark_theme,
-         distance_unit, appearance
+         distance_unit, appearance, lane_colors
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::jsonb, '{}'::jsonb))
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::jsonb, '{}'::jsonb), $11::jsonb)
         ON CONFLICT (user_id) DO UPDATE SET
           dawarich_url = COALESCE(EXCLUDED.dawarich_url, user_settings.dawarich_url),
           dawarich_api_key = COALESCE(EXCLUDED.dawarich_api_key, user_settings.dawarich_api_key),
@@ -292,6 +294,7 @@ async function runRestore(
           distance_unit = COALESCE(EXCLUDED.distance_unit, user_settings.distance_unit),
           appearance = CASE WHEN $10::jsonb IS NULL THEN user_settings.appearance
                             ELSE user_settings.appearance || $10::jsonb END,
+          lane_colors = COALESCE($11::jsonb, user_settings.lane_colors),
           updated_at = NOW()`,
       [
         userId,
@@ -306,6 +309,8 @@ async function runRestore(
         // Lenient: keep only valid known knobs so a backup from another app
         // version can't store junk; null leaves the current appearance alone.
         s.appearance === undefined ? null : JSON.stringify(pickValidAppearance(s.appearance)),
+        // Lenient likewise; absent (older backups) leaves the current colours.
+        s.lane_colors == null ? null : JSON.stringify(normalizeLaneColors(s.lane_colors)),
       ]
     );
 
@@ -477,6 +482,7 @@ async function buildExport(
                   system_dark_theme,
                   distance_unit,
                   appearance,
+                  lane_colors,
                   created_at,
                   updated_at
            FROM user_settings

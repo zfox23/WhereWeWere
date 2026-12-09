@@ -29,6 +29,7 @@ Their check-ins and photos carry a small dot with their initial, in a colour of 
 - Each person you show gets their own track beside yours, with lanes for the types they share (and their heart rate, sleep stages and album covers when they share Health, Sleep or Music) and their photos floating around it.
 - Their track's distance from yours follows how near you really were to each other (on a log scale). When you were far apart, or there's nothing to go on, it sinks deep below yours and fades into the fog. Around the times you were together it runs level and right alongside, joined by a glowing bridge, staying there for six hours either side (and all the way between together times up to a day apart), then easing down gently over a day (and up the same way before).
 - Your photos stay up around your own track; theirs sink with theirs. Photos are framed white when they're yours and in the person's colour when they're theirs.
+- Their lanes are in the colours they picked in **Settings > Display > 3D Timeline** (yours are in yours), so everyone's track looks the way its owner chose. A person who never picked any shows their lanes coloured by check-in type.
 - **Whose timeline** (top bar) puts anyone's track in the middle, the one the camera follows, with yours beside it.
 
 ### Together

@@ -16,6 +16,7 @@ export const CORE_SECTION_KEYWORDS: Record<string, string[]> = {
     'Light mode', 'Colors', 'Typography', 'Font', 'Background', 'Wallpaper', 'Pattern',
     'Gradient', 'Photo', 'Shape & Surfaces', 'Corners', 'Glass', 'Maps & Charts', 'Map style',
     'Comfort', 'Motion', 'Animations', 'Accessibility', 'Appearance',
+    '3D Timeline', 'Lane colours', 'Lane colors', 'Pastel', 'Colorblind', 'Custom colours', 'Hex',
   ],
   notifications: ['Push notifications', 'This device', 'Reminders', 'Alerts'],
   integrations: [

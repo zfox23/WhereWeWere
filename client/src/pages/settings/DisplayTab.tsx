@@ -9,6 +9,7 @@ import { TypographySection } from './display/TypographySection';
 import { SurfacesSection } from './display/SurfacesSection';
 import { AccessibilitySection } from './display/AccessibilitySection';
 import { MapChartSection } from './display/MapChartSection';
+import { Timeline3DSection } from './display/Timeline3DSection';
 
 interface DisplayTabProps {
   initialDistanceUnit: 'metric' | 'imperial';
@@ -52,6 +53,7 @@ export function DisplayTab({ initialDistanceUnit, onSaved }: DisplayTabProps) {
       <SurfacesSection />
       <BackgroundSection />
       <MapChartSection />
+      <Timeline3DSection />
       <AccessibilitySection />
 
       <div className="flex justify-end">

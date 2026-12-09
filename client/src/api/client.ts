@@ -5,6 +5,7 @@ import type {
   TimestampReconciliationScanResult,
 } from '../types';
 
+import type { LaneColors } from 'wwp-shared';
 import { notifySettingsChanged } from '../utils/settingsEvents';
 import { reportAuthFailure } from '../utils/authEvents';
 import { createListsApi } from './lists';
@@ -488,6 +489,8 @@ export interface IncomingShare extends ShareInput {
   show_checkins: boolean;
   /** Your choice: their photos on your timelines. */
   show_photos: boolean;
+  /** The owner's 3D Timeline lane colours, so their track looks as they chose. */
+  lane_colors?: LaneColors;
   created_at: string;
   updated_at: string;
 }

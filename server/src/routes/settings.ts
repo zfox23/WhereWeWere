@@ -7,7 +7,7 @@ import {
   type TimestampReconciliationUpdate,
 } from '../services/timestampReconciliation';
 
-import { validateAppearancePatch } from 'wwp-shared';
+import { validateAppearancePatch, validateLaneColors, normalizeLaneColors } from 'wwp-shared';
 import { currentUserId, preserveUserContext } from '../auth/context';
 import {
   MAX_WALLPAPER_BYTES,
@@ -42,7 +42,8 @@ router.get('/', async (_req: Request, res: Response) => {
                     COALESCE(us.system_dark_theme, $3) AS system_dark_theme,
                     COALESCE(us.distance_unit, 'metric') AS distance_unit,
               COALESCE(us.timeline_density, 'comfortable') AS timeline_density,
-              COALESCE(us.appearance, '{}'::jsonb) AS appearance
+              COALESCE(us.appearance, '{}'::jsonb) AS appearance,
+              us.lane_colors
        FROM users u
        LEFT JOIN user_settings us ON us.user_id = u.id
        WHERE u.id = $1`,
@@ -53,7 +54,7 @@ router.get('/', async (_req: Request, res: Response) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    res.json(result.rows[0]);
+    res.json({ ...result.rows[0], lane_colors: normalizeLaneColors(result.rows[0].lane_colors) });
   } catch (err) {
     console.error('Error getting settings:', err);
     res.status(500).json({ error: 'Failed to get settings' });
@@ -87,7 +88,18 @@ router.put('/', async (req: Request, res: Response) => {
       timeline_density,
       llm_api_url, llm_model, llm_reasoning_level, llm_context_window, llm_image_support,
       appearance,
+      lane_colors,
     } = req.body;
+
+    // 3D Timeline lane colours: replaced whole when present.
+    let laneColors: string | null = null;
+    if (typeof lane_colors !== 'undefined' && lane_colors !== null) {
+      const validated = validateLaneColors(lane_colors);
+      if (!validated.ok) {
+        return res.status(400).json({ error: validated.error });
+      }
+      laneColors = JSON.stringify(validated.value);
+    }
 
     // Partial appearance patch, merged into the stored object below.
     let appearancePatch: string | null = null;
@@ -135,11 +147,12 @@ router.put('/', async (req: Request, res: Response) => {
         llm_reasoning_level,
         llm_context_window,
         llm_image_support,
-        appearance)
+        appearance,
+        lane_colors)
        VALUES ($1, $2, $3, $4, $5,
                $6, COALESCE($7, $16), COALESCE($8, $17), $9,
                $10, $11, $12, $13, $14, $15,
-               COALESCE($24::jsonb, '{}'::jsonb))
+               COALESCE($24::jsonb, '{}'::jsonb), $25::jsonb)
        ON CONFLICT (user_id) DO UPDATE SET
          dawarich_url = CASE WHEN $18::boolean THEN $2 ELSE user_settings.dawarich_url END,
          dawarich_api_key = CASE WHEN $19::boolean THEN $3 ELSE user_settings.dawarich_api_key END,
@@ -156,6 +169,7 @@ router.put('/', async (req: Request, res: Response) => {
          llm_context_window = COALESCE($14, user_settings.llm_context_window),
          llm_image_support = COALESCE($15, user_settings.llm_image_support),
          appearance = COALESCE(user_settings.appearance, '{}'::jsonb) || COALESCE($24::jsonb, '{}'::jsonb),
+         lane_colors = COALESCE($25::jsonb, user_settings.lane_colors),
          updated_at = NOW()
        RETURNING *`,
       [
@@ -181,10 +195,12 @@ router.put('/', async (req: Request, res: Response) => {
         ...CLEARABLE_SETTINGS.map((key) => key in req.body),
         // $24: validated appearance patch (JSON) or null to leave it alone.
         appearancePatch,
+        // $25: validated lane colours (JSON) or null to leave them alone.
+        laneColors,
       ]
     );
 
-    res.json(result.rows[0]);
+    res.json({ ...result.rows[0], lane_colors: normalizeLaneColors(result.rows[0].lane_colors) });
   } catch (err) {
     console.error('Error updating settings:', err);
     res.status(500).json({ error: 'Failed to update settings' });

@@ -10,7 +10,7 @@ import { Music, Play, Search, X } from 'lucide-react';
 import Filters, { type PluginFilterSpec } from '../../components/filters/Filters';
 import { allClientPlugins } from '../../plugins/registry';
 import type { LaneVisibility } from './laneVisibility';
-import type { LegendLane } from './Timeline3D';
+import type { LegendLane } from './laneColors';
 import { SharedFilterSection } from '../../sharing/SharedFilterSection';
 import { PERIODS, type Period } from './soundtrack';
 
