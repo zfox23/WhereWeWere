@@ -24,6 +24,15 @@ export const TOGETHER_METERS = 250;
 export const TOGETHER_MS = 30 * MINUTE;
 /** Sightings further apart in time than this say nothing about the distance between you. */
 export const PAIR_WINDOW_MS = 3 * HOUR;
+/**
+ * A sighting stands for a stay: you're taken to still be there until
+ * you're seen somewhere else (more than TOGETHER_METERS away), for at
+ * most this long after a check-in or a photo.
+ */
+export const CHECKIN_STAY_MS = 8 * HOUR;
+export const PHOTO_STAY_MS = 45 * MINUTE;
+/** While both of you are known to be somewhere, a distance sample this often. */
+const STAY_SAMPLE_MS = 15 * MINUTE;
 /** Together spans closer than this merge into one. */
 const SPAN_JOIN_MS = 45 * MINUTE;
 /** A lone together sighting stands for this much time either side. */
@@ -35,6 +44,64 @@ export interface Fix {
   lng: number;
   /** Venue name, for check-ins. */
   place?: string | null;
+  /** What it is (default: a check-in when it has a place, else a photo). */
+  kind?: 'checkin' | 'photo';
+}
+
+/** A sighting and how long it stands for (see CHECKIN_STAY_MS). */
+export interface Stay extends Fix {
+  until: number;
+}
+
+function isCheckin(f: Fix): boolean {
+  return f.kind ? f.kind === 'checkin' : f.place != null;
+}
+
+/** Each sighting as a stay: until the next one somewhere else, or its cap. */
+export function toStays(fixes: Fix[]): Stay[] {
+  const sorted = [...fixes].sort((x, y) => x.t - y.t);
+  return sorted.map((f, i) => {
+    const cap = f.t + (isCheckin(f) ? CHECKIN_STAY_MS : PHOTO_STAY_MS);
+    let until = cap;
+    for (let j = i + 1; j < sorted.length && sorted[j].t < cap; j++) {
+      if (haversineMeters(f, sorted[j]) > TOGETHER_METERS) {
+        until = sorted[j].t;
+        break;
+      }
+    }
+    return { ...f, until };
+  });
+}
+
+/**
+ * Distances while both of you were known to be somewhere (your stays
+ * overlap): one sample every STAY_SAMPLE_MS on a fixed grid, the closest
+ * pairing at each.
+ */
+export function staySamples(a: Fix[], b: Fix[]): ProximitySample[] {
+  const sa = toStays(a);
+  const sb = toStays(b);
+  const best = new Map<number, number>();
+  let j0 = 0;
+  for (const x of sa) {
+    while (j0 < sb.length && sb[j0].t < x.t - CHECKIN_STAY_MS) j0++;
+    for (let j = j0; j < sb.length && sb[j].t < x.until; j++) {
+      const y = sb[j];
+      const start = Math.max(x.t, y.t);
+      const end = Math.min(x.until, y.until);
+      if (end <= start) continue;
+      const d = haversineMeters(x, y);
+      const first = Math.ceil(start / STAY_SAMPLE_MS);
+      const last = Math.floor(end / STAY_SAMPLE_MS);
+      // A short overlap between grid points still counts, at its middle grid point.
+      const steps = last >= first ? [first, last] : [Math.round((start + end) / 2 / STAY_SAMPLE_MS)];
+      for (let k = steps[0]; k <= steps[steps.length - 1]; k++) {
+        const held = best.get(k);
+        if (held === undefined || d < held) best.set(k, d);
+      }
+    }
+  }
+  return [...best.entries()].map(([k, d]) => ({ t: k * STAY_SAMPLE_MS, d, dt: 0 }));
 }
 
 export interface ProximitySample {
@@ -79,8 +146,9 @@ function nearestIndex(sorted: Fix[], t: number): number {
 }
 
 /**
- * Pair every sighting of each person with the other's nearest in time
- * (within PAIR_WINDOW_MS): one distance sample per pairing, newest last.
+ * Distance samples: every sighting of each person paired with the other's
+ * nearest in time (within PAIR_WINDOW_MS), plus samples all through the
+ * times both were staying somewhere (see staySamples). Oldest first.
  */
 export function pairFixes(a: Fix[], b: Fix[]): ProximitySample[] {
   const sa = [...a].sort((x, y) => x.t - y.t);
@@ -101,6 +169,7 @@ export function pairFixes(a: Fix[], b: Fix[]): ProximitySample[] {
   };
   pair(sa, sb);
   pair(sb, sa);
+  for (const s of staySamples(a, b)) out.set(`stay:${s.t}`, s);
   return [...out.values()].sort((x, y) => x.t - y.t);
 }
 
@@ -122,11 +191,16 @@ export function togetherSpans(a: Fix[], b: Fix[], samples = pairFixes(a, b)): To
       spans.push({ start, end, place: null, closest: h.d });
     }
   }
-  // Name each span after a venue either of you checked in at during it.
-  const named = [...a, ...b].filter((f) => f.place).sort((x, y) => x.t - y.t);
+  // Name each span after a venue either of you was checked in at during it
+  // (the check-in's stay overlaps it), the one overlapping most.
+  const named = [...toStays(a), ...toStays(b)].filter((f) => f.place);
   for (const span of spans) {
-    const at = named.find((f) => f.t >= span.start - TOGETHER_MS && f.t <= span.end + TOGETHER_MS);
-    span.place = at?.place ?? null;
+    let best: { place: string; overlap: number } | null = null;
+    for (const f of named) {
+      const overlap = Math.min(f.until, span.end) - Math.max(f.t - TOGETHER_MS, span.start);
+      if (overlap > 0 && (!best || overlap > best.overlap)) best = { place: f.place as string, overlap };
+    }
+    span.place = best?.place ?? null;
   }
   return spans;
 }
@@ -159,7 +233,7 @@ async function checkinFixes(userId: string, from: number, to: number): Promise<F
     [userId, new Date(from).toISOString(), new Date(to).toISOString()],
   );
   return result.rows
-    .map((r: any) => ({ t: new Date(r.checked_in_at).getTime(), lat: Number(r.latitude), lng: Number(r.longitude), place: r.name }))
+    .map((r: any) => ({ t: new Date(r.checked_in_at).getTime(), lat: Number(r.latitude), lng: Number(r.longitude), place: r.name, kind: 'checkin' as const }))
     .filter((f) => Number.isFinite(f.t) && Number.isFinite(f.lat) && Number.isFinite(f.lng));
 }
 
@@ -194,7 +268,7 @@ async function photoFixesFromImmich(immich: ImmichSettings, from: number, to: nu
       const lng = a.exifInfo?.longitude;
       const t = Date.parse(a.exifInfo?.dateTimeOriginal ?? a.fileCreatedAt ?? '');
       if (typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(t) && !(lat === 0 && lng === 0)) {
-        fixes.push({ t, lat, lng });
+        fixes.push({ t, lat, lng, kind: 'photo' });
       }
     }
     page = nextPage ? Number(nextPage) || null : null;
@@ -260,12 +334,14 @@ export interface Proximity {
 }
 
 /**
- * Proximity between two people over [from, to), with sightings from a little
- * either side so the edges pair up too.
+ * Proximity between two people over [from, to), with sightings from before
+ * it (a check-in's stay reaches in) and a little after, so the edges pair
+ * up too.
  */
 export async function proximityBetween(a: FixAccess, b: FixAccess, from: number, to: number): Promise<Proximity> {
   const pad = PAIR_WINDOW_MS;
-  const [fa, fb] = await Promise.all([loadFixes(a, from - pad, to + pad), loadFixes(b, from - pad, to + pad)]);
+  const before = Math.max(pad, CHECKIN_STAY_MS);
+  const [fa, fb] = await Promise.all([loadFixes(a, from - before, to + pad), loadFixes(b, from - before, to + pad)]);
   const samples = pairFixes(fa, fb);
   const together = togetherSpans(fa, fb, samples).filter((s) => s.end >= from && s.start < to);
   return { samples: samples.filter((s) => s.t >= from - pad && s.t < to + pad), together };

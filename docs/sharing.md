@@ -26,7 +26,7 @@ Their check-ins and photos carry a small dot with their initial, in a colour of 
 ### 3D timeline
 
 - Each person you show gets their own track beside yours, with lanes for the types they share (and their heart rate, sleep stages and album covers when they share Health, Sleep or Music) and their photos floating around it.
-- Their track's distance from yours follows how near you really were to each other (on a log scale). When you were far apart, or there's nothing to go on, it sinks deep below yours and fades into the fog. Over a few hours before you were together it rises up to run right alongside, joined by a glowing bridge.
+- Their track's distance from yours follows how near you really were to each other (on a log scale). When you were far apart, or there's nothing to go on, it sinks deep below yours and fades into the fog. In the hour before you were together it rises up to run right alongside, joined by a glowing bridge.
 - Your photos stay up around your own track; theirs sink with theirs. Photos are framed white when they're yours and in the person's colour when they're theirs.
 - **Whose timeline** (top bar) puts anyone's track in the middle, the one the camera follows, with yours beside it.
 
@@ -36,6 +36,8 @@ Their check-ins and photos carry a small dot with their initial, in a colour of 
 
 - location check-ins (the venue's position), yours and theirs if they share Location, and
 - photo locations (GPS in the photo's EXIF), yours and theirs if they share Immich photos.
+
+A sighting counts for a while, not just its moment: after a check-in you're taken to still be there until you're seen more than 250 m away, for up to 8 hours; a photo counts for 45 minutes. So if you checked in at home and they took a photo there two hours later, you were together then.
 
 Only what someone shares with you is used, and the server only ever hands out distances, times and the names of venues either of you checked in at, never coordinates. Photo locations come from Immich's metadata search, which the `asset.read` API key permission already covers.
 

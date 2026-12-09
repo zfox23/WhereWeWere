@@ -57,7 +57,7 @@ import {
   relayImage,
 } from '../services/immich';
 import { queryTimeline } from './timeline';
-import { fixAccessFor, loadFixes, proximityBetween, togetherSpans, TOGETHER_MS, type Fix, type TogetherSpan } from '../services/proximity';
+import { CHECKIN_STAY_MS, fixAccessFor, loadFixes, proximityBetween, togetherSpans, TOGETHER_MS, type Fix, type TogetherSpan } from '../services/proximity';
 
 const router = Router();
 
@@ -248,9 +248,10 @@ router.get('/together-at', async (req: Request, res: Response) => {
     const lng = Number(req.query.lng);
     const here: Fix[] =
       req.query.lat !== undefined && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
-        ? [{ t: at, lat, lng }]
+        ? [{ t: at, lat, lng, kind: 'checkin' }]
         : [];
-    const from = at - 2 * TOGETHER_MS;
+    // A check-in hours earlier still says where someone is (see toStays).
+    const from = at - CHECKIN_STAY_MS;
     const to = at + 2 * TOGETHER_MS;
     const { incoming } = await listShares(me);
     if (incoming.length === 0) return res.json({ people: [] });

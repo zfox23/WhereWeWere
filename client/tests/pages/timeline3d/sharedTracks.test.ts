@@ -163,7 +163,7 @@ describe('sinking other tracks while apart', () => {
     expect(depthFor(null)(T)).toBeCloseTo(SINK_DEPTH * UNKNOWN_FARNESS);
   });
 
-  it('rises from the depths over hours, not in a jump, and unknown is far', () => {
+  it('rises from the depths within about an hour, not in a jump, and unknown is far', () => {
     expect(UNKNOWN_FARNESS).toBe(1);
     const p = mergeProximity([
       {
@@ -173,11 +173,12 @@ describe('sinking other tracks while apart', () => {
       },
     ]);
     const depth = depthFor(p);
-    const before = [6, 3, 2, 1, 0.5, 0.1].map((h) => depth(T - h * H));
+    const before = [3, 1.5, 0.75, 0.5, 0.25, 0.05].map((h) => depth(T - h * H));
     for (let i = 1; i < before.length; i++) expect(before[i]).toBeLessThanOrEqual(before[i - 1]);
-    expect(before[0]).toBeGreaterThan(SINK_DEPTH * 0.9);
+    expect(before[0]).toBeGreaterThan(SINK_DEPTH * 0.95);
     expect(before[3]).toBeGreaterThan(0);
     expect(before[3]).toBeLessThan(SINK_DEPTH * 0.6);
+    expect(before[5]).toBeLessThan(SINK_DEPTH * 0.05);
     expect(depth(T + H / 2)).toBe(0);
   });
 });

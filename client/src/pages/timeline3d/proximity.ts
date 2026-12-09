@@ -16,9 +16,9 @@ export const FAR_GAP = 6;
 /** How far below yours another person's track sinks when you were furthest apart (world units). */
 export const SINK_DEPTH = 24;
 /** A track rises from the depths over this long before a together span (and sinks over this long after). */
-const DEPTH_RAMP_MS = 3 * 60 * 60_000;
+const DEPTH_RAMP_MS = 60 * 60_000;
 /** Depth follows farness averaged over about this long either side, so it rolls rather than jumps. */
-const DEPTH_SMOOTH_MS = 2 * 60 * 60_000;
+const DEPTH_SMOOTH_MS = 40 * 60_000;
 /** Real distances mapped onto the gap: this close is "together", this far is as far as it goes. */
 const NEAR_METERS = 250;
 const FAR_METERS = 50_000;
