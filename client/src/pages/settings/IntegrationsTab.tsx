@@ -220,7 +220,7 @@ const IMMICH_PERMISSIONS: { name: string; required: boolean; reason: string }[] 
     name: 'asset.read',
     required: true,
     reason:
-      'Finds the photos taken around each check-in and on each day (metadata search), and picks postcard images with smart search.',
+      'Finds the photos taken around each check-in and on each day (metadata search), picks postcard images with smart search, and reads photo locations to tell when you were together with people you share with.',
   },
   {
     name: 'asset.view',
