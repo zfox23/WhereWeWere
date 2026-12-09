@@ -400,3 +400,27 @@ describe('nearestFirst', () => {
     expect(nearestFirst(photos, 42, 0, 90, (p) => p.t % 20 === 0, 3).map((p) => p.t)).toEqual([40, 60, 20]);
   });
 });
+
+describe('settling', () => {
+  it('says it is animating while photos fade in or out, and not once they have settled', () => {
+    let clock = 0;
+    const cloud = new PhotoCloud(() => 'data:image/png;base64,', () => clock);
+    cloud.setPhotos([{ id: 'p', t: T + 3 * HOUR_MS }]);
+    const layout = new LaneLayout([[], []], 2);
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 5, 8);
+    camera.updateMatrixWorld();
+    const step = (ms: number) => {
+      clock += ms;
+      return cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
+    };
+    expect(step(0)).toBe(true);
+    expect(step(200)).toBe(true);
+    expect(step(1000)).toBe(false);
+    expect(step(16)).toBe(false);
+    // Hidden: it fades out, then everything is still again.
+    cloud.visible = false;
+    expect(step(16)).toBe(true);
+    expect(step(1000)).toBe(false);
+  });
+});

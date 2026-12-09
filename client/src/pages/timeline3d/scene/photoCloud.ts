@@ -353,6 +353,8 @@ export class PhotoCloud {
    * `behindMs` before and `aheadMs` after it), where they float, turning
    * them to face `camera`, and fading out those it comes close to. Zoomed
    * out (`view.flatness`), they settle flat into the mosaic instead.
+   * Returns whether any photo is still fading or gliding (so the scene
+   * keeps drawing).
    */
   update(
     camTime: number,
@@ -362,7 +364,7 @@ export class PhotoCloud {
     layout: LaneLayout,
     camera: THREE.Camera,
     view: PhotoView = STRAIGHT_VIEW,
-  ) {
+  ): boolean {
     // The camera's position in the cloud's own space (scaled around you in a headset).
     // (Read from the camera's world matrix: in a headset it's set directly.)
     this.eyeWorld.setFromMatrixPosition(camera.matrixWorld);
@@ -381,14 +383,17 @@ export class PhotoCloud {
     const ys = Math.sin(view.yaw);
     this.basis.makeBasis(new THREE.Vector3(yc, 0, ys), new THREE.Vector3(ys, 0, -yc), new THREE.Vector3(0, 1, 0));
     this.lieFlat.setFromRotationMatrix(this.basis);
+    let animating = this.leaving.size > 0;
     for (const photo of wanted) {
       const entry = this.active.get(photo.id) as ActivePhoto;
       let alpha = this.float(entry, photo, camTime, to, unitsPerHour, layout, view);
       if (places) alpha = this.lay(entry, photo, places.get(photo.id) ?? null, flat, alpha, now, view);
       alpha *= smooth01((now - entry.born) / APPEAR_MS);
+      if (now - entry.born < APPEAR_MS || entry.glide || (places && Math.abs(entry.room - (places.has(photo.id) ? 1 : 0)) > 0.002)) animating = true;
       this.setAlpha(entry, alpha);
       entry.group.visible = alpha > 0.01;
     }
+    return animating;
   }
 
   /**

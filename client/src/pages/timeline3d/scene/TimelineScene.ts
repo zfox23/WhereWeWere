@@ -178,6 +178,8 @@ const TICK_HOURS = 3;
 const LABELLED_HOURS = new Set([6, 12, 18]);
 /** How quickly labels fade in and out (per second). */
 const LABEL_FADE_RATE = 10;
+/** While nothing changes, the scene is drawn again this often anyway (for the clock: Now, ongoing spans). */
+const IDLE_REDRAW_MS = 1000;
 
 /**
  * Draws only the text layer on top of what's already rendered (after the
@@ -283,6 +285,19 @@ export class TimelineScene {
   private grabs = new Map<THREE.Object3D, number>();
   private xrGrips: THREE.Group[] = [];
   private lastFrame = 0;
+  /**
+   * Drawing on demand: something changed that the next frame must draw
+   * (data, settings, a texture loading, the size), whether anything was
+   * still moving at the last frame drawn, and what that frame showed.
+   */
+  private invalidated = true;
+  private animating = false;
+  private drawnTime = Number.NaN;
+  private drawnZoom = Number.NaN;
+  private drawnAt = 0;
+  /** Whether the last animation frame drew (the quality governor only times back-to-back frames). */
+  private drewLast = false;
+  private previousOnProgress: THREE.LoadingManager['onProgress'] | undefined;
   /** Privacy mode (see setPrivate). */
   private privateMode = false;
   /** Autoplay speed: timeline ms per second, 0 when off (see setDrift). */
@@ -365,6 +380,13 @@ export class TimelineScene {
     this.composer.addPass(new LabelPass(this.scene, this.camera));
     this.composer.addPass(new OutputPass());
 
+    // A texture finishing loading (photos, posters, covers) needs drawing.
+    this.previousOnProgress = THREE.DefaultLoadingManager.onProgress;
+    THREE.DefaultLoadingManager.onProgress = (...args) => {
+      this.invalidate();
+      this.previousOnProgress?.(...args);
+    };
+
     this.quality = new QualityGovernor((level) => this.applyQuality(level));
     this.applyQuality(this.quality.level);
 
@@ -406,6 +428,7 @@ export class TimelineScene {
    * people's tracks, see TrackGroupSpec), in the groups' order.
    */
   setLanes(lanes: LaneSpec[], groups: TrackGroupSpec[] = []) {
+    this.invalidate();
     this.lanes = lanes;
     this.setGroups(groups);
     this.laneColors = new Map(lanes.map((l) => [l.id, cssToColor(l.color)]));
@@ -477,6 +500,7 @@ export class TimelineScene {
    * photo's thumbnail, picks come back as `photo:<personId>:<photoId>`.
    */
   setGroupPhotos(personId: string, photos: CloudPhoto[] | null, url: (id: string) => string, borderColor: string = '#ffffff') {
+    this.invalidate();
     let cloud = this.groupClouds.get(personId);
     if (!photos) {
       if (cloud) {
@@ -498,11 +522,13 @@ export class TimelineScene {
 
   /** Frame colour for the main track's photos: white for yours, theirs when someone else is in the middle. */
   setPhotoBorderColor(color: string) {
+    this.invalidate();
     this.photoCloud.setBorderColor(color);
   }
 
   /** Show or hide other people's photos. */
   setGroupPhotosVisible(visible: boolean) {
+    this.invalidate();
     this.groupPhotosVisible = visible;
   }
 
@@ -519,6 +545,7 @@ export class TimelineScene {
 
   /** Photos for the cloud around the track (all loaded ones; it samples them). */
   setPhotos(photos: CloudPhoto[]) {
+    this.invalidate();
     this.photoCloud.setPhotos(photos);
   }
 
@@ -527,6 +554,7 @@ export class TimelineScene {
    * people's names, and every photo blurred.
    */
   setPrivate(on: boolean) {
+    this.invalidate();
     this.privateMode = on;
     this.photoCloud.setBlurred(on);
     for (const cloud of this.groupClouds.values()) cloud.setBlurred(on);
@@ -535,6 +563,7 @@ export class TimelineScene {
 
   /** Show or hide the photo cloud. */
   setPhotosVisible(visible: boolean) {
+    this.invalidate();
     this.photoCloud.visible = visible;
   }
 
@@ -554,6 +583,7 @@ export class TimelineScene {
    * like the photo mosaic, isn't worked out again).
    */
   private relayout(changed: Interval[] | 'all') {
+    this.invalidate();
     const ids = this.lanes.map((l) => l.id);
     const raw = this.items.busyIntervals(ids, Date.now());
     ids.forEach((id, i) => {
@@ -619,6 +649,7 @@ export class TimelineScene {
 
   /** How energetic each day was: shapes the track's turns and hills. */
   setEnergy(fn: EnergyFn | null) {
+    this.invalidate();
     setTrackEnergy(fn);
     // The track's shape changes (the curve follows the energy, see
     // CurveTable.follow); what's on it doesn't (it's built straight).
@@ -650,11 +681,13 @@ export class TimelineScene {
     const next = clampZoom(zoom);
     if (next === this.zoomLevel) return;
     this.zoomLevel = next;
+    this.invalidate();
     this.updateFog();
     this.opts.onZoom?.(next);
   }
 
   goNow() {
+    this.invalidate();
     const now = Date.now();
     this.scroller.goTo(now - nearHours(this.unitsPerHour) * HOUR_MS * 0.55, now);
   }
@@ -665,6 +698,7 @@ export class TimelineScene {
   }
 
   goTo(ms: number) {
+    this.invalidate();
     this.scroller.goTo(ms, Date.now());
   }
 
@@ -673,6 +707,7 @@ export class TimelineScene {
    * second (0 stops). It stops by itself at the present (onDriftEnd).
    */
   setDrift(msPerSecond: number) {
+    this.invalidate();
     this.driftMsPerSecond = Math.max(0, msPerSecond);
   }
 
@@ -684,8 +719,14 @@ export class TimelineScene {
     }
   }
 
+  /** Something changed that the next frame must draw. */
+  invalidate() {
+    this.invalidated = true;
+  }
+
   dispose() {
     this.disposed = true;
+    THREE.DefaultLoadingManager.onProgress = this.previousOnProgress as THREE.LoadingManager['onProgress'];
     this.renderer.setAnimationLoop(null);
     void this.renderer.xr.getSession()?.end().catch(() => {});
     setTrackEnergy(null);
@@ -717,6 +758,7 @@ export class TimelineScene {
   // ---------------------------------------------------------------------
 
   private resize() {
+    this.invalidate();
     // A headset sets its own size while presenting.
     if (this.renderer.xr.isPresenting) return;
     const rect = this.host.getBoundingClientRect();
@@ -866,11 +908,27 @@ export class TimelineScene {
     this.scroller.step(dt, now);
     const camTime = this.scroller.current;
 
+    // Nothing moved, nothing is fading or loading, nothing changed: don't
+    // draw (now and then anyway, for what follows the clock).
+    const still =
+      !this.invalidated &&
+      !this.animating &&
+      camTime === this.drawnTime &&
+      this.zoomLevel === this.drawnZoom &&
+      t - this.drawnAt < IDLE_REDRAW_MS;
+    if (still) {
+      this.drewLast = false;
+      return;
+    }
+    this.invalidated = false;
+
+    const framedBefore = this.framedWidth;
     this.framedWidth = stepFramedWidth(
       this.framedWidth,
       framedWidthTarget(this.layout, camTime, this.unitsPerHour, this.fullWidth()),
       dt,
     );
+    let animating = Math.abs(this.framedWidth - framedBefore) > 1e-4;
     this.updateOverview();
     this.updateFog();
     this.ensureCurve(camTime, now);
@@ -879,7 +937,7 @@ export class TimelineScene {
     this.camera.updateMatrixWorld();
     this.world.updateMatrixWorld();
     this.curveTexture.update(this.curve, camTime, this.world.matrixWorld);
-    this.updateChunks(camTime, now);
+    if (this.updateChunks(camTime, now)) animating = true;
     this.updateNow(camTime, now);
     this.updateCursor(camTime);
     this.updateGroupLabels(camTime);
@@ -891,20 +949,26 @@ export class TimelineScene {
     if (this.privateMode) this.items.updateLabels(camTime, this.unitsPerHour, 0, 0);
     else this.items.updateLabels(camTime, this.unitsPerHour, 2, this.zoomLevel > LABELS_UNTIL_ZOOM ? undefined : 0);
     this.items.updateRecords(camTime, this.unitsPerHour, this.readingSpotAhead(camTime));
-    this.updatePhotos(camTime, now);
-    this.declutter(dt);
+    if (this.updatePhotos(camTime, now)) animating = true;
+    if (this.declutter(dt)) animating = true;
     this.reportCamera(t, camTime);
     this.composer.render(dt);
-    this.quality.sample(dt);
+    this.animating = animating;
+    this.drawnTime = camTime;
+    this.drawnZoom = this.zoomLevel;
+    this.drawnAt = t;
+    // Only frames drawn back to back say how fast drawing is.
+    if (this.drewLast) this.quality.sample(dt);
+    this.drewLast = true;
   };
 
-  /** Float photos round the track close in; zoomed out, lay them flat in the mosaic. */
-  private updatePhotos(camTime: number, now: number) {
+  /** Float photos round the track close in; zoomed out, lay them flat in the mosaic. Returns whether any is still fading or gliding. */
+  private updatePhotos(camTime: number, now: number): boolean {
     const flatness = photoFlatness(this.zoomLevel);
     const flat = flatness > 0.5;
     // Floating, from just behind the camera; lying flat, from all on screen.
     const range = flat ? this.visibleRange() : { aheadMs: this.aheadMs(), behindMs: (2 / this.unitsPerHour) * HOUR_MS };
-    this.photoCloud.update(camTime, this.unitsPerHour, range.aheadMs, range.behindMs, this.layout, this.camera, {
+    let animating = this.photoCloud.update(camTime, this.unitsPerHour, range.aheadMs, range.behindMs, this.layout, this.camera, {
       bend: (p, out) => this.curve.bend(p, camTime, out),
       frameAt: (ms) => this.curve.frame(ms),
       flatness,
@@ -923,7 +987,7 @@ export class TimelineScene {
       const around = { half: (t: number) => Math.abs(edges(t).outer - edges(t).inner) / 2 } as unknown as LaneLayout;
       const side = this.layout.groups[gi]?.side ?? 1;
       const shifted: Vec3 = { x: 0, y: 0, z: 0 };
-      cloud.update(camTime, U, this.aheadMs(), (2 / U) * HOUR_MS, around, this.camera, {
+      const moving = cloud.update(camTime, U, this.aheadMs(), (2 / U) * HOUR_MS, around, this.camera, {
         bend: (p, out) => {
           const t = camTime - (p.z / U) * HOUR_MS;
           const e = edges(t);
@@ -943,7 +1007,9 @@ export class TimelineScene {
           return this.layout.outerEdge(t, side) - Math.abs((e.inner + e.outer) / 2);
         },
       });
+      if (moving) animating = true;
     });
+    return animating;
   }
 
   /** Tell the page the camera's moment, when it moves or zooming changes what's on screen (a few times a second at most). */
@@ -1079,7 +1145,7 @@ export class TimelineScene {
    * Show only labels that don't overlap a more important one on screen
    * (see declutter.ts), fading them in and out.
    */
-  private declutter(dt: number) {
+  private declutter(dt: number): boolean {
     this.camera.updateMatrixWorld();
     this.scene.updateMatrixWorld();
     const sprites = this.labelSprites();
@@ -1110,16 +1176,22 @@ export class TimelineScene {
     const chosen = chooseLabels(candidates);
     const k = this.scroller.reducedMotion ? 1 : Math.min(1, dt * LABEL_FADE_RATE);
     const seen = new Map<string, { alpha: number; shown: boolean }>();
+    let fading = false;
     sprites.forEach((sprite, id) => {
       const key: string = sprite.userData.labelKey ?? sprite.uuid;
       const show = chosen.has(id);
       const alpha = this.labelFade.get(key)?.alpha ?? 0;
-      const next = alpha + ((show ? 1 : 0) - alpha) * k;
+      const target = show ? 1 : 0;
+      let next = alpha + (target - alpha) * k;
+      // Close enough: settle, so a still scene stops drawing.
+      if (Math.abs(target - next) < 0.005) next = target;
+      else fading = true;
       seen.set(key, { alpha: next, shown: show });
       sprite.material.opacity = next;
       sprite.visible = next > 0.02;
     });
     this.labelFade = seen;
+    return fading;
   }
 
   private layerContext(): ItemLayerContext {
@@ -1173,7 +1245,8 @@ export class TimelineScene {
     return out;
   }
 
-  private updateChunks(camTime: number, now: number) {
+  /** Returns whether days are still being built (or were this frame). */
+  private updateChunks(camTime: number, now: number): boolean {
     const wanted = new Set(this.wantedDays(camTime, now));
     // Keep the day under the camera even if it's off screen (it holds the cursor's lanes).
     wanted.add(startOfLocalDay(Math.min(camTime, now)));
@@ -1190,24 +1263,35 @@ export class TimelineScene {
     // Build a few days per frame at most, nearest first, so scrolling fast
     // or zooming out never stalls a frame for long.
     let budget = 3;
+    let pending = false;
     const ordered = [...wanted].sort((a, b) => Math.abs(a - camTime) - Math.abs(b - camTime));
     for (const start of ordered) {
       let chunk = this.chunks.get(start);
       if (!chunk) {
+        pending = true;
         if (budget <= 0) continue;
         budget--;
         chunk = this.createChunk(start);
         this.chunks.set(start, chunk);
       }
-      if (chunk.trackVersion !== this.trackVersion && budget > 0) {
-        budget--;
-        this.buildTrack(chunk);
+      if (chunk.trackVersion !== this.trackVersion) {
+        pending = true;
+        if (budget > 0) {
+          budget--;
+          this.buildTrack(chunk);
+        }
       }
-      if (chunk.itemsVersion !== this.itemsVersion && budget > 0) {
-        budget--;
+      if (chunk.itemsVersion !== this.itemsVersion) {
+        pending = true;
+        if (budget > 0) {
+          budget--;
+          this.buildItems(chunk, now);
+        }
+      }
+      if (this.items.needsTick(chunk.items, now)) {
+        pending = true;
         this.buildItems(chunk, now);
       }
-      if (this.items.needsTick(chunk.items, now)) this.buildItems(chunk, now);
     }
 
     const U = this.unitsPerHour;
@@ -1223,6 +1307,7 @@ export class TimelineScene {
           labels && (this.xrMode ? Math.abs(ahead) < NEAR_UNITS * 0.9 : ahead > -4 && ahead < NEAR_UNITS * 0.9);
       }
     }
+    return pending;
   }
 
   private createChunk(start: number): Chunk {
@@ -1353,6 +1438,7 @@ export class TimelineScene {
   private updateNow(camTime: number, now: number) {
     const U = this.unitsPerHour;
     if (!this.nowBuiltAt || now - this.nowBuiltAt > 10_000) {
+      this.invalidate();
       this.clearNow();
       this.nowBuiltAt = now;
       const half = this.layout.half(now) + 0.6;
