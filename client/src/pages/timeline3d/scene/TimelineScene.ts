@@ -329,7 +329,13 @@ export class TimelineScene {
     this.scroller.goTo(start, now);
     this.scroller.current = this.scroller.target;
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // On the page everything is drawn through the composer's own buffers,
+    // which the canvas's multisampling never touches: it would only cost
+    // memory and a resolve every frame. A headset draws straight to its
+    // own layer, which takes its smoothing from this, so keep it where
+    // there may be one.
+    const mayPresent = typeof navigator !== 'undefined' && 'xr' in navigator && /OculusBrowser|Quest|Pico|Wolvic|VisionOS|Vision Pro/i.test(navigator.userAgent);
+    this.renderer = new THREE.WebGLRenderer({ antialias: mayPresent, powerPreference: 'high-performance' });
     this.renderer.setClearColor(BACKGROUND);
     this.renderer.domElement.style.touchAction = 'none';
     this.renderer.domElement.style.display = 'block';
