@@ -18,8 +18,15 @@ function publish(shares: IncomingShare[]) {
 
 /** Fetch the shares again and tell every user of the hook. */
 export function refreshIncomingShares(): Promise<IncomingShare[]> {
-  inflight ??= sharing
-    .list()
+  if (inflight) return inflight;
+  let request: ReturnType<typeof sharing.list>;
+  try {
+    request = sharing.list();
+  } catch (err) {
+    // No sharing API (e.g. a test's stand-in for the client): nobody shares.
+    return Promise.reject(err);
+  }
+  inflight = request
     .then((data) => {
       const incoming = Array.isArray(data?.incoming) ? data.incoming : [];
       publish(incoming);

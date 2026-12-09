@@ -7,7 +7,10 @@ const companionNamesMock = vi.fn();
 const settingsGetMock = vi.fn();
 const togetherAtMock = vi.fn();
 vi.mock('../../src/api/client', () => ({
-  sharing: { togetherAt: (...args: unknown[]) => togetherAtMock(...args) },
+  sharing: {
+    togetherAt: (...args: unknown[]) => togetherAtMock(...args),
+    list: () => Promise.resolve({ outgoing: [], incoming: [{ id: 's1', owner: { id: 'o1', username: 'sam', display_name: 'Sam' } }] }),
+  },
   companions: {
     names: (...args: unknown[]) => companionNamesMock(...args),
     photoUrl: (name: string) => `/api/v1/immich/person-photo?name=${encodeURIComponent(name)}`,

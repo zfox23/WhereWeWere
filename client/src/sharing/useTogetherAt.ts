@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { sharing, type SharePerson } from '../api/client';
+import { useIncomingShares } from './useIncomingShares';
 
 export interface TogetherAtPerson {
   owner: SharePerson;
@@ -25,9 +26,12 @@ export function useTogetherAt(at: string | number | null | undefined, coords?: {
   const minute = Number.isFinite(ms) ? Math.round(ms / 60_000) * 60_000 : null;
   const key = minute === null ? null : `${minute}|${coords ? `${coords.lat.toFixed(4)},${coords.lng.toFixed(4)}` : ''}`;
   const [people, setPeople] = useState<TogetherAtPerson[]>(() => (key ? cache.get(key) ?? [] : []));
+  // Only worth asking when someone shares with you.
+  const { shares } = useIncomingShares();
+  const anyone = (shares?.length ?? 0) > 0;
 
   useEffect(() => {
-    if (!key || minute === null) {
+    if (!key || minute === null || !anyone) {
       setPeople([]);
       return;
     }
@@ -38,8 +42,13 @@ export function useTogetherAt(at: string | number | null | undefined, coords?: {
     }
     let live = true;
     const timer = window.setTimeout(() => {
-      sharing
-        .togetherAt(minute, coords)
+      let request: ReturnType<typeof sharing.togetherAt>;
+      try {
+        request = sharing.togetherAt(minute, coords);
+      } catch {
+        return;
+      }
+      request
         .then(({ people: found }) => {
           const list = (found ?? []).map((p) => ({ owner: p.owner, place: p.place }));
           cache.set(key, list);
@@ -55,7 +64,7 @@ export function useTogetherAt(at: string | number | null | undefined, coords?: {
     };
     // coords is folded into key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, anyone]);
 
   return people;
 }
