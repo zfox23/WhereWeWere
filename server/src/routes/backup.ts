@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { normalizeLaneColors, pickValidAppearance } from 'wwp-shared';
+import { normalizeServiceUrl } from '../services/serviceUrl';
 import { deleteWallpaper, findWallpaper, restoreWallpaperFromBackup } from '../services/wallpaper';
 import multer from 'multer';
 import { pool, query } from '../db';
@@ -300,7 +301,8 @@ async function runRestore(
         userId,
         toStringOrNull(s.dawarich_url),
         toStringOrNull(s.dawarich_api_key),
-        toStringOrNull(s.immich_url),
+        // Fetched by the server: only a valid http(s) base (else keep the current one).
+        normalizeServiceUrl(s.immich_url),
         toStringOrNull(s.immich_api_key),
         toStringOrNull(s.theme),
         toStringOrNull(s.system_light_theme),

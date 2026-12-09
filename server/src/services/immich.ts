@@ -10,6 +10,7 @@
 import { query } from '../db';
 import { ownedCheckinTypes, pluginTimestampUnion } from '../plugins/registry';
 import { mapWithConcurrency } from './batching';
+import { normalizeServiceUrl } from './serviceUrl';
 
 // Without a timeout a hung Immich holds the request open forever.
 export const IMMICH_TIMEOUT_MS = 15_000;
@@ -34,7 +35,10 @@ export async function getImmichSettings(userId: string): Promise<ImmichSettings 
   );
   const row = result.rows[0];
   if (!row?.immich_url || !row?.immich_api_key) return null;
-  return { url: row.immich_url.replace(/\/+$/, ''), apiKey: row.immich_api_key };
+  // Checked again on every read: values stored before validation existed,
+  // or restored from a backup, must not reach fetch().
+  const url = normalizeServiceUrl(row.immich_url);
+  return url ? { url, apiKey: String(row.immich_api_key) } : null;
 }
 
 export interface ImmichAssetItem {
@@ -176,14 +180,38 @@ export function fetchThumbnail(immich: ImmichSettings, assetId: string, size: 't
   });
 }
 
+/** Raster image types an Immich image may be relayed as (never SVG or HTML: those can run script). */
+const RELAYABLE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif']);
+
+/**
+ * The upstream Content-Type if it is a plain raster image, else null. The
+ * Immich server is whatever URL its account chose, and shared photos are
+ * served on this app's origin to other people, so anything else is refused.
+ */
+export function safeImageType(raw: string | null | undefined): string | null {
+  const type = raw?.split(';')[0].trim().toLowerCase();
+  return type && RELAYABLE_IMAGE_TYPES.has(type) ? type : null;
+}
+
+/** Headers for a relayed image: no type sniffing, and inert if opened directly. */
+export function setImageRelayHeaders(res: import('express').Response): void {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+}
+
 /** Send an Immich image response on to the browser (privately cacheable for a day). */
 export async function relayImage(upstream: Response, res: import('express').Response): Promise<void> {
   if (!upstream.ok) {
-    res.status(upstream.status).send('Failed to fetch thumbnail');
+    res.status(upstream.status).type('text/plain').send('Failed to fetch thumbnail');
     return;
   }
-  const contentType = upstream.headers.get('content-type');
-  if (contentType) res.setHeader('Content-Type', contentType);
+  const contentType = safeImageType(upstream.headers.get('content-type'));
+  if (!contentType) {
+    res.status(502).type('text/plain').send('Immich did not return an image');
+    return;
+  }
+  setImageRelayHeaders(res);
+  res.setHeader('Content-Type', contentType);
   // private: the URL is the same for every user, but the image comes from one
   // account's own Immich, so no shared cache may store it.
   res.setHeader('Cache-Control', 'private, max-age=86400');

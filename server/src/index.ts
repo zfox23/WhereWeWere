@@ -75,6 +75,12 @@ export function createApp() {
     : { origin: false };
 
   app.use(cors(corsOptions));
+  // Browsers must take every response as its declared type, never sniff a
+  // relayed or uploaded file into HTML or script.
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    next();
+  });
   // Only the legacy JSON backup import needs a huge body; everything else
   // gets a modest limit. body-parser skips already-parsed requests, so the
   // order below matters.

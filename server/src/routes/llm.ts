@@ -15,6 +15,7 @@ import {
 } from '../services/llmClient';
 import { buildChronologicalEntries } from '../services/llmCompaction';
 import { isUuid } from '../services/batching';
+import { getImmichSettings } from '../services/immich';
 import {
   addDays,
   currentMonthRange,
@@ -134,15 +135,11 @@ async function fetchImageParts(
   let skipped = 0;
   if (!llm.image_support || imageIds.length === 0) return { parts, included, skipped };
 
-  const immichResult = await query(
-    'SELECT immich_url, immich_api_key FROM user_settings WHERE user_id = $1',
-    [currentUserId()]
-  );
-  const immichRow = immichResult.rows[0];
-  if (!immichRow?.immich_url || !immichRow?.immich_api_key) {
+  const immichSettings = await getImmichSettings(currentUserId());
+  if (!immichSettings) {
     return { parts, included: 0, skipped: imageIds.length };
   }
-  const immichUrl = String(immichRow.immich_url).replace(/\/+$/, '');
+  const immichUrl = immichSettings.url;
 
   const imageResults = await Promise.all(
     imageIds.map(async (assetId) => {
@@ -155,7 +152,7 @@ async function fetchImageParts(
           `${immichUrl}/api/assets/${assetId}/thumbnail?size=preview`,
           {
             headers: {
-              'x-api-key': String(immichRow.immich_api_key),
+              'x-api-key': immichSettings.apiKey,
               Accept: 'image/jpeg',
             },
             signal: AbortSignal.timeout(30_000),
@@ -199,16 +196,12 @@ router.get('/candidate-images', async (req: Request, res: Response) => {
     const range = validateDateRange(from, to);
     if (!range.ok) return res.status(400).json({ error: range.error });
 
-    const settingsResult = await query(
-      'SELECT immich_url, immich_api_key FROM user_settings WHERE user_id = $1',
-      [currentUserId()]
-    );
-    const row = settingsResult.rows[0];
-    if (!row?.immich_url || !row?.immich_api_key) {
+    const immichSettings = await getImmichSettings(currentUserId());
+    if (!immichSettings) {
       return res.json({ assets: [] });
     }
-    const immichUrl = String(row.immich_url).replace(/\/+$/, '');
-    const immichApiKey = String(row.immich_api_key);
+    const immichUrl = immichSettings.url;
+    const immichApiKey = immichSettings.apiKey;
 
     const response = await fetch(`${immichUrl}/api/search/metadata`, {
       signal: AbortSignal.timeout(IMMICH_TIMEOUT_MS),
@@ -597,17 +590,8 @@ async function pickInterestingPeriod(): Promise<CandidateWindow | null> {
 }
 
 /** The user's Immich connection settings, or null when unconfigured. */
-async function readImmichSettings(): Promise<{ url: string; apiKey: string } | null> {
-  const settingsResult = await query(
-    'SELECT immich_url, immich_api_key FROM user_settings WHERE user_id = $1',
-    [currentUserId()]
-  );
-  const row = settingsResult.rows[0];
-  if (!row?.immich_url || !row?.immich_api_key) return null;
-  return {
-    url: String(row.immich_url).replace(/\/+$/, ''),
-    apiKey: String(row.immich_api_key),
-  };
+function readImmichSettings(): Promise<{ url: string; apiKey: string } | null> {
+  return getImmichSettings(currentUserId());
 }
 
 /** Immich images for the period (random sample of up to 10). Null-safe. */

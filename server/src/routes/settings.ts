@@ -8,6 +8,7 @@ import {
 } from '../services/timestampReconciliation';
 
 import { validateAppearancePatch, validateLaneColors, normalizeLaneColors } from 'wwp-shared';
+import { normalizeServiceUrl } from '../services/serviceUrl';
 import { currentUserId, preserveUserContext } from '../auth/context';
 import {
   MAX_WALLPAPER_BYTES,
@@ -90,6 +91,18 @@ router.put('/', async (req: Request, res: Response) => {
       appearance,
       lane_colors,
     } = req.body;
+
+    // The server fetches this URL (also for people the user shares with), so
+    // it must be a plain http(s) base; empty or null clears it.
+    let immichUrl: string | null = immich_url ?? null;
+    if (typeof immich_url === 'string' && immich_url.trim() !== '') {
+      immichUrl = normalizeServiceUrl(immich_url);
+      if (!immichUrl) {
+        return res.status(400).json({ error: 'Immich URL must be an http(s) address with no ?, # or user:password@' });
+      }
+    } else if (immich_url !== undefined && immich_url !== null && typeof immich_url !== 'string') {
+      return res.status(400).json({ error: 'immich_url must be a string' });
+    }
 
     // 3D Timeline lane colours: replaced whole when present.
     let laneColors: string | null = null;
@@ -176,7 +189,7 @@ router.put('/', async (req: Request, res: Response) => {
         currentUserId(),
         dawarich_url ?? null,
         dawarich_api_key ?? null,
-        immich_url ?? null,
+        immichUrl,
         immich_api_key ?? null,
         theme ?? null,
         system_light_theme ?? null,

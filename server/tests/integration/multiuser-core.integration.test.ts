@@ -352,6 +352,21 @@ describe('Multi-user isolation (core)', () => {
 
   // ---------------------------------------------------------------------------
   describe('settings', () => {
+    it('accepts only a plain http(s) Immich URL, normalized, and can still clear it', async () => {
+      const ok = await request(app).put('/api/v1/settings').send({ immich_url: 'http://192.168.1.20:2283/' });
+      expect(ok.status).toBe(200);
+      expect(ok.body.immich_url).toBe('http://192.168.1.20:2283');
+
+      for (const immich_url of ['http://internal-host/admin?x=', 'http://user:pw@host', 'javascript:alert(1)', 'not a url', 42]) {
+        const res = await request(app).put('/api/v1/settings').send({ immich_url });
+        expect(res.status, String(immich_url)).toBe(400);
+      }
+      expect((await request(app).get('/api/v1/settings')).body.immich_url).toBe('http://192.168.1.20:2283');
+
+      await request(app).put('/api/v1/settings').send({ immich_url: '' }).expect(200);
+      expect((await request(app).get('/api/v1/settings')).body.immich_url).toBe('');
+    });
+
     it("reads and writes only the signed-in user's settings; PUT /profile is gone", async () => {
       await request(app)
         .put('/api/v1/settings')

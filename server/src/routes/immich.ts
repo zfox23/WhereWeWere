@@ -15,6 +15,8 @@ import {
   photosForCheckinTimes,
   photosForDay,
   relayImage,
+  safeImageType,
+  setImageRelayHeaders,
 } from '../services/immich';
 
 const router = Router();
@@ -199,7 +201,9 @@ router.get('/person-photo', async (req: Request, res: Response) => {
       if (meta.found && meta.file) {
         try {
           const img = await fs.readFile(path.join(dir, meta.file));
-          res.setHeader('Content-Type', meta.contentType || 'image/jpeg');
+          // Cached before types were checked: serve anything odd as a JPEG.
+          setImageRelayHeaders(res);
+          res.setHeader('Content-Type', safeImageType(meta.contentType) ?? 'image/jpeg');
           res.setHeader('Cache-Control', 'private, max-age=3600');
           return res.send(img);
         } catch {
@@ -241,7 +245,11 @@ router.get('/person-photo', async (req: Request, res: Response) => {
       console.error('Immich person thumbnail failed:', thumb.status);
       return res.status(502).send('Failed to fetch person photo');
     }
-    const contentType = thumb.headers.get('content-type') || 'image/jpeg';
+    const contentType = safeImageType(thumb.headers.get('content-type') || 'image/jpeg');
+    if (!contentType) {
+      console.error('Immich person thumbnail was not an image:', thumb.headers.get('content-type'));
+      return res.status(502).send('Failed to fetch person photo');
+    }
     const buf = Buffer.from(await thumb.arrayBuffer());
 
     const file = `${key}.${photoExt(contentType)}`;
@@ -251,6 +259,7 @@ router.get('/person-photo', async (req: Request, res: Response) => {
       JSON.stringify({ found: true, personId, contentType, file, fetchedAt: now } satisfies PersonPhotoMeta)
     );
 
+    setImageRelayHeaders(res);
     res.setHeader('Content-Type', contentType);
     res.setHeader('Cache-Control', 'private, max-age=3600');
     res.send(buf);

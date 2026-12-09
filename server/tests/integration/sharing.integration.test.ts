@@ -237,6 +237,41 @@ describe('Sharing', () => {
       expect((await request(app).get(`/api/v1/sharing/from/${A}/immich/thumbnail/not-a-uuid`).set('Cookie', b.cookie)).status).toBe(400);
     });
 
+    it("relays only real images from the owner's Immich, inert if opened directly", async () => {
+      await share({ username: 'bee', checkin_types: ['mood'], share_immich: true });
+      const thumbUrl = `/api/v1/sharing/from/${A}/immich/thumbnail/11111111-1111-4111-8111-111111111111`;
+      const serve = (type: string, body = '<script>alert(1)</script>') =>
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200, headers: { 'content-type': type } })));
+
+      // A hostile "Immich" (the owner picks its URL) can't put HTML or SVG on this origin.
+      for (const type of ['text/html', 'image/svg+xml', 'application/xhtml+xml', 'text/html; charset=utf-8']) {
+        serve(type);
+        const res = await request(app).get(thumbUrl).set('Cookie', b.cookie);
+        expect(res.status, type).toBe(502);
+        expect(res.headers['content-type'], type).toMatch(/^text\/plain/);
+        expect(res.headers['x-content-type-options']).toBe('nosniff');
+      }
+
+      serve('image/webp; charset=binary', 'RIFF....WEBP');
+      const ok = await request(app).get(thumbUrl).set('Cookie', b.cookie);
+      expect(ok.status).toBe(200);
+      expect(ok.headers['content-type']).toBe('image/webp');
+      expect(ok.headers['x-content-type-options']).toBe('nosniff');
+      expect(ok.headers['content-security-policy']).toBe("default-src 'none'; sandbox");
+    });
+
+    it("never fetches an owner's Immich URL that could reach another path", async () => {
+      const fetchMock = immichMock();
+      // Stored before URLs were validated: the appended API path would become a query string.
+      await query(`UPDATE user_settings SET immich_url = 'http://internal-host/admin?x=' WHERE user_id = $1`, [A]);
+      await share({ username: 'bee', checkin_types: ['mood'], share_immich: true });
+      const day = await request(app).get(`/api/v1/sharing/from/${A}/immich/day/2025-03-02`).set('Cookie', b.cookie);
+      expect(day.body).toEqual({ enabled: false, assets: [] });
+      const thumb = await request(app).get(`/api/v1/sharing/from/${A}/immich/thumbnail/11111111-1111-4111-8111-111111111111`).set('Cookie', b.cookie);
+      expect(thumb.status).toBe(404);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it("finds photos around the owner's shared check-ins only", async () => {
       immichMock();
       const mood = await moodCheckin(A);
