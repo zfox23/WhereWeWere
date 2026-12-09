@@ -141,4 +141,29 @@ describe('Home with shared data', () => {
     expect((await screen.findAllByRole('button', { name: "sam's check-ins" })).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('button', { name: "sam's photos" })[0].getAttribute('aria-pressed')).toBe('true');
   });
+
+  it('shows a photo that is also in your own Immich once, as theirs', async () => {
+    const SAME = { id: '33333333-3333-4333-8333-333333333333', thumbhash: null, originalFileName: 'both.jpg' };
+    timelineListMock.mockResolvedValue([mood(MINE, 'me-id', '2024-05-01T12:00:00Z')]);
+    // Immich partner sharing: your own search returns their photo too.
+    // (jsdom gives the strip no width, so it shows only its first photo: yours
+    // would be first, without their dot, if it weren't left out.)
+    ownPhotosMock.mockResolvedValue({ [MINE]: [SAME] });
+    photosAroundMock.mockResolvedValue({ [MINE]: [SAME] });
+    theirPhotosMock.mockResolvedValue({});
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route path="*" element={<Home />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const card = await waitFor(() => {
+      const el = document.querySelector(`[data-timeline-id="${MINE}"]`) as HTMLElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await waitFor(() => expect(within(card).getAllByRole('img', { name: 'Shared by sam' })).toHaveLength(1));
+    expect(within(card).getAllByAltText('both.jpg')).toHaveLength(1);
+  });
 });

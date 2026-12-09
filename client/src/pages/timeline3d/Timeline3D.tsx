@@ -463,6 +463,27 @@ export default function Timeline3D() {
   useEffect(() => {
     if (energy) sceneRef.current?.setEnergy(energy);
   }, [energy]);
+  // Photos someone shares with you whose own copies are shown on their
+  // track (their photos may also come back in your own Immich searches,
+  // e.g. through Immich partner sharing): yours leave those out.
+  const othersPhotoIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const p of people) {
+      if (p.isMe || !p.photos) continue;
+      for (const ph of otherExtras[p.id]?.allPhotos() ?? []) ids.add(ph.id);
+    }
+    return ids;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [people, otherVersions]);
+  const myAllPhotos = extras.allPhotos;
+  const photosOf = useCallback(
+    (personId: string) => {
+      if (personId === meId) return myAllPhotos().filter((ph) => !othersPhotoIds.has(ph.id));
+      return otherExtras[personId]?.allPhotos() ?? [];
+    },
+    [meId, myAllPhotos, otherExtras, othersPhotoIds],
+  );
+
   // Photo clouds: the focused person's round the main track, everyone
   // else's round their own.
   useEffect(() => {
@@ -470,18 +491,18 @@ export default function Timeline3D() {
     if (!scene) return;
     const focusExtras = extrasOf(focusId);
     mainPhotoUrl.current = (id) => focus.source.photoUrl(id);
-    scene.setPhotos(focus.photos && focusExtras ? focusExtras.allPhotos() : []);
+    scene.setPhotos(focus.photos && focusExtras ? photosOf(focusId) : []);
     // Frames: white for your photos, their colour for anyone else's.
     scene.setPhotoBorderColor(focus.isMe ? '#ffffff' : personColor(focus.id));
     scene.setPhotosVisible(focus.photos && showPhotoLane);
     for (const p of people) {
       if (p.id === focusId) continue;
       const theirs = extrasOf(p.id);
-      scene.setGroupPhotos(p.id, p.photos && theirs ? theirs.allPhotos() : null, (id) => p.source.photoUrl(id), p.isMe ? '#ffffff' : personColor(p.id));
+      scene.setGroupPhotos(p.id, p.photos && theirs ? photosOf(p.id) : null, (id) => p.source.photoUrl(id), p.isMe ? '#ffffff' : personColor(p.id));
     }
     scene.setGroupPhotosVisible(showPhotoLane);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [extras.version, otherVersions, focusId, people, showPhotoLane, groups]);
+  }, [extras.version, otherVersions, focusId, people, showPhotoLane, groups, photosOf]);
   useEffect(() => {
     if (extras.version || otherVersions) sceneRef.current?.refreshExtras();
   }, [extras.version, otherVersions]);
@@ -897,7 +918,11 @@ export default function Timeline3D() {
       {picked && pickedPhotos.length > 0 && pickedDay && photoExtras && (
         <PhotoDayGrid
           dateLabel={MODAL_DATE.format(parseAt(pickedDay) ?? Date.now())}
-          photos={photoExtras.photosForDay(pickedDay)}
+          photos={
+            pickedPhoto?.owner === meId
+              ? photoExtras.photosForDay(pickedDay).filter((ph) => !othersPhotoIds.has(ph.id))
+              : photoExtras.photosForDay(pickedDay)
+          }
           highlight={pickedPhotos[0]}
           immichUrl={integrations.immich_url ?? null}
           owner={photoOwner && !photoOwner.isMe ? photoOwner.person : null}

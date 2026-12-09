@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SceneOptions } from '../../../src/pages/timeline3d/scene/TimelineScene';
 
-const { timelineListMock, proximityMock, sceneInstances, FakeScene } = vi.hoisted(() => {
+const { timelineListMock, proximityMock, dayPhotosMock, myDayPhotosMock, sceneInstances, FakeScene } = vi.hoisted(() => {
   const instances: { opts: SceneOptions; items: unknown[]; lanes: unknown[]; groups: unknown[]; zoomBy: ReturnType<typeof vi.fn>; goNow: ReturnType<typeof vi.fn> }[] = [];
   class Fake {
     opts: SceneOptions;
@@ -40,7 +40,14 @@ const { timelineListMock, proximityMock, sceneInstances, FakeScene } = vi.hoiste
       return { aheadMs: 3 * 86_400_000, behindMs: 86_400_000 };
     }
   }
-  return { timelineListMock: vi.fn(), proximityMock: vi.fn(), sceneInstances: instances, FakeScene: Fake };
+  return {
+    timelineListMock: vi.fn(),
+    proximityMock: vi.fn(),
+    dayPhotosMock: vi.fn(() => Promise.resolve({ enabled: true, assets: [] })),
+    myDayPhotosMock: vi.fn(() => Promise.resolve({ enabled: false, assets: [] })),
+    sceneInstances: instances,
+    FakeScene: Fake,
+  };
 });
 
 vi.mock('../../../src/pages/timeline3d/scene/TimelineScene', async (importOriginal) => {
@@ -54,7 +61,8 @@ vi.mock('../../../src/contexts/AuthContext', async (importOriginal) => {
 
 const ME = 'me-id';
 const SAM = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', username: 'sam', display_name: 'Sam' };
-const SHARE = {
+const sharedOverride = { photos: false };
+const SHARE_BASE = {
   id: 'share-1',
   owner: SAM,
   all_types: false,
@@ -72,9 +80,14 @@ vi.mock('../../../src/api/client', async (importOriginal) => {
     timeline: { ...actual.timeline, list: (...args: unknown[]) => timelineListMock(...args) },
     sharing: {
       ...actual.sharing,
-      list: () => Promise.resolve({ outgoing: [], incoming: [SHARE] }),
+      list: () =>
+        Promise.resolve({
+          outgoing: [],
+          incoming: [{ ...SHARE_BASE, share_immich: sharedOverride.photos, show_photos: sharedOverride.photos }],
+        }),
       proximity: (...args: unknown[]) => proximityMock(...args),
       photosForCheckins: () => Promise.resolve({}),
+      dayPhotos: (_owner: string, date: string) => dayPhotosMock(date),
     },
     settings: { ...actual.settings, get: () => Promise.resolve({}), update: () => Promise.resolve({}) },
     weather: {
@@ -97,7 +110,7 @@ vi.mock('../../../src/api/client', async (importOriginal) => {
     },
     daySummaries: {
       ...actual.daySummaries,
-      photos: () => Promise.resolve({ enabled: false, assets: [] }),
+      photos: (date: string) => myDayPhotosMock(date),
       energy: () => Promise.resolve({ days: { '2026-12-03': { score: 0.9, parts: {} } } }),
     },
   };
@@ -223,5 +236,38 @@ describe('Timeline3D with people who share', () => {
     act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 1.5 * 3_600_000));
     await waitFor(() => expect((sceneInstances[0].groups as Group[]).length).toBe(1));
     expect(screen.queryByRole('status', { name: 'Proximity debug' })).toBeNull();
+  });
+
+  it("leaves their photos out of yours when they're on their own track", async () => {
+    const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const at = new Date(Date.now() - 3 * 3_600_000);
+    const local = `${day(at)}T${String(at.getHours()).padStart(2, '0')}:00:00.000Z`;
+    const photo = (id: string) => ({ id, thumbhash: null, originalFileName: `${id}.jpg`, localDateTime: local });
+    // Your Immich returns their photo too (Immich partner sharing).
+    myDayPhotosMock.mockImplementation((date: string) =>
+      Promise.resolve({ enabled: true, assets: date === day(at) ? [photo('both'), photo('mine')] : [] }),
+    );
+    dayPhotosMock.mockImplementation((date: string) => Promise.resolve({ enabled: true, assets: date === day(at) ? [photo('both')] : [] }));
+    const { settings } = await import('../../../src/api/client');
+    vi.spyOn(settings, 'get').mockResolvedValue({ immich_url: 'http://immich' });
+    sharedOverride.photos = true;
+    const { refreshIncomingShares } = await import('../../../src/sharing/useIncomingShares');
+    await refreshIncomingShares();
+    try {
+      renderPage();
+      act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 6 * 3_600_000));
+      const scene = sceneInstances[0] as unknown as { setPhotos: ReturnType<typeof vi.fn>; setGroupPhotos: ReturnType<typeof vi.fn> };
+      await waitFor(() => {
+        const groupCall = scene.setGroupPhotos.mock.calls.filter((c) => c[0] === SAM.id).at(-1);
+        expect((groupCall?.[1] as { id: string }[] | null)?.map((p) => p.id)).toEqual(['both']);
+      });
+      await waitFor(() => {
+        const mineCall = scene.setPhotos.mock.calls.at(-1)?.[0] as { id: string }[];
+        expect(mineCall.map((p) => p.id)).toEqual(['mine']);
+      });
+    } finally {
+      sharedOverride.photos = false;
+      await refreshIncomingShares();
+    }
   });
 });

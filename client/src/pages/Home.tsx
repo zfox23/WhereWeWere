@@ -723,9 +723,18 @@ export default function Home() {
         for (const a of sharedPhotos[`${share.owner.id}:${item.id}`] ?? []) onTheirOwn.add(`${share.owner.id}:${a.id}`);
       }
     }
+    // Their photos may also come back from your own Immich (e.g. Immich
+    // partner sharing): shown as theirs, so not again as yours.
+    const theirIds = new Set<string>();
+    for (const share of photoShares) {
+      for (const item of timelineItems) {
+        for (const a of sharedPhotos[`${share.owner.id}:${item.id}`] ?? []) theirIds.add(a.id);
+      }
+    }
     return (item: TimelineItem): ImmichAsset[] | null => {
       const mine = isMine(item);
-      const own = mine ? photosMap[item.id] ?? null : null;
+      const ownAll = mine ? photosMap[item.id] ?? null : null;
+      const own = ownAll && theirIds.size ? ownAll.filter((a) => !theirIds.has(a.id)) : ownAll;
       const shared: ImmichAsset[] = [];
       for (const share of photoShares) {
         if (!mine && item.user_id !== share.owner.id) continue;
