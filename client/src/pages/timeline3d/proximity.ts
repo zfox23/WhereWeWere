@@ -11,6 +11,8 @@ import type { Interval } from './laneLayout';
 /** Gap between tracks when together, and when furthest apart (world units). */
 export const NEAR_GAP = 0.45;
 export const FAR_GAP = 4.5;
+/** How far below yours another person's track sinks when you were furthest apart (world units). */
+export const SINK_DEPTH = 3;
 /** Real distances mapped onto the gap: this close is "together", this far is as far as it goes. */
 const NEAR_METERS = 250;
 const FAR_METERS = 50_000;
@@ -110,4 +112,10 @@ export function farnessAt(p: PairProximity, t: number): number {
 export function gapFor(p: PairProximity | null, far = FAR_GAP): (t: number) => number {
   if (!p) return () => NEAR_GAP + (far - NEAR_GAP) * UNKNOWN_FARNESS;
   return (t) => NEAR_GAP + (far - NEAR_GAP) * farnessAt(p, t);
+}
+
+/** How far below the main track another track sits over time: level while together, sinking as you drift apart. */
+export function depthFor(p: PairProximity | null, depth = SINK_DEPTH): (t: number) => number {
+  if (!p) return () => depth * UNKNOWN_FARNESS;
+  return (t) => depth * farnessAt(p, t);
 }

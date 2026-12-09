@@ -288,6 +288,16 @@ export class PhotoCloud {
     private pickKey: (id: string) => string = (id) => `photo:${id}`,
   ) {}
 
+  /** The frame colour: white for your own photos, theirs for someone else's. */
+  private borderColor = new THREE.Color(0xffffff);
+
+  setBorderColor(color: THREE.ColorRepresentation) {
+    this.borderColor.set(color);
+    for (const entry of [...this.active.values(), ...[...this.leaving.values()].map((l) => l.entry)]) {
+      entry.border.color.copy(this.borderColor);
+    }
+  }
+
   /** All loaded photos (any order). */
   setPhotos(photos: CloudPhoto[]) {
     this.photos = burstRepresentatives(photos);
@@ -507,7 +517,7 @@ export class PhotoCloud {
     thumb.colorSpace = THREE.SRGBColorSpace;
     // Each photo has its own materials so it can fade on its own.
     const face = new THREE.MeshBasicMaterial({ map: thumb, side: THREE.DoubleSide, transparent: true });
-    const borderMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true });
+    const borderMaterial = new THREE.MeshBasicMaterial({ color: this.borderColor.clone(), side: THREE.DoubleSide, transparent: true });
     const group = new THREE.Group();
     const border = new THREE.Mesh(frameGeometry(1, 1, BORDER), borderMaterial);
     border.name = 'border';

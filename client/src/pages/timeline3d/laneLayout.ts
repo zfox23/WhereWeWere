@@ -63,8 +63,12 @@ export interface LayoutAt {
   widths: number[];
   /** Half the main track's width (the lanes not in a group). */
   half: number;
-  /** Each group's inner and outer edge (signed x; see LaneGroup). */
-  groups: { inner: number; outer: number }[];
+  /**
+   * Each group's inner and outer edge (signed x; see LaneGroup), where its
+   * zone starts (|x| from half way across the gap inside it), and how far
+   * it has sunk.
+   */
+  groups: { inner: number; outer: number; zoneFrom: number; depth: number }[];
 }
 
 /**
@@ -81,6 +85,8 @@ export interface LaneGroup {
   gap: (t: number) => number;
   /** The most `gap` ever is (for the widest the whole thing can get). */
   maxGap: number;
+  /** How far below the main track it sits at t (0: level). */
+  depth?: (t: number) => number;
 }
 
 export class LaneLayout {
@@ -152,7 +158,9 @@ export class LaneLayout {
     const edges = { 1: total / 2, [-1]: total / 2 } as Record<1 | -1, number>;
     const groups = this.groups.map((g) => {
       const width = spanOf(g.first, g.count);
-      const inner = edges[g.side] + Math.max(0, g.gap(t));
+      const gap = Math.max(0, g.gap(t));
+      const zoneFrom = edges[g.side] + gap / 2;
+      const inner = edges[g.side] + gap;
       const outer = inner + width;
       edges[g.side] = outer;
       // Lanes run left to right whichever side the group is on.
@@ -161,7 +169,7 @@ export class LaneLayout {
         centres[i] = lx + widths[i] / 2;
         lx += widths[i] + LANE_SPACING;
       }
-      return { inner: g.side * inner, outer: g.side * outer };
+      return { inner: g.side * inner, outer: g.side * outer, zoneFrom, depth: Math.max(0, g.depth?.(t) ?? 0) };
     });
     const layout = { centres, widths, half: total / 2, groups };
     if (this.cache.size > 20_000) this.cache.clear();
@@ -182,9 +190,31 @@ export class LaneLayout {
     return this.at(t).half;
   }
 
-  /** Group `g`'s inner and outer edges (signed x) at `t`. */
-  groupEdges(g: number, t: number): { inner: number; outer: number } {
-    return this.at(t).groups[g] ?? { inner: 0, outer: 0 };
+  /** Group `g`'s inner and outer edges (signed x) at `t`, and how far it has sunk. */
+  groupEdges(g: number, t: number): { inner: number; outer: number; depth: number } {
+    return this.at(t).groups[g] ?? { inner: 0, outer: 0, depth: 0 };
+  }
+
+  /**
+   * The drop (0 or negative) of a point `x` across at `t`: a group's zone
+   * (from half way across the gap inside it, outward) sinks with it; the
+   * main track and the near half of each gap stay level.
+   */
+  sinkAt(x: number, t: number): number {
+    if (this.groups.length === 0) return 0;
+    const side = x >= 0 ? 1 : -1;
+    const ax = Math.abs(x);
+    const at = this.at(t);
+    let depth = 0;
+    let from = -Infinity;
+    this.groups.forEach((g, i) => {
+      const z = at.groups[i];
+      if (g.side === side && ax >= z.zoneFrom && z.zoneFrom > from) {
+        from = z.zoneFrom;
+        depth = z.depth;
+      }
+    });
+    return -depth;
   }
 }
 

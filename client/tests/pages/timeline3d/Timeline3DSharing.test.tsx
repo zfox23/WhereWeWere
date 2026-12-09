@@ -32,6 +32,7 @@ const { timelineListMock, proximityMock, sceneInstances, FakeScene } = vi.hoiste
     setEnergy = vi.fn();
     setPhotos = vi.fn();
     setPhotosVisible = vi.fn();
+    setPhotoBorderColor = vi.fn();
     enterXR = vi.fn(() => Promise.resolve());
     refreshExtras() {}
     refreshDayCaptions() {}

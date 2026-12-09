@@ -27,7 +27,7 @@ import { OwnerDot } from '../../sharing/OwnerDot';
 import { SharedCard, sharedDetailPath } from '../../sharing/SharedCard';
 import { OWN_EXTRAS, sharedExtrasSource, type ExtrasSource } from './extrasSource';
 import { useProximity } from './useProximity';
-import { FAR_GAP, gapFor } from './proximity';
+import { depthFor, FAR_GAP, gapFor } from './proximity';
 import type { TrackExtras } from './useTrackExtras';
 import { useTimelineWindows } from './useTimelineWindows';
 import { useDayEnergy } from './useDayEnergy';
@@ -431,6 +431,8 @@ export default function Timeline3D() {
         side,
         gap: gapFor(pair, far),
         maxGap: far,
+        // Below yours while you were apart, so your photos float clear of it.
+        depth: depthFor(pair),
         together: pair?.together ?? [],
       };
     });
@@ -466,11 +468,13 @@ export default function Timeline3D() {
     const focusExtras = extrasOf(focusId);
     mainPhotoUrl.current = (id) => focus.source.photoUrl(id);
     scene.setPhotos(focus.photos && focusExtras ? focusExtras.allPhotos() : []);
+    // Frames: white for your photos, their colour for anyone else's.
+    scene.setPhotoBorderColor(focus.isMe ? '#ffffff' : personColor(focus.id));
     scene.setPhotosVisible(focus.photos && showPhotoLane);
     for (const p of people) {
       if (p.id === focusId) continue;
       const theirs = extrasOf(p.id);
-      scene.setGroupPhotos(p.id, p.photos && theirs ? theirs.allPhotos() : null, (id) => p.source.photoUrl(id));
+      scene.setGroupPhotos(p.id, p.photos && theirs ? theirs.allPhotos() : null, (id) => p.source.photoUrl(id), p.isMe ? '#ffffff' : personColor(p.id));
     }
     scene.setGroupPhotosVisible(showPhotoLane);
     // eslint-disable-next-line react-hooks/exhaustive-deps

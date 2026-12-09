@@ -30,7 +30,7 @@ import {
   NEAR_UNITS,
   nearHours,
 } from '../timeScale';
-import { CURVE_MIN_RADIUS, CURVE_MIN_SPACING, trackEnergyVersion, LANE_WIDTH, pointOnTrack, SAFE_HALF_WIDTH, setTrackEnergy, trackFrame, trackWidth, type Vec3 } from '../track';
+import { CURVE_MIN_RADIUS, CURVE_MIN_SPACING, trackEnergyVersion, LANE_WIDTH, pointOnTrack, SAFE_HALF_WIDTH, setTrackEnergy, trackFrame, trackWidth, withSink, type Vec3 } from '../track';
 import { CurveTable } from '../curve';
 import type { MosaicLevel } from './mosaic';
 import { pickOnScreen } from './picking';
@@ -112,6 +112,8 @@ export interface TrackGroupSpec {
   /** Gap (world units) out from what's inside it, over time. */
   gap: (t: number) => number;
   maxGap: number;
+  /** How far below the main track it sits over time (0: level, while together). */
+  depth?: (t: number) => number;
   /** When you were together: drawn as a glowing bridge between the tracks. */
   together: Interval[];
 }
@@ -475,7 +477,7 @@ export class TimelineScene {
    * Someone's photos (null: none) floating around their track; `url` gives a
    * photo's thumbnail, picks come back as `photo:<personId>:<photoId>`.
    */
-  setGroupPhotos(personId: string, photos: CloudPhoto[] | null, url: (id: string) => string) {
+  setGroupPhotos(personId: string, photos: CloudPhoto[] | null, url: (id: string) => string, borderColor: string = '#ffffff') {
     let cloud = this.groupClouds.get(personId);
     if (!photos) {
       if (cloud) {
@@ -490,7 +492,13 @@ export class TimelineScene {
       this.groupClouds.set(personId, cloud);
       this.world.add(cloud.group);
     }
+    cloud.setBorderColor(borderColor);
     cloud.setPhotos(photos);
+  }
+
+  /** Frame colour for the main track's photos: white for yours, theirs when someone else is in the middle. */
+  setPhotoBorderColor(color: string) {
+    this.photoCloud.setBorderColor(color);
   }
 
   /** Show or hide other people's photos. */
@@ -543,7 +551,7 @@ export class TimelineScene {
     for (const g of this.groups) {
       const indices = g.laneIds.map((id) => ids.indexOf(id)).filter((i) => i >= 0);
       if (indices.length === 0) continue;
-      groups.push({ first: Math.min(...indices), count: indices.length, side: g.side, gap: g.gap, maxGap: g.maxGap });
+      groups.push({ first: Math.min(...indices), count: indices.length, side: g.side, gap: g.gap, maxGap: g.maxGap, depth: g.depth });
     }
     this.layout = new LaneLayout(busy, this.unitsPerHour, groups);
     this.dayBounds.clear();
@@ -848,7 +856,8 @@ export class TimelineScene {
           const t = camTime - (p.z / U) * HOUR_MS;
           const e = edges(t);
           shifted.x = p.x + (e.inner + e.outer) / 2;
-          shifted.y = p.y;
+          // Their photos sink with their track.
+          shifted.y = p.y - e.depth;
           shifted.z = p.z;
           return this.curve.bend(shifted, camTime, out);
         },
@@ -966,7 +975,7 @@ export class TimelineScene {
       const label = this.groupLabels.get(g.id);
       if (!label) return;
       const { inner, outer } = this.layout.groupEdges(i, at);
-      const p = pointOnTrack(trackFrame(at, camTime, U), (inner + outer) / 2, 0.9);
+      const p = pointOnTrack(trackFrame(at, camTime, U), (inner + outer) / 2, 0.9 - this.layout.groupEdges(i, at).depth);
       label.position.set(p.x, p.y, p.z);
       label.userData.inRange = !this.xrMode && inner !== outer;
     });
@@ -1165,6 +1174,10 @@ export class TimelineScene {
   }
 
   private buildTrack(chunk: Chunk) {
+    withSink(this.sinkField(), () => this.buildTrackNow(chunk));
+  }
+
+  private buildTrackNow(chunk: Chunk) {
     this.clearTrack(chunk);
     const U = this.unitsPerHour;
     chunk.trackVersion = this.trackVersion;
@@ -1246,7 +1259,14 @@ export class TimelineScene {
 
   private buildItems(chunk: Chunk, now: number) {
     chunk.itemsVersion = this.itemsVersion;
-    this.items.buildChunk(chunk.items, chunk.start, chunk.end, now, this.layerContext());
+    withSink(this.sinkField(), () => this.items.buildChunk(chunk.items, chunk.start, chunk.end, now, this.layerContext()));
+  }
+
+  /** Other people's tracks sink while you were apart (see LaneLayout.sinkAt); null when there are none. */
+  private sinkField(): ((x: number, t: number) => number) | null {
+    if (this.groups.length === 0) return null;
+    const layout = this.layout;
+    return (x, t) => layout.sinkAt(x, t);
   }
 
   private disposeChunk(chunk: Chunk) {

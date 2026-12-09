@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { LaneLayout } from '../../../src/pages/timeline3d/laneLayout';
-import { farnessAt, farnessOfMeters, gapFor, mergeProximity, NEAR_GAP, FAR_GAP, UNKNOWN_FARNESS } from '../../../src/pages/timeline3d/proximity';
+import { depthFor, farnessAt, farnessOfMeters, gapFor, mergeProximity, NEAR_GAP, FAR_GAP, SINK_DEPTH, UNKNOWN_FARNESS } from '../../../src/pages/timeline3d/proximity';
+import { pointOnTrack, trackFrame, withSink } from '../../../src/pages/timeline3d/track';
+import { stripGeometry } from '../../../src/pages/timeline3d/scene/geometry';
+import { PhotoCloud } from '../../../src/pages/timeline3d/scene/photoCloud';
 import { combineExtras, type SceneExtras } from '../../../src/pages/timeline3d/scene/extras';
 import { baseLaneId, personLaneId } from '../../../src/pages/timeline3d/scene/TimelineScene';
 import type { TrackItem } from '../../../src/pages/timeline3d/items';
@@ -36,7 +39,8 @@ describe('lane groups (other people beside the main track)', () => {
   it('keeps the old layout when there are no groups', () => {
     const plain = new LaneLayout([[], [{ start: T, end: T }]], 2);
     expect(plain.half(T)).toBeGreaterThan(0);
-    expect(plain.groupEdges(0, T)).toEqual({ inner: 0, outer: 0 });
+    expect(plain.groupEdges(0, T)).toEqual({ inner: 0, outer: 0, depth: 0 });
+    expect(plain.sinkAt(3, T)).toBe(0);
   });
 
   it('names lanes on other tracks by person', () => {
@@ -117,5 +121,57 @@ describe('combined extras', () => {
       addRecord: () => {},
     });
     expect(seen).toEqual([1, 2]);
+  });
+});
+
+describe('sinking other tracks while apart', () => {
+  const layout = new LaneLayout([[], [], []], 2, [
+    { first: 1, count: 1, side: 1, gap: () => 4, maxGap: 4, depth: (t) => (t < T ? 2 : 0) },
+    { first: 2, count: 1, side: -1, gap: () => 1, maxGap: 4, depth: () => 1 },
+  ]);
+
+  it('drops a group\'s zone (from half way across its gap) by its depth; the main track stays level', () => {
+    const half = layout.half(T - H);
+    expect(layout.sinkAt(0, T - H)).toBeCloseTo(0);
+    expect(layout.sinkAt(half + 1, T - H)).toBeCloseTo(0);
+    expect(layout.sinkAt(half + 3, T - H)).toBeCloseTo(-2);
+    expect(layout.sinkAt(half + 3, T + H)).toBeCloseTo(0);
+    expect(layout.sinkAt(-(half + 2), T - H)).toBeCloseTo(-1);
+    expect(layout.groupEdges(0, T - H).depth).toBe(2);
+  });
+
+  it('applies to geometry built inside withSink only', () => {
+    const x = layout.half(T - H) + 3;
+    const f = trackFrame(T - H, T - 2 * H, 2);
+    expect(pointOnTrack(f, x, 0.5).y).toBeCloseTo(0.5);
+    expect(withSink((ox, t) => layout.sinkAt(ox, t), () => pointOnTrack(f, x, 0.5).y)).toBeCloseTo(-1.5);
+    const g = withSink((ox, t) => layout.sinkAt(ox, t), () => stripGeometry(T - 2 * H, T - H, T - 2 * H, 2, x - 0.2, x + 0.2));
+    const ys = [...(g.getAttribute('position').array as Float32Array)].filter((_, i) => i % 3 === 1);
+    expect(Math.max(...ys)).toBeCloseTo(-2);
+  });
+
+  it('sinks with distance: level while together, deepest when far, part way when unknown', () => {
+    const p = mergeProximity([
+      {
+        samples: [{ t: T + 10 * H, d: 500_000, dt: 60_000 }],
+        together: [{ start: T - H, end: T + H, place: null, closest: 5 }],
+        sources: { a: { checkins: true, photos: true }, b: { checkins: true, photos: true } },
+      },
+    ]);
+    expect(depthFor(p)(T)).toBe(0);
+    expect(depthFor(p)(T + 10 * H)).toBeGreaterThan(SINK_DEPTH * 0.9);
+    expect(depthFor(null)(T)).toBeCloseTo(SINK_DEPTH * UNKNOWN_FARNESS);
+  });
+});
+
+describe('photo frames', () => {
+  it("frames someone else's photos in their colour", () => {
+    const cloud = new PhotoCloud(() => 'data:,');
+    cloud.setBorderColor('#e11d48');
+    cloud.setPhotos([{ id: 'p1', t: T }]);
+    const camera = new THREE.PerspectiveCamera();
+    cloud.update(T, 2, 24 * H, H, new LaneLayout([[]], 2), camera);
+    const border = cloud.group.getObjectByName('border') as THREE.Mesh;
+    expect((border.material as THREE.MeshBasicMaterial).color.getHexString()).toBe('e11d48');
   });
 });

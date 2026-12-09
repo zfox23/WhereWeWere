@@ -208,6 +208,8 @@ export interface TrackFrame {
   right: Vec3;
   /** Unit vector up from the track surface. */
   up: Vec3;
+  /** The moment this frame is at (set by trackFrame). */
+  ms?: number;
 }
 
 const STRAIGHT = {
@@ -223,7 +225,25 @@ const STRAIGHT = {
  */
 export function trackFrame(ms: number, zeroMs: number, unitsPerHour: number): TrackFrame {
   const z = -((ms - zeroMs) / HOUR_MS) * unitsPerHour;
-  return { pos: { x: 0, y: 0, z }, tangent: { ...STRAIGHT.tangent }, right: { ...STRAIGHT.right }, up: { ...STRAIGHT.up } };
+  return { pos: { x: 0, y: 0, z }, tangent: { ...STRAIGHT.tangent }, right: { ...STRAIGHT.right }, up: { ...STRAIGHT.up }, ms };
+}
+
+/**
+ * While building geometry, how far below the track surface a point sits,
+ * by how far across it is and when (other people's tracks sink while you
+ * were apart, see LaneLayout.sinkAt). Null: everything level.
+ */
+let sinkField: ((offset: number, ms: number) => number) | null = null;
+
+/** Run `build` with points placed by pointOnTrack dropped by `field` (see sinkField). */
+export function withSink<T>(field: ((offset: number, ms: number) => number) | null, build: () => T): T {
+  const before = sinkField;
+  sinkField = field;
+  try {
+    return build();
+  } finally {
+    sinkField = before;
+  }
 }
 
 /** Sideways offset of lane `index` of `count`, centred on the track. */
@@ -239,9 +259,10 @@ export function trackWidth(count: number): number {
 
 /** A point `offset` to the right of the centreline and `lift` above it. */
 export function pointOnTrack(frame: TrackFrame, offset: number, lift = 0): Vec3 {
+  const l = lift + (sinkField && frame.ms !== undefined ? sinkField(offset, frame.ms) : 0);
   return {
-    x: frame.pos.x + frame.right.x * offset + frame.up.x * lift,
-    y: frame.pos.y + frame.right.y * offset + frame.up.y * lift,
-    z: frame.pos.z + frame.right.z * offset + frame.up.z * lift,
+    x: frame.pos.x + frame.right.x * offset + frame.up.x * l,
+    y: frame.pos.y + frame.right.y * offset + frame.up.y * l,
+    z: frame.pos.z + frame.right.z * offset + frame.up.z * l,
   };
 }
