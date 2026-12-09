@@ -114,7 +114,7 @@ function rankScore(id: string): number {
 }
 
 /** Index of the first of `photos` (sorted by time) at or after `t`. */
-export function firstAtOrAfter(photos: MosaicPhoto[], t: number): number {
+export function firstAtOrAfter(photos: { t: number }[], t: number): number {
   let lo = 0;
   let hi = photos.length;
   while (lo < hi) {
@@ -126,7 +126,7 @@ export function firstAtOrAfter(photos: MosaicPhoto[], t: number): number {
 }
 
 /** Index of the first of `photos` (sorted by time) after `t`. */
-export function firstAfter(photos: MosaicPhoto[], t: number): number {
+export function firstAfter(photos: { t: number }[], t: number): number {
   let lo = 0;
   let hi = photos.length;
   while (lo < hi) {
