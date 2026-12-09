@@ -1,0 +1,267 @@
+/**
+ * Sharing between accounts: managing shares, and that a grantee can read
+ * exactly what was shared (types, photos) and nothing else.
+ *
+ * "A" is the default user (owner in most tests), "B" a second account.
+ */
+
+import request from 'supertest';
+import { describe, expect, beforeAll, beforeEach, afterAll, afterEach, it, vi } from 'vitest';
+import { createApp } from '../../src/index';
+import { query } from '../../src/db';
+import {
+  DEFAULT_USER_ID as A,
+  resetIntegrationDatabase,
+  setupIntegrationDatabase,
+  teardownIntegrationDatabase,
+} from '../helpers/testDb';
+import { createTestUser, type TestUser } from '../helpers/auth';
+import { registerPlugin } from '../../src/plugins/registry';
+import { genericPlugin, PLUGIN_ID } from '../fixtures/genericPlugin';
+
+const app = createApp();
+
+async function genericCheckin(cookie?: string, at = '2025-03-01T12:00:00Z'): Promise<string> {
+  let req = request(app).post(`/api/v1/plugins/${PLUGIN_ID}/checkins`);
+  if (cookie) req = req.set('Cookie', cookie);
+  const res = await req.send({ checked_in_at: at, data: { flavor: 'chocolate', score: 4 } });
+  expect(res.status).toBe(201);
+  return res.body.id as string;
+}
+
+async function moodCheckin(userId: string, at = '2025-03-02T09:00:00Z'): Promise<string> {
+  const r = await query(
+    `INSERT INTO mood_checkins (user_id, mood, note, checked_in_at) VALUES ($1, 4, 'fine', $2) RETURNING id`,
+    [userId, at],
+  );
+  return r.rows[0].id;
+}
+
+async function share(body: Record<string, unknown>, cookie?: string) {
+  let req = request(app).post('/api/v1/sharing/outgoing');
+  if (cookie) req = req.set('Cookie', cookie);
+  return req.send(body);
+}
+
+describe('Sharing', () => {
+  let b: TestUser;
+  let c: TestUser;
+
+  beforeAll(async () => {
+    await setupIntegrationDatabase();
+    registerPlugin(genericPlugin);
+  });
+
+  beforeEach(async () => {
+    await resetIntegrationDatabase();
+    b = await createTestUser('bee');
+    c = await createTestUser('sea');
+  });
+
+  afterAll(async () => {
+    await teardownIntegrationDatabase();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  describe('managing shares', () => {
+    it('shares by username (case-insensitive) and lists both sides', async () => {
+      const res = await share({ username: 'BEE', checkin_types: ['mood'], share_immich: true });
+      expect(res.status).toBe(201);
+
+      const mine = await request(app).get('/api/v1/sharing');
+      expect(mine.body.outgoing).toHaveLength(1);
+      expect(mine.body.outgoing[0]).toMatchObject({
+        grantee: { id: b.id, username: 'bee' },
+        all_types: false,
+        checkin_types: ['mood'],
+        share_immich: true,
+        grantee_showing: false,
+        active: true,
+      });
+      expect(mine.body.incoming).toEqual([]);
+
+      const theirs = await request(app).get('/api/v1/sharing').set('Cookie', b.cookie);
+      expect(theirs.body.incoming).toHaveLength(1);
+      expect(theirs.body.incoming[0]).toMatchObject({
+        owner: { id: A },
+        checkin_types: ['mood'],
+        share_immich: true,
+        // Off until the grantee turns it on.
+        show_checkins: false,
+        show_photos: false,
+      });
+    });
+
+    it('sharing again updates the existing share', async () => {
+      expect((await share({ username: 'bee', checkin_types: ['mood'] })).status).toBe(201);
+      expect((await share({ username: 'bee', all_types: true })).status).toBe(200);
+      const theirs = await request(app).get('/api/v1/sharing').set('Cookie', b.cookie);
+      expect(theirs.body.incoming).toHaveLength(1);
+      expect(theirs.body.incoming[0].all_types).toBe(true);
+      expect(theirs.body.incoming[0].checkin_types).toContain(PLUGIN_ID);
+    });
+
+    it('rejects unknown users, yourself, unknown types and empty shares', async () => {
+      expect((await share({ username: 'nobody', all_types: true })).status).toBe(404);
+      expect((await share({ username: 'Default', all_types: true })).status).toBe(400);
+      expect((await share({ username: 'bee', checkin_types: ['nope'] })).status).toBe(400);
+      expect((await share({ username: 'bee' })).status).toBe(400);
+      await query(`UPDATE users SET disabled_at = NOW() WHERE id = $1`, [b.id]);
+      expect((await share({ username: 'bee', all_types: true })).status).toBe(404);
+    });
+
+    it('only the owner edits or revokes; only the grantee sets their view or removes it', async () => {
+      const { body } = await share({ username: 'bee', checkin_types: ['mood'] });
+      const id = body.id as string;
+
+      // B can't edit A's share as if it were theirs, and C can't touch it at all.
+      expect((await request(app).patch(`/api/v1/sharing/outgoing/${id}`).set('Cookie', b.cookie).send({ all_types: true })).status).toBe(404);
+      expect((await request(app).delete(`/api/v1/sharing/outgoing/${id}`).set('Cookie', c.cookie)).status).toBe(404);
+      expect((await request(app).patch(`/api/v1/sharing/incoming/${id}`).send({ show_checkins: true })).status).toBe(404);
+      expect((await request(app).patch(`/api/v1/sharing/incoming/${id}`).set('Cookie', c.cookie).send({ show_checkins: true })).status).toBe(404);
+
+      expect((await request(app).patch(`/api/v1/sharing/incoming/${id}`).set('Cookie', b.cookie).send({ show_checkins: true })).status).toBe(204);
+      const mine = await request(app).get('/api/v1/sharing');
+      expect(mine.body.outgoing[0].grantee_showing).toBe(true);
+
+      expect((await request(app).patch(`/api/v1/sharing/outgoing/${id}`).send({ share_immich: true })).status).toBe(204);
+      const theirs = await request(app).get('/api/v1/sharing').set('Cookie', b.cookie);
+      // Changing what's shared keeps the grantee's view choices.
+      expect(theirs.body.incoming[0]).toMatchObject({ checkin_types: [], share_immich: true, show_checkins: true });
+
+      expect((await request(app).delete(`/api/v1/sharing/incoming/${id}`).set('Cookie', b.cookie)).status).toBe(204);
+      expect((await request(app).get('/api/v1/sharing')).body.outgoing).toEqual([]);
+    });
+
+    it("hides a disabled owner's shares from the grantee", async () => {
+      await share({ username: 'sea', all_types: true }, b.cookie);
+      await query(`UPDATE users SET disabled_at = NOW() WHERE id = $1`, [b.id]);
+      const theirs = await request(app).get('/api/v1/sharing').set('Cookie', c.cookie);
+      expect(theirs.body.incoming).toEqual([]);
+      expect((await request(app).get(`/api/v1/timeline?users=${b.id}`).set('Cookie', c.cookie)).body).toEqual([]);
+    });
+  });
+
+  describe('shared timeline', () => {
+    it('includes only the shared types of the owner, with their user_id', async () => {
+      const mood = await moodCheckin(A);
+      await genericCheckin();
+      await share({ username: 'bee', checkin_types: ['mood'] });
+
+      const res = await request(app).get(`/api/v1/timeline?users=${A}`).set('Cookie', b.cookie);
+      expect(res.status).toBe(200);
+      expect(res.body.map((r: any) => [r.type, r.id, r.user_id])).toEqual([['mood', mood, A]]);
+    });
+
+    it('merges the signed-in user with sharers, newest first', async () => {
+      const aMood = await moodCheckin(A, '2025-03-02T09:00:00Z');
+      const bMood = await moodCheckin(b.id, '2025-03-03T09:00:00Z');
+      const bOld = await moodCheckin(b.id, '2025-03-01T09:00:00Z');
+      await share({ username: 'bee', checkin_types: ['mood'] });
+
+      const res = await request(app).get(`/api/v1/timeline?users=me,${A}&types=mood`).set('Cookie', b.cookie);
+      expect(res.body.map((r: any) => r.id)).toEqual([bMood, aMood, bOld]);
+
+      // Paging runs across both accounts.
+      const page2 = await request(app).get(`/api/v1/timeline?users=me,${A}&types=mood&limit=1&offset=1`).set('Cookie', b.cookie);
+      expect(page2.body.map((r: any) => r.id)).toEqual([aMood]);
+    });
+
+    it('ignores accounts that share nothing with you, and defaults to just you', async () => {
+      await moodCheckin(A);
+      const own = await moodCheckin(b.id);
+      expect((await request(app).get(`/api/v1/timeline?users=${A}`).set('Cookie', b.cookie)).body).toEqual([]);
+      // Sharing with C doesn't let B in.
+      await share({ username: 'sea', all_types: true });
+      expect((await request(app).get(`/api/v1/timeline?users=${A}`).set('Cookie', b.cookie)).body).toEqual([]);
+      expect((await request(app).get('/api/v1/timeline').set('Cookie', b.cookie)).body.map((r: any) => r.id)).toEqual([own]);
+    });
+
+    it('serves one shared check-in by type and id, and nothing unshared', async () => {
+      const mood = await moodCheckin(A);
+      const generic = await genericCheckin();
+      await share({ username: 'bee', checkin_types: ['mood'] });
+
+      const ok = await request(app).get(`/api/v1/sharing/from/${A}/item/mood/${mood}`).set('Cookie', b.cookie);
+      expect(ok.status).toBe(200);
+      expect(ok.body).toMatchObject({ id: mood, type: 'mood', user_id: A });
+      expect((await request(app).get(`/api/v1/sharing/from/${A}/item/${PLUGIN_ID}/${generic}`).set('Cookie', b.cookie)).status).toBe(404);
+      // C has no share at all.
+      expect((await request(app).get(`/api/v1/sharing/from/${A}/item/mood/${mood}`).set('Cookie', c.cookie)).status).toBe(404);
+    });
+  });
+
+  describe('shared photos', () => {
+    function immichMock() {
+      const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+        if (String(url).includes('/thumbnail')) {
+          return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+        }
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        return new Response(JSON.stringify({
+          assets: { items: [{ id: '11111111-1111-4111-8111-111111111111', thumbhash: null, originalFileName: `x-${body.takenAfter}.jpg`, localDateTime: '2025-03-02T09:05:00.000Z' }] },
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      return fetchMock;
+    }
+
+    beforeEach(async () => {
+      await query(
+        `INSERT INTO user_settings (user_id, immich_url, immich_api_key) VALUES ($1, 'http://a-immich', 'a-key')`,
+        [A],
+      );
+    });
+
+    it("uses the owner's Immich only when photos are shared", async () => {
+      const fetchMock = immichMock();
+      await share({ username: 'bee', checkin_types: ['mood'] });
+      expect((await request(app).get(`/api/v1/sharing/from/${A}/immich/day/2025-03-02`).set('Cookie', b.cookie)).status).toBe(404);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      await share({ username: 'bee', checkin_types: ['mood'], share_immich: true });
+      const day = await request(app).get(`/api/v1/sharing/from/${A}/immich/day/2025-03-02`).set('Cookie', b.cookie);
+      expect(day.status).toBe(200);
+      expect(day.body.assets).toHaveLength(1);
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('http://a-immich/api/search/metadata');
+      expect((init.headers as Record<string, string>)['x-api-key']).toBe('a-key');
+
+      const thumb = await request(app).get(`/api/v1/sharing/from/${A}/immich/thumbnail/11111111-1111-4111-8111-111111111111`).set('Cookie', b.cookie);
+      expect(thumb.status).toBe(200);
+      expect(thumb.headers['cache-control']).toContain('private');
+      expect((await request(app).get(`/api/v1/sharing/from/${A}/immich/thumbnail/not-a-uuid`).set('Cookie', b.cookie)).status).toBe(400);
+    });
+
+    it("finds photos around the owner's shared check-ins only", async () => {
+      immichMock();
+      const mood = await moodCheckin(A);
+      const generic = await genericCheckin();
+      await share({ username: 'bee', checkin_types: ['mood'], share_immich: true });
+      const res = await request(app)
+        .get(`/api/v1/sharing/from/${A}/immich/photos?checkin_ids=${mood},${generic}`)
+        .set('Cookie', b.cookie);
+      expect(res.status).toBe(200);
+      expect(res.body[mood]).toHaveLength(1);
+      expect(res.body[generic]).toEqual([]);
+    });
+
+    it("finds the owner's photos around the grantee's own check-ins", async () => {
+      const fetchMock = immichMock();
+      const own = await moodCheckin(b.id, '2025-03-02T09:00:00Z');
+      const aMood = await moodCheckin(A);
+      await share({ username: 'bee', share_immich: true });
+      const res = await request(app)
+        .get(`/api/v1/sharing/from/${A}/immich/around?checkin_ids=${own},${aMood}`)
+        .set('Cookie', b.cookie);
+      expect(res.status).toBe(200);
+      expect(res.body[own]).toHaveLength(1);
+      // A's own check-in isn't B's, so it isn't a valid anchor here.
+      expect(res.body[aMood]).toEqual([]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+});

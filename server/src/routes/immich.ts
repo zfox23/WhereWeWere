@@ -2,150 +2,65 @@ import { Router, Request, Response } from 'express';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { query } from '../db';
-import { ownedCheckinTypes, pluginTimestampUnion } from '../plugins/registry';
 import { currentUserId } from '../auth/context';
 import { config } from '../config';
-import { isUuid, mapWithConcurrency, parseCheckinIdList } from '../services/batching';
-
-// Without a timeout a hung Immich holds the request open forever.
-const IMMICH_TIMEOUT_MS = 15_000;
-const IMMICH_IMAGE_TIMEOUT_MS = 30_000;
-// Per-check-in searches run a few at a time rather than all at once.
-const IMMICH_SEARCH_CONCURRENCY = 6;
+import { isUuid, parseCheckinIdList } from '../services/batching';
+import {
+  checkinTimestamps,
+  fetchThumbnail,
+  getImmichSettings as immichSettingsFor,
+  IMMICH_IMAGE_TIMEOUT_MS,
+  IMMICH_TIMEOUT_MS,
+  isIsoDate,
+  photosForCheckinTimes,
+  photosForDay,
+  relayImage,
+} from '../services/immich';
 
 const router = Router();
 
 // Everything here uses the signed-in user's own Immich server and key, and
-// only resolves check-ins that belong to that user.
+// only resolves check-ins that belong to that user. (Photos someone shared
+// are served by routes/sharing.ts.)
 
 // Person-photo disk cache: a featured person photo rarely changes, so keep it
 // for a day; a "no such person" miss is re-checked after an hour.
 const PERSON_PHOTO_TTL_MS = 24 * 60 * 60 * 1000;
 const PERSON_MISS_TTL_MS = 60 * 60 * 1000;
 
-/**
- * Anchor timestamps (id, checked_in_at) for those of `ids` that are the
- * user's own check-ins; another user's check-in is treated as missing.
- */
-async function ownCheckinTimestamps(ids: string[]): Promise<{ id: string; checked_in_at: string }[]> {
-  const owned = await ownedCheckinTypes(currentUserId(), ids);
-  if (owned.size === 0) return [];
-  const result = await query(
-    `${pluginTimestampUnion('       ')}`,
-    [[...owned.keys()]]
-  );
-  return result.rows;
-}
-
-async function getImmichSettings(): Promise<{ url: string; apiKey: string } | null> {
-  const result = await query(
-    'SELECT immich_url, immich_api_key FROM user_settings WHERE user_id = $1',
-    [currentUserId()]
-  );
-  const row = result.rows[0];
-  if (!row?.immich_url || !row?.immich_api_key) return null;
-  return { url: row.immich_url.replace(/\/+$/, ''), apiKey: row.immich_api_key };
+function getImmichSettings() {
+  return immichSettingsFor(currentUserId());
 }
 
 // GET /photos/:checkinId - search Immich for photos around a check-in time
 router.get('/photos/:checkinId', async (req: Request, res: Response) => {
   try {
-    const { checkinId } = req.params;
-
+    const checkinId = String(req.params.checkinId);
     const immich = await getImmichSettings();
     if (!immich) return res.json({ assets: [] });
 
-    // Get anchor timestamp (any check-in type — location, mood, sleep,
-    // tracks, ... — each resolves its rows via its plugin hook).
-    const checkinRows = await ownCheckinTimestamps([String(checkinId)]);
-    if (checkinRows.length === 0) {
-      return res.status(404).json({ error: 'Check-in not found' });
-    }
+    // Anchor timestamp (any check-in type — location, mood, sleep, tracks,
+    // ... — each resolves its rows via its plugin hook).
+    const times = await checkinTimestamps(currentUserId(), [checkinId]);
+    if (times.size === 0) return res.status(404).json({ error: 'Check-in not found' });
 
-    const t = new Date(checkinRows[0].checked_in_at);
-    const takenAfter = new Date(t.getTime() - 20 * 60 * 1000).toISOString();
-    const takenBefore = new Date(t.getTime() + 2 * 60 * 60 * 1000).toISOString();
-
-    const response = await fetch(`${immich.url}/api/search/metadata`, {
-      signal: AbortSignal.timeout(IMMICH_TIMEOUT_MS),
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': immich.apiKey,
-      },
-      body: JSON.stringify({
-        takenAfter,
-        takenBefore,
-        type: 'IMAGE',
-        size: 20,
-        order: 'asc',
-      }),
-    });
-
-    if (!response.ok) {
-      console.error('Immich search failed:', response.status, await response.text());
-      return res.json({ assets: [] });
-    }
-
-    const data = await response.json() as {
-      assets?: { items?: { id: string; thumbhash: string | null; originalFileName: string }[] };
-    };
-
-    const assets = (data.assets?.items || []).map((a) => ({
-      id: a.id,
-      thumbhash: a.thumbhash,
-      originalFileName: a.originalFileName,
-    }));
-
-    res.json({ assets });
+    const photos = await photosForCheckinTimes(immich, [checkinId], times);
+    res.json({ assets: photos[checkinId] ?? [] });
   } catch (err) {
     console.error('Error fetching Immich photos:', err);
     res.json({ assets: [] });
   }
 });
 
-interface ImmichAssetItem {
-  id: string;
-  thumbhash: string | null;
-  originalFileName: string;
-  localDateTime: string;
-}
-
-const DAY_PHOTO_LIMIT = 200;
-
 // GET /day/:date - photos taken on a local calendar date (by the camera's
 // local time), for the day summary page.
 router.get('/day/:date', async (req: Request, res: Response) => {
   try {
     const date = String(req.params.date);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(`${date}T00:00:00Z`).getTime())) {
-      return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
-    }
+    if (!isIsoDate(date)) return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
     const immich = await getImmichSettings();
     if (!immich) return res.json({ enabled: false, assets: [] });
-    // Any timezone's version of the date lies within UTC-14h..UTC+14h of it;
-    // the camera-local timestamp then picks out the ones from that day.
-    const dayStart = new Date(`${date}T00:00:00Z`).getTime();
-    const response = await fetch(`${immich.url}/api/search/metadata`, {
-      signal: AbortSignal.timeout(IMMICH_TIMEOUT_MS),
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': immich.apiKey },
-      body: JSON.stringify({
-        takenAfter: new Date(dayStart - 14 * 3600_000).toISOString(),
-        takenBefore: new Date(dayStart + 38 * 3600_000).toISOString(),
-        type: 'IMAGE',
-        size: 1000,
-        order: 'asc',
-      }),
-    });
-    if (!response.ok) return res.status(502).json({ error: 'Immich search failed' });
-    const data = await response.json() as { assets?: { items?: ImmichAssetItem[] } };
-    const assets = (data.assets?.items ?? [])
-      .filter((a) => typeof a.localDateTime === 'string' && a.localDateTime.startsWith(date))
-      .slice(0, DAY_PHOTO_LIMIT)
-      .map((a) => ({ id: a.id, thumbhash: a.thumbhash, originalFileName: a.originalFileName, localDateTime: a.localDateTime }));
-    res.json({ enabled: true, assets });
+    res.json({ enabled: true, assets: await photosForDay(immich, date) });
   } catch (err) {
     console.error('Error fetching Immich photos for a day:', err);
     res.status(502).json({ error: 'Failed to fetch photos' });
@@ -165,90 +80,8 @@ router.get('/photos', async (req: Request, res: Response) => {
       return res.json(empty);
     }
 
-    // Fetch all anchor timestamps across all check-in types (each resolves
-    // its rows via its plugin hook).
-    const checkinRows = await ownCheckinTimestamps(checkinIds);
-
-    const checkinTimes = new Map<string, Date>();
-    for (const row of checkinRows) {
-      checkinTimes.set(row.id, new Date(row.checked_in_at));
-    }
-
-    // For each check-in, search Immich in parallel
-    const perCheckinAssets = new Map<string, ImmichAssetItem[]>();
-
-    await mapWithConcurrency(
-      Array.from(checkinTimes.entries()),
-      IMMICH_SEARCH_CONCURRENCY,
-      async ([checkinId, t]) => {
-        const takenAfter = new Date(t.getTime() - 20 * 60 * 1000).toISOString();
-        const takenBefore = new Date(t.getTime() + 2 * 60 * 60 * 1000).toISOString();
-
-        try {
-          const response = await fetch(`${immich.url}/api/search/metadata`, {
-            signal: AbortSignal.timeout(IMMICH_TIMEOUT_MS),
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-api-key': immich.apiKey,
-            },
-            body: JSON.stringify({
-              takenAfter,
-              takenBefore,
-              type: 'IMAGE',
-              size: 20,
-              order: 'asc',
-            }),
-          });
-
-          if (response.ok) {
-            const data = await response.json() as {
-              assets?: { items?: ImmichAssetItem[] };
-            };
-            perCheckinAssets.set(checkinId, data.assets?.items || []);
-          } else {
-            perCheckinAssets.set(checkinId, []);
-          }
-        } catch {
-          perCheckinAssets.set(checkinId, []);
-        }
-      }
-    );
-
-    // Deduplicate: assign each asset to the latest check-in timestamp.
-    // Build map of assetId -> { asset, candidates: [{ checkinId, checkinTime }] }
-    const assetCandidates = new Map<
-      string,
-      { asset: ImmichAssetItem; candidates: { checkinId: string; checkinTime: number }[] }
-    >();
-
-    for (const [checkinId, assets] of perCheckinAssets) {
-      const checkinTime = checkinTimes.get(checkinId)!.getTime();
-      for (const asset of assets) {
-        if (!assetCandidates.has(asset.id)) {
-          assetCandidates.set(asset.id, { asset, candidates: [] });
-        }
-        assetCandidates.get(asset.id)!.candidates.push({ checkinId, checkinTime });
-      }
-    }
-
-    // Assign each asset to the latest check-in
-    const result: Record<string, { id: string; thumbhash: string | null; originalFileName: string }[]> = {};
-    for (const id of checkinIds) result[id] = [];
-
-    for (const [, { asset, candidates }] of assetCandidates) {
-      candidates.sort((a, b) => b.checkinTime - a.checkinTime);
-      const bestCheckinId = candidates[0].checkinId;
-      if (result[bestCheckinId]) {
-        result[bestCheckinId].push({
-          id: asset.id,
-          thumbhash: asset.thumbhash,
-          originalFileName: asset.originalFileName,
-        });
-      }
-    }
-
-    res.json(result);
+    const times = await checkinTimestamps(currentUserId(), checkinIds);
+    res.json(await photosForCheckinTimes(immich, checkinIds, times));
   } catch (err) {
     console.error('Error batch fetching Immich photos:', err);
     res.status(500).json({ error: 'Failed to fetch photos' });
@@ -267,26 +100,7 @@ router.get('/thumbnail/:assetId', async (req: Request, res: Response) => {
     if (!immich) return res.status(404).send('Immich not configured');
 
     const size = req.query.size === 'preview' ? 'preview' : 'thumbnail';
-    const response = await fetch(
-      `${immich.url}/api/assets/${assetId}/thumbnail?size=${size}`,
-      {
-        headers: { 'x-api-key': immich.apiKey },
-        signal: AbortSignal.timeout(IMMICH_IMAGE_TIMEOUT_MS),
-      }
-    );
-
-    if (!response.ok) {
-      return res.status(response.status).send('Failed to fetch thumbnail');
-    }
-
-    const contentType = response.headers.get('content-type');
-    if (contentType) res.setHeader('Content-Type', contentType);
-    // private: the URL is the same for every user, but the image comes from
-    // this user's own Immich, so no shared cache may store it.
-    res.setHeader('Cache-Control', 'private, max-age=86400');
-
-    const buffer = Buffer.from(await response.arrayBuffer());
-    res.send(buffer);
+    await relayImage(await fetchThumbnail(immich, assetId, size), res);
   } catch (err) {
     console.error('Error proxying Immich thumbnail:', err);
     res.status(500).send('Failed to fetch thumbnail');

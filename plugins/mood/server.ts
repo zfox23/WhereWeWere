@@ -26,7 +26,7 @@ import { escapeLike, pagination, parseYear } from '../../server/src/services/que
 import { timelineColumnList } from '../../server/src/plugins/timeline';
 import { timelineWhereConditions } from '../../server/src/plugins/sql';
 import { createImportUpload, removeImportFile } from '../../server/src/plugins/uploads';
-import { currentUserId, maybeCurrentUserId, preserveUserContext } from '../../server/src/auth/context';
+import { currentUserId, preserveUserContext } from '../../server/src/auth/context';
 import { daySummary } from './daySummary';
 
 /**
@@ -1439,7 +1439,7 @@ export const server: CheckinTypeServerPlugin = {
 
   buildTimelineWhere: (ctx: PluginTimelineContext) => {
     // The requesting user always scopes the branch (never a client value).
-    const conds = timelineWhereConditions({ ...ctx, user_id: maybeCurrentUserId() ?? ctx.user_id }, {
+    const conds = timelineWhereConditions(ctx, {
       alias: 'mc',
       timestampColumn: 'checked_in_at',
       timezoneColumn: 'mood_timezone',

@@ -24,7 +24,7 @@ import { isValidTimeZone } from 'wwp-shared';
 import { pool, query } from '../../server/src/db';
 import { timelineColumnList } from '../../server/src/plugins/timeline';
 import { timelineWhereConditions } from '../../server/src/plugins/sql';
-import { currentUserId, maybeCurrentUserId } from '../../server/src/auth/context';
+import { currentUserId } from '../../server/src/auth/context';
 import { webhookUser } from '../../server/src/auth/middleware';
 import { daySummary } from './daySummary';
 import {
@@ -371,7 +371,7 @@ export const server: CheckinTypeServerPlugin = {
   }),
 
   buildTimelineWhere: (ctx: PluginTimelineContext) =>
-    timelineWhereConditions({ ...ctx, user_id: maybeCurrentUserId() ?? ctx.user_id }, {
+    timelineWhereConditions(ctx, {
       alias: 'hw',
       timestampColumn: 'started_at',
       timezoneColumn: 'timezone',

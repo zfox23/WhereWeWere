@@ -31,7 +31,7 @@ import { timelineColumnList } from '../../server/src/plugins/timeline';
 import { timelineWhereConditions } from '../../server/src/plugins/sql';
 import { getVenueTimezone } from '../location/services/geoTimezone';
 import { NO_ACTIVITY_TYPE } from './constants';
-import { currentUserId, maybeCurrentUserId, preserveUserContext } from '../../server/src/auth/context';
+import { currentUserId, preserveUserContext } from '../../server/src/auth/context';
 import {
   getCompanions,
   setCompanions,
@@ -922,7 +922,7 @@ export const server: CheckinTypeServerPlugin = {
 
   buildTimelineWhere: (ctx: PluginTimelineContext) => {
     // The requesting user always scopes the branch (never a client value).
-    const conds = timelineWhereConditions({ ...ctx, user_id: maybeCurrentUserId() ?? ctx.user_id }, {
+    const conds = timelineWhereConditions(ctx, {
       alias: 't',
       timestampColumn: 'started_at',
       timezoneColumn: 'timezone',
