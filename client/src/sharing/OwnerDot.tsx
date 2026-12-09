@@ -9,12 +9,15 @@ export function OwnerDot({
   person,
   size = 18,
   className = '',
+  anonymous = false,
 }: {
   person: SharePerson;
   size?: number;
   className?: string;
+  /** Just their colour: no initial or name (privacy mode). */
+  anonymous?: boolean;
 }) {
-  const name = personName(person);
+  const name = anonymous ? 'someone else' : personName(person);
   return (
     <span
       role="img"
@@ -23,7 +26,7 @@ export function OwnerDot({
       className={`inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold leading-none text-white ring-2 ring-white/90 dark:ring-gray-900/90 shadow-sm ${className}`}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.55), backgroundColor: personColor(person.id) }}
     >
-      {personInitial(person)}
+      {anonymous ? null : personInitial(person)}
     </span>
   );
 }

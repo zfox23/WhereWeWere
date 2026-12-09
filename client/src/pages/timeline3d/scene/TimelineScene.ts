@@ -285,6 +285,8 @@ export class TimelineScene {
   private grabs = new Map<THREE.Object3D, number>();
   private xrGrips: THREE.Group[] = [];
   private lastFrame = 0;
+  /** Privacy mode (see setPrivate). */
+  private privateMode = false;
   /** Autoplay speed: timeline ms per second, 0 when off (see setDrift). */
   private driftMsPerSecond = 0;
   private lastReported = 0;
@@ -495,6 +497,7 @@ export class TimelineScene {
     }
     if (!cloud) {
       cloud = new PhotoCloud(url, undefined, (id) => `photo:${personId}:${id}`);
+      cloud.setBlurred(this.privateMode);
       this.groupClouds.set(personId, cloud);
       this.world.add(cloud.group);
     }
@@ -526,6 +529,17 @@ export class TimelineScene {
   /** Photos for the cloud around the track (all loaded ones; it samples them). */
   setPhotos(photos: CloudPhoto[]) {
     this.photoCloud.setPhotos(photos);
+  }
+
+  /**
+   * Privacy mode, for showing the timeline to others: no check-in names or
+   * people's names, and every photo blurred.
+   */
+  setPrivate(on: boolean) {
+    this.privateMode = on;
+    this.photoCloud.setBlurred(on);
+    for (const cloud of this.groupClouds.values()) cloud.setBlurred(on);
+    this.groupLabelGroup.visible = !on;
   }
 
   /** Show or hide the photo cloud. */
@@ -845,7 +859,9 @@ export class TimelineScene {
     // Dots grow with the track.
     this.items.setDotScale(Math.sqrt(this.curve.widthScale));
     // Names only while close enough to read them.
-    this.items.updateLabels(camTime, this.unitsPerHour, 2, this.zoomLevel > LABELS_UNTIL_ZOOM ? undefined : 0);
+    // (None at all in privacy mode.)
+    if (this.privateMode) this.items.updateLabels(camTime, this.unitsPerHour, 0, 0);
+    else this.items.updateLabels(camTime, this.unitsPerHour, 2, this.zoomLevel > LABELS_UNTIL_ZOOM ? undefined : 0);
     this.items.updateRecords(camTime, this.unitsPerHour, this.readingSpotAhead(camTime));
     this.updatePhotos(camTime, now);
     this.declutter(dt);
@@ -1016,7 +1032,7 @@ export class TimelineScene {
   private labelSprites(): THREE.Sprite[] {
     const sprites: THREE.Sprite[] = [];
     if (this.nowLabel) sprites.push(this.nowLabel);
-    sprites.push(...this.groupLabels.values());
+    if (!this.privateMode) sprites.push(...this.groupLabels.values());
     for (const chunk of this.chunks.values()) sprites.push(...chunk.sprites);
     sprites.push(...this.items.labelSprites());
     return sprites;
@@ -1509,7 +1525,8 @@ export class TimelineScene {
 
     this.updateChunks(camTime, now);
     this.updateNow(camTime, now);
-    this.items.updateLabels(camTime, U, NEAR_UNITS * 0.6);
+    if (this.privateMode) this.items.updateLabels(camTime, U, 0, 0);
+    else this.items.updateLabels(camTime, U, NEAR_UNITS * 0.6);
     this.items.updateRecords(camTime, U, XR_READING_SPOT_M / s);
     this.photoCloud.update(camTime, U, this.aheadMs(), this.aheadMs(), this.layout, this.renderer.xr.getCamera(), {
       bend: (p, out) => this.curve.bend(p, camTime, out),

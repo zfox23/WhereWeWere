@@ -207,6 +207,11 @@ export default function Timeline3D() {
   const autoplay = useAutoplay(useCallback((msPerSecond: number) => sceneRef.current?.setDrift(msPerSecond), []));
   const autoplayEnded = useRef(autoplay.ended);
   autoplayEnded.current = autoplay.ended;
+  // Privacy mode, for showing the timeline to others (not remembered): no
+  // check-in or people's names, photos blurred, and taps open nothing.
+  const [privacy, setPrivacy] = useState(false);
+  const privacyRef = useRef(privacy);
+  privacyRef.current = privacy;
   const [supported] = useState(webglAvailable);
   const [cameraTime, setCameraTime] = useState<number | null>(null);
   const [picked, setPicked] = useState<PickResult | null>(null);
@@ -324,7 +329,7 @@ export default function Timeline3D() {
       initialZoom: initialView.current.zoom ?? undefined,
       onZoom: setZoomLevel,
       onXRChange: () => setXrMenu(false),
-      onPick: setPicked,
+      onPick: (pick) => setPicked(privacyRef.current ? null : pick),
       onDriftEnd: () => autoplayEnded.current(),
       onCameraTime: (ms) => {
         setCameraTime(ms);
@@ -339,6 +344,14 @@ export default function Timeline3D() {
       sceneRef.current = null;
     };
   }, [supported]);
+
+  useEffect(() => {
+    sceneRef.current?.setPrivate(privacy);
+    if (privacy) {
+      setPicked(null);
+      setPeopleMenu(false);
+    }
+  }, [privacy, supported]);
 
 
   const byKey = useMemo(() => {
@@ -765,12 +778,12 @@ export default function Timeline3D() {
               type="button"
               onClick={() => setPeopleMenu((v) => !v)}
               className={toolbarButton}
-              aria-label={`Whose timeline: ${focus.isMe ? 'yours' : personName(focus.person)}`}
+              aria-label={`Whose timeline: ${focus.isMe ? 'yours' : privacy ? 'someone else' : personName(focus.person)}`}
               aria-expanded={peopleMenu}
               title="Whose timeline"
             >
-              {focus.isMe ? <Users size={16} /> : <OwnerDot person={focus.person} size={18} />}
-              <span className="hidden sm:inline">{focus.isMe ? 'Mine' : personName(focus.person)}</span>
+              {focus.isMe ? <Users size={16} /> : <OwnerDot person={focus.person} size={18} anonymous={privacy} />}
+              <span className="hidden sm:inline">{focus.isMe ? 'Mine' : privacy ? 'Theirs' : personName(focus.person)}</span>
             </button>
             {peopleMenu && (
               <div role="menu" className="absolute left-0 mt-1 w-52 rounded-xl border border-white/15 bg-gray-900/95 py-1 shadow-xl">
@@ -786,8 +799,10 @@ export default function Timeline3D() {
                     }}
                     className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-100 hover:bg-white/10"
                   >
-                    {p.isMe ? <Users size={16} className="shrink-0" /> : <OwnerDot person={p.person} size={18} />}
-                    <span className="flex-1 truncate">{p.isMe ? 'My timeline' : `${personName(p.person)}'s timeline`}</span>
+                    {p.isMe ? <Users size={16} className="shrink-0" /> : <OwnerDot person={p.person} size={18} anonymous={privacy} />}
+                    <span className="flex-1 truncate">
+                      {p.isMe ? 'My timeline' : privacy ? 'Shared timeline' : `${personName(p.person)}'s timeline`}
+                    </span>
                     {p.id === focusId && <Check size={14} className="shrink-0" />}
                   </button>
                 ))}
@@ -922,6 +937,7 @@ export default function Timeline3D() {
           extraLanes={legendLanes.filter((l) => !PLUGIN_IDS.includes(l.id))}
           soundtrack={PLUGIN_IDS.includes('music') ? soundtrack : undefined}
           autoplay={autoplay}
+          privacy={{ on: privacy, toggle: () => setPrivacy((v) => !v) }}
           onClose={() => setShowFilters(false)}
         />
       )}

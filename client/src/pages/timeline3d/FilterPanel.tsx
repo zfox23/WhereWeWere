@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Music, Play, Search, X } from 'lucide-react';
+import { EyeOff, Music, Play, Search, X } from 'lucide-react';
 import Filters, { type PluginFilterSpec } from '../../components/filters/Filters';
 import { allClientPlugins } from '../../plugins/registry';
 import type { LaneVisibility } from './laneVisibility';
@@ -27,6 +27,7 @@ export function FilterPanel({
   extraLanes = [],
   soundtrack,
   autoplay,
+  privacy,
   onClose,
 }: {
   lanes: LaneVisibility;
@@ -36,6 +37,8 @@ export function FilterPanel({
   soundtrack?: { on: boolean; toggle: () => void; period: Period; setPeriod: (period: Period) => void };
   /** Whether the autoplay controls (play and speed) show on the page; hidden by default. */
   autoplay?: { shown: boolean; toggleShown: () => void };
+  /** Privacy mode: names hidden, photos blurred, taps open nothing. */
+  privacy?: { on: boolean; toggle: () => void };
   onClose: () => void;
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -200,6 +203,28 @@ export function FilterPanel({
               </button>
             ))}
           </div>
+        </section>
+      )}
+
+      {privacy && (
+        <section className="space-y-2">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Privacy</h3>
+          <button
+            type="button"
+            aria-pressed={privacy.on}
+            onClick={privacy.toggle}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+              privacy.on
+                ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300'
+                : 'border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-gray-800/60 text-gray-600 dark:text-gray-300'
+            }`}
+          >
+            <EyeOff size={14} />
+            Privacy mode
+          </button>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Hides check-in and people&apos;s names, blurs photos, and stops taps opening anything. Off again when you reload.
+          </p>
         </section>
       )}
 

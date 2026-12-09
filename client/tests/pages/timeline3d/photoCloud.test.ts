@@ -123,6 +123,37 @@ describe('photo placement', () => {
     cloud.disposeAll();
   });
 
+  it('blurred, a photo never shows its thumbnail: a plain tile until a blurred copy exists', () => {
+    const cloud = new PhotoCloud(() => 'data:image/png;base64,');
+    cloud.setPhotos([{ id: 'p', t: T + 3 * HOUR_MS }]);
+    const layout = new LaneLayout([[], []], 2);
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 5, 8);
+    camera.updateMatrixWorld();
+    cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
+    const face = () => {
+      const g = cloud.group.children[0] as THREE.Group;
+      return (g.getObjectByName('image') as THREE.Mesh).material as THREE.MeshBasicMaterial;
+    };
+    const thumb = face().map;
+    expect(thumb).toBeTruthy();
+    cloud.setBlurred(true);
+    expect(face().map).toBeNull();
+    // The thumbnail loading doesn't reveal it (no 2D canvas here: it stays a plain tile).
+    thumb!.image = { width: 40, height: 30 };
+    (cloud as unknown as { loaded(id: string, t: THREE.Texture): void }).loaded('p', thumb!);
+    expect(face().map).toBeNull();
+    // New photos arrive blurred too.
+    cloud.setPhotos([{ id: 'p', t: T + 3 * HOUR_MS }, { id: 'q', t: T + 9 * HOUR_MS }]);
+    cloud.update(T, 2, 30 * HOUR_MS, HOUR_MS, layout, camera);
+    for (const g of cloud.group.children as THREE.Group[]) {
+      expect(((g.getObjectByName('image') as THREE.Mesh).material as THREE.MeshBasicMaterial).map).toBeNull();
+    }
+    cloud.setBlurred(false);
+    expect(face().map).toBe(thumb);
+    cloud.disposeAll();
+  });
+
   it('only shows photos from the next three days', () => {
     const cloud = new PhotoCloud(() => 'data:image/png;base64,');
     cloud.setPhotos([

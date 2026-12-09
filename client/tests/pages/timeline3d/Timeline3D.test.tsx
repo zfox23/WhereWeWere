@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SceneOptions } from '../../../src/pages/timeline3d/scene/TimelineScene';
 
 const { timelineListMock, sceneInstances, FakeScene } = vi.hoisted(() => {
-  const instances: { opts: SceneOptions; items: unknown[]; lanes: unknown[]; zoomBy: ReturnType<typeof vi.fn>; goNow: ReturnType<typeof vi.fn>; setDrift: ReturnType<typeof vi.fn> }[] = [];
+  const instances: { opts: SceneOptions; items: unknown[]; lanes: unknown[]; zoomBy: ReturnType<typeof vi.fn>; goNow: ReturnType<typeof vi.fn>; setDrift: ReturnType<typeof vi.fn>; setPrivate: ReturnType<typeof vi.fn> }[] = [];
   class Fake {
     opts: SceneOptions;
     items: unknown[] = [];
@@ -14,6 +14,7 @@ const { timelineListMock, sceneInstances, FakeScene } = vi.hoisted(() => {
     goTo = vi.fn();
     scrollBy = vi.fn();
     setDrift = vi.fn();
+    setPrivate = vi.fn();
     dispose = vi.fn();
     constructor(_host: HTMLElement, opts: SceneOptions) {
       this.opts = opts;
@@ -215,6 +216,29 @@ describe('Timeline3D', () => {
     sceneInstances.length = 0;
     renderPage();
     expect(sceneInstances[0].lanes).toHaveLength(all - 1);
+  });
+
+  it('privacy mode, from the filter panel: the scene hides names and blurs photos, taps open nothing, not remembered', async () => {
+    renderPage();
+    const scene = sceneInstances[0];
+    act(() => scene.opts.onCameraTime?.(Date.now() - 6 * 3_600_000));
+    await waitFor(() => expect(scene.items).toHaveLength(1));
+    expect(scene.setPrivate).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    const panel = screen.getByRole('dialog', { name: 'Filters' });
+    const toggle = within(panel).getByRole('button', { name: /Privacy mode/ });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(scene.setPrivate).toHaveBeenLastCalledWith(true);
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close filters' }));
+    // A tap on a check-in opens nothing.
+    act(() => scene.opts.onPick?.({ keys: ['location:c1'], x: 10, y: 10 }));
+    expect(screen.queryByRole('dialog', { name: 'Check-in details' })).toBeNull();
+    cleanup();
+    sceneInstances.length = 0;
+    renderPage();
+    expect(sceneInstances[0].setPrivate).toHaveBeenLastCalledWith(false);
   });
 
   it('autoplay controls are hidden until switched on in the filter panel; play drifts at the chosen speed', () => {

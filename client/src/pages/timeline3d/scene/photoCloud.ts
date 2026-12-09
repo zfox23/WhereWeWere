@@ -23,6 +23,9 @@
  *   mosaic.ts), from the whole stretch on screen.
  * - Changes are gradual: photos fade in and out, and a tile whose spot
  *   changes glides to it.
+ * - Blurred (privacy mode): each photo shows a heavily blurred copy (see
+ *   blur.ts), and a plain tile until its thumbnail has loaded, so the
+ *   photo itself never shows.
  */
 
 import * as THREE from 'three';
@@ -31,6 +34,7 @@ import type { CurveFrame } from '../curve';
 import { LABEL_LAYER } from './labels';
 import type { LaneLayout } from '../laneLayout';
 import { hash01 } from '../seeded';
+import { blurredTexture } from './blur';
 import { LevelMosaic, spotKey, spotPosition, type MosaicLevel, type MosaicPhoto } from './mosaic';
 
 export type CloudPhoto = MosaicPhoto;
@@ -234,6 +238,9 @@ interface ActivePhoto {
   border: THREE.MeshBasicMaterial;
   frame: THREE.Mesh;
   thumb: THREE.Texture;
+  /** Whether the thumbnail has loaded, and its blurred copy (made when first needed). */
+  loaded: boolean;
+  blur: THREE.Texture | null;
   aspect: number;
   /** When it appeared (performance.now), to fade it in. */
   born: number;
@@ -276,6 +283,7 @@ export class PhotoCloud {
   /** The floating photos' sampling slot, changed only when well off (see choose). */
   private slotMs = 0;
   visible = true;
+  private blurred = false;
 
   /**
    * `urlFor` gives a photo's thumbnail URL; `now` is the clock for fading
@@ -293,9 +301,37 @@ export class PhotoCloud {
 
   setBorderColor(color: THREE.ColorRepresentation) {
     this.borderColor.set(color);
-    for (const entry of [...this.active.values(), ...[...this.leaving.values()].map((l) => l.entry)]) {
+    for (const entry of this.entries()) {
       entry.border.color.copy(this.borderColor);
     }
+  }
+
+  /** Blur every photo (privacy mode), or show them clearly again. */
+  setBlurred(blurred: boolean) {
+    if (blurred === this.blurred) return;
+    this.blurred = blurred;
+    for (const entry of this.entries()) this.applyLook(entry);
+  }
+
+  private entries(): ActivePhoto[] {
+    return [...this.active.values(), ...[...this.leaving.values()].map((l) => l.entry)];
+  }
+
+  /**
+   * The photo's face: the thumbnail, or blurred, its blurred copy (a plain
+   * tile until there is one).
+   */
+  private applyLook(entry: ActivePhoto) {
+    let map: THREE.Texture | null = entry.thumb;
+    if (this.blurred) {
+      if (entry.loaded && !entry.blur) entry.blur = blurredTexture(entry.thumb.image);
+      map = entry.blur;
+    }
+    if (entry.face.map !== map) {
+      entry.face.map = map;
+      entry.face.needsUpdate = true;
+    }
+    entry.face.color.set(map ? 0xffffff : PLAIN_TILE);
   }
 
   /** All loaded photos (any order). */
@@ -513,10 +549,10 @@ export class PhotoCloud {
   }
 
   private create(photo: CloudPhoto): ActivePhoto {
-    const thumb = this.loader.load(this.urlFor(photo.id), (t) => this.fitAspect(photo.id, t));
+    const thumb = this.loader.load(this.urlFor(photo.id), (t) => this.loaded(photo.id, t));
     thumb.colorSpace = THREE.SRGBColorSpace;
     // Each photo has its own materials so it can fade on its own.
-    const face = new THREE.MeshBasicMaterial({ map: thumb, side: THREE.DoubleSide, transparent: true });
+    const face = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true });
     const borderMaterial = new THREE.MeshBasicMaterial({ color: this.borderColor.clone(), side: THREE.DoubleSide, transparent: true });
     const group = new THREE.Group();
     const border = new THREE.Mesh(frameGeometry(1, 1, BORDER), borderMaterial);
@@ -537,6 +573,8 @@ export class PhotoCloud {
       border: borderMaterial,
       frame: border,
       thumb,
+      loaded: false,
+      blur: null,
       aspect: 4 / 3,
       born: now,
       alpha: 0,
@@ -547,14 +585,19 @@ export class PhotoCloud {
       roomAt: now,
     };
     this.applyAspect(entry);
+    this.applyLook(entry);
     this.group.add(group);
     return entry;
   }
 
-  private fitAspect(id: string, texture: THREE.Texture) {
+  /** A thumbnail loaded: take its shape, and blur it if need be. */
+  private loaded(id: string, texture: THREE.Texture) {
     const entry = this.active.get(id) ?? this.leaving.get(id)?.entry;
+    if (!entry || entry.thumb !== texture) return;
+    entry.loaded = true;
+    this.applyLook(entry);
     const img = texture.image as { width?: number; height?: number } | undefined;
-    if (!entry || !img?.width || !img.height) return;
+    if (!img?.width || !img.height) return;
     entry.aspect = img.width / img.height;
     this.applyAspect(entry);
   }
@@ -575,6 +618,7 @@ export class PhotoCloud {
     entry.border.dispose();
     entry.frame.geometry.dispose();
     entry.thumb.dispose();
+    entry.blur?.dispose();
   }
 
   /** Photo ids currently shown (for tests). */
@@ -590,6 +634,9 @@ export class PhotoCloud {
     this.plane.dispose();
   }
 }
+
+/** A blurred photo's face before its blurred copy exists. */
+const PLAIN_TILE = 0x2a2f45;
 
 /** A leaving photo's opacity now. */
 function leavingAlpha(gone: LeavingPhoto, now: number): number {

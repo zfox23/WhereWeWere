@@ -13,6 +13,8 @@ const { timelineListMock, proximityMock, dayPhotosMock, myDayPhotosMock, sceneIn
     goNow = vi.fn();
     goTo = vi.fn();
     scrollBy = vi.fn();
+    setDrift = vi.fn();
+    setPrivate = vi.fn();
     dispose = vi.fn();
     constructor(_host: HTMLElement, opts: SceneOptions) {
       this.opts = opts;
