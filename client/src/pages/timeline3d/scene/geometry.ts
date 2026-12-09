@@ -4,6 +4,7 @@
  */
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HOUR_MS } from '../timeScale';
 import { pointOnTrack, trackFrame } from '../track';
 
@@ -233,4 +234,37 @@ export function waveGeometry(
   if (colors.length === positions.length) g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   g.setIndex(index);
   return g;
+}
+
+/**
+ * Give every vertex of `g` a colour: `color`, or the one it already has
+ * (from a colour attribute), plus `alpha` as a fourth component when given
+ * (for materials that blend by vertex alpha). Returns `g`.
+ */
+export function paintGeometry(g: THREE.BufferGeometry, color: THREE.Color | null, alpha?: number): THREE.BufferGeometry {
+  const n = g.getAttribute('position').count;
+  const own = g.getAttribute('color') as THREE.BufferAttribute | undefined;
+  const size = alpha === undefined ? 3 : 4;
+  const out = new Float32Array(n * size);
+  for (let i = 0; i < n; i++) {
+    out[i * size] = own ? own.getX(i) : color?.r ?? 1;
+    out[i * size + 1] = own ? own.getY(i) : color?.g ?? 1;
+    out[i * size + 2] = own ? own.getZ(i) : color?.b ?? 1;
+    if (alpha !== undefined) out[i * size + 3] = alpha;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(out, size));
+  return g;
+}
+
+/**
+ * One geometry from many with the same attributes (so they draw in one
+ * call), the parts disposed; null when there are none.
+ */
+export function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
+  if (parts.length === 0) return null;
+  if (parts.length === 1) return parts[0];
+  const merged = mergeGeometries(parts);
+  for (const g of parts) g.dispose();
+  if (!merged) throw new Error('mergeParts: geometries have different attributes');
+  return merged;
 }

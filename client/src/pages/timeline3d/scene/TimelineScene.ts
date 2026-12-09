@@ -64,7 +64,7 @@ import {
   type XRMode,
 } from '../xr';
 import { msPerPixel, TimeScroller } from '../scrollPhysics';
-import { crossbarGeometry, stripGeometry } from './geometry';
+import { crossbarGeometry, mergeParts, paintGeometry, stripGeometry } from './geometry';
 import { futurePathSpec, futureStripGeometry } from './futurePaths';
 import { clearIdleLabels, cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import { QualityGovernor } from './quality';
@@ -164,8 +164,14 @@ const OVERVIEW_HYSTERESIS = 1.08;
 /** Drawing order of the future paths' fills and edges (see buildFuture). */
 const FUTURE_FILL_ORDER = 10;
 const FUTURE_EDGE_ORDER = 20;
-/** How bright a tinted lane's surface is, as a share of its colour (plain lanes use 0.16). */
+/** How bright a tinted lane's surface is, as a share of its colour, and a plain one's. */
 const TINT_FILL = 0.22;
+const PLAIN_FILL = 0.16;
+/** How opaque lane surfaces are. */
+const FILL_ALPHA = 0.9;
+/** Colours of the day line and hour ticks. */
+const DAY_LINE_COLOR = new THREE.Color(0xdbe4ff);
+const TICK_COLOR = new THREE.Color(0x8b93b8);
 /** Where album covers stand upright: a third of the way up the screen (normalised device coordinates). */
 const READING_SPOT_NDC = new THREE.Vector2(0, -1 / 3);
 /** Width of the heart rate line's future thread. */
@@ -262,7 +268,6 @@ export class TimelineScene {
   /** Their photos, floating around their tracks. */
   private groupClouds = new Map<string, PhotoCloud>();
   private groupPhotosVisible = true;
-  private groupMaterials = new Map<string, { day: THREE.MeshBasicMaterial }>();
   private laneColors = new Map<string, THREE.Color>();
   private chunks = new Map<number, Chunk>();
   private trackVersion = 0;
@@ -274,7 +279,6 @@ export class TimelineScene {
   private nowGeometries: THREE.BufferGeometry[] = [];
   private nowLabel: THREE.Sprite | null = null;
   private materials: Record<string, THREE.Material> = {};
-  private laneMaterials = new Map<string, { fill: THREE.MeshBasicMaterial; edge: THREE.MeshBasicMaterial }>();
   /** Everything on the track. Identity on the page; placed and scaled around you in a headset. */
   private world = new THREE.Group();
   private photoCloud: PhotoCloud;
@@ -319,7 +323,8 @@ export class TimelineScene {
   private tap: { x: number; y: number } | null = null;
   private raycaster = new THREE.Raycaster();
   private scratch = new THREE.Vector3();
-  private scratchMatrix = new THREE.Matrix4();
+  /** The world group's inverse matrix, worked out once a frame (see declutter). */
+  private worldInverse = new THREE.Matrix4();
   private spotRay = new THREE.Raycaster();
   /** Fade state by label identity, so a label rebuilt with its day keeps its opacity. */
   private labelFade = new Map<string, { alpha: number; shown: boolean }>();
@@ -359,6 +364,9 @@ export class TimelineScene {
     this.camera = new THREE.PerspectiveCamera(VERTICAL_FOV, 1, 0.1, 400);
     this.scene.background = new THREE.Color(BACKGROUND);
     this.scene.fog = new THREE.Fog(BACKGROUND, 40, 200);
+    // Matrices are brought up to date once a frame (see declutter), not by
+    // each of the render passes walking the whole scene again.
+    this.scene.matrixWorldAutoUpdate = false;
     this.scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x10121f, 1.4));
     const key = new THREE.DirectionalLight(0xffffff, 1.6);
     key.position.set(-3, 8, 4);
@@ -392,8 +400,11 @@ export class TimelineScene {
 
     this.items = new ItemLayer();
 
-    this.materials.dayLine = new THREE.MeshBasicMaterial({ color: 0xdbe4ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
-    this.materials.tick = new THREE.MeshBasicMaterial({ color: 0x8b93b8, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
+    // A day's track draws in three calls, colour (and see-through-ness)
+    // from the vertices: lane surfaces, lane edges, and day and hour lines.
+    this.materials.trackFill = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide });
+    this.materials.trackEdge = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    this.materials.trackMarks = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide });
     this.materials.now = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
     this.materials.cursor = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide });
     // A bar one unit either side of the centreline, stretched to the track's width each frame.
@@ -405,9 +416,6 @@ export class TimelineScene {
     const future = { vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide } as const;
     this.materials.futureFill = new THREE.MeshBasicMaterial({ ...future, opacity: 0.9 });
     this.materials.futureLine = new THREE.MeshBasicMaterial(future);
-    // Tinted lanes: colour from the vertices.
-    this.materials.tintFill = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
-    this.materials.tintEdge = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(host);
@@ -432,22 +440,6 @@ export class TimelineScene {
     this.lanes = lanes;
     this.setGroups(groups);
     this.laneColors = new Map(lanes.map((l) => [l.id, cssToColor(l.color)]));
-    for (const m of this.laneMaterials.values()) {
-      m.fill.dispose();
-      m.edge.dispose();
-    }
-    this.laneMaterials.clear();
-    for (const [id, color] of this.laneColors) {
-      this.laneMaterials.set(id, {
-        fill: new THREE.MeshBasicMaterial({
-          color: color.clone().multiplyScalar(0.16),
-          transparent: true,
-          opacity: 0.9,
-          side: THREE.DoubleSide,
-        }),
-        edge: new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(0.9), side: THREE.DoubleSide }),
-      });
-    }
     this.items.setLaneColors(this.laneColors);
     this.relayout('all');
     this.resize();
@@ -455,13 +447,6 @@ export class TimelineScene {
 
   private setGroups(groups: TrackGroupSpec[]) {
     this.groups = groups;
-    for (const m of this.groupMaterials.values()) m.day.dispose();
-    this.groupMaterials.clear();
-    for (const g of groups) {
-      this.groupMaterials.set(g.id, {
-        day: new THREE.MeshBasicMaterial({ color: 0xdbe4ff, transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
-      });
-    }
     // Name labels: one per group.
     for (const [id, sprite] of this.groupLabels) {
       if (!groups.some((g) => g.id === id)) {
@@ -741,12 +726,7 @@ export class TimelineScene {
     this.photoCloud.disposeAll();
     for (const cloud of this.groupClouds.values()) cloud.disposeAll();
     for (const sprite of this.groupLabels.values()) disposeLabel(sprite);
-    for (const m of this.groupMaterials.values()) m.day.dispose();
     for (const m of Object.values(this.materials)) m.dispose();
-    for (const m of this.laneMaterials.values()) {
-      m.fill.dispose();
-      m.edge.dispose();
-    }
     clearIdleLabels();
     this.composer.dispose();
     this.renderer.dispose();
@@ -885,8 +865,9 @@ export class TimelineScene {
 
   /** World position of a point in a bent group (track space, the world group applied). */
   private bentPosition(obj: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 {
-    obj.getWorldPosition(out);
-    out.applyMatrix4(this.scratchMatrix.copy(this.world.matrixWorld).invert());
+    // Matrices are current (see declutter), and worldInverse with them.
+    out.setFromMatrixPosition(obj.matrixWorld);
+    out.applyMatrix4(this.worldInverse);
     this.curve.bend(out, this.scroller.current, this.bentScratch);
     return out.set(this.bentScratch.x, this.bentScratch.y, this.bentScratch.z).applyMatrix4(this.world.matrixWorld);
   }
@@ -1146,8 +1127,6 @@ export class TimelineScene {
    * (see declutter.ts), fading them in and out.
    */
   private declutter(dt: number): boolean {
-    this.camera.updateMatrixWorld();
-    this.scene.updateMatrixWorld();
     const sprites = this.labelSprites();
     // Text keeps a readable size as the camera moves in and out: sprites
     // are built at scale 1 and resized here.
@@ -1158,6 +1137,9 @@ export class TimelineScene {
       const b = sprite.userData.baseScale as { x: number; y: number };
       sprite.scale.set(b.x * textScale, b.y * textScale, 1);
     }
+    // The frame's one matrix update (the render passes don't do their own).
+    this.scene.updateMatrixWorld();
+    this.worldInverse.copy(this.world.matrixWorld).invert();
 
     const candidates: LabelCandidate[] = [];
     const at = new THREE.Vector3();
@@ -1345,16 +1327,15 @@ export class TimelineScene {
     const U = this.unitsPerHour;
     chunk.trackVersion = this.trackVersion;
     const layout = this.layout;
-    const add = (g: THREE.BufferGeometry, m: THREE.Material) => {
-      chunk.geometries.push(g);
-      chunk.track.add(new THREE.Mesh(g, m));
-    };
+    // Built in parts, then merged into one mesh per material (three draw calls a day).
+    const fills: THREE.BufferGeometry[] = [];
+    const edges: THREE.BufferGeometry[] = [];
+    const marks: THREE.BufferGeometry[] = [];
     // Lanes stop at Now; past it they become the future paths (see updateNow).
     const laneEnd = Math.min(chunk.end, this.nowBuiltAt || Date.now());
 
     this.lanes.forEach((lane, i) => {
-      const mats = this.laneMaterials.get(lane.id);
-      if (!mats || lane.bare || laneEnd <= chunk.start) return;
+      if (lane.bare || laneEnd <= chunk.start) return;
       // The lane's width follows its check-ins (see LaneLayout).
       const left = (t: number) => layout.centre(i, t) - layout.width(i, t) / 2;
       const right = (t: number) => layout.centre(i, t) + layout.width(i, t) / 2;
@@ -1363,27 +1344,26 @@ export class TimelineScene {
       const base = this.laneColors.get(lane.id) ?? new THREE.Color('#9ca3af');
       const fillAt = tint ? (t: number) => (tint(t) ?? base).clone().multiplyScalar(TINT_FILL) : undefined;
       const edgeAt = tint ? (t: number) => (tint(t) ?? base).clone().multiplyScalar(0.9) : undefined;
-      const fill = tint ? this.materials.tintFill : mats.fill;
-      const edge = tint ? this.materials.tintEdge : mats.edge;
-      add(stripGeometry(chunk.start, laneEnd, chunk.start, U, left, right, 0, false, fillAt), fill);
-      add(stripGeometry(chunk.start, laneEnd, chunk.start, U, left, (t) => left(t) + EDGE, 0.01, false, edgeAt), edge);
-      add(stripGeometry(chunk.start, laneEnd, chunk.start, U, (t) => right(t) - EDGE, right, 0.01, false, edgeAt), edge);
+      const fillColor = base.clone().multiplyScalar(PLAIN_FILL);
+      const edgeColor = base.clone().multiplyScalar(0.9);
+      fills.push(paintGeometry(stripGeometry(chunk.start, laneEnd, chunk.start, U, left, right, 0, false, fillAt), fillColor, FILL_ALPHA));
+      edges.push(paintGeometry(stripGeometry(chunk.start, laneEnd, chunk.start, U, left, (t) => left(t) + EDGE, 0.01, false, edgeAt), edgeColor));
+      edges.push(paintGeometry(stripGeometry(chunk.start, laneEnd, chunk.start, U, (t) => right(t) - EDGE, right, 0.01, false, edgeAt), edgeColor));
     });
 
     // Other people's tracks: a faint day line across each.
     this.groups.forEach((g, gi) => {
-      const mats = this.groupMaterials.get(g.id);
-      if (!mats || laneEnd <= chunk.start) return;
-      const edges = (t: number) => layout.groupEdges(gi, t);
-      const lo = (t: number) => Math.min(edges(t).inner, edges(t).outer);
-      const hi = (t: number) => Math.max(edges(t).inner, edges(t).outer);
+      if (laneEnd <= chunk.start) return;
+      const edgesOf = (t: number) => layout.groupEdges(gi, t);
+      const lo = (t: number) => Math.min(edgesOf(t).inner, edgesOf(t).outer);
+      const hi = (t: number) => Math.max(edgesOf(t).inner, edgesOf(t).outer);
       const dayMs = (0.06 / U) * HOUR_MS;
-      add(stripGeometry(chunk.start, chunk.start + dayMs, chunk.start, U, lo, hi, 0.015), mats.day);
+      marks.push(paintGeometry(stripGeometry(chunk.start, chunk.start + dayMs, chunk.start, U, lo, hi, 0.015), DAY_LINE_COLOR, 0.35));
     });
 
     const half = layout.half(chunk.start) + 0.25;
     // Day line at midnight (the date and weather are in the page's top bar).
-    add(crossbarGeometry(chunk.start, chunk.start, U, half, 0.1, 0.02), this.materials.dayLine);
+    marks.push(paintGeometry(crossbarGeometry(chunk.start, chunk.start, U, half, 0.1, 0.02), DAY_LINE_COLOR, 0.85));
 
     // Hour ticks.
     for (let h = TICK_HOURS; h < 24; h += TICK_HOURS) {
@@ -1393,7 +1373,7 @@ export class TimelineScene {
       // No hour lines in the future: it isn't measured time.
       if (at >= laneEnd) break;
       const tickHalf = layout.half(at) + 0.25;
-      add(crossbarGeometry(at, chunk.start, U, tickHalf - 0.2, 0.035), this.materials.tick);
+      marks.push(paintGeometry(crossbarGeometry(at, chunk.start, U, tickHalf - 0.2, 0.035), TICK_COLOR, 0.35));
       if (!LABELLED_HOURS.has(h)) continue;
       const label = makeLabel(HOUR_FORMAT.format(at), { color: '#9aa3c7', halo: 'rgba(5, 6, 15, 0.85)', weight: 400, height: 0.3, anchorX: 0 });
       const lp = pointOnTrack(trackFrame(at, chunk.start, U), -tickHalf + 0.1, 0.3);
@@ -1403,6 +1383,20 @@ export class TimelineScene {
       chunk.sprites.push(label);
       chunk.hourLabels.push({ sprite: label, at });
       chunk.track.add(label);
+    }
+    // Surfaces first, then the lines over them (both see-through).
+    const parts: [THREE.BufferGeometry[], THREE.Material, number][] = [
+      [fills, this.materials.trackFill, 0],
+      [edges, this.materials.trackEdge, 0],
+      [marks, this.materials.trackMarks, 1],
+    ];
+    for (const [list, material, order] of parts) {
+      const g = mergeParts(list);
+      if (!g) continue;
+      chunk.geometries.push(g);
+      const mesh = new THREE.Mesh(g, material);
+      mesh.renderOrder = order;
+      chunk.track.add(mesh);
     }
     bendObject(chunk.track);
   }
@@ -1653,6 +1647,7 @@ export class TimelineScene {
     }
 
     this.reportCamera(t, camTime);
+    this.scene.updateMatrixWorld();
     // No glow pass in a headset: plain rendering.
     this.renderer.render(this.scene, this.camera);
   }

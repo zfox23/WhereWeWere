@@ -11,7 +11,7 @@ import type { Interval, LaneLayout } from '../laneLayout';
 import { recordAngle, recordQuaternion } from '../records';
 import { pinHeadImage } from '../glyphs';
 import type { TrackFrame } from '../track';
-import { SLAB_LIFT, slabGeometry, stripGeometry } from './geometry';
+import { mergeParts, paintGeometry, SLAB_LIFT, slabGeometry, stripGeometry } from './geometry';
 import { cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import { LABEL_CLASS } from './declutter';
 import { bendObject } from './bend';
@@ -88,6 +88,43 @@ class TextureCache {
     return entry.texture;
   }
 
+  private materials = new Map<string, { material: THREE.MeshBasicMaterial; users: number }>();
+
+  /**
+   * A material showing `url`, shared by everything that shows it the same
+   * way (so they can draw together): `flat` lies on the lane see-through,
+   * `front` is a poster's face, `record` a cover seen from both sides,
+   * `strip` a cover repeating along a bar.
+   */
+  material(url: string, kind: 'flat' | 'front' | 'record' | 'strip'): THREE.MeshBasicMaterial {
+    const key = `${kind}:${url}`;
+    let entry = this.materials.get(key);
+    if (!entry) {
+      const map = this.acquire(url, kind === 'strip');
+      const material =
+        kind === 'flat'
+          ? new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide })
+          : kind === 'record'
+            ? new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide })
+            : new THREE.MeshBasicMaterial({ map });
+      entry = { material, users: 0 };
+      this.materials.set(key, entry);
+    }
+    entry.users++;
+    return entry.material;
+  }
+
+  releaseMaterial(url: string, kind: 'flat' | 'front' | 'record' | 'strip') {
+    const key = `${kind}:${url}`;
+    const entry = this.materials.get(key);
+    if (!entry) return;
+    entry.users--;
+    if (entry.users > 0) return;
+    entry.material.dispose();
+    this.materials.delete(key);
+    this.release(url, kind === 'strip');
+  }
+
   release(url: string, tiled = false) {
     const key = `${tiled ? 'tiled' : 'card'}:${url}`;
     const entry = this.entries.get(key);
@@ -100,6 +137,8 @@ class TextureCache {
   }
 
   dispose() {
+    for (const e of this.materials.values()) e.material.dispose();
+    this.materials.clear();
     for (const e of this.entries.values()) e.texture.dispose();
     this.entries.clear();
   }
@@ -355,13 +394,12 @@ export class ItemLayer {
         const laneColor = this.laneColors.get(type) ?? new THREE.Color('#9ca3af');
         const flatImage = pin ? pinHeadImage(pin, `#${laneColor.getHexString()}`) : icon;
         if (flatImage) {
-          const texture = this.textures.acquire(flatImage);
-          state.disposables.push({ dispose: () => this.textures.release(flatImage) });
+          const face = this.textures.material(flatImage, 'flat');
+          state.disposables.push({ dispose: () => this.textures.releaseMaterial(flatImage, 'flat') });
           const half = (ICON_SIZE * size) / 2;
           const halfMs = (half / U) * HOUR_MS;
           const flat = stripGeometry(c.at - halfMs, c.at + halfMs, start, U, (t) => layout.centre(lane, t) - half, (t) => layout.centre(lane, t) + half, 0.03, true);
-          const face = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-          state.disposables.push(flat, face);
+          state.disposables.push(flat);
           const mesh = new THREE.Mesh(flat, face);
           // Drawn with the text, after the glow, in its true colours.
           mesh.layers.set(LABEL_LAYER);
@@ -370,10 +408,8 @@ export class ItemLayer {
           state.picks.push({ keys: c.members.map((m) => m.key), points: [pointOnTrack(frame, centre, 0.03)], radius: half });
           top = 0.45;
         } else if (image) {
-          const texture = this.textures.acquire(image);
-          state.disposables.push({ dispose: () => this.textures.release(image) });
-          const front = new THREE.MeshBasicMaterial({ map: texture });
-          state.disposables.push(front);
+          const front = this.textures.material(image, 'front');
+          state.disposables.push({ dispose: () => this.textures.releaseMaterial(image, 'front') });
           // Picture on the front and back; the edges in the lane's colour.
           // (Unlit edge material: this pass draws without the scene's lights.)
           const edge = this.spanMaterials.get(type) ?? material;
@@ -441,20 +477,19 @@ export class ItemLayer {
       state.disposables.push(g);
     }
 
-    // Spans: raised bars from start to end.
+    // Spans: raised bars from start to end, all of a day's in one mesh
+    // (colour from the vertices: the lane's, or e.g. sleep stages').
+    const bars: THREE.BufferGeometry[] = [];
     for (const item of spans) {
       const lane = ctx.laneIndex(item.type);
       const endMs = item.ongoing ? Math.max(item.start, now) : (item.end as number);
       if (item.ongoing) state.ongoing = true;
       const colorAt = ctx.extras?.spanColor?.(item) ?? null;
-      const material = colorAt ? this.stageMaterial : this.spanMaterials.get(item.type);
-      if (!material) continue;
+      const laneMaterial = this.spanMaterials.get(item.type);
+      if (!laneMaterial) continue;
       const centre = (t: number) => layout.centre(lane, t);
       const halfWidth = (t: number) => Math.max(0.03, Math.min(SPAN_HALF_WIDTH, layout.width(lane, t) / 2 - 0.08));
-      const geometry = slabGeometry(item.start, endMs, start, U, centre, halfWidth, SPAN_HEIGHT, colorAt ?? undefined);
-      state.disposables.push(geometry);
-      const mesh = new THREE.Mesh(geometry, material);
-      group.add(mesh);
+      bars.push(paintGeometry(slabGeometry(item.start, endMs, start, U, centre, halfWidth, SPAN_HEIGHT, colorAt ?? undefined), laneMaterial.color));
       // Picked along its length (a point every world unit or so).
       const pickEvery = HOUR_MS / U;
       const points: Vec3[] = [];
@@ -468,8 +503,8 @@ export class ItemLayer {
         // The image lies flat on the bar's top, repeating along it at its own
         // shape, upright as seen from the camera (its top toward the present).
         const image = item.image;
-        const texture = this.textures.acquire(image, true);
-        state.disposables.push({ dispose: () => this.textures.release(image, true) });
+        const face = this.textures.material(image, 'strip');
+        state.disposables.push({ dispose: () => this.textures.releaseMaterial(image, 'strip') });
         const top = stripGeometry(
           item.start,
           endMs,
@@ -480,8 +515,7 @@ export class ItemLayer {
           SLAB_LIFT + SPAN_HEIGHT + 0.004,
           true,
         );
-        const face = new THREE.MeshBasicMaterial({ map: texture });
-        state.disposables.push(top, face);
+        state.disposables.push(top);
         const picture = new THREE.Mesh(top, face);
         // Drawn with the text, after the glow, so the picture stays true.
         picture.layers.set(LABEL_LAYER);
@@ -499,10 +533,8 @@ export class ItemLayer {
           const recFrame = trackFrame(rec.start, start, U);
           // The record itself, hinged where the run of plays starts. Each
           // sits a hair above the one before, so stacked records don't fight.
-          const texture = this.textures.acquire(image);
-          state.disposables.push({ dispose: () => this.textures.release(image) });
-          const face = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide });
-          state.disposables.push(face);
+          const face = this.textures.material(image, 'record');
+          state.disposables.push({ dispose: () => this.textures.releaseMaterial(image, 'record') });
           const record = new THREE.Mesh(this.recordGeometry, face);
           const p = pointOnTrack(recFrame, centre(rec.start), topLift + idx * 0.002);
           record.position.set(p.x, p.y, p.z);
@@ -516,11 +548,10 @@ export class ItemLayer {
           const restFrom = rec.start + sizeMs;
           const restTo = Math.min(rec.end, endMs);
           if (restTo - restFrom > sizeMs * 0.25) {
-            const tiled = this.textures.acquire(image, true);
-            state.disposables.push({ dispose: () => this.textures.release(image, true) });
+            const stripFace = this.textures.material(image, 'strip');
+            state.disposables.push({ dispose: () => this.textures.releaseMaterial(image, 'strip') });
             const strip = stripGeometry(restFrom, restTo, start, U, (t) => centre(t) - halfWidth(t), (t) => centre(t) + halfWidth(t), SLAB_LIFT + SPAN_HEIGHT + 0.004, true);
-            const stripFace = new THREE.MeshBasicMaterial({ map: tiled });
-            state.disposables.push(strip, stripFace);
+            state.disposables.push(strip);
             const rest = new THREE.Mesh(strip, stripFace);
             rest.layers.set(LABEL_LAYER);
             group.add(rest);
@@ -539,6 +570,12 @@ export class ItemLayer {
           sprite: null,
         });
       }
+    }
+
+    const barGeometry = mergeParts(bars);
+    if (barGeometry) {
+      state.disposables.push(barGeometry);
+      group.add(new THREE.Mesh(barGeometry, this.stageMaterial));
     }
 
     if (ctx.extras?.buildDay) {

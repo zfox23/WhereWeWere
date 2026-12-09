@@ -457,3 +457,21 @@ describe('ItemLayer.setItems changes', () => {
     expect(layer.setItems([{ ...live, end: live.end! + HOUR_MS }])).toEqual([]);
   });
 });
+
+describe('paintGeometry and mergeParts', () => {
+  it('colours every vertex (keeping its own colours), and merges parts into one', async () => {
+    const { paintGeometry, mergeParts } = await import('../../../src/pages/timeline3d/scene/geometry');
+    const red = new THREE.Color(1, 0, 0);
+    const a = paintGeometry(stripGeometry(DAY, DAY + HOUR_MS, DAY, 2, -1, 1), red, 0.5);
+    const color = a.getAttribute('color');
+    expect(color.itemSize).toBe(4);
+    expect([color.getX(0), color.getY(0), color.getZ(0), color.getW(0)]).toEqual([1, 0, 0, 0.5]);
+    const own = stripGeometry(DAY, DAY + HOUR_MS, DAY, 2, -1, 1, 0, false, () => new THREE.Color(0, 1, 0));
+    const b = paintGeometry(own, red, 0.5);
+    expect(b.getAttribute('color').getY(0)).toBe(1);
+    const merged = mergeParts([a, b])!;
+    expect(merged.getAttribute('position').count).toBe(a.getAttribute('position').count * 2);
+    expect(merged.index!.count).toBe(a.index!.count * 2);
+    expect(mergeParts([])).toBeNull();
+  });
+});
