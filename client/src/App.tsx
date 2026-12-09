@@ -13,6 +13,7 @@ import VenueDetail from '../../plugins/location/ui/VenueDetail';
 import Profile from './pages/Profile';
 import Settings from './pages/Settings';
 import DaySummaryPage from './pages/DaySummary';
+import SharedCheckinDetail from './pages/SharedCheckinDetail';
 // Media plugin pages. The search-first check-in flow is multi-step with
 // per-subtype routes, so they are registered here directly from the plugin
 // (the framework's plugin route table covers the bare /media-check-in
@@ -145,6 +146,7 @@ export default function App() {
         <Route path="/summary/:date" element={<DaySummaryPage />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/shared/:ownerId/:type/:id" element={<SharedCheckinDetail />} />
 
         {/* Check-in plugin routes (skip paths registered explicitly above) */}
         {pluginRouteElements}

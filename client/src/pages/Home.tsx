@@ -1,7 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, type ChangeEvent, type CSSProperties } from 'react';
 import { Link, useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { Search, SlidersHorizontal, Plus, Loader2, MapPin, X, AlignJustify, Rows3, Box } from 'lucide-react';
-import { timeline as timelineApi, settings, immich as immichApi, musicListening, weather as weatherApi } from '../api/client';
+import { timeline as timelineApi, settings, immich as immichApi, musicListening, weather as weatherApi, sharing as sharingApi } from '../api/client';
 import { ImmichAsset, ListeningBefore, TimelineItem } from '../types';
 import type { PluginTimelineEntry } from 'wwp-shared';
 import { allClientPlugins, getClientPlugin, hasClientPlugin } from '../plugins/registry';
@@ -19,6 +19,11 @@ import { dedupeListening } from '../utils/listening';
 import { prefersReducedMotion } from '../appearance';
 import { DaySummaryStrip } from '../components/daySummary/DaySummaryStrip';
 import { useDaySummaryStrips } from '../components/daySummary/useDaySummaryStrips';
+import { useAuth } from '../contexts/AuthContext';
+import { shownCheckinOwners, shownPhotoOwners, useIncomingShares } from '../sharing/useIncomingShares';
+import { SharedFilterSection } from '../sharing/SharedFilterSection';
+import { SharedCard } from '../sharing/SharedCard';
+import type { IncomingShare } from '../api/client';
 
 const PAGE_SIZE = 20;
 
@@ -122,6 +127,21 @@ function fillDateGaps(grouped: Map<string, TimelineItem[]>): Map<string, Timelin
 
 export default function Home() {
   usePageTitle('Home');
+  const { user } = useAuth();
+  const me = user?.id ?? null;
+  // People who share with you, and which of their data you chose to show.
+  const { shares } = useIncomingShares();
+  const sharesReady = shares !== null;
+  const checkinShares = useMemo(() => shownCheckinOwners(shares), [shares]);
+  const photoShares = useMemo(() => shownPhotoOwners(shares), [shares]);
+  const shareByOwner = useMemo(
+    () => new Map<string, IncomingShare>((shares ?? []).map((s) => [s.owner.id, s])),
+    [shares],
+  );
+  // Their check-ins come in through the same timeline query as yours.
+  const usersParam = checkinShares.length > 0
+    ? ['me', ...checkinShares.map((s) => s.owner.id).sort()].join(',')
+    : '';
 
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -564,6 +584,7 @@ export default function Home() {
         // single selected type (e.g. only SCUBA) returns its rows directly
         // instead of the client paginating past other types' check-ins.
         if (typesParam) params.types = typesParam;
+        if (usersParam) params.users = usersParam;
         // Plugin filter params (including the media plugin's media_subtype).
           for (const [pluginId, pluginParams] of Object.entries(pluginFilterParams)) {
             for (const [name, value] of Object.entries(pluginParams)) {
@@ -597,7 +618,7 @@ export default function Home() {
           }
         }
       },
-      [searchQuery, fromDate, toDate, venueId, category, country, companion, pluginFilterParams, typesParam]
+      [searchQuery, fromDate, toDate, venueId, category, country, companion, pluginFilterParams, typesParam, usersParam]
     );
 
   // Park the feed for the next mount (see FeedSnapshot). A layout-effect
@@ -618,8 +639,10 @@ export default function Home() {
     if (restoredRef.current) window.scrollTo(0, restoredRef.current.scrollY);
   }, []);
 
-  // Initial load + reload on filter changes
+  // Initial load + reload on filter changes (once we know whose check-ins
+  // to include, so shared ones don't pop in after a second load).
   useEffect(() => {
+    if (!sharesReady) return;
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
     debounceRef.current = setTimeout(() => {
@@ -639,26 +662,88 @@ export default function Home() {
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [fetchTimeline]);
+  }, [fetchTimeline, sharesReady]);
 
   // All visible timeline items for cross-type photo deduplication
   const timelineItems = useMemo(() => items, [items]);
 
+  const isMine = useCallback((item: TimelineItem) => !me || !item.user_id || item.user_id === me, [me]);
+
   // Fetch photos for loaded timeline check-ins (batch with deduplication)
   useEffect(() => {
     if (!immichUrl || timelineItems.length === 0) return;
-    const newIds = timelineItems.map((c) => c.id).filter((id) => !(id in photosMap));
+    const newIds = timelineItems.filter(isMine).map((c) => c.id).filter((id) => !(id in photosMap));
     if (newIds.length === 0) return;
     immichApi.photosForCheckins(newIds).then((data) => {
       setPhotosMap((prev) => ({ ...prev, ...data }));
     }).catch(() => {});
-  }, [timelineItems, immichUrl, photosMap]);
+  }, [timelineItems, immichUrl, photosMap, isMine]);
+
+  // Photos from people who share them: theirs around their own check-ins,
+  // and theirs taken around yours. Keyed `${ownerId}:${checkinId}`.
+  const [sharedPhotos, setSharedPhotos] = useState<Record<string, ImmichAsset[]>>({});
+  const sharedPhotosRequested = useRef(new Set<string>());
+  useEffect(() => {
+    for (const share of photoShares) {
+      const ownerId = share.owner.id;
+      const fresh = (list: TimelineItem[]) =>
+        list.map((i) => i.id).filter((id) => !sharedPhotosRequested.current.has(`${ownerId}:${id}`));
+      const mine = fresh(timelineItems.filter(isMine));
+      const theirs = fresh(timelineItems.filter((i) => i.user_id === ownerId));
+      const load = (ids: string[], fetcher: (ownerId: string, ids: string[]) => Promise<Record<string, ImmichAsset[]>>) => {
+        for (let k = 0; k < ids.length; k += 100) {
+          const batch = ids.slice(k, k + 100);
+          batch.forEach((id) => sharedPhotosRequested.current.add(`${ownerId}:${id}`));
+          fetcher(ownerId, batch)
+            .then((data) => {
+              setSharedPhotos((prev) => {
+                const next = { ...prev };
+                for (const id of batch) next[`${ownerId}:${id}`] = data[id] ?? [];
+                return next;
+              });
+            })
+            .catch(() => batch.forEach((id) => sharedPhotosRequested.current.delete(`${ownerId}:${id}`)));
+        }
+      };
+      if (mine.length) load(mine, sharingApi.photosAround);
+      if (theirs.length) load(theirs, sharingApi.photosForCheckins);
+    }
+  }, [timelineItems, photoShares, isMine]);
+
+  /**
+   * The photos a card shows: yours (on your check-ins), plus those of each
+   * person whose photos you show, marked as theirs. A photo of theirs that is
+   * already on one of their own check-ins doesn't repeat on yours.
+   */
+  const photosForItem = useMemo(() => {
+    const onTheirOwn = new Set<string>();
+    for (const share of photoShares) {
+      for (const item of timelineItems) {
+        if (item.user_id !== share.owner.id) continue;
+        for (const a of sharedPhotos[`${share.owner.id}:${item.id}`] ?? []) onTheirOwn.add(`${share.owner.id}:${a.id}`);
+      }
+    }
+    return (item: TimelineItem): ImmichAsset[] | null => {
+      const mine = isMine(item);
+      const own = mine ? photosMap[item.id] ?? null : null;
+      const shared: ImmichAsset[] = [];
+      for (const share of photoShares) {
+        if (!mine && item.user_id !== share.owner.id) continue;
+        for (const a of sharedPhotos[`${share.owner.id}:${item.id}`] ?? []) {
+          if (mine && onTheirOwn.has(`${share.owner.id}:${a.id}`)) continue;
+          shared.push({ ...a, owner: share.owner });
+        }
+      }
+      if (shared.length === 0) return own;
+      return [...(own ?? []), ...shared];
+    };
+  }, [photoShares, timelineItems, sharedPhotos, photosMap, isMine]);
 
   // Fetch what was playing at each loaded check-in (music sessions themselves
   // are timeline items, so they get no preview).
   useEffect(() => {
     const newIds = timelineItems
-      .filter((c) => c.type !== 'music' && !(c.id in listeningMap))
+      .filter((c) => c.type !== 'music' && isMine(c) && !(c.id in listeningMap))
       .map((c) => c.id);
     if (newIds.length === 0) return;
     musicListening
@@ -670,7 +755,7 @@ export default function Home() {
         }));
       })
       .catch(() => {});
-  }, [timelineItems, listeningMap]);
+  }, [timelineItems, listeningMap, isMine]);
   // Songs shared by check-ins close together show on the earliest one only.
   const shownListening = useMemo(() => dedupeListening(listeningMap), [listeningMap]);
 
@@ -795,10 +880,12 @@ export default function Home() {
   const hasActiveFilters = searchQuery || fromDate || toDate || venueId || category || country || companion || hasPluginFilter || hasTypeSelectionFilter;
   const visibleItems = useMemo(
     () => items.filter((item) => {
+      // Someone else's check-in only while you show theirs.
+      if (!isMine(item) && !checkinShares.some((s) => s.owner.id === item.user_id)) return false;
       if (NEW_PLUGINS.some((p) => p.id === item.type)) return pluginIncludes[item.type] ?? true;
       return false;
     }),
-    [items, pluginIncludes]
+    [items, pluginIncludes, isMine, checkinShares]
   );
   const rawGrouped = groupByDate(visibleItems);
   const grouped = dawarichUrl && !hasActiveFilters ? fillDateGaps(rawGrouped) : rawGrouped;
@@ -979,6 +1066,7 @@ export default function Home() {
               pluginFilterSpecs={pluginFilterSpecs}
               onSelectAllTypes={selectAllPluginTypes}
               onInvertPluginFilters={invertPluginTypes}
+              sharedSection={<SharedFilterSection />}
             />
           </div>
         </div>
@@ -1023,6 +1111,7 @@ export default function Home() {
               pluginFilterSpecs={pluginFilterSpecs}
               onSelectAllTypes={selectAllPluginTypes}
               onInvertPluginFilters={invertPluginTypes}
+              sharedSection={<SharedFilterSection />}
             />
           </div>
         </div>
@@ -1148,15 +1237,28 @@ export default function Home() {
                         style={isNew ? undefined : revealStyle}
                       >
                         {hasClientPlugin(item.type) ? (
-                          <PluginTimelineCard
-                            item={item as unknown as PluginTimelineEntry}
-                            plugin={getClientPlugin(item.type)!}
-                            integrations={{ immich_url: immichUrl, dawarich_url: dawarichUrl }}
-                            compact={timelineDensity === 'compact'}
-                            photos={photosMap[item.id] ?? null}
-                            listening={shownListening[item.id] ?? null}
-                            settings={pluginSettings[item.type]}
-                          />
+                          isMine(item) ? (
+                            <PluginTimelineCard
+                              item={item as unknown as PluginTimelineEntry}
+                              plugin={getClientPlugin(item.type)!}
+                              integrations={{ immich_url: immichUrl, dawarich_url: dawarichUrl }}
+                              compact={timelineDensity === 'compact'}
+                              photos={photosForItem(item)}
+                              listening={shownListening[item.id] ?? null}
+                              settings={pluginSettings[item.type]}
+                            />
+                          ) : shareByOwner.get(item.user_id) ? (
+                            <SharedCard owner={shareByOwner.get(item.user_id)!.owner} item={item}>
+                              <PluginTimelineCard
+                                item={item as unknown as PluginTimelineEntry}
+                                plugin={getClientPlugin(item.type)!}
+                                integrations={{ immich_url: null, dawarich_url: null }}
+                                compact={timelineDensity === 'compact'}
+                                photos={photosForItem(item)}
+                                settings={pluginSettings[item.type]}
+                              />
+                            </SharedCard>
+                          ) : null
                         ) : null}
                       </div>
                     );

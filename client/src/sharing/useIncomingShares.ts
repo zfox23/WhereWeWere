@@ -20,7 +20,8 @@ function publish(shares: IncomingShare[]) {
 export function refreshIncomingShares(): Promise<IncomingShare[]> {
   inflight ??= sharing
     .list()
-    .then(({ incoming }) => {
+    .then((data) => {
+      const incoming = Array.isArray(data?.incoming) ? data.incoming : [];
       publish(incoming);
       return incoming;
     })

@@ -363,6 +363,8 @@ export interface ImmichAsset {
   id: string;
   thumbhash: string | null;
   originalFileName: string;
+  /** Set when the photo is from someone else's Immich, shared with you. */
+  owner?: { id: string; username: string; display_name: string | null };
 }
 
 /** The last plays before a check-in, from the listening session they belong to. */
