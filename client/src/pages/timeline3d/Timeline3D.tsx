@@ -27,6 +27,7 @@ import { OwnerDot } from '../../sharing/OwnerDot';
 import { SharedCard, sharedDetailPath } from '../../sharing/SharedCard';
 import { OWN_EXTRAS, sharedExtrasSource, type ExtrasSource } from './extrasSource';
 import { useProximity } from './useProximity';
+import { ProximityDebug } from './ProximityDebug';
 import { depthFor, FAR_GAP, gapFor, SINK_DEPTH } from './proximity';
 import type { TrackExtras } from './useTrackExtras';
 import { useTimelineWindows } from './useTimelineWindows';
@@ -406,6 +407,7 @@ export default function Timeline3D() {
 
   // Lanes: the focused person's in the middle, everyone else's beside them,
   // alternating right and left.
+  const pairOf = proximity.pair;
   const { allLanes, groups } = useMemo(() => {
     const lanesOf = (p: Person) =>
       lanes.filter((l) => (l.id === HEART_LANE ? p.isMe || Boolean(p.types?.has('health')) : !p.types || p.types.has(l.id)));
@@ -421,7 +423,7 @@ export default function Timeline3D() {
       // Photos only: a thin spine to float them around and name it by.
       if (own.length === 0) own = [{ id: personLaneId(p.id, '_track'), color: personColor(p.id), title: name, bare: true }];
       groupLanes.push(...own);
-      const pair = proximity.pair(p.id);
+      const pair = pairOf(p.id);
       const far = FAR_GAP / Math.max(1, perSide[side]);
       return {
         id: p.id,
@@ -438,7 +440,7 @@ export default function Timeline3D() {
       };
     });
     return { allLanes: [...main, ...groupLanes], groups: specs };
-  }, [lanes, people, focus, focusId, proximity]);
+  }, [lanes, people, focus, focusId, pairOf]);
   useEffect(() => {
     sceneRef.current?.setLanes(allLanes, groups);
   }, [allLanes, groups]);
@@ -851,6 +853,14 @@ export default function Timeline3D() {
       )}
 
       <NowPlayingCard playing={soundtrack.playing} period={soundtrack.period} />
+      {searchParams.get('debug') === 'proximity' && (
+        <ProximityDebug
+          cameraTime={cameraTime}
+          focusName={focus.isMe ? 'You' : personName(focus.person)}
+          groups={groups}
+          proximity={proximity}
+        />
+      )}
       <ExpandableFAB />
       {others.map((p) => (
         <PersonExtrasLoader

@@ -208,4 +208,20 @@ describe('Timeline3D with people who share', () => {
     expect(within(dialog).getAllByRole('img', { name: 'Shared by Sam' }).length).toBeGreaterThan(0);
     expect(within(dialog).getByRole('link', { name: /Open/ }).getAttribute('href')).toBe(`/shared/${SAM.id}/location/c2`);
   });
+
+  it('shows why a track sits where it does with ?debug=proximity', async () => {
+    renderPage('/timeline-3d?debug=proximity');
+    act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 1.5 * 3_600_000));
+    const readout = await screen.findByRole('status', { name: 'Proximity debug' });
+    await waitFor(() => expect(within(readout).getByText(/YES \(in a span\)/)).toBeTruthy());
+    expect(within(readout).getByText(/depth 0\.0/)).toBeTruthy();
+    expect(within(readout).getByText(/data: You check-ins \+ photos, Sam check-ins/)).toBeTruthy();
+  });
+
+  it('has no readout without the debug flag', async () => {
+    renderPage();
+    act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 1.5 * 3_600_000));
+    await waitFor(() => expect((sceneInstances[0].groups as Group[]).length).toBe(1));
+    expect(screen.queryByRole('status', { name: 'Proximity debug' })).toBeNull();
+  });
 });

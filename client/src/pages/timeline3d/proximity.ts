@@ -141,3 +141,45 @@ export function depthFor(p: PairProximity | null, depth = SINK_DEPTH): (t: numbe
     return depth * f;
   };
 }
+
+export interface ProximityExplanation {
+  /** The sample nearest in time to t (distance m, sighting gap ms, how far from t ms). */
+  nearest: { d: number; dt: number; offset: number } | null;
+  /** Samples within the search window either side of t. */
+  nearby: number;
+  /** How much the samples near t count (1: fully known). */
+  confidence: number;
+  /** Their weighted estimate (0..1) before blending with unknown, or null without samples. */
+  known: number | null;
+  /** Time to the nearest together span (0 inside one). */
+  toTogether: number;
+  farness: number;
+}
+
+/** Why the farness at t is what it is (the 3D view's proximity debug readout). */
+export function explainAt(p: PairProximity | null, t: number): ProximityExplanation {
+  if (!p) return { nearest: null, nearby: 0, confidence: 0, known: null, toTogether: Infinity, farness: UNKNOWN_FARNESS };
+  let nearest: ProximityExplanation['nearest'] = null;
+  let nearby = 0;
+  let weight = 0;
+  let sum = 0;
+  for (const s of p.samples) {
+    const offset = s.t - t;
+    if (!nearest || Math.abs(offset) < Math.abs(nearest.offset)) nearest = { d: s.d, dt: s.dt, offset };
+    if (Math.abs(offset) > SEARCH_MS) continue;
+    nearby++;
+    const near = offset / REACH_MS;
+    const rough = s.dt / (2 * REACH_MS);
+    const w = Math.exp(-near * near) * Math.exp(-rough * rough);
+    weight += w;
+    sum += w * farnessOfMeters(s.d);
+  }
+  return {
+    nearest,
+    nearby,
+    confidence: Math.min(1, weight / 0.6),
+    known: weight > 0 ? sum / weight : null,
+    toTogether: timeToTogether(p, t),
+    farness: farnessAt(p, t),
+  };
+}

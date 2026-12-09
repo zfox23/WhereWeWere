@@ -17,13 +17,19 @@ export interface ProximityState {
   version: number;
   /** What's loaded for the focused person and `other` (null until something is). */
   pair: (other: string) => PairProximity | null;
+  /** For the debug readout: what's been loaded for the pair, and what the server could compare. */
+  info: (other: string) => { windows: number; failed: number; sources: Proximity['sources'] | null };
+  /** Bumps on every response, empty ones too (for the debug readout only). */
+  loadedTick: number;
 }
 
 export function useProximity(focus: string | null, others: string[], range: { from: number; to: number } | null): ProximityState {
   const loaded = useRef(new Map<string, Map<number, Proximity>>());
   const requested = useRef(new Set<string>());
   const merged = useRef(new Map<string, PairProximity>());
+  const failures = useRef(new Map<string, number>());
   const [version, setVersion] = useState(0);
+  const [loadedTick, setLoadedTick] = useState(0);
   const othersKey = others.join(',');
 
   const firstKey = range ? windowKey(range.from) - 1 : 0;
@@ -46,9 +52,14 @@ export function useProximity(focus: string | null, others: string[], range: { fr
             if (!windows) loaded.current.set(pk, (windows = new Map()));
             windows.set(k, p);
             merged.current.delete(pk);
+            setLoadedTick((n) => n + 1);
             if (p.samples.length || p.together.length) setVersion((v) => v + 1);
           })
-          .catch(() => requested.current.delete(req));
+          .catch((err) => {
+            requested.current.delete(req);
+            failures.current.set(pk, (failures.current.get(pk) ?? 0) + 1);
+            console.warn('[proximity] window failed', { focus, other, window: k, err });
+          });
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -71,5 +82,17 @@ export function useProximity(focus: string | null, others: string[], range: { fr
     [focus, version],
   );
 
-  return useMemo(() => ({ version, pair }), [version, pair]);
+  const info = useCallback(
+    (other: string) => {
+      if (!focus) return { windows: 0, failed: 0, sources: null };
+      const pk = pairKey(focus, other);
+      const windows = loaded.current.get(pk);
+      const last = windows ? [...windows.values()].at(-1) : undefined;
+      return { windows: windows?.size ?? 0, failed: failures.current.get(pk) ?? 0, sources: last?.sources ?? null };
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [focus, loadedTick],
+  );
+
+  return useMemo(() => ({ version, pair, info, loadedTick }), [version, pair, info, loadedTick]);
 }
