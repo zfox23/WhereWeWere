@@ -106,6 +106,21 @@ export class TimeScroller {
     this.current = this.target;
   }
 
+  /**
+   * Autoplay: carry the camera steadily forward in time by `msPerSecond`
+   * of timeline per second (paused while a finger holds the track). A
+   * scroll or jump meanwhile still glides as usual and the drift carries on
+   * from there. Returns true once it has reached the present.
+   */
+  drift(dtSeconds: number, msPerSecond: number, nowMs: number): boolean {
+    const max = this.upperBound(nowMs);
+    if (this.dragging || msPerSecond <= 0) return this.target >= max;
+    const delta = msPerSecond * Math.max(0, dtSeconds);
+    this.target = Math.min(this.target + delta, max);
+    this.current = Math.min(this.current + delta, max);
+    return this.target >= max;
+  }
+
   /** Jump (with a glide) to a moment, e.g. "Now" or a picked date. */
   goTo(ms: number, nowMs: number) {
     this.target = ms;

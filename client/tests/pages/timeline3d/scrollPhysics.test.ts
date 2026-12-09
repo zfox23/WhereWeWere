@@ -54,6 +54,22 @@ describe('TimeScroller', () => {
     expect(s.current).toBe(s.target);
   });
 
+  it('autoplay drifts steadily forward and stops at the present', () => {
+    const s = new TimeScroller(NOW - 10 * HOUR_MS, HOUR_MS);
+    expect(s.drift(1, 2 * HOUR_MS, NOW)).toBe(false);
+    expect(s.current).toBe(NOW - 8 * HOUR_MS);
+    expect(s.target).toBe(NOW - 8 * HOUR_MS);
+    expect(s.drift(10, 2 * HOUR_MS, NOW)).toBe(true);
+    expect(s.current).toBe(NOW - HOUR_MS);
+  });
+
+  it('autoplay waits while a finger holds the track', () => {
+    const s = new TimeScroller(NOW - 10 * HOUR_MS, HOUR_MS);
+    s.dragStart(500, 0);
+    s.drift(1, 2 * HOUR_MS, NOW);
+    expect(s.current).toBe(NOW - 10 * HOUR_MS);
+  });
+
   it('one screen of scrolling covers the near stretch', () => {
     expect(msPerPixel(24, 800) * 800).toBe(24 * HOUR_MS);
   });

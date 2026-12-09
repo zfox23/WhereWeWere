@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Music, Search, X } from 'lucide-react';
+import { Music, Play, Search, X } from 'lucide-react';
 import Filters, { type PluginFilterSpec } from '../../components/filters/Filters';
 import { allClientPlugins } from '../../plugins/registry';
 import type { LaneVisibility } from './laneVisibility';
@@ -26,6 +26,7 @@ export function FilterPanel({
   lanes,
   extraLanes = [],
   soundtrack,
+  autoplay,
   onClose,
 }: {
   lanes: LaneVisibility;
@@ -33,6 +34,8 @@ export function FilterPanel({
   extraLanes?: LegendLane[];
   /** Each period's top song playing as you fly through (when music is set up). */
   soundtrack?: { on: boolean; toggle: () => void; period: Period; setPeriod: (period: Period) => void };
+  /** Whether the autoplay controls (play and speed) show on the page; hidden by default. */
+  autoplay?: { shown: boolean; toggleShown: () => void };
   onClose: () => void;
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -197,6 +200,26 @@ export function FilterPanel({
               </button>
             ))}
           </div>
+        </section>
+      )}
+
+      {autoplay && (
+        <section className="space-y-2">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Autoplay</h3>
+          <button
+            type="button"
+            aria-pressed={autoplay.shown}
+            onClick={autoplay.toggleShown}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+              autoplay.shown
+                ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300'
+                : 'border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-gray-800/60 text-gray-600 dark:text-gray-300'
+            }`}
+          >
+            <Play size={14} />
+            Show play controls
+            <kbd className="ml-1 rounded border border-current/30 px-1 text-[10px] opacity-60 max-sm:hidden">P</kbd>
+          </button>
         </section>
       )}
 

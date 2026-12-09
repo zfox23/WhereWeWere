@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SceneOptions } from '../../../src/pages/timeline3d/scene/TimelineScene';
 
 const { timelineListMock, sceneInstances, FakeScene } = vi.hoisted(() => {
-  const instances: { opts: SceneOptions; items: unknown[]; lanes: unknown[]; zoomBy: ReturnType<typeof vi.fn>; goNow: ReturnType<typeof vi.fn> }[] = [];
+  const instances: { opts: SceneOptions; items: unknown[]; lanes: unknown[]; zoomBy: ReturnType<typeof vi.fn>; goNow: ReturnType<typeof vi.fn>; setDrift: ReturnType<typeof vi.fn> }[] = [];
   class Fake {
     opts: SceneOptions;
     items: unknown[] = [];
@@ -13,6 +13,7 @@ const { timelineListMock, sceneInstances, FakeScene } = vi.hoisted(() => {
     goNow = vi.fn();
     goTo = vi.fn();
     scrollBy = vi.fn();
+    setDrift = vi.fn();
     dispose = vi.fn();
     constructor(_host: HTMLElement, opts: SceneOptions) {
       this.opts = opts;
@@ -214,6 +215,33 @@ describe('Timeline3D', () => {
     sceneInstances.length = 0;
     renderPage();
     expect(sceneInstances[0].lanes).toHaveLength(all - 1);
+  });
+
+  it('autoplay controls are hidden until switched on in the filter panel; play drifts at the chosen speed', () => {
+    renderPage();
+    expect(screen.queryByRole('group', { name: 'Autoplay' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    const panel = screen.getByRole('dialog', { name: 'Filters' });
+    fireEvent.click(within(panel).getByRole('button', { name: /Show play controls/ }));
+    const bar = screen.getByRole('group', { name: 'Autoplay' });
+    const scene = sceneInstances[0];
+    expect(scene.setDrift).toHaveBeenLastCalledWith(0);
+    fireEvent.click(within(bar).getByRole('button', { name: /Play/ }));
+    // The default speed: 4 hours of timeline a second.
+    expect(scene.setDrift).toHaveBeenLastCalledWith(4 * 3_600_000);
+    fireEvent.change(within(bar).getByRole('slider', { name: 'Autoplay speed' }), { target: { value: '1' } });
+    expect(scene.setDrift).toHaveBeenLastCalledWith(7 * 24 * 3_600_000);
+    // Reaching the present stops it.
+    act(() => scene.opts.onDriftEnd?.());
+    expect(scene.setDrift).toHaveBeenLastCalledWith(0);
+    expect(within(bar).getByRole('button', { name: /Play/ }).getAttribute('aria-pressed')).toBe('false');
+    // P plays and pauses; the controls stay shown next time.
+    fireEvent.keyDown(window, { key: 'p' });
+    expect(scene.setDrift).toHaveBeenLastCalledWith(7 * 24 * 3_600_000);
+    cleanup();
+    sceneInstances.length = 0;
+    renderPage();
+    expect(screen.getByRole('group', { name: 'Autoplay' })).toBeTruthy();
   });
 
   it("the filter panel switches the weeks' soundtrack on and off, remembered", () => {

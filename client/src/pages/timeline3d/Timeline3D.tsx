@@ -41,6 +41,8 @@ import { describeWeather, formatTemp } from '../../../../plugins/location/ui/wea
 import { HEART_LANE, PHOTO_LANE, useTrackExtras } from './useTrackExtras';
 import { PhotoDayGrid } from './PhotoDayGrid';
 import { NowPlayingCard } from './NowPlayingCard';
+import { AutoplayControls } from './AutoplayControls';
+import { useAutoplay } from './autoplay';
 import { useSoundtrack } from './useSoundtrack';
 import { startOfLocalDay } from './timeScale';
 import { DEFAULT_ZOOM } from './zoom';
@@ -210,6 +212,10 @@ export default function Timeline3D() {
     useCallback(() => sceneRef.current?.cameraTime ?? null, []),
     PLUGIN_IDS.includes('music'),
   );
+  // Autoplay: drift forward through time (controls hidden until switched on in the filters).
+  const autoplay = useAutoplay(useCallback((msPerSecond: number) => sceneRef.current?.setDrift(msPerSecond), []));
+  const autoplayEnded = useRef(autoplay.ended);
+  autoplayEnded.current = autoplay.ended;
   const [supported] = useState(webglAvailable);
   const [cameraTime, setCameraTime] = useState<number | null>(null);
   const [picked, setPicked] = useState<PickResult | null>(null);
@@ -332,6 +338,7 @@ export default function Timeline3D() {
       onZoom: setZoomLevel,
       onXRChange: () => setXrMenu(false),
       onPick: setPicked,
+      onDriftEnd: () => autoplayEnded.current(),
       onCameraTime: (ms) => {
         setCameraTime(ms);
         const { aheadMs, behindMs } = scene.visibleRange();
@@ -581,8 +588,10 @@ export default function Timeline3D() {
   }, [pickedItems, integrations.immich_url, photosMap, ownerOf, peopleById]);
 
   // Keyboard: Escape closes the card or the filters; arrows and Page keys
-  // move through time, Home goes back to now, +/- zoom, M mutes and unmutes.
+  // move through time, Home goes back to now, +/- zoom, M mutes and unmutes,
+  // P plays and pauses autoplay (when its controls are shown).
   const toggleSoundtrack = soundtrack.toggle;
+  const toggleAutoplay = autoplay.shown ? autoplay.toggle : null;
   const soundtrackAvailable = PLUGIN_IDS.includes('music');
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -599,6 +608,10 @@ export default function Timeline3D() {
       if (e.key === ' ' && target?.closest('button, a')) return;
       if ((e.key === 'm' || e.key === 'M') && soundtrackAvailable) {
         toggleSoundtrack();
+        return;
+      }
+      if ((e.key === 'p' || e.key === 'P') && toggleAutoplay) {
+        toggleAutoplay();
         return;
       }
       const scene = sceneRef.current;
@@ -618,7 +631,7 @@ export default function Timeline3D() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [picked, showFilters, weatherModalDay, toggleSoundtrack, soundtrackAvailable]);
+  }, [picked, showFilters, weatherModalDay, toggleSoundtrack, soundtrackAvailable, toggleAutoplay]);
 
   // Keep the present up to date: reload the newest week when the tab comes
   // back into view, and every few minutes while it is open.
@@ -879,6 +892,7 @@ export default function Timeline3D() {
         volume={soundtrack.volume}
         onVolume={soundtrack.setVolume}
       />
+      {autoplay.shown && <AutoplayControls autoplay={autoplay} />}
       {searchParams.get('debug') === 'proximity' && (
         <ProximityDebug
           cameraTime={cameraTime}
@@ -915,6 +929,7 @@ export default function Timeline3D() {
           lanes={laneVisibility}
           extraLanes={legendLanes.filter((l) => !PLUGIN_IDS.includes(l.id))}
           soundtrack={PLUGIN_IDS.includes('music') ? soundtrack : undefined}
+          autoplay={autoplay}
           onClose={() => setShowFilters(false)}
         />
       )}

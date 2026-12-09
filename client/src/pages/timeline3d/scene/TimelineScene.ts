@@ -143,6 +143,8 @@ export interface SceneOptions {
   photoUrl?: (id: string) => string;
   /** A headset session started (its mode) or ended (null). */
   onXRChange?: (mode: XRMode | null) => void;
+  /** Autoplay (see setDrift) reached the present and stopped. */
+  onDriftEnd?: () => void;
 }
 
 const BACKGROUND = 0x05060f;
@@ -283,6 +285,8 @@ export class TimelineScene {
   private grabs = new Map<THREE.Object3D, number>();
   private xrGrips: THREE.Group[] = [];
   private lastFrame = 0;
+  /** Autoplay speed: timeline ms per second, 0 when off (see setDrift). */
+  private driftMsPerSecond = 0;
   private lastReported = 0;
   private reportedTime = Number.NaN;
   private reportedShown = '';
@@ -619,6 +623,22 @@ export class TimelineScene {
     this.scroller.goTo(ms, Date.now());
   }
 
+  /**
+   * Autoplay: drift forward through time at `msPerSecond` of timeline per
+   * second (0 stops). It stops by itself at the present (onDriftEnd).
+   */
+  setDrift(msPerSecond: number) {
+    this.driftMsPerSecond = Math.max(0, msPerSecond);
+  }
+
+  private stepDrift(dt: number, now: number) {
+    if (!this.driftMsPerSecond) return;
+    if (this.scroller.drift(dt, this.driftMsPerSecond, now)) {
+      this.driftMsPerSecond = 0;
+      this.opts.onDriftEnd?.();
+    }
+  }
+
   dispose() {
     this.disposed = true;
     this.renderer.setAnimationLoop(null);
@@ -800,6 +820,7 @@ export class TimelineScene {
     const dt = this.lastFrame ? Math.min(0.1, (t - this.lastFrame) / 1000) : 1 / 60;
     this.lastFrame = t;
     const now = Date.now();
+    this.stepDrift(dt, now);
     this.scroller.step(dt, now);
     const camTime = this.scroller.current;
 
@@ -1471,6 +1492,7 @@ export class TimelineScene {
       this.grabs.set(grip, grip.position.z);
       break;
     }
+    this.stepDrift(dt, now);
     this.scroller.step(dt, now);
     const camTime = this.scroller.current;
 
