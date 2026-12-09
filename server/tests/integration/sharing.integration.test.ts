@@ -355,4 +355,29 @@ describe('Sharing', () => {
       expect((await request(app).get(`/api/v1/sharing/proximity?b=${A}&from=2020-01-01&to=2025-01-01`).set('Cookie', b.cookie)).status).toBe(400);
     });
   });
+
+  describe('plugin reads for the 3D view', () => {
+    const series = '/health/series?metric=heart_rate&from=2025-03-01T00:00:00Z&to=2025-03-02T00:00:00Z';
+
+    it('serves allowlisted reads for shared types only, as the owner', async () => {
+      await share({ username: 'bee', checkin_types: ['health'] });
+      const ok = await request(app).get(`/api/v1/sharing/from/${A}/via${series}`).set('Cookie', b.cookie);
+      expect(ok.status).toBe(200);
+      expect(ok.body).toMatchObject({ metric: 'heart_rate', points: [] });
+      // Music isn't shared.
+      const tracks = `/music/sessions/11111111-1111-4111-8111-111111111111/tracks`;
+      expect((await request(app).get(`/api/v1/sharing/from/${A}/via${tracks}`).set('Cookie', b.cookie)).status).toBe(404);
+      // No share: nothing.
+      expect((await request(app).get(`/api/v1/sharing/from/${A}/via${series}`).set('Cookie', c.cookie)).status).toBe(404);
+    });
+
+    it('refuses anything not on the list, and anything but GET', async () => {
+      await share({ username: 'bee', all_types: true, share_immich: true });
+      for (const path of ['/music/lists', '/sleep-entries', '/health/series/../../settings', '/settings']) {
+        expect((await request(app).get(`/api/v1/sharing/from/${A}/via${path}`).set('Cookie', b.cookie)).status).toBe(404);
+      }
+      expect((await request(app).post(`/api/v1/sharing/from/${A}/via/music/lists`).set('Cookie', b.cookie).send({ name: 'x' })).status).toBe(404);
+      expect((await query('SELECT count(*)::int AS n FROM music_lists')).rows[0].n).toBe(0);
+    });
+  });
 });

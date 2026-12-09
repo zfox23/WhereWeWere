@@ -16,6 +16,9 @@
  *   GET /from/:ownerId/immich/around?checkin_ids -> the owner's photos around *your* check-ins
  *   GET /from/:ownerId/immich/day/:date        -> the owner's photos taken that day
  *   GET /from/:ownerId/immich/thumbnail/:assetId
+ *   GET /from/:ownerId/via/<plugin route>      -> a few plugin reads for the 3D view
+ *                                               (heart rate, sleep stages, album covers),
+ *                                               only for shared types
  *
  * The owner's check-ins themselves come from the unified timeline with
  * `users=<ownerId>` (routes/timeline.ts).
@@ -27,7 +30,9 @@
  */
 
 import { Router, Request, Response, NextFunction } from 'express';
-import { currentUserId } from '../auth/context';
+import { currentUserId, runAsUser } from '../auth/context';
+import { allPlugins } from '../plugins/registry';
+import type { PluginApiMount } from 'wwp-shared';
 import { isUuid, parseCheckinIdList } from '../services/batching';
 import {
   deleteShare,
@@ -344,6 +349,41 @@ from.get('/immich/thumbnail/:assetId', requireImmichShare, async (req: Request, 
     console.error('Error proxying shared Immich thumbnail:', err);
     res.status(500).send('Failed to fetch thumbnail');
   }
+});
+
+// --- Plugin reads for the 3D view -------------------------------------------
+
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+/**
+ * The only plugin routes a grantee may read as the owner, each needing its
+ * check-in type to be shared. Everything else under /via is a 404.
+ */
+const VIA_ROUTES: { pattern: RegExp; type: string }[] = [
+  { pattern: /^\/health\/series$/, type: 'health' },
+  { pattern: new RegExp(`^/sleep-entries/${UUID}/night$`, 'i'), type: 'sleep' },
+  { pattern: new RegExp(`^/music/sessions/${UUID}/tracks$`, 'i'), type: 'music' },
+  { pattern: new RegExp(`^/music/albums/${UUID}/art$`, 'i'), type: 'music' },
+];
+
+function apiMounts(): PluginApiMount[] {
+  return allPlugins().flatMap((p) => {
+    const api = p.server.api;
+    return api ? (Array.isArray(api) ? api : [api]) : [];
+  });
+}
+
+from.use('/via', (req: Request, res: Response, next: NextFunction) => {
+  const share = shareOf(res);
+  const path = req.path;
+  const route = req.method === 'GET' ? VIA_ROUTES.find((r) => r.pattern.test(path)) : undefined;
+  const mount = route && sharedTypes(share).has(route.type)
+    ? apiMounts().find((m) => !m.public && path.startsWith(`${m.mount}/`))
+    : undefined;
+  if (!mount) return res.status(404).json({ error: 'Not found' });
+  const q = req.url.indexOf('?');
+  req.url = path.slice(mount.mount.length) + (q >= 0 ? req.url.slice(q) : '');
+  // The plugin's own handler, acting as the owner.
+  runAsUser(share.ownerId, () => mount.router(req, res, next));
 });
 
 export const sharingRouter = router;
