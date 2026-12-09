@@ -219,7 +219,15 @@ describe('Timeline3D', () => {
   it("the filter panel switches the weeks' soundtrack on and off, remembered", () => {
     const unlock = vi.fn();
     vi.stubGlobal('AudioContext', function AudioContext() {
-      return { state: 'suspended', resume: async () => unlock(), suspend: async () => {}, close: async () => {} };
+      return {
+        state: 'suspended',
+        currentTime: 0,
+        destination: {},
+        createGain: () => ({ gain: { value: 0, setTargetAtTime() {} }, connect() {}, disconnect() {} }),
+        resume: async () => unlock(),
+        suspend: async () => {},
+        close: async () => {},
+      };
     });
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }));

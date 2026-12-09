@@ -39,6 +39,8 @@ export const DEVICE_PREFERENCE_KEYS: readonly string[] = [
   'wwp:notes:audio-input',
   'wwp:notes:audio-channels',
   'wwp:notes:audio-processing',
+  // How loud the 3D timeline's soundtrack plays on this device.
+  'timeline3d.soundtrackVolume',
 ];
 
 /** IndexedDB databases that hold unsaved user work and must survive a wipe. */

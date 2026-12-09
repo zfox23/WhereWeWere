@@ -9,6 +9,13 @@ import { PERIODS, SoundtrackPlayer, type NowPlaying, type Period } from './sound
 
 const STORAGE_KEY = 'timeline3d.soundtrack';
 const PERIOD_KEY = 'timeline3d.soundtrackPeriod';
+/** The soundtrack's volume (0..1), remembered on this device. */
+export const VOLUME_KEY = 'timeline3d.soundtrackVolume';
+
+function recallVolume(): number {
+  const v = Number(recall(VOLUME_KEY));
+  return recall(VOLUME_KEY) !== null && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1;
+}
 /** How often the now-playing details are refreshed (ms). */
 const REPORT_MS = 250;
 
@@ -42,8 +49,23 @@ export function useSoundtrack(cameraTime: () => number | null, available: boolea
     setPeriodState(next);
   }, []);
   const [playing, setPlaying] = useState<NowPlaying[]>([]);
+  const [volume, setVolumeState] = useState(recallVolume);
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
   const player = useRef<SoundtrackPlayer | null>(null);
-  const getPlayer = () => (player.current ??= new SoundtrackPlayer());
+  const getPlayer = () => {
+    if (!player.current) {
+      player.current = new SoundtrackPlayer();
+      player.current.setVolume(volumeRef.current);
+    }
+    return player.current;
+  };
+  const setVolume = useCallback((next: number) => {
+    const v = Math.min(1, Math.max(0, next));
+    remember(VOLUME_KEY, String(v));
+    setVolumeState(v);
+    player.current?.setVolume(v);
+  }, []);
 
   /** Switch it on or off: call from a tap (browsers only start audio in response to one). */
   const onRef = useRef(on);
@@ -59,7 +81,7 @@ export function useSoundtrack(cameraTime: () => number | null, available: boolea
   useEffect(() => {
     if (!on || !available) {
       player.current?.pause();
-      setPlaying([]);
+      setPlaying((prev) => (prev.length ? [] : prev));
       return;
     }
     const p = getPlayer();
@@ -111,5 +133,5 @@ export function useSoundtrack(cameraTime: () => number | null, available: boolea
     [],
   );
 
-  return { on: on && available, toggle, period, setPeriod, playing };
+  return { on: on && available, toggle, period, setPeriod, playing, volume, setVolume };
 }

@@ -117,6 +117,29 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 describe('SoundtrackPlayer', () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it('plays every song through one master volume, set before or after starting', () => {
+    const ctx = new FakeContext();
+    const gains: { gain: { value: number }; connect: ReturnType<typeof vi.fn> }[] = [];
+    const make = ctx.createGain.bind(ctx);
+    ctx.createGain = () => {
+      const g = Object.assign(make(), { connect: vi.fn() });
+      gains.push(g);
+      return g;
+    };
+    vi.stubGlobal('AudioContext', function AudioContext() {
+      return ctx;
+    });
+    const p = new SoundtrackPlayer(async () => null, async () => new ArrayBuffer(8), () => 0);
+    p.setVolume(0.4);
+    p.unlock();
+    expect(gains[0].gain.value).toBe(0.4);
+    expect(gains[0].connect).toHaveBeenCalledWith(ctx.destination);
+    p.setVolume(2);
+    expect(gains[0].gain.value).toBe(1);
+    p.setVolume(0);
+    expect(gains[0].gain.value).toBe(0);
+  });
+
   /**
    * A player on a fake audio context and clock. Each tick is the camera
    * arriving somewhere and staying `step` ms (by default long enough to settle).

@@ -125,6 +125,9 @@ interface Deck {
  */
 export class SoundtrackPlayer {
   private ctx: AudioContext | null = null;
+  /** Every song's gain feeds this; its gain is the listener's volume. */
+  private master: GainNode | null = null;
+  private volume = 1;
   /** Whether audio should be running (on, and not paused by us). */
   private wanted = false;
   /** Songs by period and its start ("week:1772409600000"), and when each arrived. */
@@ -153,6 +156,9 @@ export class SoundtrackPlayer {
     if (!this.ctx) {
       const ctx = new AudioContext();
       this.ctx = ctx;
+      this.master = ctx.createGain();
+      this.master.gain.value = this.volume;
+      this.master.connect(ctx.destination);
       // The system can pause audio under us (a phone's date picker, a call,
       // another app): when it lets go, carry on if we're still wanted.
       ctx.onstatechange = () => {
@@ -160,6 +166,12 @@ export class SoundtrackPlayer {
       };
     }
     if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
+  }
+
+  /** Overall volume, 0..1 (eased, so dragging doesn't click). */
+  setVolume(volume: number) {
+    this.volume = Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 1));
+    if (this.ctx && this.master) this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.02);
   }
 
   get running(): boolean {
@@ -285,7 +297,7 @@ export class SoundtrackPlayer {
   private startDeck(ctx: AudioContext, key: string, buffer: AudioBuffer): Deck {
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    gain.connect(ctx.destination);
+    gain.connect(this.master ?? ctx.destination);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.loop = true;

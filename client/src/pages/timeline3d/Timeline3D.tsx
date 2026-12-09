@@ -873,7 +873,12 @@ export default function Timeline3D() {
         </div>
       )}
 
-      <NowPlayingCard playing={soundtrack.playing} period={soundtrack.period} />
+      <NowPlayingCard
+        playing={soundtrack.playing}
+        period={soundtrack.period}
+        volume={soundtrack.volume}
+        onVolume={soundtrack.setVolume}
+      />
       {searchParams.get('debug') === 'proximity' && (
         <ProximityDebug
           cameraTime={cameraTime}
