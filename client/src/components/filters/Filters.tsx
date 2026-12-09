@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { X, ArrowLeftRight } from 'lucide-react';
 import type { CheckinTypeClient } from 'wwp-shared';
 import PluginFilterShell from './PluginFilterShell';
@@ -229,6 +229,8 @@ export interface FiltersProps {
   variant?: 'inline' | 'sheet';
   /** Show the date range section (default true; the 3D timeline has its own date jump). */
   showDateRange?: boolean;
+  /** Extra section after the types (e.g. "Shared with me"). */
+  sharedSection?: ReactNode;
 }
 
 export default function Filters({
@@ -242,6 +244,7 @@ export default function Filters({
   onInvertPluginFilters,
   variant = 'inline',
   showDateRange = true,
+  sharedSection,
 }: FiltersProps) {
   const included = pluginFilterSpecs.filter((s) => s.included);
   const allIncluded = included.length === pluginFilterSpecs.length;
@@ -311,6 +314,8 @@ export default function Filters({
           )}
         </section>
       )}
+
+      {sharedSection}
 
       {showDateRange && <DateSection fromDate={fromDate} toDate={toDate} onSetDateRange={onSetDateRange} />}
 

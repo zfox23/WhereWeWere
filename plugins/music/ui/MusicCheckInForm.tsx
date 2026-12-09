@@ -455,7 +455,7 @@ export default function MusicCheckInForm({ editId, dateParam, onCreated }: Check
 
         <div className="space-y-1.5">
           <span className="block text-sm font-semibold text-gray-700 dark:text-gray-300">Here with</span>
-          <CompanionChipInput value={companions} onChange={setCompanions} />
+          <CompanionChipInput value={companions} onChange={setCompanions} at={playedAtIso} />
         </div>
 
         {isEdit ? (

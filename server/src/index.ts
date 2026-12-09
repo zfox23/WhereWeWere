@@ -6,6 +6,7 @@ import { statsRouter } from './routes/stats';
 import { settingsRouter } from './routes/settings';
 import { jobsRouter } from './routes/jobs';
 import { immichRouter } from './routes/immich';
+import { sharingRouter } from './routes/sharing';
 import { timelineRouter } from './routes/timeline';
 import { backupRouter } from './routes/backup';
 import { llmRouter } from './routes/llm';
@@ -145,6 +146,7 @@ export function createApp() {
   app.use('/api/v1/companions', companionsRouter);
   app.use('/api/v1/admin/users', usersRouter);
   app.use('/api/v1/notifications', notificationsRouter);
+  app.use('/api/v1/sharing', sharingRouter);
 
   // Plugin-owned API routes (custom-storage plugins mount their own CRUD).
   for (const plugin of allPlugins()) {

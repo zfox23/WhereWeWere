@@ -215,6 +215,7 @@ export default function MediaCheckinCard({
               value={companions}
               disabled={busy}
               onChange={(names) => void save({ companions: names }, false)}
+              at={c.checked_in_at}
             />
           </div>
           <button type="button" onClick={() => setOpen(null)} className="btn-secondary text-xs px-2 py-1.5">

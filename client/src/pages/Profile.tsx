@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Brain, Users } from 'lucide-react';
+import { Brain, HeartHandshake, Users } from 'lucide-react';
 import { allClientPlugins } from '../plugins/registry';
 import { AutoProfileTab } from '../plugins/autoProfileTab';
 import { ReflectTab } from '../components/ReflectTab';
 import { CompanionsTab } from '../components/CompanionsTab';
+import { TogetherTab } from '../sharing/TogetherTab';
+import { useIncomingShares } from '../sharing/useIncomingShares';
 import { usePageTitle } from '../utils/pageTitle';
 import { useAuth } from '../contexts/AuthContext';
 import type { CheckinTypeClient } from 'wwp-shared';
@@ -24,11 +26,12 @@ export default function Profile() {
   // Plugin profile tabs still take a userId prop (PluginProfileTabProps); the
   // server scopes everything to the session regardless.
   const { user } = useAuth();
-  type ProfileTab = 'reflect' | 'companions' | `plugin:${string}`;
+  const { shares } = useIncomingShares();
+  type ProfileTab = 'reflect' | 'companions' | 'together' | `plugin:${string}`;
 
   const isProfileTab = (value: string | null): value is ProfileTab => {
     if (!value) return false;
-    if (value === 'reflect' || value === 'companions') {
+    if (value === 'reflect' || value === 'companions' || value === 'together') {
       return true;
     }
     if (value.startsWith('plugin:')) {
@@ -55,6 +58,7 @@ export default function Profile() {
   const tabTitleMap: Record<string, string> = {
     reflect: 'Profile: Reflect',
     companions: 'Profile: Companions',
+    together: 'Profile: Together',
     ...Object.fromEntries(PROFILE_PLUGINS.map((p) => [`plugin:${p.id}`, `Profile: ${p.strings.profileTab}`])),
   };
   usePageTitle(tabTitleMap[activeTab] ?? 'Profile');
@@ -109,6 +113,7 @@ export default function Profile() {
   const renderBody = () => {
     if (activeTab === 'reflect') return <ReflectTab />;
     if (activeTab === 'companions') return <CompanionsTab />;
+    if (activeTab === 'together') return <TogetherTab />;
     const plugin = PROFILE_PLUGINS.find((p) => `plugin:${p.id}` === activeTab);
     if (plugin) return renderPluginTab(plugin, user?.id ?? '');
     return null;
@@ -159,6 +164,19 @@ export default function Profile() {
           <Users size={14} />
           Companions
         </button>
+        {((shares?.length ?? 0) > 0 || activeTab === 'together') && (
+          <button
+            onClick={() => setActiveTab('together')}
+            className={tabButtonClass(activeTab === 'together')}
+            role="tab"
+            aria-selected={activeTab === 'together'}
+            aria-controls="tabpanel-together"
+            id="tab-together"
+          >
+            <HeartHandshake size={14} />
+            Together
+          </button>
+        )}
       </div>
 
       <div

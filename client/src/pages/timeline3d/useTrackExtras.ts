@@ -7,11 +7,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { daySummaries, weather as weatherApi, type DayPhoto } from '../../api/client';
-import { health as healthApi } from '../../../../plugins/health/ui/api';
-import { sleepEntries, type SleepNight } from '../../../../plugins/sleep/ui/api';
+import { weather as weatherApi, type DayPhoto } from '../../api/client';
+import type { SleepNight } from '../../../../plugins/sleep/ui/api';
 import { STAGE_ROWS } from '../../../../plugins/sleep/ui/stageColors';
-import { albumArtUrl, music as musicApi } from '../../../../plugins/music/ui/api';
+import { OWN_EXTRAS, type ExtrasSource } from './extrasSource';
 import { albumStretches, type AlbumStretch } from './records';
 import { describeWeather, formatTemp, type WeatherSummary } from '../../../../plugins/location/ui/weatherFormat';
 import { DAY_MS, HOUR_MS } from './timeScale';
@@ -118,8 +117,11 @@ export function useTrackExtras(opts: {
   showHeart: boolean;
   showPhotos: boolean;
   distanceUnit: 'metric' | 'imperial';
+  /** Whose extras: yours (default) or someone's who shares with you. */
+  source?: ExtrasSource;
 }): TrackExtras {
   const { range, sleepItems, musicItems, showHeart, showPhotos, distanceUnit } = opts;
+  const source = opts.source ?? OWN_EXTRAS;
   const heart = useRef(new Map<number, { t: number; bpm: number }[]>());
   const nights = useRef(new Map<string, SleepNight['session']>());
   const sessionAlbums = useRef(new Map<string, AlbumStretch[]>());
@@ -168,8 +170,8 @@ export function useTrackExtras(opts: {
       if (requested.current.heart.has(k)) continue;
       requested.current.heart.add(k);
       const { start, end } = windowRange(k);
-      healthApi
-        .series('heart_rate', new Date(start).toISOString(), new Date(Math.min(end, Date.now() + HOUR_MS)).toISOString(), 5)
+      source
+        .heartSeries(new Date(start).toISOString(), new Date(Math.min(end, Date.now() + HOUR_MS)).toISOString())
         .then(({ points }) => {
           heart.current.set(
             k,
@@ -191,8 +193,8 @@ export function useTrackExtras(opts: {
       for (const date of days) {
         if (requested.current.photos.has(date)) continue;
         requested.current.photos.add(date);
-        daySummaries
-          .photos(date)
+        source
+          .dayPhotos(date)
           .then(({ enabled, assets }) => {
             if (!enabled) {
               photosOff.current = true;
@@ -205,7 +207,7 @@ export function useTrackExtras(opts: {
           .catch(() => requested.current.photos.delete(date));
       }
     }
-    if (!weatherOff.current) {
+    if (source.weather && !weatherOff.current) {
       const fresh = days.filter((d) => !requested.current.weather.has(d));
       if (fresh.length) {
         for (const d of fresh) requested.current.weather.add(d);
@@ -237,7 +239,7 @@ export function useTrackExtras(opts: {
       const id = item.item.id;
       if (requested.current.nights.has(id)) continue;
       requested.current.nights.add(id);
-      sleepEntries
+      source
         .night(id)
         .then((night) => {
           nights.current.set(id, night.session);
@@ -257,7 +259,7 @@ export function useTrackExtras(opts: {
       const id = item.item.id;
       if (requested.current.sessions.has(id)) continue;
       requested.current.sessions.add(id);
-      musicApi
+      source
         .sessionTracks(id)
         .then((plays) => {
           const stretches = albumStretches(plays);
@@ -282,7 +284,7 @@ export function useTrackExtras(opts: {
         if (item.type !== 'music') return null;
         const stretches = sessionAlbums.current.get(item.item.id);
         if (!stretches) return null;
-        return stretches.map((s) => ({ start: s.start, end: s.end, image: s.artId ? albumArtUrl(s.artId) : null }));
+        return stretches.map((s) => ({ start: s.start, end: s.end, image: s.artId ? source.albumArt(s.artId) : null }));
       },
       spanColor: (item) => {
         if (item.type !== 'sleep') return null;

@@ -1,15 +1,31 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { immich as immichApi } from '../api/client';
+import { immich as immichApi, sharing } from '../api/client';
 import type { ImmichAsset } from '../types';
+import { OwnerDot } from '../sharing/OwnerDot';
 
 const THUMB_SIZE = 92;
 const THUMB_GAP = 2;
 
 interface PhotoStripProps {
   assets: ImmichAsset[];
-  moreUrl: string;
-  immichUrl: string;
+  /** Your own Immich at the check-in's time; without it there's no "more" link. */
+  moreUrl?: string | null;
+  immichUrl?: string | null;
+}
+
+/**
+ * Where a thumbnail opens: your own photos in your Immich; someone else's
+ * (shared with you) as a large preview, since their Immich isn't yours to open.
+ */
+function photoLinks(asset: ImmichAsset, immichUrl?: string | null): { href: string | null; src: string } {
+  if (asset.owner) {
+    return {
+      href: sharing.thumbnailUrl(asset.owner.id, asset.id, 'preview'),
+      src: sharing.thumbnailUrl(asset.owner.id, asset.id),
+    };
+  }
+  return { href: immichUrl ? `${immichUrl}/photos/${asset.id}` : null, src: immichApi.thumbnailUrl(asset.id) };
 }
 
 export function PhotoStrip({ assets, moreUrl, immichUrl }: PhotoStripProps) {
@@ -38,20 +54,15 @@ export function PhotoStrip({ assets, moreUrl, immichUrl }: PhotoStripProps) {
     return () => observer.disconnect();
   }, [measure]);
 
-  const hasMore = visibleCount < assets.length;
+  const hasMore = visibleCount < assets.length && Boolean(moreUrl);
 
   return (
     <div ref={containerRef} className="mt-2 flex items-center gap-1">
-      {assets.slice(0, visibleCount).map((asset) => (
-        <a
-          key={asset.id}
-          href={`${immichUrl}/photos/${asset.id}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="shrink-0 rounded-lg overflow-hidden hover:ring-2 hover:ring-primary-400 transition-all"
-        >
+      {assets.slice(0, visibleCount).map((asset) => {
+        const { href, src } = photoLinks(asset, immichUrl);
+        const img = (
           <img
-            src={immichApi.thumbnailUrl(asset.id)}
+            src={src}
             alt={asset.originalFileName}
             width={THUMB_SIZE}
             height={THUMB_SIZE}
@@ -59,11 +70,28 @@ export function PhotoStrip({ assets, moreUrl, immichUrl }: PhotoStripProps) {
             style={{ width: THUMB_SIZE, height: THUMB_SIZE }}
             loading="lazy"
           />
-        </a>
-      ))}
+        );
+        return (
+          <span key={`${asset.owner?.id ?? ''}:${asset.id}`} className="relative shrink-0" data-shared-photo={asset.owner ? '' : undefined}>
+            {href ? (
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block rounded-lg overflow-hidden hover:ring-2 hover:ring-primary-400 transition-all"
+              >
+                {img}
+              </a>
+            ) : (
+              <span className="block rounded-lg overflow-hidden">{img}</span>
+            )}
+            {asset.owner && <OwnerDot person={asset.owner} size={16} className="absolute bottom-1 right-1 pointer-events-none" />}
+          </span>
+        );
+      })}
       {hasMore && (
         <a
-          href={moreUrl}
+          href={moreUrl ?? undefined}
           target="_blank"
           rel="noopener noreferrer"
           className="shrink-0 flex items-center justify-center rounded-lg bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors text-xs font-medium text-gray-500 dark:text-gray-400"

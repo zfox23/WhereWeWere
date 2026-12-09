@@ -1,6 +1,7 @@
 import type {
   CompanionSummary,
   ListeningBefore,
+  TimelineItem,
   TimestampReconciliationScanResult,
 } from '../types';
 
@@ -452,6 +453,119 @@ export const immich = {
   thumbnailUrl: (assetId: string, size: 'thumbnail' | 'preview' = 'thumbnail') =>
     `${API_BASE}/immich/thumbnail/${assetId}?size=${size}`,
 };
+
+// Sharing between accounts on this instance
+export interface SharePerson {
+  id: string;
+  username: string;
+  display_name: string | null;
+}
+
+/** What an owner shares: check-in types (or all of them) and/or their Immich photos. */
+export interface ShareInput {
+  all_types: boolean;
+  checkin_types: string[];
+  share_immich: boolean;
+}
+
+export interface OutgoingShare extends ShareInput {
+  id: string;
+  grantee: SharePerson;
+  /** Whether they have switched it on for their timelines. */
+  grantee_showing: boolean;
+  /** False while their account is disabled. */
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IncomingShare extends ShareInput {
+  id: string;
+  owner: SharePerson;
+  /** Your choice: their check-ins on your timelines. */
+  show_checkins: boolean;
+  /** Your choice: their photos on your timelines. */
+  show_photos: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+type PhotoList = { id: string; thumbhash: string | null; originalFileName: string }[];
+
+export const sharing = {
+  list: () => request<{ outgoing: OutgoingShare[]; incoming: IncomingShare[] }>('/sharing'),
+  share: (username: string, input: ShareInput) =>
+    request<{ id: string }>('/sharing/outgoing', { method: 'POST', body: JSON.stringify({ username, ...input }) }),
+  update: (id: string, input: ShareInput) =>
+    request<void>(`/sharing/outgoing/${id}`, { method: 'PATCH', body: JSON.stringify(input) }),
+  revoke: (id: string) => request<void>(`/sharing/outgoing/${id}`, { method: 'DELETE' }),
+  setView: (id: string, prefs: { show_checkins?: boolean; show_photos?: boolean }) =>
+    request<void>(`/sharing/incoming/${id}`, { method: 'PATCH', body: JSON.stringify(prefs) }),
+  remove: (id: string) => request<void>(`/sharing/incoming/${id}`, { method: 'DELETE' }),
+  /** One check-in someone shared (a timeline row). */
+  item: (ownerId: string, type: string, id: string) =>
+    request<TimelineItem>(`/sharing/from/${ownerId}/item/${encodeURIComponent(type)}/${id}`),
+  /** Photos around the owner's own (shared) check-ins. */
+  photosForCheckins: (ownerId: string, checkinIds: string[]) =>
+    request<Record<string, PhotoList>>(`/sharing/from/${ownerId}/immich/photos?checkin_ids=${checkinIds.join(',')}`),
+  /** The owner's photos taken around your own check-ins. */
+  photosAround: (ownerId: string, checkinIds: string[]) =>
+    request<Record<string, PhotoList>>(`/sharing/from/${ownerId}/immich/around?checkin_ids=${checkinIds.join(',')}`),
+  dayPhotos: (ownerId: string, date: string) =>
+    request<{ enabled: boolean; assets: DayPhoto[] }>(`/sharing/from/${ownerId}/immich/day/${date}`),
+  thumbnailUrl: (ownerId: string, assetId: string, size: 'thumbnail' | 'preview' = 'thumbnail') =>
+    `${API_BASE}/sharing/from/${ownerId}/immich/thumbnail/${assetId}?size=${size}`,
+  /** How close two people were over [from, to): each is 'me' or someone who shares with you. */
+  proximity: (a: string, b: string, from: number, to: number) =>
+    request<Proximity>(`/sharing/proximity?${new URLSearchParams({ a, b, from: String(from), to: String(to) })}`),
+  /** People who share with you who were with you at `at` (optionally: you're at lat/lng then). */
+  togetherAt: (at: number, coords?: { lat: number; lng: number } | null) =>
+    request<{ people: { owner: SharePerson; place: string | null; closest: number }[] }>(
+      `/sharing/together-at?${new URLSearchParams({ at: String(at), ...(coords ? { lat: String(coords.lat), lng: String(coords.lng) } : {}) })}`,
+    ),
+  /** Time together with each person who shares with you (Profile). */
+  together: (from?: number, to?: number) =>
+    request<TogetherSummary>(
+      `/sharing/together?${new URLSearchParams({ ...(from ? { from: String(from) } : {}), ...(to ? { to: String(to) } : {}) })}`,
+    ),
+};
+
+/** A stretch of time two people spent together (ms). */
+export interface TogetherSpan {
+  start: number;
+  end: number;
+  /** A venue one of them checked in at during it. */
+  place: string | null;
+  /** Closest they were (metres). */
+  closest: number;
+}
+
+export interface Proximity {
+  /** Distance (metres) between the two at moment t, from sightings dt apart. */
+  samples: { t: number; d: number; dt: number }[];
+  together: TogetherSpan[];
+  sources: { a: { checkins: boolean; photos: boolean }; b: { checkins: boolean; photos: boolean } };
+}
+
+export interface TogetherPerson {
+  owner: SharePerson;
+  /** False when they share no location data (check-ins or photos) to compare with. */
+  comparable: boolean;
+  sources: { checkins: boolean; photos: boolean };
+  total_ms: number;
+  span_count: number;
+  day_count: number;
+  longest: TogetherSpan | null;
+  places: { name: string; count: number; total_ms: number }[];
+  by_month: { month: string; ms: number }[];
+  recent: TogetherSpan[];
+}
+
+export interface TogetherSummary {
+  from: number;
+  to: number;
+  people: TogetherPerson[];
+}
 
 // Music listening shown on other check-ins' timeline cards
 export const musicListening = {

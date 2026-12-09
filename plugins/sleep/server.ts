@@ -27,7 +27,7 @@ import { timelineWhereConditions } from '../../server/src/plugins/sql';
 import { createImportUpload, removeImportFile } from '../../server/src/plugins/uploads';
 import { allPlugins } from '../../server/src/plugins/registry';
 import { pagination } from '../../server/src/services/queryParams';
-import { currentUserId, maybeCurrentUserId, preserveUserContext } from '../../server/src/auth/context';
+import { currentUserId, preserveUserContext } from '../../server/src/auth/context';
 import { webhookUser } from '../../server/src/auth/middleware';
 import { getHeartRateSeries, hasHealthSeriesProvider } from '../../server/src/plugins/healthBus';
 import { daySummary } from './daySummary';
@@ -1024,7 +1024,7 @@ export const server: CheckinTypeServerPlugin = {
 
   buildTimelineWhere: (ctx: PluginTimelineContext) => {
     // The requesting user always scopes the branch (never a client value).
-    const conds = timelineWhereConditions({ ...ctx, user_id: maybeCurrentUserId() ?? ctx.user_id }, {
+    const conds = timelineWhereConditions(ctx, {
       alias: 'se',
       timestampColumn: 'ended_at',
       timezoneColumn: 'sleep_timezone',

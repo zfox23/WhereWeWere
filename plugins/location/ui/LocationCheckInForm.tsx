@@ -81,6 +81,8 @@ export default function CheckInForm({
   const [venueCheckinCount, setVenueCheckinCount] = useState<number | null>(null);
   const [venueCategoryName, setVenueCategoryName] = useState<string | null>(null);
   const [venueAddress, setVenueAddress] = useState<string | null>(null);
+  // Where the chosen venue is: for spotting who was there with you.
+  const [venueCoords, setVenueCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [allLists, setAllLists] = useState<CheckinList[]>([]);
   const [selectedListIds, setSelectedListIds] = useState<string[]>(initialListIds ?? []);
   const timeZoneAbbreviation = getLocalTimeZoneAbbreviation(checkedInAt);
@@ -97,6 +99,7 @@ export default function CheckInForm({
       setVenueCheckinCount(null);
       setVenueCategoryName(null);
       setVenueAddress(null);
+      setVenueCoords(null);
       return;
     }
 
@@ -121,6 +124,9 @@ export default function CheckInForm({
           .filter(Boolean)
           .join(', ');
         setVenueAddress(fullAddress || null);
+        const lat = Number(venue.latitude);
+        const lng = Number(venue.longitude);
+        setVenueCoords(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null);
       })
       .catch(() => {
         if (!active) return;
@@ -386,7 +392,12 @@ export default function CheckInForm({
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
           Here With…
         </label>
-        <CompanionChipInput value={companions} onChange={setCompanions} />
+        <CompanionChipInput
+          value={companions}
+          onChange={setCompanions}
+          at={checkedInAt ? new Date(checkedInAt).getTime() : null}
+          coords={venueCoords}
+        />
       </div>
 
       {/* Add to lists (existing + create new) */}

@@ -11,7 +11,9 @@ interface PhotoSectionProps {
 }
 
 export function PhotoSection({ immichUrl, assets, checkedInAt, fallbackLinkContent }: PhotoSectionProps) {
-  if (!immichUrl) {
+  // Photos someone shared with you show even when you have no Immich yourself.
+  const hasShared = Boolean(assets?.some((a) => a.owner));
+  if (!immichUrl && !hasShared) {
     return null;
   }
 
@@ -22,7 +24,7 @@ export function PhotoSection({ immichUrl, assets, checkedInAt, fallbackLinkConte
       {hasPhotos && (
         <PhotoStrip
           assets={assets!}
-          moreUrl={buildImmichTimeUrl(immichUrl, checkedInAt)}
+          moreUrl={immichUrl ? buildImmichTimeUrl(immichUrl, checkedInAt) : null}
           immichUrl={immichUrl}
         />
       )}

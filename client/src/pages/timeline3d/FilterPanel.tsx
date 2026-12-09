@@ -11,6 +11,7 @@ import Filters, { type PluginFilterSpec } from '../../components/filters/Filters
 import { allClientPlugins } from '../../plugins/registry';
 import type { LaneVisibility } from './laneVisibility';
 import type { LegendLane } from './Timeline3D';
+import { SharedFilterSection } from '../../sharing/SharedFilterSection';
 import { PERIODS, type Period } from './soundtrack';
 
 const PERIOD_LABEL: Record<Period, string> = { day: 'Day', '3days': '3 days', week: 'Week', month: 'Month' };
@@ -210,6 +211,7 @@ export function FilterPanel({
         pluginFilterSpecs={specs}
         onSelectAllTypes={lanes.showAll}
         onInvertPluginFilters={lanes.invert}
+        sharedSection={<SharedFilterSection />}
       />
     </div>
   );

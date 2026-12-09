@@ -1,0 +1,45 @@
+# Sharing
+
+People with accounts on the same WhereWeWere can share their timelines with each other: check-ins, Immich photos, and (from those) when they were together.
+
+## Sharing your data
+
+In **Settings → Sharing → Share with someone**, type the other person's username (usernames aren't listed anywhere, so ask them) and choose what to share:
+
+- **All data**: every kind of check-in, including kinds added later, and your Immich photos.
+- **Check-ins**: or just the kinds you tick (Mood, Music, Location, …).
+- **Immich photos**: your whole Immich library. The server fetches the photos with your key; the other person never sees your key and can't change anything in Immich.
+
+Sharing is one way: to see theirs, they share with you. They see what you share in full and read-only (notes on those check-ins included), from all of your history, until you **Stop sharing**. You can **Change** what you share at any time. If either account is disabled, the share pauses.
+
+## Data shared with you
+
+When someone shares with you, they appear under **Settings → Sharing → Shared with you**, switched off. Turn on **Show their check-ins** and/or **Show their photos** (the same switches are in the timeline filters under **Shared with me**). **Remove** deletes a share someone gave you; they would have to share again.
+
+Their check-ins and photos carry a small dot with their initial, in a colour of their own.
+
+### Home timeline
+
+- Their check-ins merge into your feed and follow the same type filters and search. Tapping anything on their card opens a read-only page for the check-in, with the photos they took around it.
+- Their photos appear under their check-ins, and also on your own check-ins when they took photos around the same time.
+
+### 3D timeline
+
+- Each person you show gets their own track beside yours, with lanes for the types they share (and their heart rate, sleep stages and album covers when they share Health, Sleep or Music) and their photos floating around it.
+- Their track drifts closer to yours the nearer you really were to each other (on a log scale), runs right alongside while you were together, joined by a glowing bridge, and sits at a middling distance when there's nothing to go on.
+- **Whose timeline** (top bar) puts anyone's track in the middle, the one the camera follows, with yours beside it.
+
+### Together
+
+"Together" means within about 250 m of each other at about the same time (within about 30 minutes). It's worked out from:
+
+- location check-ins (the venue's position), yours and theirs if they share Location, and
+- photo locations (GPS in the photo's EXIF), yours and theirs if they share Immich photos.
+
+Only what someone shares with you is used, and the server only ever hands out distances, times and the names of venues either of you checked in at, never coordinates. Photo locations come from Immich's metadata search, which the `asset.read` API key permission already covers.
+
+Time together shows up in three places:
+
+- the 3D timeline, as described above;
+- **Profile → Together**: time together, days, longest stretch, hours per month, top places and recent times with each person;
+- the **Here with** box on check-ins: people who were with you at that time are offered as one-tap companions.

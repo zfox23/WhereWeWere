@@ -4,6 +4,7 @@ import { allPlugins, rebasePlaceholders } from '../plugins/registry';
 import { genericTimelineSelect, genericTimelineWhere } from '../plugins/genericStore';
 import type { PluginTimelineContext } from 'wwp-shared';
 import { currentUserId } from '../auth/context';
+import { findShare, sharedTypes } from '../services/sharing';
 
 const router = Router();
 
@@ -42,201 +43,244 @@ interface TimelineBranch {
   postProcess?: (rows: unknown[]) => unknown[];
 }
 
-// GET / - unified timeline of all check-in types (built-ins + plugins)
-router.get('/', async (req: Request, res: Response) => {
-try {
-  const {
-    from, to,
-    limit = '50', offset = '0',
-    types,
-  } = req.query;
+/** One account whose check-ins go into the timeline, and the types it may contribute. */
+export interface TimelineSource {
+  userId: string;
+  /** Types this account may contribute (null: every type). */
+  types: Set<string> | null;
+}
 
-    // Always the signed-in user; a client-supplied user_id is ignored.
-    const userId = currentUserId();
-    const fromDate = extractDateString(from);
-    const toDate = extractDateString(to);
-    const searchQuery = typeof req.query.q === 'string' && req.query.q.trim() ? req.query.q.trim() : null;
-    // Core companion filter: only check-ins (of any type) carrying this
-    // companion name. Applied on the merged union so it works across all
-    // check-in types that implement companions.
-    const companionName = typeof req.query.companion === 'string' && req.query.companion.trim() !== ''
-      ? req.query.companion.trim()
-      : null;
+export interface TimelineQuery {
+  sources: TimelineSource[];
+  from: string | null;
+  to: string | null;
+  q: string | null;
+  companion: string | null;
+  /** Narrow to these plugin ids (null: all). */
+  types: Set<string> | null;
+  /** Plugin filter params by plugin id (only non-empty entries). */
+  pluginFilterParams: Map<string, Record<string, string>>;
+  limit: number;
+  offset: number;
+  /** Only these check-in ids (a single shared check-in's detail page). */
+  ids?: string[];
+}
 
-    const plugins = allPlugins();
-
-    // Scope each plugin's declared filter params out of the query string.
-    const pluginFilterParams = new Map<string, Record<string, string>>();
-    for (const plugin of plugins) {
-      const params: Record<string, string> = {};
-      for (const name of plugin.filterParams ?? []) {
-        const v = req.query[name];
-        if (typeof v === 'string' && v !== '') params[name] = v;
-      }
-      pluginFilterParams.set(plugin.id, params);
+/** Plugin filter params scoped out of a query string, by plugin id. */
+export function pluginFilterParamsFrom(query: Record<string, unknown>): Map<string, Record<string, string>> {
+  const out = new Map<string, Record<string, string>>();
+  for (const plugin of allPlugins()) {
+    const params: Record<string, string> = {};
+    for (const name of plugin.filterParams ?? []) {
+      const v = query[name];
+      if (typeof v === 'string' && v !== '') params[name] = v;
     }
-    const activePluginFilterIds = plugins
-      .filter((p) => Object.keys(pluginFilterParams.get(p.id) ?? {}).length > 0)
-      .map((p) => p.id);
+    out.set(plugin.id, params);
+  }
+  return out;
+}
 
-    // Decide which branches to include (a type filter narrows to one type;
-    // plugin filters win first — a plugin's declared filterParams flow
-    // through generically). An explicit `types` list (comma-separated plugin
-    // ids) narrows the union to those branches so a single included type
-    // returns its rows directly instead of the client paginating past every
-    // other type's more recent check-ins.
-    const typeFilterIds = parseTypeFilterIds(types);
-    const includedKeys: string[] = [];
-    if (activePluginFilterIds.length > 0) {
-      includedKeys.push(`plugin:${activePluginFilterIds[0]}`);
-    } else if (typeFilterIds) {
-      includedKeys.push(
-        ...plugins
-          .filter((p) => typeFilterIds!.has(p.id))
-          .map((p) => `plugin:${p.id}`),
-      );
-    } else {
-      includedKeys.push(...plugins.map((p) => `plugin:${p.id}`));
-    }
+/**
+ * The unified timeline: a UNION ALL of one branch per (account, check-in
+ * type), newest first. Each account in `sources` contributes only its
+ * allowed types; rows carry their owner's `user_id`.
+ */
+export async function queryTimeline(tq: TimelineQuery): Promise<any[]> {
+  const plugins = allPlugins();
+  const { pluginFilterParams } = tq;
+  const activePluginFilterIds = plugins
+    .filter((p) => Object.keys(pluginFilterParams.get(p.id) ?? {}).length > 0)
+    .map((p) => p.id);
 
-    // ------------------------------------------------------------------
-    // Assemble branches in display order, tracking the global param offset.
-    // ------------------------------------------------------------------
-    const branches: TimelineBranch[] = [];
+  // Decide which types to include (plugin filters win first — a plugin's
+  // declared filterParams pin the timeline to that type). An explicit
+  // `types` list narrows the union to those branches so a single included
+  // type returns its rows directly instead of the client paginating past
+  // every other type's more recent check-ins.
+  let includedIds: string[];
+  if (activePluginFilterIds.length > 0) {
+    includedIds = [activePluginFilterIds[0]];
+  } else if (tq.types) {
+    includedIds = plugins.filter((p) => tq.types!.has(p.id)).map((p) => p.id);
+  } else {
+    includedIds = plugins.map((p) => p.id);
+  }
 
-    for (const key of includedKeys) {
-      if (key.startsWith('plugin:')) {
-        const plugin = plugins.find((p) => `plugin:${p.id}` === key);
-        if (!plugin) continue;
+  // ------------------------------------------------------------------
+  // Assemble branches in display order, tracking the global param offset.
+  // ------------------------------------------------------------------
+  const branches: TimelineBranch[] = [];
 
-        if (plugin.server.storage === 'custom') {
-          if (!plugin.server.buildTimelineSelect || !plugin.server.buildTimelineWhere) {
-            console.error(`Plugin "${plugin.id}" declares custom storage but is missing timeline hooks`);
-            continue;
-          }
-          const ctx: PluginTimelineContext = {
-            user_id: userId,
-            from: fromDate,
-            to: toDate,
-            q: searchQuery,
-            filterParams: pluginFilterParams.get(plugin.id) ?? {},
-          };
-          const { sql: selectSql, postProcess } = plugin.server.buildTimelineSelect();
-          const clause = plugin.server.buildTimelineWhere(ctx);
-          branches.push({ key, selectSql, whereSql: clause?.sql ?? null, values: clause?.values ?? [], postProcess });
-        } else {
-          const clause = genericTimelineWhere(plugin, {
-            user_id: userId,
-            from: fromDate,
-            to: toDate,
-            q: searchQuery,
-            filterParams: pluginFilterParams.get(plugin.id) ?? {},
-          });
-          branches.push({ key, selectSql: genericTimelineSelect(plugin.id), whereSql: clause.sql, values: clause.values });
-        }
-      }
-    }
-
-    if (branches.length === 0) {
-      res.json([]);
-      return;
-    }
-
-    // Concatenate per-branch WHERE values with rebased placeholders, then
-    // append limit/offset.
-    const params: unknown[] = [];
-    const branchSqls = branches.map((branch) => {
-      const whereSql = branch.whereSql ? rebasePlaceholders(branch.whereSql, params.length) : null;
-      params.push(...branch.values);
-      return {
-        sql: `${branch.selectSql}
-        ${whereSql ? `WHERE ${whereSql}` : ''}`,
+  for (const source of tq.sources) {
+    for (const id of includedIds) {
+      if (source.types && !source.types.has(id)) continue;
+      const plugin = plugins.find((p) => p.id === id);
+      if (!plugin) continue;
+      const key = `plugin:${plugin.id}`;
+      const ctx: PluginTimelineContext = {
+        user_id: source.userId,
+        from: tq.from,
+        to: tq.to,
+        q: tq.q,
+        filterParams: pluginFilterParams.get(plugin.id) ?? {},
       };
-    });
 
-    // Clamp: NaN/negative values would 500 in Postgres, and no cap would let
-    // one request load the whole history.
-    const limitNum = Math.min(Math.max(parseInt(limit as string, 10) || 50, 1), 500);
-    const offsetNum = Math.max(parseInt(offset as string, 10) || 0, 0);
-    params.push(limitNum);
-    const limitParam = `$${params.length}`;
-    params.push(offsetNum);
-    const offsetParam = `$${params.length}`;
-
-    // Without a companion filter, no branch can contribute more than
-    // limit+offset rows to the final page, so cap each branch (sorted) before
-    // the UNION instead of materialising and sorting every plugin's full
-    // history for every page. With the companion filter the cap would be
-    // applied before filtering, so it stays off.
-    let perBranchLimitParam: string | null = null;
-    if (branches.length > 1 && !companionName) {
-      params.push(limitNum + offsetNum);
-      perBranchLimitParam = `$${params.length}`;
+      if (plugin.server.storage === 'custom') {
+        if (!plugin.server.buildTimelineSelect || !plugin.server.buildTimelineWhere) {
+          console.error(`Plugin "${plugin.id}" declares custom storage but is missing timeline hooks`);
+          continue;
+        }
+        const { sql: selectSql, postProcess } = plugin.server.buildTimelineSelect();
+        const clause = plugin.server.buildTimelineWhere(ctx);
+        branches.push({ key, selectSql, whereSql: clause?.sql ?? null, values: clause?.values ?? [], postProcess });
+      } else {
+        const clause = genericTimelineWhere(plugin, ctx);
+        branches.push({ key, selectSql: genericTimelineSelect(plugin.id), whereSql: clause.sql, values: clause.values });
+      }
     }
+  }
 
-    const unionSql =
-      branches.length === 1
-        ? branchSqls[0].sql
-        : branchSqls
-            .map((b) =>
-              perBranchLimitParam
-                ? `(\n${b.sql}\nORDER BY checked_in_at DESC, id DESC LIMIT ${perBranchLimitParam}\n)`
-                : `(\n${b.sql}\n)`
-            )
-            .join('\nUNION ALL\n');
+  if (branches.length === 0) return [];
 
-    // Every branch already filters on the user; the outer user_id check is a
-    // backstop so a plugin whose WHERE forgot it still can't leak rows.
-    params.push(userId);
-    const userParam = `$${params.length}`;
+  // Concatenate per-branch WHERE values with rebased placeholders, then
+  // append limit/offset.
+  const params: unknown[] = [];
+  const branchSqls = branches.map((branch) => {
+    const whereSql = branch.whereSql ? rebasePlaceholders(branch.whereSql, params.length) : null;
+    params.push(...branch.values);
+    return {
+      sql: `${branch.selectSql}
+        ${whereSql ? `WHERE ${whereSql}` : ''}`,
+    };
+  });
 
-    let sql: string;
-    if (companionName) {
-      // Wrap the union so the companion filter applies to the aliased
-      // (type, id) envelope columns of every branch.
-      params.push(companionName);
-      const companionParam = `$${params.length}`;
-      sql = `SELECT * FROM (
-        ${unionSql}
-      ) AS timeline
-      WHERE timeline.user_id = ${userParam}
-        AND EXISTS (
+  const limitNum = tq.limit;
+  const offsetNum = tq.offset;
+  params.push(limitNum);
+  const limitParam = `$${params.length}`;
+  params.push(offsetNum);
+  const offsetParam = `$${params.length}`;
+
+  // Without a companion or id filter, no branch can contribute more than
+  // limit+offset rows to the final page, so cap each branch (sorted) before
+  // the UNION instead of materialising and sorting every plugin's full
+  // history for every page. With those filters the cap would be applied
+  // before filtering, so it stays off.
+  const outerFilter = Boolean(tq.companion) || Boolean(tq.ids);
+  let perBranchLimitParam: string | null = null;
+  if (branches.length > 1 && !outerFilter) {
+    params.push(limitNum + offsetNum);
+    perBranchLimitParam = `$${params.length}`;
+  }
+
+  const unionSql =
+    branches.length === 1
+      ? branchSqls[0].sql
+      : branchSqls
+          .map((b) =>
+            perBranchLimitParam
+              ? `(\n${b.sql}\nORDER BY checked_in_at DESC, id DESC LIMIT ${perBranchLimitParam}\n)`
+              : `(\n${b.sql}\n)`
+          )
+          .join('\nUNION ALL\n');
+
+  // Every branch already filters on its account; the outer user_id check is
+  // a backstop so a plugin whose WHERE forgot it still can't leak rows.
+  params.push(tq.sources.map((s) => s.userId));
+  const conditions = [`timeline.user_id = ANY($${params.length}::uuid[])`];
+
+  if (tq.companion) {
+    // The companion filter applies to the aliased (type, id) envelope
+    // columns of every branch; companions belong to the check-in's owner.
+    params.push(tq.companion);
+    conditions.push(`EXISTS (
         SELECT 1 FROM companions comp
         WHERE comp.checkin_type = timeline.type
           AND comp.checkin_id = timeline.id
-          AND comp.user_id = ${userParam}
-          AND comp.name = ${companionParam}
-      )
-      ORDER BY checked_in_at DESC, id DESC
-      LIMIT ${limitParam} OFFSET ${offsetParam}`;
-    } else {
-      sql = `SELECT * FROM (
+          AND comp.user_id = timeline.user_id
+          AND comp.name = $${params.length}
+      )`);
+  }
+  if (tq.ids) {
+    params.push(tq.ids);
+    conditions.push(`timeline.id = ANY($${params.length}::uuid[])`);
+  }
+
+  const sql = `SELECT * FROM (
         ${unionSql}
       ) AS timeline
-      WHERE timeline.user_id = ${userParam}
+      WHERE ${conditions.join('\n        AND ')}
       ORDER BY checked_in_at DESC, id DESC
       LIMIT ${limitParam} OFFSET ${offsetParam}`;
+
+  const result = await query(sql, params);
+
+  // Row-level post-processing (plugins): slice the merged rows back into
+  // per-type rows by their `type` column, run the type's hook once, and
+  // keep the overall order intact.
+  const postProcessors = new Map<string, (rows: unknown[]) => unknown[]>();
+  for (const b of branches) if (b.postProcess && !postProcessors.has(b.key)) postProcessors.set(b.key, b.postProcess);
+  if (postProcessors.size > 0) {
+    const byKey = new Map([...postProcessors.keys()].map((k) => [k, [] as any[]]));
+    for (const row of result.rows) byKey.get(`plugin:${(row as any).type}`)?.push(row);
+    for (const [key, fn] of postProcessors) {
+      const rows = byKey.get(key) ?? [];
+      if (rows.length > 0) fn(rows);
     }
+  }
 
-    const result = await query(sql, params);
+  return result.rows;
+}
 
-    // Row-level post-processing (plugins): slice the merged rows back into
-    // per-branch rows by their `type` column, run the branch's hook, and
-    // keep the overall order intact.
-    const postProcessors = branches.filter((b) => b.postProcess);
-    if (postProcessors.length > 0) {
-      const byBranch = new Map(postProcessors.map((b) => [b.key, [] as any[]]));
-      for (const row of result.rows) {
-        const branch = postProcessors.find((b) => b.key === `plugin:${(row as any).type}`);
-        if (branch) byBranch.get(branch.key)!.push(row);
-      }
-      for (const branch of postProcessors) {
-        const rows = byBranch.get(branch.key) ?? [];
-        if (rows.length > 0) branch.postProcess!(rows);
-      }
+/**
+ * The `users` query param: comma-separated account ids whose check-ins to
+ * include. The signed-in user is "me" or their own id; anyone else must
+ * have shared with them, and contributes only the types they shared. Ids
+ * without a live share are skipped. Absent: just the signed-in user.
+ */
+async function timelineSources(raw: unknown, me: string): Promise<TimelineSource[]> {
+  const ids = parseTypeFilterIds(raw);
+  if (!ids) return [{ userId: me, types: null }];
+  const sources: TimelineSource[] = [];
+  for (const id of ids) {
+    if (id === 'me' || id === me) {
+      if (!sources.some((s) => s.userId === me)) sources.push({ userId: me, types: null });
+      continue;
     }
+    const share = await findShare(id, me);
+    if (share && !sources.some((s) => s.userId === share.ownerId)) {
+      sources.push({ userId: share.ownerId, types: sharedTypes(share) });
+    }
+  }
+  return sources;
+}
 
-    res.json(result.rows);
+// GET / - unified timeline of all check-in types (built-ins + plugins), for
+// the signed-in user and (with `users`) accounts that shared with them.
+router.get('/', async (req: Request, res: Response) => {
+  try {
+    const { from, to, limit = '50', offset = '0', types } = req.query;
+    const me = currentUserId();
+    const sources = await timelineSources(req.query.users, me);
+    if (sources.length === 0) return res.json([]);
+    const rows = await queryTimeline({
+      sources,
+      from: extractDateString(from),
+      to: extractDateString(to),
+      q: typeof req.query.q === 'string' && req.query.q.trim() ? req.query.q.trim() : null,
+      // Core companion filter: only check-ins (of any type) carrying this
+      // companion name.
+      companion: typeof req.query.companion === 'string' && req.query.companion.trim() !== ''
+        ? req.query.companion.trim()
+        : null,
+      types: parseTypeFilterIds(types),
+      pluginFilterParams: pluginFilterParamsFrom(req.query as Record<string, unknown>),
+      // Clamp: NaN/negative values would 500 in Postgres, and no cap would
+      // let one request load the whole history.
+      limit: Math.min(Math.max(parseInt(limit as string, 10) || 50, 1), 500),
+      offset: Math.max(parseInt(offset as string, 10) || 0, 0),
+    });
+    res.json(rows);
   } catch (err) {
     console.error('Error listing timeline:', err);
     res.status(500).json({ error: 'Failed to list timeline' });

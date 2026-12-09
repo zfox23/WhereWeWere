@@ -61,8 +61,26 @@ function distanceTo(list: Interval[], t: number): number {
 export interface LayoutAt {
   centres: number[];
   widths: number[];
-  /** Half the track's total width. */
+  /** Half the main track's width (the lanes not in a group). */
   half: number;
+  /** Each group's inner and outer edge (signed x; see LaneGroup). */
+  groups: { inner: number; outer: number }[];
+}
+
+/**
+ * A set of lanes beside the main track: someone else's track. Its lanes
+ * are `first..first+count-1` (after the main track's lanes), and it sits
+ * `gap(t)` out from whatever is inside it on its side (the main track, or
+ * the group before it on that side), so it can drift toward and away.
+ */
+export interface LaneGroup {
+  first: number;
+  count: number;
+  /** 1: right of the main track; -1: left. */
+  side: 1 | -1;
+  gap: (t: number) => number;
+  /** The most `gap` ever is (for the widest the whole thing can get). */
+  maxGap: number;
 }
 
 export class LaneLayout {
@@ -70,12 +88,37 @@ export class LaneLayout {
   private readonly holdMs: number;
   private readonly rampMs: number;
   private cache = new Map<number, LayoutAt>();
+  readonly groups: LaneGroup[];
+  /** Lanes of the main track (the first ones, before any group's). */
+  private readonly mainCount: number;
 
-  /** `intervals[i]` are lane i's busy stretches (moments as zero-length intervals). */
-  constructor(intervals: Interval[][], unitsPerHour: number) {
+  /**
+   * `intervals[i]` are lane i's busy stretches (moments as zero-length
+   * intervals). `groups` are other tracks beside the main one; their lanes
+   * come after the main track's.
+   */
+  constructor(intervals: Interval[][], unitsPerHour: number, groups: LaneGroup[] = []) {
     this.lanes = intervals.map(mergeIntervals);
     this.holdMs = (HOLD_UNITS / unitsPerHour) * HOUR_MS;
     this.rampMs = (RAMP_UNITS / unitsPerHour) * HOUR_MS;
+    this.groups = groups;
+    this.mainCount = groups.length ? Math.min(...groups.map((g) => g.first)) : intervals.length;
+  }
+
+  /**
+   * The furthest any lane can ever be from the centreline: every lane at
+   * full width and every group at its furthest.
+   */
+  get maxExtent(): number {
+    const full = (n: number) => n * LANE_WIDTH + LANE_SPACING * Math.max(0, n - 1);
+    const mainHalf = full(this.mainCount) / 2;
+    let best = mainHalf;
+    for (const side of [1, -1] as const) {
+      let edge = mainHalf;
+      for (const g of this.groups) if (g.side === side) edge += g.maxGap + full(g.count);
+      best = Math.max(best, edge);
+    }
+    return best;
   }
 
   get count(): number {
@@ -96,14 +139,31 @@ export class LaneLayout {
     const hit = this.cache.get(t);
     if (hit) return hit;
     const widths = this.lanes.map((_, i) => MIN_LANE_WIDTH + (LANE_WIDTH - MIN_LANE_WIDTH) * this.occupancy(i, t));
-    const total = widths.reduce((a, b) => a + b, 0) + LANE_SPACING * Math.max(0, widths.length - 1);
-    const centres: number[] = [];
+    const spanOf = (first: number, count: number) =>
+      widths.slice(first, first + count).reduce((a, b) => a + b, 0) + LANE_SPACING * Math.max(0, count - 1);
+    const total = spanOf(0, this.mainCount);
+    const centres: number[] = new Array(widths.length).fill(0);
     let x = -total / 2;
-    for (const w of widths) {
-      centres.push(x + w / 2);
-      x += w + LANE_SPACING;
+    for (let i = 0; i < this.mainCount; i++) {
+      centres[i] = x + widths[i] / 2;
+      x += widths[i] + LANE_SPACING;
     }
-    const layout = { centres, widths, half: total / 2 };
+    // Groups stack outward on their side, each `gap` out from the last edge.
+    const edges = { 1: total / 2, [-1]: total / 2 } as Record<1 | -1, number>;
+    const groups = this.groups.map((g) => {
+      const width = spanOf(g.first, g.count);
+      const inner = edges[g.side] + Math.max(0, g.gap(t));
+      const outer = inner + width;
+      edges[g.side] = outer;
+      // Lanes run left to right whichever side the group is on.
+      let lx = g.side === 1 ? inner : -outer;
+      for (let i = g.first; i < g.first + g.count; i++) {
+        centres[i] = lx + widths[i] / 2;
+        lx += widths[i] + LANE_SPACING;
+      }
+      return { inner: g.side * inner, outer: g.side * outer };
+    });
+    const layout = { centres, widths, half: total / 2, groups };
     if (this.cache.size > 20_000) this.cache.clear();
     this.cache.set(t, layout);
     return layout;
@@ -117,8 +177,14 @@ export class LaneLayout {
     return this.at(t).widths[i] ?? MIN_LANE_WIDTH;
   }
 
+  /** Half the main track's width. */
   half(t: number): number {
     return this.at(t).half;
+  }
+
+  /** Group `g`'s inner and outer edges (signed x) at `t`. */
+  groupEdges(g: number, t: number): { inner: number; outer: number } {
+    return this.at(t).groups[g] ?? { inner: 0, outer: 0 };
   }
 }
 
