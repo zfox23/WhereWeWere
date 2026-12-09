@@ -123,6 +123,7 @@ export function IntegrationsTab({
                 placeholder="Enter API key"
               />
             </div>
+            <ImmichPermissionsHelp />
           </div>
         </div>
 
@@ -209,5 +210,65 @@ export function IntegrationsTab({
         Save Integrations
       </button>
     </div>
+  );
+}
+
+// API key permissions WhereWeWere needs, matched to the Immich endpoints the
+// server calls (server/src/routes/immich.ts, server/src/routes/llm.ts).
+const IMMICH_PERMISSIONS: { name: string; required: boolean; reason: string }[] = [
+  {
+    name: 'asset.read',
+    required: true,
+    reason:
+      'Finds the photos taken around each check-in and on each day (metadata search), and picks postcard images with smart search.',
+  },
+  {
+    name: 'asset.view',
+    required: true,
+    reason:
+      'Loads thumbnails and previews for photo strips, day summaries, the 3D timeline, wallpapers, and images sent to the LLM.',
+  },
+  {
+    name: 'person.read',
+    required: false,
+    reason:
+      'Shows a companion’s Immich face photo next to their name. Without it, names just show without a photo.',
+  },
+];
+
+function ImmichPermissionsHelp() {
+  return (
+    <details className="group text-xs text-gray-600 dark:text-gray-400">
+      <summary className="cursor-pointer select-none text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">
+        Help: which API key permissions to grant
+      </summary>
+      <div className="mt-2 space-y-2 pl-3 border-l-2 border-gray-100 dark:border-gray-800">
+        <p>
+          In Immich, go to <span className="font-medium">Account Settings → API Keys → New API Key</span> and grant these
+          permissions. WhereWeWere only reads from your library; it never uploads, edits, or deletes anything.
+        </p>
+        <ul className="space-y-1.5">
+          {IMMICH_PERMISSIONS.map((p) => (
+            <li key={p.name}>
+              <code className="font-mono text-gray-800 dark:text-gray-200">{p.name}</code>{' '}
+              <span
+                className={
+                  p.required
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-gray-400 dark:text-gray-500'
+                }
+              >
+                ({p.required ? 'required' : 'optional'})
+              </span>
+              <span className="block">{p.reason}</span>
+            </li>
+          ))}
+        </ul>
+        <p>
+          Every other permission can stay off. Postcard image picking also needs Immich’s machine learning (Smart Search)
+          to be enabled on the server; without it, postcards use a random sample of photos from the period instead.
+        </p>
+      </div>
+    </details>
   );
 }

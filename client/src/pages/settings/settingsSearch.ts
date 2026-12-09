@@ -19,7 +19,7 @@ export const CORE_SECTION_KEYWORDS: Record<string, string[]> = {
   ],
   notifications: ['Push notifications', 'This device', 'Reminders', 'Alerts'],
   integrations: [
-    'Dawarich', 'Immich', 'Photos', 'Location history', 'LLM', 'AI', 'Model', 'API key',
+    'Dawarich', 'Immich', 'Photos', 'Location history', 'LLM', 'AI', 'Model', 'API key', 'Permissions',
     'Reasoning level', 'Context window', 'Image support',
   ],
   data: [
