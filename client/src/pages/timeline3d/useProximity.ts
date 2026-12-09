@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { sharing, type Proximity } from '../../api/client';
+import { sharing, type Proximity, type SightingStats } from '../../api/client';
 import { mergeProximity, type PairProximity } from './proximity';
 import { windowKey, windowRange } from './windows';
 
@@ -18,7 +18,13 @@ export interface ProximityState {
   /** What's loaded for the focused person and `other` (null until something is). */
   pair: (other: string) => PairProximity | null;
   /** For the debug readout: what's been loaded for the pair, and what the server could compare. */
-  info: (other: string) => { windows: number; failed: number; sources: Proximity['sources'] | null };
+  info: (other: string) => {
+    windows: number;
+    failed: number;
+    sources: Proximity['sources'] | null;
+    /** Sightings summed over the loaded weeks (each counted with a few hours' margin). */
+    stats: { a: SightingStats; b: SightingStats } | null;
+  };
   /** Bumps on every response, empty ones too (for the debug readout only). */
   loadedTick: number;
 }
@@ -84,11 +90,31 @@ export function useProximity(focus: string | null, others: string[], range: { fr
 
   const info = useCallback(
     (other: string) => {
-      if (!focus) return { windows: 0, failed: 0, sources: null };
+      if (!focus) return { windows: 0, failed: 0, sources: null, stats: null };
       const pk = pairKey(focus, other);
       const windows = loaded.current.get(pk);
-      const last = windows ? [...windows.values()].at(-1) : undefined;
-      return { windows: windows?.size ?? 0, failed: failures.current.get(pk) ?? 0, sources: last?.sources ?? null };
+      const all = windows ? [...windows.values()] : [];
+      const last = all.at(-1);
+      // The server's a/b follow the request (focus, other), the same for every window.
+      const sum = (side: 'a' | 'b'): SightingStats | null => {
+        const parts = all.map((p) => p.stats?.[side]).filter((x): x is SightingStats => Boolean(x));
+        if (parts.length === 0) return null;
+        return {
+          checkins: parts.reduce((n, x) => n + x.checkins, 0),
+          photos: parts.reduce((n, x) => n + x.photos, 0),
+          photosWithGps: parts.reduce((n, x) => n + x.photosWithGps, 0),
+          photosWithoutExif: parts.reduce((n, x) => n + x.photosWithoutExif, 0),
+          immich: parts.find((x) => x.immich !== 'ok')?.immich ?? 'ok',
+        };
+      };
+      const a = sum('a');
+      const b = sum('b');
+      return {
+        windows: windows?.size ?? 0,
+        failed: failures.current.get(pk) ?? 0,
+        sources: last?.sources ?? null,
+        stats: a && b ? { a, b } : null,
+      };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [focus, loadedTick],

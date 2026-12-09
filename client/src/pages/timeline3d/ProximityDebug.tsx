@@ -3,6 +3,7 @@
  * other track, why it sits where it does at the camera's moment.
  */
 
+import type { SightingStats } from '../../api/client';
 import { explainAt } from './proximity';
 import type { ProximityState } from './useProximity';
 import type { TrackGroupSpec } from './scene/TimelineScene';
@@ -23,6 +24,13 @@ function access(a: { checkins: boolean; photos: boolean } | undefined): string {
   if (!a) return '?';
   const parts = [a.checkins && 'check-ins', a.photos && 'photos'].filter(Boolean);
   return parts.length ? parts.join(' + ') : 'nothing';
+}
+
+function sightings(name: string, st: SightingStats | undefined): string {
+  if (!st) return `${name}: —`;
+  return `${name}: ${st.checkins} check-ins, ${st.photos} photos (${st.photosWithGps} with GPS${
+    st.photosWithoutExif ? `, ${st.photosWithoutExif} without EXIF` : ''
+  }), Immich ${st.immich}`;
 }
 
 export function ProximityDebug({
@@ -79,6 +87,8 @@ export function ProximityDebug({
               within 3 h: {why.nearby} samples · confidence {why.confidence.toFixed(2)} · estimate{' '}
               {why.known === null ? '—' : why.known.toFixed(2)}
             </div>
+            <div className="text-gray-300">{sightings(focusName, info.stats?.a)}</div>
+            <div className="text-gray-300">{sightings(g.name, info.stats?.b)}</div>
             <div className="text-gray-400">
               weeks loaded {info.windows}
               {info.failed ? ` · ${info.failed} failed` : ''} · data: {focusName} {access(info.sources?.a)}, {g.name}{' '}

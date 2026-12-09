@@ -299,6 +299,8 @@ describe('Sharing', () => {
       // Distances only: no coordinates leave the server.
       expect(JSON.stringify(res.body)).not.toContain('51.5');
       expect(res.body.sources.b).toEqual({ checkins: true, photos: false });
+      expect(res.body.stats.b).toMatchObject({ checkins: 2, photos: 0, immich: 'not shared' });
+      expect(res.body.stats.a).toMatchObject({ checkins: 2, immich: 'not set up' });
 
       const together = await request(app).get('/api/v1/sharing/together?from=2025-03-01T00:00:00Z&to=2025-03-03T00:00:00Z').set('Cookie', b.cookie);
       expect(together.status).toBe(200);
@@ -348,6 +350,7 @@ describe('Sharing', () => {
       expect(res.body.together).toHaveLength(1);
       expect(res.body.together[0].place).toBe('Cafe');
       expect(fetchMock).toHaveBeenCalled();
+      expect(res.body.stats.b).toMatchObject({ photos: 1, photosWithGps: 1, photosWithoutExif: 0, immich: 'ok' });
     });
 
     it('suggests who you were with at a moment, including where you are now', async () => {

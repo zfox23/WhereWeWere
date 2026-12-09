@@ -239,7 +239,7 @@ async function checkinFixes(userId: string, from: number, to: number): Promise<F
 
 // Photo locations, a UTC day at a time. Recent days are re-read often (new
 // photos keep arriving); older ones rarely change.
-const photoCache = new Map<string, { at: number; fixes: Fix[] }>();
+const photoCache = new Map<string, PhotoDay>();
 const PHOTO_CACHE_MAX = 20_000;
 const RECENT_TTL_MS = 10 * MINUTE;
 const OLD_TTL_MS = 12 * HOUR;
@@ -251,8 +251,35 @@ export function clearPhotoFixCache() {
   photoCache.clear();
 }
 
-async function photoFixesFromImmich(immich: ImmichSettings, from: number, to: number): Promise<Fix[]> {
+/** What a person's sightings were made of (the 3D view's debug readout). */
+export interface FixStats {
+  checkins: number;
+  /** Photos Immich returned for the period. */
+  photos: number;
+  /** Of those, with a usable location. */
+  photosWithGps: number;
+  /** Of those, without any EXIF block at all (Immich left it out). */
+  photosWithoutExif: number;
+  /** 'ok', 'not shared', 'not set up', or 'failed: <reason>'. */
+  immich: string;
+}
+
+interface PhotoDay {
+  at: number;
+  fixes: Fix[];
+  seen: number;
+  noExif: number;
+}
+
+async function photoFixesFromImmich(
+  immich: ImmichSettings,
+  from: number,
+  to: number,
+): Promise<{ fixes: Fix[]; seen: number[]; noExif: number[] }> {
   const fixes: Fix[] = [];
+  // When each photo returned was taken, and those without EXIF, for the counts.
+  const seen: number[] = [];
+  const noExif: number[] = [];
   let page: number | null = 1;
   for (let n = 0; page !== null && n < MAX_PAGES; n++) {
     const { items, nextPage } = await searchMetadata(immich, {
@@ -267,18 +294,21 @@ async function photoFixesFromImmich(immich: ImmichSettings, from: number, to: nu
       const lat = a.exifInfo?.latitude;
       const lng = a.exifInfo?.longitude;
       const t = Date.parse(a.exifInfo?.dateTimeOriginal ?? a.fileCreatedAt ?? '');
+      const when = Number.isFinite(t) ? t : Date.parse(a.fileCreatedAt ?? a.localDateTime ?? '');
+      seen.push(when);
+      if (!a.exifInfo) noExif.push(when);
       if (typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(t) && !(lat === 0 && lng === 0)) {
         fixes.push({ t, lat, lng, kind: 'photo' });
       }
     }
     page = nextPage ? Number(nextPage) || null : null;
   }
-  return fixes;
+  return { fixes, seen, noExif };
 }
 
-async function photoFixes(userId: string, from: number, to: number): Promise<Fix[]> {
+async function photoFixes(userId: string, from: number, to: number): Promise<{ fixes: Fix[]; seen: number; noExif: number; immich: string }> {
   const immich = await getImmichSettings(userId);
-  if (!immich) return [];
+  if (!immich) return { fixes: [], seen: 0, noExif: 0, immich: 'not set up' };
   const now = Date.now();
   const firstDay = Math.floor(from / DAY);
   const lastDay = Math.floor((to - 1) / DAY);
@@ -298,39 +328,69 @@ async function photoFixes(userId: string, from: number, to: number): Promise<Fix
   }
   for (const [a, b] of runs) {
     const got = await photoFixesFromImmich(immich, a * DAY, (b + 1) * DAY);
-    const byDay = new Map<number, Fix[]>();
-    for (let day = a; day <= b; day++) byDay.set(day, []);
-    for (const f of got) byDay.get(Math.floor(f.t / DAY))?.push(f);
-    for (const [day, list] of byDay) {
+    const byDay = new Map<number, PhotoDay>();
+    for (let day = a; day <= b; day++) byDay.set(day, { at: now, fixes: [], seen: 0, noExif: 0 });
+    for (const f of got.fixes) byDay.get(Math.floor(f.t / DAY))?.fixes.push(f);
+    for (const t of got.seen) {
+      const d = byDay.get(Math.floor(t / DAY));
+      if (d) d.seen++;
+    }
+    for (const t of got.noExif) {
+      const d = byDay.get(Math.floor(t / DAY));
+      if (d) d.noExif++;
+    }
+    for (const [day, entry] of byDay) {
       photoCache.delete(`${userId}:${day}`);
-      photoCache.set(`${userId}:${day}`, { at: now, fixes: list });
+      photoCache.set(`${userId}:${day}`, entry);
     }
     while (photoCache.size > PHOTO_CACHE_MAX) photoCache.delete(photoCache.keys().next().value!);
   }
   const out: Fix[] = [];
+  let seen = 0;
+  let noExif = 0;
   for (let day = firstDay; day <= lastDay; day++) {
-    for (const f of photoCache.get(`${userId}:${day}`)?.fixes ?? []) if (f.t >= from && f.t < to) out.push(f);
+    const entry = photoCache.get(`${userId}:${day}`);
+    if (!entry) continue;
+    seen += entry.seen;
+    noExif += entry.noExif;
+    for (const f of entry.fixes) if (f.t >= from && f.t < to) out.push(f);
   }
-  return out;
+  return { fixes: out, seen, noExif, immich: 'ok' };
 }
 
-/** Everywhere the person was seen in [from, to), as far as `access` allows. */
-export async function loadFixes(access: FixAccess, from: number, to: number): Promise<Fix[]> {
+/** Everywhere the person was seen in [from, to), as far as `access` allows, and what that was made of. */
+export async function loadFixesWithStats(access: FixAccess, from: number, to: number): Promise<{ fixes: Fix[]; stats: FixStats }> {
   const [checkins, photos] = await Promise.all([
     access.checkins ? checkinFixes(access.userId, from, to) : Promise.resolve([]),
     access.photos
       ? photoFixes(access.userId, from, to).catch((err) => {
           console.error('Immich photo locations failed:', err);
-          return [] as Fix[];
+          return { fixes: [] as Fix[], seen: 0, noExif: 0, immich: `failed: ${err instanceof Error ? err.message.slice(0, 120) : 'error'}` };
         })
-      : Promise.resolve([]),
+      : Promise.resolve({ fixes: [] as Fix[], seen: 0, noExif: 0, immich: 'not shared' }),
   ]);
-  return [...checkins, ...photos].sort((x, y) => x.t - y.t);
+  return {
+    fixes: [...checkins, ...photos.fixes].sort((x, y) => x.t - y.t),
+    stats: {
+      checkins: checkins.length,
+      photos: photos.seen,
+      photosWithGps: photos.fixes.length,
+      photosWithoutExif: photos.noExif,
+      immich: photos.immich,
+    },
+  };
+}
+
+/** Everywhere the person was seen in [from, to), as far as `access` allows. */
+export async function loadFixes(access: FixAccess, from: number, to: number): Promise<Fix[]> {
+  return (await loadFixesWithStats(access, from, to)).fixes;
 }
 
 export interface Proximity {
   samples: ProximitySample[];
   together: TogetherSpan[];
+  /** What each side's sightings were made of. */
+  stats: { a: FixStats; b: FixStats };
 }
 
 /**
@@ -341,8 +401,10 @@ export interface Proximity {
 export async function proximityBetween(a: FixAccess, b: FixAccess, from: number, to: number): Promise<Proximity> {
   const pad = PAIR_WINDOW_MS;
   const before = Math.max(pad, CHECKIN_STAY_MS);
-  const [fa, fb] = await Promise.all([loadFixes(a, from - before, to + pad), loadFixes(b, from - before, to + pad)]);
+  const [la, lb] = await Promise.all([loadFixesWithStats(a, from - before, to + pad), loadFixesWithStats(b, from - before, to + pad)]);
+  const fa = la.fixes;
+  const fb = lb.fixes;
   const samples = pairFixes(fa, fb);
   const together = togetherSpans(fa, fb, samples).filter((s) => s.end >= from && s.start < to);
-  return { samples: samples.filter((s) => s.t >= from - pad && s.t < to + pad), together };
+  return { samples: samples.filter((s) => s.t >= from - pad && s.t < to + pad), together, stats: { a: la.stats, b: lb.stats } };
 }

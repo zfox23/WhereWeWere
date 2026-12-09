@@ -545,6 +545,17 @@ export interface Proximity {
   samples: { t: number; d: number; dt: number }[];
   together: TogetherSpan[];
   sources: { a: { checkins: boolean; photos: boolean }; b: { checkins: boolean; photos: boolean } };
+  /** What each side's sightings were made of (for the debug readout). */
+  stats?: { a: SightingStats; b: SightingStats };
+}
+
+export interface SightingStats {
+  checkins: number;
+  photos: number;
+  photosWithGps: number;
+  photosWithoutExif: number;
+  /** 'ok', 'not shared', 'not set up', or 'failed: <reason>'. */
+  immich: string;
 }
 
 export interface TogetherPerson {
