@@ -20,9 +20,9 @@ export const SINK_DEPTH = 24;
  * either side (sparse sightings make spans short; better to look together
  * a little too long than to spike up and straight back down)...
  */
-const TOGETHER_HOLD_MS = 90 * 60_000;
+const TOGETHER_HOLD_MS = 6 * 60 * 60_000;
 /** ...then sinks over this long (an S-curve), and rises the same way before one. */
-const DEPTH_RAMP_MS = 4 * 60 * 60_000;
+const DEPTH_RAMP_MS = 24 * 60 * 60_000;
 /** Depth follows farness averaged over about this long either side, so it rolls rather than jumps. */
 const DEPTH_SMOOTH_MS = 90 * 60_000;
 /** Real distances mapped onto the gap: this close is "together", this far is as far as it goes. */
@@ -35,7 +35,9 @@ const REACH_MS = 50 * 60_000;
 /** Samples further from t than this are ignored. */
 const SEARCH_MS = 3 * 60 * 60_000;
 /** Sideways, tracks ease together over this long before a together span's hold (and apart after). */
-const TOGETHER_RAMP_MS = 2 * 60 * 60_000;
+const TOGETHER_RAMP_MS = 24 * 60 * 60_000;
+/** Together spans at most this far apart count as together all the way between (for level, not bridges). */
+const TOGETHER_FILL_MS = 24 * 60 * 60_000;
 
 /**
  * How much of the farness shows at `toTogether` from a together span:
@@ -60,7 +62,10 @@ function smooth(x: number): number {
 
 export interface PairProximity {
   samples: Proximity['samples'];
+  /** Confirmed together spans (bridged in the view). */
   together: Interval[];
+  /** Where the track counts as together for its level: the spans with gaps up to TOGETHER_FILL_MS filled. */
+  level?: Interval[];
 }
 
 /** Merge proximity results for one pair from several windows (samples sorted, de-duplicated). */
@@ -85,7 +90,13 @@ export function mergeProximity(parts: Proximity[]): PairProximity {
     if (last && span.start <= last.end) last.end = Math.max(last.end, span.end);
     else merged.push({ ...span });
   }
-  return { samples, together: merged };
+  const level: Interval[] = [];
+  for (const span of merged) {
+    const last = level[level.length - 1];
+    if (last && span.start - last.end <= TOGETHER_FILL_MS) last.end = Math.max(last.end, span.end);
+    else level.push({ ...span });
+  }
+  return { samples, together: merged, level };
 }
 
 /**
@@ -125,7 +136,7 @@ export function farnessAt(p: PairProximity, t: number, rampMs = TOGETHER_RAMP_MS
 /** Time from t to the nearest together span (0 inside one; Infinity with none). */
 function timeToTogether(p: PairProximity, t: number): number {
   let best = Infinity;
-  for (const span of p.together) {
+  for (const span of p.level ?? p.together) {
     if (t >= span.start && t <= span.end) return 0;
     best = Math.min(best, t < span.start ? span.start - t : t - span.end);
   }

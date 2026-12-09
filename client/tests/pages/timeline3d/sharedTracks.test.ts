@@ -58,28 +58,28 @@ describe('track gap from proximity', () => {
     expect(farnessOfMeters(1_000_000)).toBe(1);
   });
 
-  it('sits alongside while together, far when far, middling when unknown', () => {
+  it('sits alongside while together, far when far, unknown counts as far', () => {
     const p = mergeProximity([
       {
         samples: [
           { t: T, d: 30, dt: 5 * 60_000 },
-          { t: T + 10 * H, d: 200_000, dt: 10 * 60_000 },
+          { t: T + 60 * H, d: 200_000, dt: 10 * 60_000 },
         ],
         together: [{ start: T - H / 2, end: T + H / 2, place: null, closest: 30 }],
         sources: { a: { checkins: true, photos: true }, b: { checkins: true, photos: true } },
       },
     ]);
     expect(farnessAt(p, T)).toBe(0);
-    expect(farnessAt(p, T + 10 * H)).toBeGreaterThan(0.9);
-    expect(farnessAt(p, T + 100 * H)).toBeCloseTo(UNKNOWN_FARNESS);
+    expect(farnessAt(p, T + 60 * H)).toBeGreaterThan(0.9);
+    expect(farnessAt(p, T + 200 * H)).toBeCloseTo(UNKNOWN_FARNESS);
     const gap = gapFor(p);
     expect(gap(T)).toBeCloseTo(NEAR_GAP);
-    expect(gap(T + 10 * H)).toBeGreaterThan(FAR_GAP * 0.9);
-    // Stays alongside for a while after a together span, then eases out.
-    expect(gap(T + H / 2 + H)).toBeCloseTo(NEAR_GAP);
-    const easing = gap(T + H / 2 + 2.5 * H);
+    expect(gap(T + 60 * H)).toBeGreaterThan(FAR_GAP * 0.9);
+    // Stays alongside for six hours after a together span, then eases out over a day.
+    expect(gap(T + H / 2 + 5.5 * H)).toBeCloseTo(NEAR_GAP);
+    const easing = gap(T + H / 2 + 12 * H);
     expect(easing).toBeGreaterThan(NEAR_GAP);
-    expect(easing).toBeLessThan(gap(T + 10 * H));
+    expect(easing).toBeLessThan(gap(T + 60 * H));
     expect(gapFor(null)(T)).toBeCloseTo(NEAR_GAP + (FAR_GAP - NEAR_GAP) * UNKNOWN_FARNESS);
   });
 });
@@ -155,17 +155,17 @@ describe('sinking other tracks while apart', () => {
   it('sinks with distance: level while together, deepest when far, part way when unknown', () => {
     const p = mergeProximity([
       {
-        samples: [{ t: T + 10 * H, d: 500_000, dt: 60_000 }],
+        samples: [{ t: T + 60 * H, d: 500_000, dt: 60_000 }],
         together: [{ start: T - H, end: T + H, place: null, closest: 5 }],
         sources: { a: { checkins: true, photos: true }, b: { checkins: true, photos: true } },
       },
     ]);
     expect(depthFor(p)(T)).toBe(0);
-    expect(depthFor(p)(T + 10 * H)).toBeGreaterThan(SINK_DEPTH * 0.9);
+    expect(depthFor(p)(T + 60 * H)).toBeGreaterThan(SINK_DEPTH * 0.9);
     expect(depthFor(null)(T)).toBeCloseTo(SINK_DEPTH * UNKNOWN_FARNESS);
   });
 
-  it('stays level around a together span, then sinks along a smooth S-curve; unknown is far', () => {
+  it('stays level six hours either side of a together span, then sinks gently over a day; unknown is far', () => {
     expect(UNKNOWN_FARNESS).toBe(1);
     const p = mergeProximity([
       {
@@ -175,19 +175,36 @@ describe('sinking other tracks while apart', () => {
       },
     ]);
     const depth = depthFor(p);
-    // Level through the span and an hour and a half either side.
-    for (const h of [-1.5, -1, -0.25, 0.25, 1.5, 2]) expect(depth(T + h * H)).toBe(0);
-    // Then down gently, never a jump, to full depth about four hours on.
-    const after = [2.25, 3, 4, 5, 6, 8].map((h) => depth(T + H / 2 + h * H));
+    for (const h of [-6, -3, 0.25, 3, 6.5]) expect(depth(T + h * H)).toBe(0);
+    const after = [7, 12, 18, 24, 30, 36].map((h) => depth(T + H / 2 + h * H));
     for (let i = 1; i < after.length; i++) expect(after[i]).toBeGreaterThanOrEqual(after[i - 1]);
-    expect(after[0]).toBeLessThan(SINK_DEPTH * 0.1);
-    expect(after[2]).toBeGreaterThan(SINK_DEPTH * 0.2);
-    expect(after[2]).toBeLessThan(SINK_DEPTH * 0.8);
+    expect(after[0]).toBeLessThan(SINK_DEPTH * 0.05);
+    expect(after[2]).toBeGreaterThan(SINK_DEPTH * 0.3);
+    expect(after[2]).toBeLessThan(SINK_DEPTH * 0.7);
     expect(after[5]).toBeGreaterThan(SINK_DEPTH * 0.95);
-    // No step anywhere: within 15 minutes it never moves more than a few units.
-    for (let m = -8 * 60; m < 8 * 60; m += 15) {
-      expect(Math.abs(depth(T + (m + 15) * 60_000) - depth(T + m * 60_000))).toBeLessThan(SINK_DEPTH * 0.12);
+    // Gentle everywhere: no more than about a unit per 15 minutes.
+    for (let m = -40 * 60; m < 40 * 60; m += 15) {
+      expect(Math.abs(depth(T + (m + 15) * 60_000) - depth(T + m * 60_000))).toBeLessThan(1);
     }
+  });
+
+  it('stays level between together moments up to a day apart; bridges only the confirmed ones', () => {
+    const p = mergeProximity([
+      {
+        samples: [],
+        together: [
+          { start: T, end: T + H, place: null, closest: 5 },
+          { start: T + 20 * H, end: T + 21 * H, place: null, closest: 5 },
+          { start: T + 80 * H, end: T + 81 * H, place: null, closest: 5 },
+        ],
+        sources: { a: { checkins: true, photos: true }, b: { checkins: true, photos: true } },
+      },
+    ]);
+    expect(p.together).toHaveLength(3);
+    expect(p.level).toHaveLength(2);
+    expect(depthFor(p)(T + 10 * H)).toBe(0);
+    // 59 hours apart: down in the middle.
+    expect(depthFor(p)(T + 51 * H)).toBeGreaterThan(SINK_DEPTH * 0.5);
   });
 });
 
