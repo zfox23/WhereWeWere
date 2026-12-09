@@ -298,7 +298,7 @@ describe('Sharing', () => {
       expect(res.body.samples.length).toBeGreaterThanOrEqual(2);
       // Distances only: no coordinates leave the server.
       expect(JSON.stringify(res.body)).not.toContain('51.5');
-      expect(res.body.sources.b).toEqual({ checkins: true, photos: false });
+      expect(res.body.sources.b).toEqual({ checkins: true, photos: false, history: false });
       expect(res.body.stats.b).toMatchObject({ checkins: 2, photos: 0, immich: 'not shared' });
       expect(res.body.stats.a).toMatchObject({ checkins: 2, immich: 'not set up' });
 

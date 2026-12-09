@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { haversineMeters, pairFixes, toStays, togetherSpans, CHECKIN_STAY_MS, TOGETHER_METERS, type Fix } from '../../src/services/proximity';
+import { haversineMeters, pairFixes, staySamples, toStays, togetherSpans, CHECKIN_STAY_MS, HISTORY_STAY_MS, TOGETHER_METERS, type Fix } from '../../src/services/proximity';
 
 const MIN = 60_000;
 const T0 = Date.UTC(2025, 2, 1, 12);
@@ -61,5 +61,26 @@ describe('proximity', () => {
     expect(evening).toHaveLength(1);
     expect(evening[0].end - evening[0].start).toBeGreaterThan(4 * 60 * MIN);
     expect(evening[0].end).toBeLessThan(T0 + 330 * MIN);
+  });
+
+  it('takes a location-history visit as its whole span, and a history point for half an hour', () => {
+    const visit: Fix = { ...at(0), kind: 'history', until: T0 + 14 * 60 * MIN };
+    const point: Fix = { ...at(30, 0.05), kind: 'history' };
+    const stays = toStays([visit, point]);
+    // The visit holds its own end even though a point elsewhere came in meanwhile.
+    expect(stays[0].until).toBe(T0 + 14 * 60 * MIN);
+    expect(stays[1].until).toBe(T0 + 30 * MIN + HISTORY_STAY_MS);
+  });
+
+  it('pairs an overnight visit (longer than a check-in stay) with sightings late in it', () => {
+    // My history: home from noon for 14 hours. Their photo at home 12 hours in.
+    const mine: Fix[] = [{ ...at(0), kind: 'history', until: T0 + 14 * 60 * MIN }];
+    const theirs: Fix[] = [at(12 * 60, 0.0003)];
+    const samples = staySamples(theirs, mine);
+    expect(samples.length).toBeGreaterThan(0);
+    expect(Math.max(...samples.map((s) => s.d))).toBeLessThan(TOGETHER_METERS);
+    const spans = togetherSpans(mine, theirs);
+    expect(spans).toHaveLength(1);
+    expect(spans[0].start).toBeLessThanOrEqual(T0 + 12 * 60 * MIN);
   });
 });

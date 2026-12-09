@@ -8,6 +8,10 @@ import { query, pool } from '../../server/src/db';
 import { isUuid } from '../../server/src/services/batching';
 import { clearPlacePatterns } from './services/placePatterns';
 import { normalizeRating } from './routes/helpers';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { HISTORY_BACKUP_FILE, restoreHistoryBackup, writeHistoryBackup } from './services/locationHistory';
 
 /**
  * `WITH RECURSIVE user_venues(id)`: the venues user $1 references through a
@@ -29,7 +33,7 @@ const USER_VENUES_CTE = `WITH RECURSIVE user_venues(id) AS (
 
 type BackupHooks = Required<Pick<CheckinTypeServerPlugin,
   'legacyBackupKeys' | 'backupExport' | 'backupImport' | 'restoreLegacyBackup'
-  | 'deleteUserData' | 'deleteAllData' | 'extraBackupTables'>>;
+  | 'deleteUserData' | 'deleteAllData' | 'extraBackupTables' | 'backupFiles'>>;
 
 export const backupHooks: BackupHooks = {
   // Old backups stored location data under the top-level checkins / venues /
@@ -47,7 +51,7 @@ export const backupHooks: BackupHooks = {
     // companions.json (see the core backup route), not in this payload.
     const [checkinsResult, venuesResult, categoriesResult,
           venueListsResult, venueListItemsResult,
-          checkinListsResult, checkinListItemsResult] = await Promise.all([
+          checkinListsResult, checkinListItemsResult, historyResult] = await Promise.all([
       query(
         `SELECT id, venue_id, notes, rating,
                 checked_in_at, checkin_timezone, created_at, updated_at, swarm_id
@@ -63,7 +67,7 @@ export const backupHooks: BackupHooks = {
                 (SELECT vr.rating FROM venue_ratings vr WHERE vr.venue_id = v.id AND vr.user_id = $1) AS rating,
                 v.address, v.city, v.state, v.country, v.postal_code,
                 v.latitude, v.longitude,
-                v.osm_id, v.swarm_venue_id,
+                v.osm_id, v.swarm_venue_id, v.google_place_id,
                 v.parent_venue_id,
                 v.created_at, v.updated_at
          FROM venues v
@@ -111,7 +115,9 @@ export const backupHooks: BackupHooks = {
          ORDER BY cl.created_at, cli.rank, cli.added_at`,
         [user_id],
       ),
+      query('SELECT COUNT(*)::int AS n FROM location_history WHERE user_id = $1', [user_id]),
     ]);
+    const historyCount: number = historyResult.rows[0]?.n ?? 0;
     return {
       checkins: checkinsResult.rows,
       venues: venuesResult.rows,
@@ -120,7 +126,20 @@ export const backupHooks: BackupHooks = {
       venueListItems: venueListItemsResult.rows,
       checkinLists: checkinListsResult.rows,
       checkinListItems: checkinListItemsResult.rows,
+      // The history itself ships as a file (see backupFiles): it can be large.
+      ...(historyCount > 0 ? { locationHistory: { file: HISTORY_BACKUP_FILE, count: historyCount } } : {}),
     };
+  },
+
+  /** The imported location history, gzipped NDJSON (services/locationHistory.ts). */
+  backupFiles: async ({ user_id }) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wwp-location-history-backup-'));
+    const count = await writeHistoryBackup(user_id, dir);
+    if (count === 0) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      return { files: [] };
+    }
+    return { files: [{ zipPath: HISTORY_BACKUP_FILE, absPath: path.join(dir, HISTORY_BACKUP_FILE) }], tempDir: dir };
   },
 
   /**
@@ -135,8 +154,9 @@ export const backupHooks: BackupHooks = {
    * rows whose id belongs to another user are skipped, and nothing is ever
    * attached to a check-in or list the current user doesn't own.
    */
-  backupImport: async ({ user_id, client: txClient }, payload) => {
+  backupImport: async ({ user_id, client: txClient, filesDir, errors }, payload) => {
     const data = (payload ?? {}) as {
+      locationHistory?: { file?: unknown; count?: unknown };
       checkins?: Record<string, unknown>[];
       venues?: Record<string, unknown>[];
       venueCategories?: Record<string, unknown>[];
@@ -224,7 +244,7 @@ export const backupHooks: BackupHooks = {
              id, name, category_id,
              address, city, state, country, postal_code,
              latitude, longitude,
-             osm_id, swarm_venue_id,
+             osm_id, swarm_venue_id, google_place_id,
              parent_venue_id, created_by,
              created_at, updated_at
            )
@@ -232,7 +252,7 @@ export const backupHooks: BackupHooks = {
              $1, $2, $3,
              $4, $5, $6, $7, $8,
              $9, $10,
-             $11, $12,
+             $11, $12, $16,
              NULL, $13,
              COALESCE($14::timestamptz, NOW()), COALESCE($15::timestamptz, NOW())
            )
@@ -254,6 +274,7 @@ export const backupHooks: BackupHooks = {
             user_id,
             venue.created_at || null,
             venue.updated_at || null,
+            typeof venue.google_place_id === 'string' && venue.google_place_id ? venue.google_place_id : null,
           ]
         );
         if (result.rows.length > 0) insertedVenueIds.add(String(result.rows[0].id));
@@ -398,6 +419,16 @@ export const backupHooks: BackupHooks = {
         );
       }
 
+      // 6. Location history, from its file in the bundle.
+      if (data.locationHistory) {
+        const file = filesDir ? path.join(path.resolve(filesDir), HISTORY_BACKUP_FILE) : null;
+        if (file && fs.existsSync(file)) {
+          await restoreHistoryBackup(client, user_id, file, errors);
+        } else {
+          errors?.push('Location history was not restored: its file is missing from this backup');
+        }
+      }
+
       return inserted;
     } finally {
       if (ownsClient) client.release();
@@ -470,6 +501,9 @@ export const backupHooks: BackupHooks = {
 
     // The user's Coasterpedia lookups (the venues they describe are kept).
     await run('DELETE FROM venue_coasterpedia WHERE user_id = $1', [user_id]);
+
+    // Imported location history (Google Timeline).
+    await run('DELETE FROM location_history WHERE user_id = $1', [user_id]);
 
     // Background patterns drawn from those check-ins.
     await clearPlacePatterns(user_id);

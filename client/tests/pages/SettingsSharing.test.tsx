@@ -53,6 +53,7 @@ describe('Settings → Sharing', () => {
   it('describes what a share covers', () => {
     expect(describeShare({ all_types: true, checkin_types: [], share_immich: true })).toBe('All check-ins and Immich photos');
     expect(describeShare({ all_types: false, checkin_types: [], share_immich: true })).toBe('Immich photos');
+    expect(describeShare({ all_types: true, checkin_types: [], share_immich: true, share_location_history: true })).toBe('All check-ins, Immich photos and location history');
   });
 
   it('lists who you share with and who shares with you', async () => {
@@ -85,7 +86,7 @@ describe('Settings → Sharing', () => {
     expect(calls).toContainEqual({
       method: 'POST',
       url: '/sharing/outgoing',
-      body: { username: 'jo', all_types: false, checkin_types: ['mood'], share_immich: false },
+      body: { username: 'jo', all_types: false, checkin_types: ['mood'], share_immich: false, share_location_history: false },
     });
   });
 

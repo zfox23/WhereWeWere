@@ -18,6 +18,8 @@ export interface VenueCandidate {
   postal_code?: string | null;
   osm_id?: string | null;
   swarm_venue_id?: string | null;
+  /** Google Maps place id (from a Google Timeline import). */
+  google_place_id?: string | null;
   parent_venue_id?: string | null;
 }
 
@@ -34,6 +36,7 @@ export interface VenueRecord {
   longitude: number;
   osm_id: string | null;
   swarm_venue_id: string | null;
+  google_place_id?: string | null;
   parent_venue_id: string | null;
   created_at: string;
   checkin_count: number;
@@ -233,7 +236,7 @@ async function loadVenueById(client: Queryable, venueId: string): Promise<VenueR
   const result = await client.query(
     `SELECT v.id, v.name, v.category_id, v.address, v.city, v.state, v.country,
             v.postal_code, v.latitude, v.longitude, v.osm_id, v.swarm_venue_id,
-            v.parent_venue_id, v.created_at, COUNT(c.id)::int AS checkin_count
+            v.google_place_id, v.parent_venue_id, v.created_at, COUNT(c.id)::int AS checkin_count
      FROM venues v
      LEFT JOIN checkins c ON c.venue_id = v.id AND c.user_id = $2
      WHERE v.id = $1
@@ -259,6 +262,7 @@ async function updateVenueMetadataFromCandidate(
          postal_code = COALESCE(NULLIF(TRIM(postal_code), ''), $7),
          osm_id = COALESCE(osm_id, $8),
          swarm_venue_id = COALESCE(swarm_venue_id, $9),
+         google_place_id = COALESCE(google_place_id, $11),
          parent_venue_id = CASE
            WHEN parent_venue_id IS NULL AND $10::uuid IS NOT NULL AND $10::uuid <> id THEN $10::uuid
            ELSE parent_venue_id
@@ -277,6 +281,7 @@ async function updateVenueMetadataFromCandidate(
       candidate.osm_id || null,
       candidate.swarm_venue_id || null,
       candidate.parent_venue_id || null,
+      candidate.google_place_id || null,
     ]
   );
 
@@ -302,6 +307,21 @@ export async function findBestVenueMatch(
          AND ($2::uuid IS NULL OR v.id <> $2)
        LIMIT 1`,
       [candidate.swarm_venue_id, options.excludeVenueId || null]
+    );
+    if (result.rows.length > 0) {
+      return loadVenueById(client, result.rows[0].id);
+    }
+  }
+
+  if (candidate.google_place_id) {
+    const result = await client.query(
+      `SELECT v.id
+       FROM venues v
+       WHERE v.google_place_id = $1
+         AND ($2::uuid IS NULL OR v.id <> $2)
+       ORDER BY v.created_at ASC
+       LIMIT 1`,
+      [candidate.google_place_id, options.excludeVenueId || null]
     );
     if (result.rows.length > 0) {
       return loadVenueById(client, result.rows[0].id);
@@ -395,16 +415,20 @@ export async function findBestVenueMatch(
   return bestMatch;
 }
 
-export async function findOrReuseVenue(candidate: VenueCandidate): Promise<VenueRecord> {
-  const existing = await findBestVenueMatch(candidate);
+/**
+ * The existing venue that `candidate` is (filling in metadata it lacks), or a
+ * new one. `client` runs it inside the caller's transaction.
+ */
+export async function findOrReuseVenue(candidate: VenueCandidate, client: Queryable = { query }): Promise<VenueRecord & { created?: boolean }> {
+  const existing = await findBestVenueMatch(candidate, { client });
   if (existing) {
-    return updateVenueMetadataFromCandidate({ query }, existing.id, candidate);
+    return updateVenueMetadataFromCandidate(client, existing.id, candidate);
   }
 
-  const insertResult = await query(
+  const insertResult = await client.query(
     `INSERT INTO venues (name, category_id, address, city, state, country,
-                         postal_code, latitude, longitude, osm_id, swarm_venue_id, parent_venue_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                         postal_code, latitude, longitude, osm_id, swarm_venue_id, parent_venue_id, google_place_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
      RETURNING id`,
     [
       candidate.name,
@@ -419,8 +443,9 @@ export async function findOrReuseVenue(candidate: VenueCandidate): Promise<Venue
       candidate.osm_id || null,
       candidate.swarm_venue_id || null,
       candidate.parent_venue_id || null,
+      candidate.google_place_id || null,
     ]
   );
 
-  return mapVenueRow((await loadVenueById({ query }, insertResult.rows[0].id)) as VenueRecord);
+  return { ...mapVenueRow((await loadVenueById(client, insertResult.rows[0].id)) as VenueRecord), created: true };
 }

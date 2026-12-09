@@ -4,8 +4,9 @@
  * up by time.
  *
  * Only data the viewer may see goes in: your own, and from someone who
- * shares with you, their location check-ins if they share that type and
- * their photos' locations if they share Immich. Nothing here returns a
+ * shares with you, their location check-ins if they share that type,
+ * their photos' locations if they share Immich, and their imported location
+ * history (Google Timeline) if they share that. Nothing here returns a
  * coordinate; callers get distances, times and (for "together" spans) the
  * name of a venue one of you checked in at.
  */
@@ -31,6 +32,10 @@ export const PAIR_WINDOW_MS = 3 * HOUR;
  */
 export const CHECKIN_STAY_MS = 8 * HOUR;
 export const PHOTO_STAY_MS = 45 * MINUTE;
+/** A location-history point (thinned to one per ~5 minutes while still). */
+export const HISTORY_STAY_MS = 30 * MINUTE;
+/** History visits that started up to this long before a window still reach into it. */
+const VISIT_LOOKBACK_MS = 7 * DAY;
 /** While both of you are known to be somewhere, a distance sample this often. */
 const STAY_SAMPLE_MS = 15 * MINUTE;
 /** Together spans closer than this merge into one. */
@@ -45,7 +50,9 @@ export interface Fix {
   /** Venue name, for check-ins. */
   place?: string | null;
   /** What it is (default: a check-in when it has a place, else a photo). */
-  kind?: 'checkin' | 'photo';
+  kind?: 'checkin' | 'photo' | 'history';
+  /** A history visit's end: it stands for exactly [t, until]. */
+  until?: number;
 }
 
 /** A sighting and how long it stands for (see CHECKIN_STAY_MS). */
@@ -53,15 +60,20 @@ export interface Stay extends Fix {
   until: number;
 }
 
-function isCheckin(f: Fix): boolean {
-  return f.kind ? f.kind === 'checkin' : f.place != null;
+function stayCap(f: Fix): number {
+  const kind = f.kind ?? (f.place != null ? 'checkin' : 'photo');
+  return kind === 'checkin' ? CHECKIN_STAY_MS : kind === 'history' ? HISTORY_STAY_MS : PHOTO_STAY_MS;
 }
 
-/** Each sighting as a stay: until the next one somewhere else, or its cap. */
+/**
+ * Each sighting as a stay: until the next one somewhere else, or its cap. A
+ * history visit stands for its own span, whatever else was seen meanwhile.
+ */
 export function toStays(fixes: Fix[]): Stay[] {
   const sorted = [...fixes].sort((x, y) => x.t - y.t);
   return sorted.map((f, i) => {
-    const cap = f.t + (isCheckin(f) ? CHECKIN_STAY_MS : PHOTO_STAY_MS);
+    if (f.until !== undefined) return { ...f, until: Math.max(f.t, f.until) };
+    const cap = f.t + stayCap(f);
     let until = cap;
     for (let j = i + 1; j < sorted.length && sorted[j].t < cap; j++) {
       if (haversineMeters(f, sorted[j]) > TOGETHER_METERS) {
@@ -81,10 +93,12 @@ export function toStays(fixes: Fix[]): Stay[] {
 export function staySamples(a: Fix[], b: Fix[]): ProximitySample[] {
   const sa = toStays(a);
   const sb = toStays(b);
+  // No stay of b's is longer than this, so ones starting earlier are over.
+  const longest = sb.reduce((m, y) => Math.max(m, y.until - y.t), CHECKIN_STAY_MS);
   const best = new Map<number, number>();
   let j0 = 0;
   for (const x of sa) {
-    while (j0 < sb.length && sb[j0].t < x.t - CHECKIN_STAY_MS) j0++;
+    while (j0 < sb.length && sb[j0].t < x.t - longest) j0++;
     for (let j = j0; j < sb.length && sb[j].t < x.until; j++) {
       const y = sb[j];
       const start = Math.max(x.t, y.t);
@@ -212,6 +226,8 @@ export interface FixAccess {
   userId: string;
   checkins: boolean;
   photos: boolean;
+  /** Imported location history (location_history). */
+  history: boolean;
 }
 
 /**
@@ -219,10 +235,35 @@ export interface FixAccess {
  * to the viewer (null when there's none).
  */
 export async function fixAccessFor(viewerId: string, userId: string): Promise<FixAccess | null> {
-  if (userId === viewerId) return { userId, checkins: true, photos: true };
+  if (userId === viewerId) return { userId, checkins: true, photos: true, history: true };
   const share = await findShare(userId, viewerId);
   if (!share) return null;
-  return { userId, checkins: sharedTypes(share).has('location'), photos: share.shareImmich };
+  return { userId, checkins: sharedTypes(share).has('location'), photos: share.shareImmich, history: share.shareLocationHistory };
+}
+
+/** Whether there's anything of theirs to compare with at all. */
+export function hasLocationAccess(access: FixAccess): boolean {
+  return access.checkins || access.photos || access.history;
+}
+
+/** Imported history in [from, to): points, and visits overlapping it. */
+async function historyFixes(userId: string, from: number, to: number): Promise<Fix[]> {
+  const result = await query(
+    `SELECT kind, recorded_at, until, latitude, longitude
+     FROM location_history
+     WHERE user_id = $1
+       AND recorded_at < $3
+       AND (recorded_at >= $2 OR (kind = 'visit' AND recorded_at >= $4 AND until >= $2))
+     ORDER BY recorded_at`,
+    [userId, new Date(from).toISOString(), new Date(to).toISOString(), new Date(from - VISIT_LOOKBACK_MS).toISOString()],
+  );
+  return result.rows
+    .map((r: any): Fix => {
+      const f: Fix = { t: new Date(r.recorded_at).getTime(), lat: Number(r.latitude), lng: Number(r.longitude), kind: 'history' };
+      if (r.kind === 'visit' && r.until) f.until = new Date(r.until).getTime();
+      return f;
+    })
+    .filter((f) => Number.isFinite(f.t) && Number.isFinite(f.lat) && Number.isFinite(f.lng));
 }
 
 async function checkinFixes(userId: string, from: number, to: number): Promise<Fix[]> {
@@ -254,6 +295,8 @@ export function clearPhotoFixCache() {
 /** What a person's sightings were made of (the 3D view's debug readout). */
 export interface FixStats {
   checkins: number;
+  /** Location-history points and visits. */
+  history: number;
   /** Photos Immich returned for the period. */
   photos: number;
   /** Of those, with a usable location. */
@@ -360,8 +403,9 @@ async function photoFixes(userId: string, from: number, to: number): Promise<{ f
 
 /** Everywhere the person was seen in [from, to), as far as `access` allows, and what that was made of. */
 export async function loadFixesWithStats(access: FixAccess, from: number, to: number): Promise<{ fixes: Fix[]; stats: FixStats }> {
-  const [checkins, photos] = await Promise.all([
+  const [checkins, history, photos] = await Promise.all([
     access.checkins ? checkinFixes(access.userId, from, to) : Promise.resolve([]),
+    access.history ? historyFixes(access.userId, from, to) : Promise.resolve([]),
     access.photos
       ? photoFixes(access.userId, from, to).catch((err) => {
           console.error('Immich photo locations failed:', err);
@@ -370,9 +414,10 @@ export async function loadFixesWithStats(access: FixAccess, from: number, to: nu
       : Promise.resolve({ fixes: [] as Fix[], seen: 0, noExif: 0, immich: 'not shared' }),
   ]);
   return {
-    fixes: [...checkins, ...photos.fixes].sort((x, y) => x.t - y.t),
+    fixes: [...checkins, ...history, ...photos.fixes].sort((x, y) => x.t - y.t),
     stats: {
       checkins: checkins.length,
+      history: history.length,
       photos: photos.seen,
       photosWithGps: photos.fixes.length,
       photosWithoutExif: photos.noExif,

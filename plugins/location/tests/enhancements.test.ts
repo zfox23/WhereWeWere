@@ -536,7 +536,8 @@ describe('backup round-trip', () => {
       .mockResolvedValueOnce({ rows: [{ id: 'l1', name: 'Favorites', created_at: null, updated_at: null }] })
       .mockResolvedValueOnce({ rows: [{ list_id: 'l1', venue_id: 'v1', position: 1, added_at: null }] })
       .mockResolvedValueOnce({ rows: [{ id: 'cl1', name: 'Concerts', created_at: null, updated_at: null }] })
-      .mockResolvedValueOnce({ rows: [{ list_id: 'cl1', checkin_id: 'c1', rank: 1, added_at: null }] });
+      .mockResolvedValueOnce({ rows: [{ list_id: 'cl1', checkin_id: 'c1', rank: 1, added_at: null }] })
+      .mockResolvedValueOnce({ rows: [{ n: 0 }] }); // location history count
 
     const result: any = await server.backupExport!({ user_id: USER_ID } as any);
     expect(result.checkins[0].rating).toBe(3);

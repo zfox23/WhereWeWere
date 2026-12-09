@@ -2,7 +2,8 @@
  * /api/v1/sharing — sharing data with other accounts on this instance.
  *
  *   GET    /                         -> { outgoing, incoming }
- *   POST   /outgoing                 -> share with { username, all_types, checkin_types, share_immich }
+ *   POST   /outgoing                 -> share with { username, all_types, checkin_types, share_immich,
+ *                                        share_location_history }
  *   PATCH  /outgoing/:id             -> change what's shared
  *   DELETE /outgoing/:id             -> stop sharing
  *   PATCH  /incoming/:id             -> { show_checkins?, show_photos? } (the grantee's view)
@@ -57,7 +58,7 @@ import {
   relayImage,
 } from '../services/immich';
 import { queryTimeline } from './timeline';
-import { CHECKIN_STAY_MS, fixAccessFor, loadFixes, proximityBetween, togetherSpans, TOGETHER_MS, type Fix, type TogetherSpan } from '../services/proximity';
+import { CHECKIN_STAY_MS, fixAccessFor, hasLocationAccess, loadFixes, proximityBetween, togetherSpans, TOGETHER_MS, type Fix, type TogetherSpan } from '../services/proximity';
 
 const router = Router();
 
@@ -168,7 +169,10 @@ router.get('/proximity', async (req: Request, res: Response) => {
     res.json({
       ...result,
       // Whether there was anything to compare at all (for "no location shared").
-      sources: { a: { checkins: a.checkins, photos: a.photos }, b: { checkins: b.checkins, photos: b.photos } },
+      sources: {
+        a: { checkins: a.checkins, photos: a.photos, history: a.history },
+        b: { checkins: b.checkins, photos: b.photos, history: b.history },
+      },
     });
   } catch (err) {
     console.error('Error computing proximity:', err);
@@ -220,12 +224,12 @@ router.get('/together', async (req: Request, res: Response) => {
     for (const share of incoming) {
       const theirs = await fixAccessFor(me, share.owner.id);
       if (!theirs) continue;
-      const comparable = theirs.checkins || theirs.photos;
+      const comparable = hasLocationAccess(theirs);
       const { together } = comparable ? await proximityBetween(mine, theirs, from, to) : { together: [] };
       people.push({
         owner: share.owner,
         comparable,
-        sources: { checkins: theirs.checkins, photos: theirs.photos },
+        sources: { checkins: theirs.checkins, photos: theirs.photos, history: theirs.history },
         ...summarizeTogether(together),
       });
     }
@@ -259,7 +263,7 @@ router.get('/together-at', async (req: Request, res: Response) => {
     const people = [];
     for (const share of incoming) {
       const access = await fixAccessFor(me, share.owner.id);
-      if (!access || !(access.checkins || access.photos)) continue;
+      if (!access || !hasLocationAccess(access)) continue;
       const spans = togetherSpans(mine, await loadFixes(access, from, to));
       const hit = spans.find((s) => s.start - TOGETHER_MS / 2 <= at && at <= s.end + TOGETHER_MS / 2);
       if (hit) people.push({ owner: share.owner, place: hit.place, closest: hit.closest });

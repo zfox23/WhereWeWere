@@ -444,6 +444,11 @@ export interface PluginJobContext {
  isCancelled: () => boolean;
  /** Persist a progress payload on the jobs row. */
  updateProgress: (progress: PluginJobProgress) => Promise<void>;
+ /**
+  * What the job was started with (`startJob`'s params; `{}` for jobs started
+  * through POST /api/v1/jobs, which takes no params).
+  */
+ params: Record<string, unknown>;
 }
 
 /** A plugin-contributed background job (e.g. a data backfill). */
@@ -455,8 +460,15 @@ export interface PluginJobDefinition {
   * Resolve when done (the framework writes the final 'completed' row);
   * throw to fail the job (or throw an error whose message is 'cancelled'
   * for user cancellations — the framework maps that to status 'cancelled').
+  * Whatever it resolves with (other than undefined) is stored as the job's
+  * `result` and served with its status.
   */
- handler: (ctx: PluginJobContext) => Promise<void>;
+ handler: (ctx: PluginJobContext) => Promise<unknown>;
+ /**
+  * Only the plugin's own routes start this job (with params they have
+  * validated, via the core `startJob`); POST /api/v1/jobs refuses it.
+  */
+ internal?: boolean;
 }
 
 /** A scheduled notification that is due (see `dueOccurrences`). */

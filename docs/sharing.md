@@ -6,9 +6,10 @@ People with accounts on the same WhereWeWere can share their timelines with each
 
 In **Settings → Sharing → Share with someone**, type the other person's username (usernames aren't listed anywhere, so ask them) and choose what to share:
 
-- **All data**: every kind of check-in, including kinds added later, and your Immich photos.
+- **All data**: every kind of check-in, including kinds added later, your Immich photos and your location history.
 - **Check-ins**: or just the kinds you tick (Mood, Music, Location, …).
 - **Immich photos**: your whole Immich library. The server fetches the photos with your key; the other person never sees your key and can't change anything in Immich.
+- **Location history**: the history you imported from Google Timeline (Settings → Location). It's only used to work out when you were together: they see distances and times, never the history itself or where you were.
 
 Sharing is one way: to see theirs, they share with you. They see what you share in full and read-only (notes on those check-ins included), from all of your history, until you **Stop sharing**. You can **Change** what you share at any time. If either account is disabled, the share pauses.
 
@@ -34,10 +35,11 @@ Their check-ins and photos carry a small dot with their initial, in a colour of 
 
 "Together" means within about 250 m of each other at about the same time (within about 30 minutes). It's worked out from:
 
-- location check-ins (the venue's position), yours and theirs if they share Location, and
-- photo locations (GPS in the photo's EXIF), yours and theirs if they share Immich photos.
+- location check-ins (the venue's position), yours and theirs if they share Location,
+- photo locations (GPS in the photo's EXIF), yours and theirs if they share Immich photos, and
+- imported location history (Google Timeline), yours and theirs if they share Location history.
 
-A sighting counts for a while, not just its moment: after a check-in you're taken to still be there until you're seen more than 250 m away, for up to 8 hours; a photo counts for 45 minutes. So if you checked in at home and they took a photo there two hours later, you were together then.
+A sighting counts for a while, not just its moment: after a check-in you're taken to still be there until you're seen more than 250 m away, for up to 8 hours; a photo counts for 45 minutes, a location-history point for 30 minutes, and a location-history visit for exactly as long as it lasted. So if you checked in at home and they took a photo there two hours later, you were together then.
 
 Only what someone shares with you is used, and the server only ever hands out distances, times and the names of venues either of you checked in at, never coordinates. Photo locations come from Immich's metadata search, which the `asset.read` API key permission already covers.
 
@@ -46,3 +48,14 @@ Time together shows up in three places:
 - the 3D timeline, as described above;
 - **Profile → Together**: time together, days, longest stretch, hours per month, top places and recent times with each person;
 - the **Here with** box on check-ins: people who were with you at that time are offered as one-tap companions.
+
+## Location history (Google Timeline)
+
+**Settings → Location → Import Google Timeline** takes a Google Timeline export: the Takeout `.zip` (`Records.json` and `Semantic Location History`) or the `.json` the Google Maps app exports from your phone (Android or iOS), up to 500 MB. The upload is read in the background, so a large export shows progress.
+
+- Everywhere it says you were becomes your **location history**: raw positions thinned to about one every 5 minutes while you stay put (more often when moving; fixes less accurate than 500 m are left out), positions along trips, and place visits with their start and end. It isn't shown as check-ins; it feeds "together" above and the time zone of imports that carry none (music scrobbles, note files). Importing a newer or overlapping export merges, skipping what's already there. Settings → Location shows how much you have and can delete it all.
+- **Named place visits** (not Home or Work) can become location check-ins. Visits at a venue that already exists are ticked; new places are unticked (one box ticks all or none); visits during a check-in you already have nearby can't be ticked. New venues remember Google's place id, so later imports, including phone exports (which have no place names), find them again.
+- **Keep the export as a note** (unticked by default) attaches the uploaded file to a new note, with a summary of what was and wasn't imported. Note attachments are in backups.
+
+Location history is in backups (as `plugins/location/location_history.ndjson.gz`) and is removed by start-over.
+

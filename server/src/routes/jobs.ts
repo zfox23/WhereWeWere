@@ -3,7 +3,7 @@ import { query } from '../db';
 import {
   findPluginJob,
   requestJobCancellation,
-  runPluginJob,
+  startJob,
   supportedJobTypes,
   isJobRunningLocally,
 } from '../services/jobs';
@@ -38,7 +38,7 @@ router.get('/:id', async (req: Request, res: Response) => {
   try {
     if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Job not found' });
     const result = await query(
-      `SELECT id, type, status, progress, error, started_at, completed_at, created_at
+      `SELECT id, type, status, progress, result, error, started_at, completed_at, created_at
        FROM jobs WHERE id = $1 AND user_id = $2`,
       [req.params.id, currentUserId()]
     );
@@ -59,54 +59,18 @@ router.post('/', async (req: Request, res: Response) => {
     const type = req.body?.type;
 
     const definition = typeof type === 'string' ? findPluginJob(type) : undefined;
-    if (!definition) {
+    if (!definition || definition.internal) {
       return res.status(400).json({ error: `Unknown job type. Supported: ${supportedJobTypes().join(', ')}` });
     }
 
-    const userId = currentUserId();
-
-    // Check if this user already has a running job of this type
-    const running = await query(
-      `SELECT id FROM jobs WHERE user_id = $1 AND type = $2 AND status IN ('pending', 'running')`,
-      [userId, type]
-    );
-    if (running.rows.length > 0) {
+    const started = await startJob(currentUserId(), definition);
+    if ('conflict' in started) {
       return res.status(409).json({
         error: 'A job of this type is already running',
-        job_id: running.rows[0].id,
+        job_id: started.conflict,
       });
     }
-
-    // The partial unique index idx_jobs_one_active_per_user_type (one
-    // pending/running job per user and type) makes this insert the real
-    // guard; the check above is just the friendly fast path.
-    let job;
-    try {
-      const result = await query(
-        `INSERT INTO jobs (user_id, type, status) VALUES ($1, $2, 'pending') RETURNING *`,
-        [userId, type]
-      );
-      job = result.rows[0];
-    } catch (insertErr: any) {
-      if (insertErr?.code === '23505') {
-        const active = await query(
-          `SELECT id FROM jobs WHERE user_id = $1 AND type = $2 AND status IN ('pending', 'running') LIMIT 1`,
-          [userId, type]
-        );
-        return res.status(409).json({
-          error: 'A job of this type is already running',
-          job_id: active.rows[0]?.id ?? null,
-        });
-      }
-      throw insertErr;
-    }
-
-    // Fire and forget — run in the background
-    runPluginJob(job.id, definition).catch((err: unknown) => {
-      console.error(`Background job ${job.id} threw:`, err);
-    });
-
-    res.status(201).json(job);
+    res.status(201).json(started.job);
   } catch (err) {
     console.error('Error creating job:', err);
     res.status(500).json({ error: 'Failed to create job' });

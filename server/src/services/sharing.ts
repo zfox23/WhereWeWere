@@ -2,7 +2,8 @@
  * Sharing between accounts on one instance (see migration 092_sharing.sql).
  *
  * A share lets its grantee read some of its owner's data: chosen check-in
- * types (or all of them) and/or the owner's Immich library. Everything the
+ * types (or all of them), the owner's Immich library, and/or their imported
+ * location history (for proximity only; it's never served). Everything the
  * grantee reads is served by the server acting as the owner, but only
  * through the read-only routes in routes/sharing.ts, each of which checks
  * the share first. A disabled owner or grantee suspends the share.
@@ -19,12 +20,13 @@ export interface Share {
   allTypes: boolean;
   checkinTypes: string[];
   shareImmich: boolean;
+  shareLocationHistory: boolean;
   showCheckins: boolean;
   showPhotos: boolean;
 }
 
 const SHARE_COLUMNS = `s.id, s.owner_id, s.grantee_id, s.all_types, s.checkin_types, s.share_immich,
-  s.show_checkins, s.show_photos, s.created_at, s.updated_at`;
+  s.share_location_history, s.show_checkins, s.show_photos, s.created_at, s.updated_at`;
 
 function toShare(row: any): Share {
   return {
@@ -34,6 +36,7 @@ function toShare(row: any): Share {
     allTypes: row.all_types,
     checkinTypes: row.checkin_types ?? [],
     shareImmich: row.share_immich,
+    shareLocationHistory: row.share_location_history === true,
     showCheckins: row.show_checkins,
     showPhotos: row.show_photos,
   };
@@ -78,6 +81,7 @@ export interface OutgoingShare {
   all_types: boolean;
   checkin_types: string[];
   share_immich: boolean;
+  share_location_history: boolean;
   /** Whether the grantee currently has it switched on (read-only for the owner). */
   grantee_showing: boolean;
   /** False while the grantee's account is disabled. */
@@ -93,6 +97,7 @@ export interface IncomingShare {
   /** The types actually shared (all known types when all_types). */
   checkin_types: string[];
   share_immich: boolean;
+  share_location_history: boolean;
   show_checkins: boolean;
   show_photos: boolean;
   created_at: string;
@@ -125,6 +130,7 @@ export async function listShares(userId: string): Promise<{ outgoing: OutgoingSh
       all_types: r.all_types,
       checkin_types: r.checkin_types ?? [],
       share_immich: r.share_immich,
+      share_location_history: r.share_location_history === true,
       grantee_showing: r.show_checkins || r.show_photos,
       active: r.other_active,
       created_at: r.created_at,
@@ -136,6 +142,7 @@ export async function listShares(userId: string): Promise<{ outgoing: OutgoingSh
       all_types: r.all_types,
       checkin_types: [...sharedTypes(toShare(r))],
       share_immich: r.share_immich,
+      share_location_history: r.share_location_history === true,
       show_checkins: r.show_checkins,
       show_photos: r.show_photos,
       created_at: r.created_at,
@@ -148,6 +155,7 @@ export interface ShareInput {
   all_types: boolean;
   checkin_types: string[];
   share_immich: boolean;
+  share_location_history: boolean;
 }
 
 /** Validate what an owner asks to share; returns an error message or the clean input. */
@@ -155,16 +163,17 @@ export function parseShareInput(body: unknown): { error: string } | { value: Sha
   const b = (body ?? {}) as Record<string, unknown>;
   const allTypes = b.all_types === true;
   const shareImmich = b.share_immich === true;
+  const shareHistory = b.share_location_history === true;
   const rawTypes = Array.isArray(b.checkin_types) ? b.checkin_types : [];
   if (!rawTypes.every((t) => typeof t === 'string')) return { error: 'checkin_types must be a list of type ids' };
   const known = knownCheckinTypes();
   const unknown = (rawTypes as string[]).filter((t) => !known.includes(t));
   if (unknown.length > 0) return { error: `Unknown check-in type: ${unknown.join(', ')}` };
   const types = allTypes ? [] : [...new Set(rawTypes as string[])].sort();
-  if (!allTypes && types.length === 0 && !shareImmich) {
+  if (!allTypes && types.length === 0 && !shareImmich && !shareHistory) {
     return { error: 'Choose at least one thing to share' };
   }
-  return { value: { all_types: allTypes, checkin_types: types, share_immich: shareImmich } };
+  return { value: { all_types: allTypes, checkin_types: types, share_immich: shareImmich, share_location_history: shareHistory } };
 }
 
 /**
@@ -184,13 +193,14 @@ export async function upsertShareByUsername(
   if (!granteeId) return { error: 'No active account has that username', status: 404 };
   if (granteeId === ownerId) return { error: "You can't share with yourself", status: 400 };
   const result = await query(
-    `INSERT INTO shares (owner_id, grantee_id, all_types, checkin_types, share_immich)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO shares (owner_id, grantee_id, all_types, checkin_types, share_immich, share_location_history)
+     VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (owner_id, grantee_id) DO UPDATE
        SET all_types = EXCLUDED.all_types, checkin_types = EXCLUDED.checkin_types,
-           share_immich = EXCLUDED.share_immich, updated_at = NOW()
+           share_immich = EXCLUDED.share_immich, share_location_history = EXCLUDED.share_location_history,
+           updated_at = NOW()
      RETURNING id, (xmax = 0) AS created`,
-    [ownerId, granteeId, input.all_types, input.checkin_types, input.share_immich],
+    [ownerId, granteeId, input.all_types, input.checkin_types, input.share_immich, input.share_location_history],
   );
   return { id: result.rows[0].id, created: result.rows[0].created };
 }
@@ -198,9 +208,9 @@ export async function upsertShareByUsername(
 export async function updateOutgoingShare(ownerId: string, id: string, input: ShareInput): Promise<boolean> {
   if (!isUuid(id)) return false;
   const result = await query(
-    `UPDATE shares SET all_types = $3, checkin_types = $4, share_immich = $5, updated_at = NOW()
+    `UPDATE shares SET all_types = $3, checkin_types = $4, share_immich = $5, share_location_history = $6, updated_at = NOW()
      WHERE id = $1 AND owner_id = $2`,
-    [id, ownerId, input.all_types, input.checkin_types, input.share_immich],
+    [id, ownerId, input.all_types, input.checkin_types, input.share_immich, input.share_location_history],
   );
   return (result.rowCount ?? 0) > 0;
 }

@@ -10,6 +10,8 @@
  *   - /weather             daily weather                          (routes/weather.ts)
  *   - /search              unified venue + check-in search        (routes/search.ts)
  *   - /import/swarm        Swarm CSV import                       (routes/swarmImport.ts)
+ *   - /import/google-timeline  Google Timeline export import      (routes/googleTimeline.ts)
+ *   - /location-history    imported location history: summary, delete
  *   - /place-patterns      place-based background SVGs            (routes/placePatterns.ts)
  * Background jobs live in jobs.ts; backup/restore/start-over in backup.ts.
  */
@@ -27,6 +29,8 @@ import { venuesRouter } from './routes/venues';
 import { weatherRouter } from './routes/weather';
 import { searchRouter } from './routes/search';
 import { swarmImportRouter } from './routes/swarmImport';
+import { googleTimelineImportRouter, locationHistoryRouter } from './routes/googleTimeline';
+import { cleanupStaleStages } from './services/googleTimelineImport';
 import { placePatternsRouter } from './routes/placePatterns';
 import { addTimezone } from './routes/helpers';
 import { jobs } from './jobs';
@@ -44,6 +48,8 @@ export const server: CheckinTypeServerPlugin = {
     { mount: '/weather', router: weatherRouter },
     { mount: '/search', router: searchRouter },
     { mount: '/import/swarm', router: swarmImportRouter },
+    { mount: '/import/google-timeline', router: googleTimelineImportRouter },
+    { mount: '/location-history', router: locationHistoryRouter },
     { mount: '/place-patterns', router: placePatternsRouter },
   ],
 
@@ -135,12 +141,17 @@ export const server: CheckinTypeServerPlugin = {
          LIMIT 1`,
   }),
 
-  // Every located check-in's timezone, for timezone assignment to
-  // timezone-less data (music scrobbles).
+  // Every located check-in's timezone, and each zone change in the imported
+  // location history, for timezone assignment to timezone-less data (music
+  // scrobbles, note files).
   timezoneAnchors: () => ({
     sql: `SELECT checked_in_at AS at, checkin_timezone AS timezone
           FROM checkins
-          WHERE user_id = $1 AND checkin_timezone IS NOT NULL`,
+          WHERE user_id = $1 AND checkin_timezone IS NOT NULL
+          UNION ALL
+          SELECT recorded_at AS at, timezone
+          FROM location_history
+          WHERE user_id = $1 AND timezone IS NOT NULL`,
   }),
 
   // "This day in previous years" reflection branch.
@@ -300,6 +311,9 @@ export const server: CheckinTypeServerPlugin = {
   },
 
   jobs,
+
+  // Staged Google Timeline uploads left behind (a restart, an abandoned preview).
+  onServerStart: () => cleanupStaleStages(),
 
   settingsKeys: [
     { name: 'coasterpedia_api_key', type: 'string', label: 'Coasterpedia API key' },

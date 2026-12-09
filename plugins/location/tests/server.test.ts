@@ -206,7 +206,7 @@ describe('location plugin — core SQL hooks', () => {
 });
 
 describe('location plugin — plugin shape', () => {
-  it('declares custom storage and its six stable API mounts', () => {
+  it('declares custom storage and its stable API mounts', () => {
     expect(server.storage).toBe('custom');
     const mounts = Array.isArray(server.api) ? server.api : [server.api as any];
     expect(mounts.map((m: any) => m.mount)).toEqual([
@@ -215,6 +215,8 @@ describe('location plugin — plugin shape', () => {
       '/weather',
       '/search',
       '/import/swarm',
+      '/import/google-timeline',
+      '/location-history',
       '/place-patterns',
     ]);
     for (const mount of mounts) {
@@ -237,7 +239,8 @@ describe('location plugin — backup & cleanup hooks', () => {
       .mockResolvedValueOnce({ rows: [] }) // venue lists
       .mockResolvedValueOnce({ rows: [] }) // venue list items
       .mockResolvedValueOnce({ rows: [] }) // checkin lists
-      .mockResolvedValueOnce({ rows: [] }); // checkin list items
+      .mockResolvedValueOnce({ rows: [] }) // checkin list items
+      .mockResolvedValueOnce({ rows: [{ n: 0 }] }); // location history count
     const result = await server.backupExport!({ user_id: 'u1' } as any);
     expect(result).toEqual({
       checkins: [{ id: 'c1', venue_id: 'v1' }],

@@ -77,9 +77,56 @@ export function findPluginJob(jobType: string): PluginJobDefinition | undefined 
   return pluginJobs().find((job) => job.jobType === jobType);
 }
 
-/** Job types accepted by POST /api/v1/jobs (all plugin-contributed). */
+/** Job types accepted by POST /api/v1/jobs (plugin-contributed, not internal). */
 export function supportedJobTypes(): string[] {
-  return pluginJobs().map((job) => job.jobType);
+  return pluginJobs().filter((job) => !job.internal).map((job) => job.jobType);
+}
+
+export type StartJobResult =
+  | { job: { id: string; type: string; status: string; created_at: string } }
+  | { conflict: string | null };
+
+/**
+ * Queue a job of `definition`'s type for `userId` with `params`, and run it
+ * in the background. A user has at most one pending/running job per type:
+ * `conflict` carries the active one's id instead.
+ */
+export async function startJob(
+  userId: string,
+  definition: PluginJobDefinition,
+  params: Record<string, unknown> = {},
+): Promise<StartJobResult> {
+  const activeId = async () => {
+    const active = await query(
+      `SELECT id FROM jobs WHERE user_id = $1 AND type = $2 AND status IN ('pending', 'running') LIMIT 1`,
+      [userId, definition.jobType]
+    );
+    return (active.rows[0]?.id as string | undefined) ?? null;
+  };
+  const running = await activeId();
+  if (running) return { conflict: running };
+
+  // The partial unique index idx_jobs_one_active_per_user_type (one
+  // pending/running job per user and type) makes this insert the real
+  // guard; the check above is just the fast path.
+  let job;
+  try {
+    const result = await query(
+      `INSERT INTO jobs (user_id, type, status, params) VALUES ($1, $2, 'pending', $3::jsonb)
+       RETURNING id, type, status, progress, created_at`,
+      [userId, definition.jobType, JSON.stringify(params)]
+    );
+    job = result.rows[0];
+  } catch (insertErr: any) {
+    if (insertErr?.code === '23505') return { conflict: await activeId() };
+    throw insertErr;
+  }
+
+  // Fire and forget: run in the background.
+  runPluginJob(job.id, definition).catch((err: unknown) => {
+    console.error(`Background job ${job.id} threw:`, err);
+  });
+  return { job };
 }
 
 /**
@@ -89,18 +136,12 @@ export function supportedJobTypes(): string[] {
  * error whose message is 'cancelled' maps to status 'cancelled').
  */
 export async function runPluginJob(jobId: string, definition: PluginJobDefinition): Promise<void> {
-  const ctx: PluginJobContext = {
-    jobId,
-    isCancelled: () => cancelledJobs.has(jobId),
-    updateProgress: (progress) => updateJobProgress(jobId, progress),
-  };
-
   try {
     // Only a still-pending job may start: one cancelled while pending must
     // stay cancelled (an unconditional update used to resurrect it).
     const started = await query(
       `UPDATE jobs SET status = 'running', started_at = NOW() WHERE id = $1 AND status = 'pending'
-       RETURNING user_id`,
+       RETURNING user_id, params`,
       [jobId]
     );
     if ((started.rowCount ?? 0) === 0) {
@@ -114,11 +155,17 @@ export async function runPluginJob(jobId: string, definition: PluginJobDefinitio
     // whatever context the caller happens to be in), so a job started
     // outside a request still reads and writes only that user's data.
     const ownerId = started.rows[0].user_id as string;
-    await runAsUser(ownerId, () => definition.handler(ctx));
+    const ctx: PluginJobContext = {
+      jobId,
+      isCancelled: () => cancelledJobs.has(jobId),
+      updateProgress: (progress) => updateJobProgress(jobId, progress),
+      params: (started.rows[0].params ?? {}) as Record<string, unknown>,
+    };
+    const result = await runAsUser(ownerId, () => definition.handler(ctx));
 
     await query(
-      `UPDATE jobs SET status = 'completed', completed_at = NOW() WHERE id = $1`,
-      [jobId]
+      `UPDATE jobs SET status = 'completed', completed_at = NOW(), result = $2::jsonb WHERE id = $1`,
+      [jobId, result === undefined ? null : JSON.stringify(result)]
     );
     console.log(`[jobs] ${definition.jobType} ${jobId} completed`);
   } catch (err: any) {

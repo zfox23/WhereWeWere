@@ -461,11 +461,13 @@ export interface SharePerson {
   display_name: string | null;
 }
 
-/** What an owner shares: check-in types (or all of them) and/or their Immich photos. */
+/** What an owner shares: check-in types (or all of them), their Immich photos, and/or their location history. */
 export interface ShareInput {
   all_types: boolean;
   checkin_types: string[];
   share_immich: boolean;
+  /** Imported location history, used only to work out proximity. */
+  share_location_history: boolean;
 }
 
 export interface OutgoingShare extends ShareInput {
@@ -540,11 +542,17 @@ export interface TogetherSpan {
   closest: number;
 }
 
+export interface ProximitySources {
+  checkins: boolean;
+  photos: boolean;
+  history?: boolean;
+}
+
 export interface Proximity {
   /** Distance (metres) between the two at moment t, from sightings dt apart. */
   samples: { t: number; d: number; dt: number }[];
   together: TogetherSpan[];
-  sources: { a: { checkins: boolean; photos: boolean }; b: { checkins: boolean; photos: boolean } };
+  sources: { a: ProximitySources; b: ProximitySources };
   /** What each side's sightings were made of (for the debug readout). */
   stats?: { a: SightingStats; b: SightingStats };
 }
@@ -562,7 +570,7 @@ export interface TogetherPerson {
   owner: SharePerson;
   /** False when they share no location data (check-ins or photos) to compare with. */
   comparable: boolean;
-  sources: { checkins: boolean; photos: boolean };
+  sources: ProximitySources;
   total_ms: number;
   span_count: number;
   day_count: number;

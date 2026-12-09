@@ -10,6 +10,7 @@ import { query } from '../../server/src/db';
 import { currentUserId } from '../../server/src/auth/context';
 import { reverseGeocode } from './services/nominatim';
 import { searchNearbyVenues } from './services/photonVenues';
+import { googleTimelineJobs } from './services/googleTimelineImport';
 
 // Venues the job has already tried this run are excluded from later batches;
 // otherwise unresolvable ones are re-selected forever and starve the rest.
@@ -295,4 +296,6 @@ export const jobs: PluginJobDefinition[] = [
   { jobType: 'recategorize', handler: venueRecategorizeHandler },
   { jobType: 'coasterpedia-backfill', handler: coasterpediaBackfillHandler },
   { jobType: 'weather-backfill', handler: weatherBackfillHandler },
+  // Started by the Google Timeline import routes, with the staged upload's id.
+  ...googleTimelineJobs,
 ];

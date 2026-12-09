@@ -49,7 +49,7 @@ describe('Profile → Together', () => {
     expect(await screen.findByText('5 h')).toBeTruthy();
     expect(screen.getAllByText('Cafe').length).toBeGreaterThan(0);
     expect(screen.getByRole('listitem', { name: /Nov.*5 h/ })).toBeTruthy();
-    expect(screen.getByText(/jo doesn't share location check-ins or photos/)).toBeTruthy();
+    expect(screen.getByText(/jo doesn't share location check-ins, photos or location history/)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: '30 days' }));
     expect(togetherMock).toHaveBeenCalledTimes(2);
   });

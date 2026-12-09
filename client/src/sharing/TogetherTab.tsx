@@ -117,7 +117,7 @@ function PersonCard({ person, from, to }: { person: TogetherPerson; from: number
       </div>
       {!person.comparable ? (
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          {name} doesn't share location check-ins or photos with you, so there's nothing to compare.
+          {name} doesn't share location check-ins, photos or location history with you, so there's nothing to compare.
         </p>
       ) : person.span_count === 0 ? (
         <p className="text-sm text-gray-500 dark:text-gray-400">

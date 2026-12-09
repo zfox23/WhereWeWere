@@ -41,12 +41,13 @@ const titleOf = (id: string) => TYPES.find((t) => t.id === id)?.title ?? id;
 export function describeShare(share: ShareInput): string {
   const parts = share.all_types ? ['All check-ins'] : share.checkin_types.map(titleOf);
   if (share.share_immich) parts.push('Immich photos');
+  if (share.share_location_history) parts.push('location history');
   if (parts.length === 0) return 'Nothing';
   if (parts.length === 1) return parts[0];
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
-/** What to share: All data, or chosen check-in types, plus Immich photos. */
+/** What to share: All data, or chosen check-in types, plus Immich photos and location history. */
 function ShareChoices({
   value,
   onChange,
@@ -66,9 +67,15 @@ function ShareChoices({
     <div className="space-y-3">
       <ToggleRow
         label="All data"
-        description="Every kind of check-in, including kinds added later, and your Immich photos (you can leave photos out below)."
+        description="Every kind of check-in, including kinds added later, your Immich photos and your location history (you can leave those two out below)."
         checked={value.all_types}
-        onChange={(on) => onChange(on ? { all_types: true, checkin_types: [], share_immich: immichConfigured } : { ...value, all_types: false })}
+        onChange={(on) =>
+          onChange(
+            on
+              ? { all_types: true, checkin_types: [], share_immich: immichConfigured, share_location_history: true }
+              : { ...value, all_types: false },
+          )
+        }
       />
       <fieldset className="space-y-2" disabled={value.all_types}>
         <legend className={`text-sm font-semibold text-gray-800 dark:text-gray-200 ${value.all_types ? 'opacity-60' : ''}`}>
@@ -110,12 +117,19 @@ function ShareChoices({
         checked={value.share_immich}
         onChange={(on) => onChange({ ...value, share_immich: on })}
       />
+      <ToggleRow
+        label="Location history"
+        description="Your imported Google Timeline history, used only to work out when you were together. They see distances and times, never where you were."
+        checked={value.share_location_history}
+        onChange={(on) => onChange({ ...value, share_location_history: on })}
+      />
     </div>
   );
 }
 
-const EMPTY: ShareInput = { all_types: false, checkin_types: [], share_immich: false };
-const isEmpty = (v: ShareInput) => !v.all_types && v.checkin_types.length === 0 && !v.share_immich;
+const EMPTY: ShareInput = { all_types: false, checkin_types: [], share_immich: false, share_location_history: false };
+const isEmpty = (v: ShareInput) =>
+  !v.all_types && v.checkin_types.length === 0 && !v.share_immich && !v.share_location_history;
 
 function NewShareForm({ immichConfigured, onShared }: { immichConfigured: boolean; onShared: () => Promise<void> }) {
   const [username, setUsername] = useState('');
