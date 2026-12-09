@@ -81,6 +81,9 @@ export default defineConfig({
       injectManifest: {
         // Fonts are cached at runtime instead (see sw-custom.ts).
         globPatterns: ['**/*.{js,css,html,svg,png}'],
+        // The main chunk is the app shell and must be precached for offline use;
+        // it outgrew Workbox's 2 MiB default, which vite-plugin-pwa treats as fatal.
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
     }),
   ],
