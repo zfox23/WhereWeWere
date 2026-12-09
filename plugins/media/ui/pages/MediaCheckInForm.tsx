@@ -201,7 +201,7 @@ export default function MediaCheckInForm({ subtype, episodeMode }: MediaCheckInF
           <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">
             Here With…
           </label>
-          <CompanionChipInput value={companions} onChange={setCompanions} />
+          <CompanionChipInput value={companions} onChange={setCompanions} at={dateTime ? localDatetimeToIso(dateTime) : null} />
         </div>
 
         <div>

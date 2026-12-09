@@ -27,6 +27,8 @@
  *
  *   GET /proximity?a=me&b=<ownerId>&from&to  -> distance samples and together spans
  *   GET /together?from&to                    -> time together with each sharer (Profile)
+ *   GET /together-at?at[&lat&lng]            -> who you were with at a moment (companion
+ *                                               suggestions); lat/lng add where you are now
  */
 
 import { Router, Request, Response, NextFunction } from 'express';
@@ -55,7 +57,7 @@ import {
   relayImage,
 } from '../services/immich';
 import { queryTimeline } from './timeline';
-import { fixAccessFor, proximityBetween, type TogetherSpan } from '../services/proximity';
+import { fixAccessFor, loadFixes, proximityBetween, togetherSpans, TOGETHER_MS, type Fix, type TogetherSpan } from '../services/proximity';
 
 const router = Router();
 
@@ -231,6 +233,40 @@ router.get('/together', async (req: Request, res: Response) => {
   } catch (err) {
     console.error('Error summarizing time together:', err);
     res.status(500).json({ error: 'Failed to work out time together' });
+  }
+});
+
+// Who was with you at `at`: people who share location data (check-ins or
+// photos) with you and were within the together distance then. `lat`/`lng`
+// add a sighting of you at that moment (a check-in being written).
+router.get('/together-at', async (req: Request, res: Response) => {
+  try {
+    const me = currentUserId();
+    const at = parseTime(req.query.at);
+    if (at === null) return res.status(400).json({ error: 'at is required' });
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    const here: Fix[] =
+      req.query.lat !== undefined && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+        ? [{ t: at, lat, lng }]
+        : [];
+    const from = at - 2 * TOGETHER_MS;
+    const to = at + 2 * TOGETHER_MS;
+    const { incoming } = await listShares(me);
+    if (incoming.length === 0) return res.json({ people: [] });
+    const mine = [...(await loadFixes((await fixAccessFor(me, me))!, from, to)), ...here];
+    const people = [];
+    for (const share of incoming) {
+      const access = await fixAccessFor(me, share.owner.id);
+      if (!access || !(access.checkins || access.photos)) continue;
+      const spans = togetherSpans(mine, await loadFixes(access, from, to));
+      const hit = spans.find((s) => s.start - TOGETHER_MS / 2 <= at && at <= s.end + TOGETHER_MS / 2);
+      if (hit) people.push({ owner: share.owner, place: hit.place, closest: hit.closest });
+    }
+    res.json({ people });
+  } catch (err) {
+    console.error('Error finding who you were with:', err);
+    res.status(500).json({ error: 'Failed to look up who you were with' });
   }
 });
 

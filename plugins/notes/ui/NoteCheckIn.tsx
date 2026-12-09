@@ -312,7 +312,7 @@ export default function NoteCheckIn({ editId = null, dateParam = null, onCreated
 
         <div>
           <span className={labelClass}>With…</span>
-          <CompanionChipInput value={companions} onChange={setCompanions} />
+          <CompanionChipInput value={companions} onChange={setCompanions} at={(() => { try { return zonedLocalToIso(dateTime, timezone.trim()); } catch { return null; } })()} />
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">

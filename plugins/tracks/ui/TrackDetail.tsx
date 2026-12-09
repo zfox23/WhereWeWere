@@ -651,6 +651,7 @@ export default function TrackDetail({ id }: CheckInDetailProps) {
             <CompanionChipInput
               value={editCompanions}
               onChange={setEditCompanions}
+              at={track.started_at}
             />
           </div>
 

@@ -372,7 +372,7 @@ export default function FoodCheckIn({ editId = null, dateParam = null, onCreated
 
         <div>
           <span className={labelClass}>Eaten With…</span>
-          <CompanionChipInput value={companions} onChange={setCompanions} />
+          <CompanionChipInput value={companions} onChange={setCompanions} at={dateTime ? localDatetimeToIso(dateTime) : null} />
         </div>
 
         <div>

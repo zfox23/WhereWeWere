@@ -350,6 +350,22 @@ describe('Sharing', () => {
       expect(fetchMock).toHaveBeenCalled();
     });
 
+    it('suggests who you were with at a moment, including where you are now', async () => {
+      const cafe = await venue('Cafe', 51.5, -0.1);
+      await locationCheckin(A, cafe, '2025-03-01T12:00:00Z');
+      await share({ username: 'bee', checkin_types: ['location'] });
+      // B has no sighting then: nothing, unless B says where they are.
+      const none = await request(app).get('/api/v1/sharing/together-at?at=2025-03-01T12:05:00Z').set('Cookie', b.cookie);
+      expect(none.body.people).toEqual([]);
+      const here = await request(app).get('/api/v1/sharing/together-at?at=2025-03-01T12:05:00Z&lat=51.5003&lng=-0.1').set('Cookie', b.cookie);
+      expect(here.status).toBe(200);
+      expect(here.body.people).toHaveLength(1);
+      expect(here.body.people[0]).toMatchObject({ owner: { id: A }, place: 'Cafe' });
+      // Far away: no one.
+      const far = await request(app).get('/api/v1/sharing/together-at?at=2025-03-01T12:05:00Z&lat=40&lng=-74').set('Cookie', b.cookie);
+      expect(far.body.people).toEqual([]);
+    });
+
     it('rejects missing or huge ranges', async () => {
       expect((await request(app).get(`/api/v1/sharing/proximity?b=${A}`).set('Cookie', b.cookie)).status).toBe(400);
       expect((await request(app).get(`/api/v1/sharing/proximity?b=${A}&from=2020-01-01&to=2025-01-01`).set('Cookie', b.cookie)).status).toBe(400);

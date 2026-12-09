@@ -5,7 +5,9 @@ import CompanionChipInput from '../../src/components/CompanionChipInput';
 
 const companionNamesMock = vi.fn();
 const settingsGetMock = vi.fn();
+const togetherAtMock = vi.fn();
 vi.mock('../../src/api/client', () => ({
+  sharing: { togetherAt: (...args: unknown[]) => togetherAtMock(...args) },
   companions: {
     names: (...args: unknown[]) => companionNamesMock(...args),
     photoUrl: (name: string) => `/api/v1/immich/person-photo?name=${encodeURIComponent(name)}`,
@@ -108,5 +110,26 @@ describe('CompanionChipInput', () => {
     const { onChange, input } = renderInput({ value: ['Ada'] });
     await userEvent.type(input, 'ada{Enter}');
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('offers people who share with you and were with you then', async () => {
+    togetherAtMock.mockResolvedValue({
+      people: [{ owner: { id: 'o1', username: 'sam', display_name: 'Sam' }, place: 'Cafe', closest: 20 }],
+    });
+    const onChange = vi.fn();
+    render(
+      <CompanionChipInput value={['Ada']} onChange={onChange} at="2025-03-01T12:00:00Z" coords={{ lat: 51.5, lng: -0.1 }} />,
+    );
+    const offer = await screen.findByRole('button', { name: /Sam/ }, { timeout: 2000 });
+    expect(togetherAtMock).toHaveBeenCalledWith(Date.parse('2025-03-01T12:00:00Z'), { lat: 51.5, lng: -0.1 });
+    await userEvent.click(offer);
+    expect(onChange).toHaveBeenCalledWith(['Ada', 'Sam']);
+  });
+
+  it("doesn't offer someone already listed", async () => {
+    togetherAtMock.mockResolvedValue({ people: [{ owner: { id: 'o1', username: 'sam', display_name: 'Sam' }, place: null, closest: 20 }] });
+    render(<CompanionChipInput value={['sam']} onChange={vi.fn()} at="2025-03-02T12:00:00Z" />);
+    await waitFor(() => expect(togetherAtMock).toHaveBeenCalled(), { timeout: 2000 });
+    expect(screen.queryByText(/You were together then/)).toBeNull();
   });
 });

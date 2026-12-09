@@ -518,6 +518,11 @@ export const sharing = {
   /** How close two people were over [from, to): each is 'me' or someone who shares with you. */
   proximity: (a: string, b: string, from: number, to: number) =>
     request<Proximity>(`/sharing/proximity?${new URLSearchParams({ a, b, from: String(from), to: String(to) })}`),
+  /** People who share with you who were with you at `at` (optionally: you're at lat/lng then). */
+  togetherAt: (at: number, coords?: { lat: number; lng: number } | null) =>
+    request<{ people: { owner: SharePerson; place: string | null; closest: number }[] }>(
+      `/sharing/together-at?${new URLSearchParams({ at: String(at), ...(coords ? { lat: String(coords.lat), lng: String(coords.lng) } : {}) })}`,
+    ),
   /** Time together with each person who shares with you (Profile). */
   together: (from?: number, to?: number) =>
     request<TogetherSummary>(
