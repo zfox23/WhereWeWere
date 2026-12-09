@@ -19,6 +19,11 @@
  *
  * The owner's check-ins themselves come from the unified timeline with
  * `users=<ownerId>` (routes/timeline.ts).
+ *
+ * Proximity (see services/proximity.ts), from data each person shared:
+ *
+ *   GET /proximity?a=me&b=<ownerId>&from&to  -> distance samples and together spans
+ *   GET /together?from&to                    -> time together with each sharer (Profile)
  */
 
 import { Router, Request, Response, NextFunction } from 'express';
@@ -45,6 +50,7 @@ import {
   relayImage,
 } from '../services/immich';
 import { queryTimeline } from './timeline';
+import { fixAccessFor, proximityBetween, type TogetherSpan } from '../services/proximity';
 
 const router = Router();
 
@@ -121,6 +127,105 @@ router.delete('/incoming/:id', async (req: Request, res: Response) => {
   } catch (err) {
     console.error('Error removing share:', err);
     res.status(500).json({ error: 'Failed to remove share' });
+  }
+});
+
+// --- Proximity ----------------------------------------------------------------
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Longest window one proximity request covers. */
+const MAX_PROXIMITY_DAYS = 70;
+/** Longest period the together summary covers. */
+const MAX_TOGETHER_DAYS = 4 * 366;
+
+/** A time bound: an ISO date/time or epoch milliseconds. */
+function parseTime(raw: unknown): number | null {
+  if (typeof raw !== 'string' || raw === '') return null;
+  const t = /^\d+$/.test(raw) ? Number(raw) : Date.parse(raw);
+  return Number.isFinite(t) ? t : null;
+}
+
+// How close two people were over [from, to): each of a and b is "me" or
+// someone who shares with you. Only what they share with you is used.
+router.get('/proximity', async (req: Request, res: Response) => {
+  try {
+    const me = currentUserId();
+    const from = parseTime(req.query.from);
+    const to = parseTime(req.query.to);
+    if (from === null || to === null || to <= from) return res.status(400).json({ error: 'from and to are required' });
+    if (to - from > MAX_PROXIMITY_DAYS * DAY_MS) return res.status(400).json({ error: `At most ${MAX_PROXIMITY_DAYS} days at a time` });
+    const id = (raw: unknown) => (raw === undefined || raw === 'me' ? me : String(raw));
+    const [a, b] = await Promise.all([fixAccessFor(me, id(req.query.a)), fixAccessFor(me, id(req.query.b))]);
+    if (!a || !b) return res.status(404).json({ error: 'Nothing shared with you by that account' });
+    const result = await proximityBetween(a, b, from, to);
+    res.json({
+      ...result,
+      // Whether there was anything to compare at all (for "no location shared").
+      sources: { a: { checkins: a.checkins, photos: a.photos }, b: { checkins: b.checkins, photos: b.photos } },
+    });
+  } catch (err) {
+    console.error('Error computing proximity:', err);
+    res.status(500).json({ error: 'Failed to work out proximity' });
+  }
+});
+
+/** Sum up together spans for the Profile: totals, places, longest, by month. */
+function summarizeTogether(spans: TogetherSpan[]) {
+  const total = spans.reduce((sum, s) => sum + (s.end - s.start), 0);
+  const days = new Set(spans.map((s) => new Date(s.start).toISOString().slice(0, 10)));
+  const places = new Map<string, { name: string; count: number; total_ms: number }>();
+  for (const s of spans) {
+    if (!s.place) continue;
+    const p = places.get(s.place) ?? { name: s.place, count: 0, total_ms: 0 };
+    p.count++;
+    p.total_ms += s.end - s.start;
+    places.set(s.place, p);
+  }
+  const months = new Map<string, number>();
+  for (const s of spans) {
+    const m = new Date(s.start).toISOString().slice(0, 7);
+    months.set(m, (months.get(m) ?? 0) + (s.end - s.start));
+  }
+  const longest = spans.reduce<TogetherSpan | null>((best, s) => (!best || s.end - s.start > best.end - best.start ? s : best), null);
+  return {
+    total_ms: total,
+    span_count: spans.length,
+    day_count: days.size,
+    longest,
+    places: [...places.values()].sort((x, y) => y.total_ms - x.total_ms).slice(0, 10),
+    by_month: [...months.entries()].map(([month, ms]) => ({ month, ms })).sort((x, y) => x.month.localeCompare(y.month)),
+    recent: [...spans].sort((x, y) => y.start - x.start).slice(0, 12),
+  };
+}
+
+// Time together with each person who shares with you, over [from, to)
+// (default: the last year).
+router.get('/together', async (req: Request, res: Response) => {
+  try {
+    const me = currentUserId();
+    const to = parseTime(req.query.to) ?? Date.now();
+    const from = parseTime(req.query.from) ?? to - 365 * DAY_MS;
+    if (to <= from) return res.status(400).json({ error: 'from must be before to' });
+    if (to - from > MAX_TOGETHER_DAYS * DAY_MS) return res.status(400).json({ error: `At most ${MAX_TOGETHER_DAYS} days at a time` });
+    const { incoming } = await listShares(me);
+    const mine = (await fixAccessFor(me, me))!;
+    const people = [];
+    for (const share of incoming) {
+      const theirs = await fixAccessFor(me, share.owner.id);
+      if (!theirs) continue;
+      const comparable = theirs.checkins || theirs.photos;
+      const { together } = comparable ? await proximityBetween(mine, theirs, from, to) : { together: [] };
+      people.push({
+        owner: share.owner,
+        comparable,
+        sources: { checkins: theirs.checkins, photos: theirs.photos },
+        ...summarizeTogether(together),
+      });
+    }
+    res.json({ from, to, people });
+  } catch (err) {
+    console.error('Error summarizing time together:', err);
+    res.status(500).json({ error: 'Failed to work out time together' });
   }
 });
 

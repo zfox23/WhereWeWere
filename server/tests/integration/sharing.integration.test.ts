@@ -18,6 +18,7 @@ import {
 import { createTestUser, type TestUser } from '../helpers/auth';
 import { registerPlugin } from '../../src/plugins/registry';
 import { genericPlugin, PLUGIN_ID } from '../fixtures/genericPlugin';
+import { clearPhotoFixCache } from '../../src/services/proximity';
 
 const app = createApp();
 
@@ -262,6 +263,96 @@ describe('Sharing', () => {
       // A's own check-in isn't B's, so it isn't a valid anchor here.
       expect(res.body[aMood]).toEqual([]);
       expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('proximity', () => {
+    async function venue(name: string, lat: number, lng: number): Promise<string> {
+      const r = await query(
+        `INSERT INTO venues (name, latitude, longitude) VALUES ($1, $2, $3) RETURNING id`,
+        [name, lat, lng],
+      );
+      return r.rows[0].id;
+    }
+    async function locationCheckin(userId: string, venueId: string, at: string) {
+      await query(`INSERT INTO checkins (user_id, venue_id, checked_in_at) VALUES ($1, $2, $3)`, [userId, venueId, at]);
+    }
+    const range = 'from=2025-03-01T00:00:00Z&to=2025-03-03T00:00:00Z';
+
+    beforeEach(() => clearPhotoFixCache());
+
+    it('finds when you were together, from shared location check-ins', async () => {
+      const cafe = await venue('Cafe', 51.5, -0.1);
+      const nextDoor = await venue('Bakery', 51.5005, -0.1);
+      const farAway = await venue('Elsewhere', 52.5, -0.1);
+      await locationCheckin(A, cafe, '2025-03-01T12:00:00Z');
+      await locationCheckin(b.id, nextDoor, '2025-03-01T12:10:00Z');
+      await locationCheckin(A, farAway, '2025-03-02T12:00:00Z');
+      await locationCheckin(b.id, cafe, '2025-03-02T12:05:00Z');
+      await share({ username: 'bee', checkin_types: ['location'] });
+
+      const res = await request(app).get(`/api/v1/sharing/proximity?b=${A}&${range}`).set('Cookie', b.cookie);
+      expect(res.status).toBe(200);
+      expect(res.body.together).toHaveLength(1);
+      expect(res.body.together[0].place).toBeTruthy();
+      expect(res.body.samples.length).toBeGreaterThanOrEqual(2);
+      // Distances only: no coordinates leave the server.
+      expect(JSON.stringify(res.body)).not.toContain('51.5');
+      expect(res.body.sources.b).toEqual({ checkins: true, photos: false });
+
+      const together = await request(app).get('/api/v1/sharing/together?from=2025-03-01T00:00:00Z&to=2025-03-03T00:00:00Z').set('Cookie', b.cookie);
+      expect(together.status).toBe(200);
+      expect(together.body.people).toHaveLength(1);
+      expect(together.body.people[0]).toMatchObject({ owner: { id: A }, comparable: true, span_count: 1, day_count: 1 });
+      expect(together.body.people[0].total_ms).toBeGreaterThan(0);
+    });
+
+    it("uses nothing of someone's location unless they share it", async () => {
+      const cafe = await venue('Cafe', 51.5, -0.1);
+      await locationCheckin(A, cafe, '2025-03-01T12:00:00Z');
+      await locationCheckin(b.id, cafe, '2025-03-01T12:00:00Z');
+      // A shares only mood.
+      await share({ username: 'bee', checkin_types: ['mood'] });
+      const res = await request(app).get(`/api/v1/sharing/proximity?b=${A}&${range}`).set('Cookie', b.cookie);
+      expect(res.body).toMatchObject({ samples: [], together: [] });
+      // No share at all: 404.
+      expect((await request(app).get(`/api/v1/sharing/proximity?b=${A}&${range}`).set('Cookie', c.cookie)).status).toBe(404);
+    });
+
+    it("pairs shared photos' GPS with your own sightings", async () => {
+      await query(
+        `INSERT INTO user_settings (user_id, immich_url, immich_api_key) VALUES ($1, 'http://a-immich', 'a-key')`,
+        [A],
+      );
+      const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        expect(body.withExif).toBe(true);
+        return new Response(JSON.stringify({
+          assets: {
+            items: [{
+              id: '11111111-1111-4111-8111-111111111111', thumbhash: null, originalFileName: 'a.jpg',
+              localDateTime: '2025-03-01T12:05:00.000Z', fileCreatedAt: '2025-03-01T12:05:00.000Z',
+              exifInfo: { latitude: 51.5002, longitude: -0.1, dateTimeOriginal: '2025-03-01T12:05:00.000Z' },
+            }],
+            nextPage: null,
+          },
+        }), { status: 200 });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const cafe = await venue('Cafe', 51.5, -0.1);
+      await locationCheckin(b.id, cafe, '2025-03-01T12:00:00Z');
+      await share({ username: 'bee', share_immich: true });
+
+      const res = await request(app).get(`/api/v1/sharing/proximity?b=${A}&${range}`).set('Cookie', b.cookie);
+      expect(res.status).toBe(200);
+      expect(res.body.together).toHaveLength(1);
+      expect(res.body.together[0].place).toBe('Cafe');
+      expect(fetchMock).toHaveBeenCalled();
+    });
+
+    it('rejects missing or huge ranges', async () => {
+      expect((await request(app).get(`/api/v1/sharing/proximity?b=${A}`).set('Cookie', b.cookie)).status).toBe(400);
+      expect((await request(app).get(`/api/v1/sharing/proximity?b=${A}&from=2020-01-01&to=2025-01-01`).set('Cookie', b.cookie)).status).toBe(400);
     });
   });
 });
