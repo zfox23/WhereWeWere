@@ -158,8 +158,14 @@ describe('GoogleTimelineImportSection', () => {
 
   it('shows the history you have and deletes it after confirming', async () => {
     api.history
-      .mockResolvedValueOnce({ points: 1200, visits: 30, first: '2024-09-11T00:00:00Z', last: '2024-10-03T00:00:00Z' })
-      .mockResolvedValue({ points: 0, visits: 0, first: null, last: null });
+      .mockResolvedValueOnce({
+        points: 1200,
+        visits: 30,
+        first: '2024-09-11T00:00:00Z',
+        last: '2024-10-03T00:00:00Z',
+        sources: [{ source: 'google-records', points: 1200, visits: 30, first: '2024-09-11T00:00:00Z', last: '2024-10-03T00:00:00Z' }],
+      })
+      .mockResolvedValue({ points: 0, visits: 0, first: null, last: null, sources: [] });
     api.deleteHistory.mockResolvedValue({ deleted: 1230 });
     renderIt();
     await screen.findByText(/1,200 points and 30 visits, 2024-09-11 to 2024-10-03/);
@@ -167,5 +173,41 @@ describe('GoogleTimelineImportSection', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Delete location history' }));
     await waitFor(() => expect(api.deleteHistory).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByText(/1,200 points/)).toBeNull());
+    expect(api.deleteHistory).toHaveBeenCalledWith(undefined);
+    // One source: no per-source delete.
+    expect(screen.queryByRole('button', { name: /Delete this source/ })).toBeNull();
+  });
+
+  it('breaks history down by source and deletes just one', async () => {
+    api.history
+      .mockResolvedValueOnce({
+        points: 1500,
+        visits: 40,
+        first: '2020-01-01T00:00:00Z',
+        last: '2024-10-03T00:00:00Z',
+        sources: [
+          { source: 'google-records', points: 1200, visits: 0, first: '2020-01-01T00:00:00Z', last: '2024-10-03T00:00:00Z' },
+          { source: 'google-semantic', points: 300, visits: 40, first: '2021-05-01T00:00:00Z', last: '2024-09-30T00:00:00Z' },
+        ],
+      })
+      .mockResolvedValue({
+        points: 1200,
+        visits: 0,
+        first: '2020-01-01T00:00:00Z',
+        last: '2024-10-03T00:00:00Z',
+        sources: [{ source: 'google-records', points: 1200, visits: 0, first: '2020-01-01T00:00:00Z', last: '2024-10-03T00:00:00Z' }],
+      });
+    api.deleteHistory.mockResolvedValue({ deleted: 340 });
+    renderIt();
+    await screen.findByText('Google Takeout: Semantic Location History');
+    expect(screen.getByText('Google Takeout: raw locations')).toBeTruthy();
+    expect(screen.getByText(/300 points and 40 visits, 2021-05-01 to 2024-09-30/)).toBeTruthy();
+
+    const semantic = 'Delete this source: Google Takeout: Semantic Location History';
+    await userEvent.click(screen.getByRole('button', { name: semantic }));
+    await screen.findByText(/Delete everything from Google Takeout: Semantic Location History\?/);
+    await userEvent.click(screen.getByRole('button', { name: semantic }));
+    await waitFor(() => expect(api.deleteHistory).toHaveBeenCalledWith('google-semantic'));
+    await waitFor(() => expect(screen.queryByText('Google Takeout: Semantic Location History')).toBeNull());
   });
 });

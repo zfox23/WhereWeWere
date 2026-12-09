@@ -7,8 +7,8 @@
  *   POST   /import/google-timeline/uploads/:id/import   { selected, keep_archive, timezone }:
  *                                                       start the import job
  *   DELETE /import/google-timeline/uploads/:id          discard the staged upload
- *   GET    /location-history                            how much history you have
- *   DELETE /location-history                            delete all of it
+ *   GET    /location-history                            how much history you have, in all and per source
+ *   DELETE /location-history[?source=google-records]    delete all of it, or one source's
  *
  * Both jobs are polled through /api/v1/jobs/:id; their results are the
  * preview and the import summary.
@@ -111,9 +111,13 @@ locationHistoryRouter.get('/', async (_req: Request, res: Response) => {
   }
 });
 
-locationHistoryRouter.delete('/', async (_req: Request, res: Response) => {
+locationHistoryRouter.delete('/', async (req: Request, res: Response) => {
+  const source = req.query.source;
+  if (source !== undefined && (typeof source !== 'string' || !source)) {
+    return res.status(400).json({ error: 'source must be a single, non-empty value' });
+  }
   try {
-    res.json({ deleted: await deleteHistory(currentUserId()) });
+    res.json({ deleted: await deleteHistory(currentUserId(), source) });
   } catch (err) {
     console.error('Failed to delete location history:', err);
     res.status(500).json({ error: 'Failed to delete location history' });

@@ -102,16 +102,29 @@ function Flags({ row }: { row: TimelineVisitRow }) {
   );
 }
 
-function HistoryCard({ summary, onDeleted }: { summary: HistorySummary | null; onDeleted: () => void }) {
+/** What each location_history.source is; unknown ones show as-is. */
+const SOURCE_LABEL: Record<string, string> = {
+  'google-records': 'Google Takeout: raw locations',
+  'google-semantic': 'Google Takeout: Semantic Location History',
+  'google-device': 'Google Maps app (on-device Timeline)',
+};
+
+function sourceLabel(source: string): string {
+  return SOURCE_LABEL[source] ?? source;
+}
+
+/** Deletes all history (source null) or one source's, after confirming. */
+function DeleteHistoryButton({ source, label, onDeleted }: { source: string | null; label: string; onDeleted: () => void }) {
+  // Several per-source buttons share a visible label; name each by its source.
+  const name = source ? `${label}: ${sourceLabel(source)}` : label;
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!summary || summary.points + summary.visits === 0) return null;
   const remove = async () => {
     setBusy(true);
     setError(null);
     try {
-      await googleTimeline.deleteHistory();
+      await googleTimeline.deleteHistory(source ?? undefined);
       setConfirming(false);
       onDeleted();
     } catch (err) {
@@ -121,27 +134,53 @@ function HistoryCard({ summary, onDeleted }: { summary: HistorySummary | null; o
     }
   };
   return (
-    <div className="rounded-xl border border-gray-200 dark:border-gray-700 p-3 text-sm text-gray-700 dark:text-gray-300 space-y-2">
-      <div className="flex items-center gap-2">
-        <History size={16} className="text-gray-500" />
-        <span>
-          Your location history: {n(summary.points)} points and {n(summary.visits)} visits, {day(summary.first)} to {day(summary.last)}.
-        </span>
-      </div>
+    <div className="text-xs">
       {confirming ? (
-        <div className="flex flex-wrap items-center gap-3 text-xs">
-          <span className="text-red-700 dark:text-red-300">Delete all of it? Check-ins made from it stay.</span>
-          <button type="button" onClick={remove} disabled={busy} className="rounded-lg bg-red-600 px-2.5 py-1 font-medium text-white hover:bg-red-700">
-            {busy ? 'Deleting…' : 'Delete location history'}
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-red-700 dark:text-red-300">
+            {source ? `Delete everything from ${sourceLabel(source)}?` : 'Delete all of it?'} Check-ins made from it stay.
+          </span>
+          <button type="button" onClick={remove} disabled={busy} aria-label={name} className="rounded-lg bg-red-600 px-2.5 py-1 font-medium text-white hover:bg-red-700">
+            {busy ? 'Deleting…' : label}
           </button>
           <button type="button" onClick={() => setConfirming(false)} className="text-gray-500 hover:underline">Keep it</button>
         </div>
       ) : (
-        <button type="button" onClick={() => setConfirming(true)} className="inline-flex items-center gap-1 text-xs text-red-600 dark:text-red-400 hover:underline">
-          <Trash2 size={12} /> Delete location history
+        <button type="button" onClick={() => setConfirming(true)} aria-label={name} className="inline-flex items-center gap-1 text-red-600 dark:text-red-400 hover:underline">
+          <Trash2 size={12} /> {label}
         </button>
       )}
-      {error && <div className="text-xs text-red-600">{error}</div>}
+      {error && <div className="text-red-600">{error}</div>}
+    </div>
+  );
+}
+
+function HistoryCard({ summary, onDeleted }: { summary: HistorySummary | null; onDeleted: () => void }) {
+  if (!summary || summary.points + summary.visits === 0) return null;
+  const sources = summary.sources ?? [];
+  return (
+    <div className="rounded-xl border border-gray-200 dark:border-gray-700 p-3 text-sm text-gray-700 dark:text-gray-300 space-y-2">
+      <div className="flex items-center gap-2">
+        <History size={16} className="text-gray-500" />
+        <span>
+          Your location history: {n(summary.points)} points and {n(summary.visits)} visits, {day(summary.first)} to {day(summary.last)}
+          {sources.length === 1 ? `, from ${sourceLabel(sources[0].source)}` : ''}.
+        </span>
+      </div>
+      {sources.length > 1 && (
+        <ul className="space-y-2 border-l-2 border-gray-200 dark:border-gray-700 pl-3">
+          {sources.map((s) => (
+            <li key={s.source} className="space-y-0.5">
+              <div className="font-medium text-gray-800 dark:text-gray-200">{sourceLabel(s.source)}</div>
+              <div className="text-xs text-gray-500 dark:text-gray-400">
+                {n(s.points)} points and {n(s.visits)} visits, {day(s.first)} to {day(s.last)}
+              </div>
+              <DeleteHistoryButton source={s.source} label="Delete this source" onDeleted={onDeleted} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <DeleteHistoryButton source={null} label="Delete location history" onDeleted={onDeleted} />
     </div>
   );
 }

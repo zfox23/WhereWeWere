@@ -331,6 +331,37 @@ describe('Google Timeline import', () => {
     await request(app).post('/api/v1/backup/import').attach('file', backup, 'backup.zip');
     expect(await historyCounts(DEFAULT_USER_ID)).toEqual({ points: 5, visits: 4 });
   });
+
+  it('summarizes history per source, and deletes one source without touching the rest', async () => {
+    const p = await preview(await makeZip(takeoutFiles()));
+    await runImport(p.upload.id, { selected: [], keep_archive: false });
+    // A row from some other (future) source.
+    await query(
+      `INSERT INTO location_history (user_id, kind, recorded_at, latitude, longitude, source)
+       VALUES ($1, 'point', '2023-03-03T12:00:00Z', 51.5, -0.12, 'gpx')`,
+      [DEFAULT_USER_ID],
+    );
+    const bySource = await query(
+      `SELECT source, COUNT(*) FILTER (WHERE kind = 'point')::int AS points, COUNT(*) FILTER (WHERE kind = 'visit')::int AS visits
+       FROM location_history GROUP BY source`,
+    );
+    expect(bySource.rows.length).toBeGreaterThan(1);
+
+    const summary = (await request(app).get('/api/v1/location-history')).body;
+    expect(summary).toMatchObject({ points: 6, visits: 4, first: '2023-03-03T12:00:00.000Z' });
+    expect(summary.sources.map((x: any) => ({ source: x.source, points: x.points, visits: x.visits })).sort((a: any, b: any) => a.source.localeCompare(b.source))).toEqual(
+      bySource.rows.sort((a: any, b: any) => a.source.localeCompare(b.source)),
+    );
+    expect(summary.sources.find((x: any) => x.source === 'gpx')).toMatchObject({ first: '2023-03-03T12:00:00.000Z', last: '2023-03-03T12:00:00.000Z' });
+
+    const del = await request(app).delete('/api/v1/location-history?source=gpx');
+    expect(del.body.deleted).toBe(1);
+    expect(await historyCounts(DEFAULT_USER_ID)).toEqual({ points: 5, visits: 4 });
+    expect((await request(app).delete('/api/v1/location-history?source=nope')).body.deleted).toBe(0);
+    expect((await request(app).delete('/api/v1/location-history?source=')).status).toBe(400);
+    expect((await request(app).delete('/api/v1/location-history?source=a&source=b')).status).toBe(400);
+    expect(await historyCounts(DEFAULT_USER_ID)).toEqual({ points: 5, visits: 4 });
+  });
 });
 
 describe('Location history in proximity', () => {

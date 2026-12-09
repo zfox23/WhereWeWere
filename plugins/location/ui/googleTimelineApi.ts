@@ -79,11 +79,21 @@ export interface JobStatus<T> {
   error: string | null;
 }
 
+export interface SourceSummary {
+  source: string;
+  points: number;
+  visits: number;
+  first: string | null;
+  last: string | null;
+}
+
 export interface HistorySummary {
   points: number;
   visits: number;
   first: string | null;
   last: string | null;
+  /** Per source (e.g. 'google-records'), largest first. */
+  sources: SourceSummary[];
 }
 
 /** Upload with progress (fetch can't report upload progress). */
@@ -127,7 +137,9 @@ export const googleTimeline = {
   job: <T,>(jobId: string) => jobs.get(jobId) as Promise<JobStatus<T>>,
   cancelJob: (jobId: string) => jobs.cancel(jobId),
   history: () => request<HistorySummary>('/location-history'),
-  deleteHistory: () => request<{ deleted: number }>('/location-history', { method: 'DELETE' }),
+  /** All of it, or only what came from `source`. */
+  deleteHistory: (source?: string) =>
+    request<{ deleted: number }>(source ? `/location-history?source=${encodeURIComponent(source)}` : '/location-history', { method: 'DELETE' }),
 };
 
 /** Poll a job until it settles; `onProgress` sees each status. Rejects when it fails or is cancelled. */

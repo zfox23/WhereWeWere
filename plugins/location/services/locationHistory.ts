@@ -96,27 +96,53 @@ export function* historyRows(
   }
 }
 
-export interface HistorySummary {
+export interface SourceSummary {
+  source: string;
   points: number;
   visits: number;
   first: string | null;
   last: string | null;
 }
 
+export interface HistorySummary {
+  points: number;
+  visits: number;
+  first: string | null;
+  last: string | null;
+  /** The same, per source (e.g. 'google-records'), largest first. */
+  sources: SourceSummary[];
+}
+
+function iso(v: unknown): string | null {
+  return v ? new Date(v as string).toISOString() : null;
+}
+
 export async function historySummary(userId: string, client: Queryable = { query }): Promise<HistorySummary> {
   const result = await client.query(
-    `SELECT COUNT(*) FILTER (WHERE kind = 'point')::int AS points,
+    `SELECT source,
+            COUNT(*) FILTER (WHERE kind = 'point')::int AS points,
             COUNT(*) FILTER (WHERE kind = 'visit')::int AS visits,
             MIN(recorded_at) AS first, MAX(COALESCE(until, recorded_at)) AS last
-     FROM location_history WHERE user_id = $1`,
+     FROM location_history WHERE user_id = $1
+     GROUP BY source
+     ORDER BY COUNT(*) DESC, source`,
     [userId],
   );
-  const r = result.rows[0] ?? {};
-  return {
+  const sources: SourceSummary[] = result.rows.map((r: any) => ({
+    source: r.source,
     points: r.points ?? 0,
     visits: r.visits ?? 0,
-    first: r.first ? new Date(r.first).toISOString() : null,
-    last: r.last ? new Date(r.last).toISOString() : null,
+    first: iso(r.first),
+    last: iso(r.last),
+  }));
+  const firsts = sources.map((s) => s.first).filter((x): x is string => !!x).sort();
+  const lasts = sources.map((s) => s.last).filter((x): x is string => !!x).sort();
+  return {
+    points: sources.reduce((n, s) => n + s.points, 0),
+    visits: sources.reduce((n, s) => n + s.visits, 0),
+    first: firsts[0] ?? null,
+    last: lasts[lasts.length - 1] ?? null,
+    sources,
   };
 }
 
@@ -129,8 +155,12 @@ export async function historyCountBetween(userId: string, from: number, to: numb
   return result.rows[0]?.n ?? 0;
 }
 
-export async function deleteHistory(userId: string, client: Queryable = { query }): Promise<number> {
-  const result = await client.query('DELETE FROM location_history WHERE user_id = $1', [userId]);
+/** Delete the user's history: all of it, or only what came from `source`. */
+export async function deleteHistory(userId: string, source?: string, client: Queryable = { query }): Promise<number> {
+  const result =
+    source === undefined
+      ? await client.query('DELETE FROM location_history WHERE user_id = $1', [userId])
+      : await client.query('DELETE FROM location_history WHERE user_id = $1 AND source = $2', [userId, source]);
   return result.rowCount ?? 0;
 }
 
