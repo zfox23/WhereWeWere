@@ -10,7 +10,7 @@ import * as THREE from 'three';
 /** Pixels along the long side of the shrunken copy: all the detail that survives. */
 const DETAIL = 6;
 /** Size of the smoothed canvas the texture is made from (long side). */
-const SMOOTH = 32;
+const SMOOTH = 48;
 
 type Drawable = CanvasImageSource & { width: number; height: number };
 
@@ -36,18 +36,26 @@ export function blurredTexture(image: unknown): THREE.Texture | null {
     tctx.imageSmoothingQuality = 'high';
     tctx.drawImage(img, 0, 0, tw, th);
 
-    const [sw, sh] = size(SMOOTH);
-    const soft = document.createElement('canvas');
-    soft.width = sw;
-    soft.height = sh;
-    const sctx = soft.getContext('2d');
-    if (!sctx) return null;
-    sctx.imageSmoothingEnabled = true;
-    sctx.imageSmoothingQuality = 'high';
-    // A real blur on top where the browser has one, to round off the blocks.
-    if ('filter' in sctx) sctx.filter = 'blur(2px)';
-    // Drawn a little oversized, so the blur doesn't darken the edges.
-    sctx.drawImage(tiny, -2, -2, sw + 4, sh + 4);
+    // Smoothed back up in doubling steps: each bilinear step softens the
+    // blocks a little more, and (unlike a canvas blur filter, which fades
+    // the edges and corners to transparent) every pixel stays opaque.
+    let soft: HTMLCanvasElement = tiny;
+    for (let long = DETAIL * 2; ; long = Math.min(SMOOTH, long * 2)) {
+      const [w, h] = size(long);
+      const next = document.createElement('canvas');
+      next.width = w;
+      next.height = h;
+      const ctx = next.getContext('2d');
+      if (!ctx) return null;
+      // An opaque base, so nothing behind the photo ever shows through.
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, w, h);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(soft, 0, 0, w, h);
+      soft = next;
+      if (long >= SMOOTH) break;
+    }
 
     const texture = new THREE.CanvasTexture(soft);
     texture.colorSpace = THREE.SRGBColorSpace;
