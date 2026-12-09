@@ -207,6 +207,14 @@ export interface PhotoView {
   yaw: number;
   /** The mosaic level; without one, photos float. */
   level?: MosaicLevel;
+  /**
+   * How far out from the cloud's centreline floating photos on `side`
+   * (1: right, -1: left) must sit to clear every track there (default: the
+   * layout's half width).
+   */
+  clearance?: (t: number, side: 1 | -1) => number;
+  /** Float photos on this side only (someone else's go outside their track, away from yours). */
+  side?: 1 | -1;
 }
 
 /** Straight track (no curve), photos floating: for tests and before the curve is ready. */
@@ -479,7 +487,12 @@ export class PhotoCloud {
     layout: LaneLayout,
     view: PhotoView,
   ): number {
-    const { sideways, up } = photoOffset(photo.id, layout.half(photo.t), photoAngle(photo.id));
+    let angle = photoAngle(photo.id);
+    // Mirrored across when it's on the side this cloud keeps clear.
+    if (view.side && Math.sign(Math.cos(angle)) !== view.side) angle = Math.PI - angle;
+    const side = Math.cos(angle) >= 0 ? 1 : -1;
+    const half = view.clearance ? view.clearance(photo.t, side) : layout.half(photo.t);
+    const { sideways, up } = photoOffset(photo.id, half, angle);
     this.trackPoint.x = sideways;
     this.trackPoint.y = up;
     this.trackPoint.z = trackFrame(photo.t, camTime, unitsPerHour).pos.z;

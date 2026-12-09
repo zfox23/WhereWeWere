@@ -197,6 +197,20 @@ export class LaneLayout {
     return this.at(t).half;
   }
 
+  /**
+   * How far out (|x|) the outermost track on `side` (1: right, -1: left)
+   * reaches at `t`: the main track's edge, or the furthest group's outer
+   * edge on that side.
+   */
+  outerEdge(t: number, side: 1 | -1): number {
+    const at = this.at(t);
+    let edge = at.half;
+    this.groups.forEach((g, i) => {
+      if (g.side === side) edge = Math.max(edge, Math.abs(at.groups[i].outer));
+    });
+    return edge;
+  }
+
   /** Group `g`'s inner and outer edges (signed x) at `t`, and how far it has sunk. */
   groupEdges(g: number, t: number): { inner: number; outer: number; depth: number } {
     return this.at(t).groups[g] ?? { inner: 0, outer: 0, depth: 0 };

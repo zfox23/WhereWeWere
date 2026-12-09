@@ -882,6 +882,8 @@ export class TimelineScene {
       flatness,
       yaw: this.cameraYaw(camTime),
       level: flatness > 0 ? this.currentMosaicLevel(camTime, now) : undefined,
+      // Clear of everyone's tracks beside yours, not just your own.
+      clearance: (t, side) => this.layout.outerEdge(t, side),
     });
     // Other people's photos float around their tracks (close in only).
     const U = this.unitsPerHour;
@@ -891,6 +893,7 @@ export class TimelineScene {
       cloud.visible = this.groupPhotosVisible && !flat;
       const edges = (t: number) => this.layout.groupEdges(gi, t);
       const around = { half: (t: number) => Math.abs(edges(t).outer - edges(t).inner) / 2 } as unknown as LaneLayout;
+      const side = this.layout.groups[gi]?.side ?? 1;
       const shifted: Vec3 = { x: 0, y: 0, z: 0 };
       cloud.update(camTime, U, this.aheadMs(), (2 / U) * HOUR_MS, around, this.camera, {
         bend: (p, out) => {
@@ -905,6 +908,12 @@ export class TimelineScene {
         frameAt: (ms) => this.curve.frame(ms),
         flatness: 0,
         yaw: this.cameraYaw(camTime),
+        // Outside their track, clear of every track out to the furthest on that side.
+        side,
+        clearance: (t) => {
+          const e = edges(t);
+          return this.layout.outerEdge(t, side) - Math.abs((e.inner + e.outer) / 2);
+        },
       });
     });
   }

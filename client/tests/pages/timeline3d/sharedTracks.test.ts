@@ -36,6 +36,64 @@ describe('lane groups (other people beside the main track)', () => {
     expect(layout.maxExtent).toBeGreaterThan(right.outer);
   });
 
+  it('outerEdge reaches the furthest track on each side', () => {
+    const layout = new LaneLayout([[], [], [], [], []], 2, [
+      { first: 2, count: 2, side: 1, gap: () => 3, maxGap: 4 },
+      { first: 4, count: 1, side: -1, gap: () => 1, maxGap: 4 },
+    ]);
+    expect(layout.outerEdge(T, 1)).toBeCloseTo(layout.groupEdges(0, T).outer);
+    expect(layout.outerEdge(T, -1)).toBeCloseTo(-layout.groupEdges(1, T).outer);
+    const plain = new LaneLayout([[], []], 2);
+    expect(plain.outerEdge(T, 1)).toBe(plain.half(T));
+  });
+
+  it("floating photos never land on a track: clear of every track on their side, and someone's only outside theirs", () => {
+    const layout = new LaneLayout([[], [], [], [], []], 2, [
+      { first: 2, count: 2, side: 1, gap: () => 1, maxGap: 4 },
+    ]);
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 40, 60);
+    camera.updateMatrixWorld();
+    const photos = Array.from({ length: 40 }, (_, i) => ({ id: `p${i}`, t: T + (i + 1) * 0.5 * H }));
+    const xs = (cloud: PhotoCloud) =>
+      (cloud.group.children as THREE.Group[]).map((g) => g.position.x);
+
+    // Your photos clear their track and theirs beside it.
+    const mine = new PhotoCloud(() => 'data:image/png;base64,');
+    mine.setPhotos(photos);
+    mine.update(T, 2, 30 * H, H, layout, camera, {
+      bend: (p, out) => Object.assign(out, p),
+      frameAt: () => ({ pos: { x: 0, y: 0, z: 0 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } }),
+      flatness: 0,
+      yaw: 0,
+      clearance: (t, side) => layout.outerEdge(t, side),
+    });
+    const right = layout.outerEdge(T, 1);
+    const left = layout.outerEdge(T, -1);
+    const placed = xs(mine);
+    expect(placed.length).toBeGreaterThan(10);
+    for (const x of placed) expect(x > right || x < -left).toBe(true);
+
+    // Theirs (centred on their track) go outside it only.
+    const e = layout.groupEdges(0, T);
+    const centre = (e.inner + e.outer) / 2;
+    const theirs = new PhotoCloud(() => 'data:image/png;base64,');
+    theirs.setPhotos(photos);
+    theirs.update(T, 2, 30 * H, H, layout, camera, {
+      bend: (p, out) => Object.assign(out, { ...p, x: p.x + centre }),
+      frameAt: () => ({ pos: { x: 0, y: 0, z: 0 }, heading: 0, tangent: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } }),
+      flatness: 0,
+      yaw: 0,
+      side: 1,
+      clearance: (t) => layout.outerEdge(t, 1) - Math.abs(centre),
+    });
+    const outside = xs(theirs);
+    expect(outside.length).toBeGreaterThan(10);
+    for (const x of outside) expect(x).toBeGreaterThan(right);
+    mine.disposeAll();
+    theirs.disposeAll();
+  });
+
   it('keeps the old layout when there are no groups', () => {
     const plain = new LaneLayout([[], [{ start: T, end: T }]], 2);
     expect(plain.half(T)).toBeGreaterThan(0);
