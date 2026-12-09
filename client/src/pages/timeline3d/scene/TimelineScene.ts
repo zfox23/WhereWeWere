@@ -66,7 +66,7 @@ import {
 import { msPerPixel, TimeScroller } from '../scrollPhysics';
 import { crossbarGeometry, stripGeometry } from './geometry';
 import { futurePathSpec, futureStripGeometry } from './futurePaths';
-import { cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
+import { clearIdleLabels, cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import { QualityGovernor } from './quality';
 import { framedWidthTarget, stepFramedWidth } from './framing';
 import { PhotoCloud, type CloudPhoto } from './photoCloud';
@@ -700,6 +700,7 @@ export class TimelineScene {
       m.fill.dispose();
       m.edge.dispose();
     }
+    clearIdleLabels();
     this.composer.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();

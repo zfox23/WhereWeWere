@@ -29,8 +29,25 @@ export const LABEL_LAYER = 3;
 
 const FONT_FAMILY = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
-/** A text sprite that always faces the camera. Dispose with disposeLabel. */
-export function makeLabel(text: string, style: LabelStyle = {}): THREE.Sprite {
+/** A drawn label, shared by every sprite showing the same text in the same style. */
+interface LabelTexture {
+  texture: THREE.CanvasTexture;
+  /** Canvas width over height. */
+  aspect: number;
+  users: number;
+}
+
+const textures = new Map<string, LabelTexture>();
+/** Drawn labels no sprite uses any more, oldest first: kept a while, as they often come straight back. */
+const idle = new Set<string>();
+const MAX_IDLE = 96;
+
+function labelKey(text: string, style: LabelStyle): string {
+  return [text, style.color, style.fontPx, style.weight, style.background, style.halo].join('\u0000');
+}
+
+/** Draw a label's text on a canvas, as a texture. */
+function drawLabel(text: string, style: LabelStyle): { texture: THREE.CanvasTexture; aspect: number } {
   // Drawn large and scaled down, so text stays crisp on high-density screens.
   const fontPx = style.fontPx ?? 64;
   const weight = style.weight ?? 500;
@@ -80,18 +97,65 @@ export function makeLabel(text: string, style: LabelStyle = {}): THREE.Sprite {
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
   texture.anisotropy = 4;
-  const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, fog: true });
+  return { texture, aspect: canvas.width / canvas.height };
+}
+
+/**
+ * A text sprite that always faces the camera. Dispose with disposeLabel.
+ * Labels with the same text and style share one drawn texture (drawing
+ * and uploading one is the slow part), each sprite with its own material
+ * so it can fade on its own.
+ */
+export function makeLabel(text: string, style: LabelStyle = {}): THREE.Sprite {
+  const key = labelKey(text, style);
+  let entry = textures.get(key);
+  if (!entry) {
+    entry = { ...drawLabel(text, style), users: 0 };
+    textures.set(key, entry);
+  }
+  entry.users++;
+  idle.delete(key);
+  const material = new THREE.SpriteMaterial({ map: entry.texture, transparent: true, depthWrite: false, fog: true });
   const sprite = new THREE.Sprite(material);
   const height = style.height ?? 0.5;
-  sprite.scale.set((height * canvas.width) / canvas.height, height, 1);
+  sprite.scale.set(height * entry.aspect, height, 1);
   sprite.center.set(style.anchorX ?? 0.5, 0.5);
   sprite.layers.set(LABEL_LAYER);
+  sprite.userData.labelTexture = key;
   return sprite;
 }
 
 export function disposeLabel(sprite: THREE.Sprite) {
-  sprite.material.map?.dispose();
+  // Disposed already: nothing more to release (the texture may be shared).
+  if (sprite.userData.labelDisposed) return;
+  sprite.userData.labelDisposed = true;
   sprite.material.dispose();
+  const key = sprite.userData.labelTexture as string | undefined;
+  const entry = key === undefined ? undefined : textures.get(key);
+  if (!key || !entry) return;
+  entry.users--;
+  if (entry.users > 0) return;
+  idle.add(key);
+  while (idle.size > MAX_IDLE) {
+    const oldest = idle.values().next().value as string;
+    idle.delete(oldest);
+    textures.get(oldest)?.texture.dispose();
+    textures.delete(oldest);
+  }
+}
+
+/** Free the drawn labels no sprite uses (the scene is going away). */
+export function clearIdleLabels() {
+  for (const key of idle) {
+    textures.get(key)?.texture.dispose();
+    textures.delete(key);
+  }
+  idle.clear();
+}
+
+/** How many label textures are drawn (in use or kept idle), for tests. */
+export function labelTextureCount(): number {
+  return textures.size;
 }
 
 let probe: CanvasRenderingContext2D | null | undefined;
