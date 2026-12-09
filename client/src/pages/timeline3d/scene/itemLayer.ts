@@ -23,6 +23,8 @@ import type { SceneExtras } from './extras';
 export interface ItemLayerContext {
   lanes: LaneSpec[];
   laneIndex: (id: string) => number;
+  /** Which gem shape a lane's moments get (default: by lane index). */
+  shapeIndex?: (id: string) => number;
   unitsPerHour: number;
   extras: SceneExtras | null;
   /** Lane widths and centres along the track. */
@@ -375,7 +377,8 @@ export class ItemLayer {
         }
       }
       if (plain.length === 0) continue;
-      const mesh = new THREE.InstancedMesh(this.gems[lane % this.gems.length], material, plain.length);
+      const shape = Math.max(0, ctx.shapeIndex?.(type) ?? lane);
+      const mesh = new THREE.InstancedMesh(this.gems[shape % this.gems.length], material, plain.length);
       plain.forEach((c, i) => {
         const frame = trackFrame(c.at, start, U);
         const size = 1 + 0.22 * Math.log2(c.members.length);

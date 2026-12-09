@@ -7,8 +7,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { Activity, CalendarDays, ExternalLink, Glasses, Image as ImageIcon, List, Loader2, Minus, Plus, SlidersHorizontal, X } from 'lucide-react';
-import { settings as settingsApi, immich as immichApi } from '../../api/client';
+import { Activity, CalendarDays, Check, ExternalLink, Glasses, Image as ImageIcon, List, Loader2, Minus, Plus, SlidersHorizontal, Users, X } from 'lucide-react';
+import { settings as settingsApi, immich as immichApi, sharing as sharingApi, type IncomingShare, type SharePerson } from '../../api/client';
 import type { ImmichAsset, TimelineItem } from '../../types';
 import type { PluginTimelineEntry } from 'wwp-shared';
 import { allClientPlugins, getClientPlugin, timelineDetailPath } from '../../plugins/registry';
@@ -17,8 +17,18 @@ import { plugins as pluginApi } from '../../plugins/api';
 import { usePluginColors } from '../../components/daySummary/usePluginColors';
 import { usePageTitle } from '../../utils/pageTitle';
 import { prefersReducedMotion } from '../../appearance';
-import { TimelineScene, type LaneSpec, type PickResult } from './scene/TimelineScene';
-import { toTrackItem, trimMediaOverlaps } from './items';
+import { personLaneId, TimelineScene, type LaneSpec, type PickResult, type TrackGroupSpec } from './scene/TimelineScene';
+import { toTrackItem, trimMediaOverlaps, type TrackItem } from './items';
+import { combineExtras } from './scene/extras';
+import { useAuth } from '../../contexts/AuthContext';
+import { useIncomingShares } from '../../sharing/useIncomingShares';
+import { personColor, personName } from '../../sharing/people';
+import { OwnerDot } from '../../sharing/OwnerDot';
+import { SharedCard, sharedDetailPath } from '../../sharing/SharedCard';
+import { OWN_EXTRAS, sharedExtrasSource, type ExtrasSource } from './extrasSource';
+import { useProximity } from './useProximity';
+import { FAR_GAP, gapFor } from './proximity';
+import type { TrackExtras } from './useTrackExtras';
 import { useTimelineWindows } from './useTimelineWindows';
 import { useDayEnergy } from './useDayEnergy';
 import { useLaneVisibility } from './laneVisibility';
@@ -109,6 +119,73 @@ function filterParams(searchParams: URLSearchParams): Record<string, string> {
   return out;
 }
 
+/**
+ * Someone whose timeline the 3D view can show: you, or a person who shares
+ * with you and whose check-ins or photos you chose to show.
+ */
+interface Person {
+  id: string;
+  person: SharePerson;
+  isMe: boolean;
+  /** Check-in types of theirs that show (null: all of them, yours). */
+  types: Set<string> | null;
+  /** Their photos show (when Immich is set up / shared). */
+  photos: boolean;
+  source: ExtrasSource;
+}
+
+function personFromShare(share: IncomingShare): Person {
+  return {
+    id: share.owner.id,
+    person: share.owner,
+    isMe: false,
+    types: new Set(share.show_checkins ? share.checkin_types : []),
+    photos: share.show_photos && share.share_immich,
+    source: sharedExtrasSource(share.owner.id),
+  };
+}
+
+/**
+ * Loads one other person's extras (heart rate, sleep stages, covers,
+ * photos) and hands them up whenever more arrive. Renders nothing: it's a
+ * component so the page can run the hook once per person.
+ */
+function PersonExtrasLoader({
+  person,
+  range,
+  items,
+  showHeart,
+  showPhotos,
+  distanceUnit,
+  onUpdate,
+}: {
+  person: Person;
+  range: { from: number; to: number } | null;
+  items: TrackItem[];
+  showHeart: boolean;
+  showPhotos: boolean;
+  distanceUnit: 'metric' | 'imperial';
+  onUpdate: (personId: string, extras: TrackExtras) => void;
+}) {
+  const sleepItems = useMemo(() => items.filter((t) => t.item.type === 'sleep'), [items]);
+  const musicItems = useMemo(() => items.filter((t) => t.item.type === 'music'), [items]);
+  const extras = useTrackExtras({
+    range,
+    sleepItems,
+    musicItems,
+    showHeart: showHeart && Boolean(person.types?.has('health')),
+    showPhotos: showPhotos && person.photos,
+    distanceUnit,
+    source: person.source,
+  });
+  const latest = useRef(extras);
+  latest.current = extras;
+  useEffect(() => {
+    onUpdate(person.id, latest.current);
+  }, [person.id, extras.version, onUpdate]);
+  return null;
+}
+
 const toolbarButton =
   'flex items-center justify-center gap-1.5 h-9 min-w-9 px-2.5 rounded-xl border border-white/15 bg-white/10 text-sm font-medium text-gray-100 backdrop-blur-sm hover:bg-white/20 transition-colors';
 
@@ -125,6 +202,8 @@ export default function Timeline3D() {
   const [xrNote, setXrNote] = useState<string | null>(null);
   const filters = useMemo(() => filterParams(searchParams), [searchParams]);
   const hostRef = useRef<HTMLDivElement>(null);
+  /** Thumbnails for the main track's photo cloud (whoever is in focus). */
+  const mainPhotoUrl = useRef<(id: string) => string>((id) => immichApi.thumbnailUrl(id));
   const sceneRef = useRef<TimelineScene | null>(null);
   const soundtrack = useSoundtrack(
     useCallback(() => sceneRef.current?.cameraTime ?? null, []),
@@ -139,7 +218,17 @@ export default function Timeline3D() {
   const [distanceUnit, setDistanceUnit] = useState<'metric' | 'imperial'>('metric');
   const [range, setRange] = useState<{ from: number; to: number } | null>(null);
 
-  const windows = useTimelineWindows(filters);
+  const { user } = useAuth();
+  const meId = user?.id ?? 'me';
+  const { shares } = useIncomingShares();
+
+  // Others' check-ins come through the same timeline query as yours.
+  const usersParam = useMemo(() => {
+    const ids = (shares ?? []).filter((sh) => sh.show_checkins).map((sh) => sh.owner.id).sort();
+    return ids.length ? ['me', ...ids].join(',') : '';
+  }, [shares]);
+  const windowFilters = useMemo(() => (usersParam ? { ...filters, users: usersParam } : filters), [filters, usersParam]);
+  const windows = useTimelineWindows(windowFilters);
   const setCameraRef = useRef(windows.setCamera);
   setCameraRef.current = windows.setCamera;
 
@@ -185,13 +274,58 @@ export default function Timeline3D() {
   const activeFilterCount =
     Object.keys(filters).length + PLUGIN_IDS.filter((id) => laneVisibility.hidden.has(id)).length;
 
+  // Whose timelines show: you, and each person who shares with you whose
+  // check-ins or photos you chose to show. One of them is in focus: the
+  // track the camera follows; the others run beside it, closer when you
+  // were near each other.
+  const people: Person[] = useMemo(() => {
+    const me: Person = {
+      id: meId,
+      person: { id: meId, username: user?.username ?? 'me', display_name: 'You' },
+      isMe: true,
+      types: null,
+      photos: photosEnabled,
+      source: OWN_EXTRAS,
+    };
+    const others = (shares ?? [])
+      .filter((sh) => sh.show_checkins || (sh.show_photos && sh.share_immich))
+      .map(personFromShare)
+      .sort((a, b) => personName(a.person).localeCompare(personName(b.person)));
+    return [me, ...others];
+  }, [meId, user?.username, photosEnabled, shares]);
+  const peopleById = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
+  const trackParam = searchParams.get('track');
+  const focus = peopleById.get(trackParam ?? '') ?? people[0];
+  const focusId = focus.id;
+  const prefixOf = useCallback((personId: string) => (personId === focusId ? '' : `@${personId}/`), [focusId]);
+  const ownerOf = useCallback(
+    (item: TimelineItem) => (item.user_id && item.user_id !== meId && peopleById.has(item.user_id) ? item.user_id : meId),
+    [meId, peopleById],
+  );
+  const setFocus = useCallback(
+    (personId: string) => {
+      setPicked(null);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (personId === meId) next.delete('track');
+          else next.set('track', personId);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [meId, setSearchParams],
+  );
+  const [peopleMenu, setPeopleMenu] = useState(false);
+
   // Create the scene once.
   useEffect(() => {
     const host = hostRef.current;
     if (!host || !supported) return;
     const scene = new TimelineScene(host, {
       reducedMotion: prefersReducedMotion(),
-      photoUrl: (id) => immichApi.thumbnailUrl(id),
+      photoUrl: (id) => mainPhotoUrl.current(id),
       initialTime: initialView.current.at ?? undefined,
       initialZoom: initialView.current.zoom ?? undefined,
       onZoom: setZoomLevel,
@@ -211,9 +345,6 @@ export default function Timeline3D() {
     };
   }, [supported]);
 
-  useEffect(() => {
-    sceneRef.current?.setLanes(lanes);
-  }, [lanes]);
 
   const byKey = useMemo(() => {
     const map = new Map<string, TimelineItem>();
@@ -221,40 +352,132 @@ export default function Timeline3D() {
     return map;
   }, [windows.items]);
 
-  const trackItems = useMemo(() => {
+  // Each person's items, on their own lanes (prefixed for everyone but the
+  // person in focus, see personLaneId).
+  const itemsByPerson = useMemo(() => {
     const now = Date.now();
-    return trimMediaOverlaps(windows.items.map((it) => toTrackItem(it, now, pluginSettings[it.type])).filter((t) => t !== null));
-  }, [windows.items, pluginSettings]);
-  useEffect(() => {
-    sceneRef.current?.setItems(trackItems);
-  }, [trackItems]);
+    const out = new Map<string, TrackItem[]>(people.map((p) => [p.id, []]));
+    for (const it of windows.items) {
+      const owner = ownerOf(it);
+      const person = peopleById.get(owner);
+      if (!person || (person.types && !person.types.has(it.type))) continue;
+      const t = toTrackItem(it, now, pluginSettings[it.type]);
+      if (t) out.get(owner)!.push(t);
+    }
+    for (const [id, list] of out) out.set(id, trimMediaOverlaps(list));
+    return out;
+  }, [windows.items, pluginSettings, people, peopleById, ownerOf]);
+  const trackItems = useMemo(() => {
+    const out: TrackItem[] = [];
+    for (const [id, list] of itemsByPerson) {
+      const prefix = prefixOf(id);
+      for (const t of list) out.push(prefix ? { ...t, type: prefix + t.type } : t);
+    }
+    return out;
+  }, [itemsByPerson, prefixOf]);
 
-  const sleepItems = useMemo(() => trackItems.filter((t) => t.type === 'sleep'), [trackItems]);
-  const musicItems = useMemo(() => trackItems.filter((t) => t.type === 'music'), [trackItems]);
+  const myItems = itemsByPerson.get(meId) ?? [];
+  const sleepItems = useMemo(() => myItems.filter((t) => t.item.type === 'sleep'), [myItems]);
+  const musicItems = useMemo(() => myItems.filter((t) => t.item.type === 'music'), [myItems]);
+  const showPhotoLane = !laneVisibility.hidden.has(PHOTO_LANE);
   const extras = useTrackExtras({
     range,
     sleepItems,
     musicItems,
     showHeart: !laneVisibility.hidden.has(HEART_LANE),
-    showPhotos: photosEnabled && !laneVisibility.hidden.has(PHOTO_LANE),
+    showPhotos: photosEnabled && showPhotoLane,
     distanceUnit,
   });
+  // Everyone else's extras, as their loaders report them.
+  const [otherExtras, setOtherExtras] = useState<Record<string, TrackExtras>>({});
+  const onOtherExtras = useCallback((personId: string, got: TrackExtras) => {
+    setOtherExtras((prev) => (prev[personId] === got ? prev : { ...prev, [personId]: got }));
+  }, []);
+  const others = useMemo(() => people.filter((p) => !p.isMe), [people]);
+  const extrasOf = useCallback((personId: string) => (personId === meId ? extras : otherExtras[personId]), [meId, extras, otherExtras]);
+  const otherVersions = others.map((p) => otherExtras[p.id]?.version ?? 0).join(',');
+
+  // How close the person in focus was to each of the others.
+  const proximity = useProximity(
+    others.length ? focusId : null,
+    people.filter((p) => p.id !== focusId).map((p) => p.id),
+    range,
+  );
+
+  // Lanes: the focused person's in the middle, everyone else's beside them,
+  // alternating right and left.
+  const { allLanes, groups } = useMemo(() => {
+    const lanesOf = (p: Person) =>
+      lanes.filter((l) => (l.id === HEART_LANE ? p.isMe || Boolean(p.types?.has('health')) : !p.types || p.types.has(l.id)));
+    const main = lanesOf(focus);
+    const besides = people.filter((p) => p.id !== focusId);
+    const perSide = { 1: 0, [-1]: 0 } as Record<1 | -1, number>;
+    besides.forEach((_, i) => perSide[i % 2 === 0 ? 1 : -1]++);
+    const groupLanes: LaneSpec[] = [];
+    const specs: TrackGroupSpec[] = besides.map((p, i) => {
+      const side: 1 | -1 = i % 2 === 0 ? 1 : -1;
+      const name = p.isMe ? 'You' : personName(p.person);
+      let own: LaneSpec[] = lanesOf(p).map((l) => ({ ...l, id: personLaneId(p.id, l.id), title: `${name}: ${l.title}` }));
+      // Photos only: a thin spine to float them around and name it by.
+      if (own.length === 0) own = [{ id: personLaneId(p.id, '_track'), color: personColor(p.id), title: name, bare: true }];
+      groupLanes.push(...own);
+      const pair = proximity.pair(p.id);
+      const far = FAR_GAP / Math.max(1, perSide[side]);
+      return {
+        id: p.id,
+        name,
+        color: p.isMe ? '#e5e7eb' : personColor(p.id),
+        laneIds: own.map((l) => l.id),
+        side,
+        gap: gapFor(pair, far),
+        maxGap: far,
+        together: pair?.together ?? [],
+      };
+    });
+    return { allLanes: [...main, ...groupLanes], groups: specs };
+  }, [lanes, people, focus, focusId, proximity]);
   useEffect(() => {
-    sceneRef.current?.setExtras(extras.extras);
-  }, [extras.extras]);
+    sceneRef.current?.setLanes(allLanes, groups);
+  }, [allLanes, groups]);
+  useEffect(() => {
+    sceneRef.current?.setItems(trackItems);
+  }, [trackItems]);
+
+  const sceneExtras = useMemo(
+    () =>
+      combineExtras(
+        people.map((p) => ({ prefix: prefixOf(p.id), extras: p.isMe ? extras.extras : otherExtras[p.id]?.extras })),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [people, prefixOf, extras.extras, otherVersions],
+  );
+  useEffect(() => {
+    sceneRef.current?.setExtras(sceneExtras);
+  }, [sceneExtras]);
   const energy = useDayEnergy(range);
   useEffect(() => {
     if (energy) sceneRef.current?.setEnergy(energy);
   }, [energy]);
+  // Photo clouds: the focused person's round the main track, everyone
+  // else's round their own.
   useEffect(() => {
-    if (extras.version) sceneRef.current?.setPhotos(extras.allPhotos());
-  }, [extras.version, extras.allPhotos]);
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const focusExtras = extrasOf(focusId);
+    mainPhotoUrl.current = (id) => focus.source.photoUrl(id);
+    scene.setPhotos(focus.photos && focusExtras ? focusExtras.allPhotos() : []);
+    scene.setPhotosVisible(focus.photos && showPhotoLane);
+    for (const p of people) {
+      if (p.id === focusId) continue;
+      const theirs = extrasOf(p.id);
+      scene.setGroupPhotos(p.id, p.photos && theirs ? theirs.allPhotos() : null, (id) => p.source.photoUrl(id));
+    }
+    scene.setGroupPhotosVisible(showPhotoLane);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [extras.version, otherVersions, focusId, people, showPhotoLane, groups]);
   useEffect(() => {
-    sceneRef.current?.setPhotosVisible(photosEnabled && !laneVisibility.hidden.has(PHOTO_LANE));
-  }, [photosEnabled, laneVisibility.hidden]);
-  useEffect(() => {
-    if (extras.version) sceneRef.current?.refreshExtras();
-  }, [extras.version]);
+    if (extras.version || otherVersions) sceneRef.current?.refreshExtras();
+  }, [extras.version, otherVersions]);
 
   // Integration URLs and plugin settings, for the detail cards.
   useEffect(() => {
@@ -279,27 +502,55 @@ export default function Timeline3D() {
     ).then((entries) => setPluginSettings(Object.fromEntries(entries)));
   }, []);
 
-  const pickedPhotos = useMemo(
-    () => (picked?.keys ?? []).filter((k) => k.startsWith('photo:')).map((k) => k.slice('photo:'.length)),
-    [picked],
-  );
+  // A tapped photo: `photo:<id>` round the main track, `photo:<personId>:<id>` round someone's beside it.
+  const pickedPhoto = useMemo(() => {
+    const key = (picked?.keys ?? []).find((k) => k.startsWith('photo:'));
+    if (!key) return null;
+    const rest = key.slice('photo:'.length);
+    const colon = rest.indexOf(':');
+    return colon >= 0 ? { owner: rest.slice(0, colon), id: rest.slice(colon + 1) } : { owner: focusId, id: rest };
+  }, [picked, focusId]);
+  const pickedPhotos = pickedPhoto ? [pickedPhoto.id] : [];
+  const photoOwner = pickedPhoto ? peopleById.get(pickedPhoto.owner) ?? null : null;
+  const photoExtras = pickedPhoto ? extrasOf(pickedPhoto.owner) : undefined;
   // The day of the tapped photo (its grid shows the whole day).
-  const pickedDay = pickedPhotos.length ? extras.photo(pickedPhotos[0])?.localDateTime.slice(0, 10) ?? null : null;
+  const pickedDay = pickedPhoto ? photoExtras?.photo(pickedPhoto.id)?.localDateTime.slice(0, 10) ?? null : null;
   const pickedItems = useMemo(
     () => (picked?.keys ?? []).map((k) => byKey.get(k)).filter((it): it is TimelineItem => Boolean(it)),
     [picked, byKey],
   );
 
-  // Photos for the check-ins in the open card.
+  // Photos for the check-ins in the open card: yours from your Immich,
+  // someone else's from theirs (when you show their photos).
   useEffect(() => {
-    if (!integrations.immich_url) return;
-    const ids = pickedItems.map((it) => it.id).filter((id) => !(id in photosMap));
-    if (ids.length === 0) return;
-    immichApi
-      .photosForCheckins(ids)
-      .then((data) => setPhotosMap((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, data[id] ?? []])) })))
-      .catch(() => {});
-  }, [pickedItems, integrations.immich_url, photosMap]);
+    const fresh = pickedItems.filter((it) => !(it.id in photosMap));
+    const byOwner = new Map<string, string[]>();
+    for (const it of fresh) {
+      const owner = ownerOf(it);
+      byOwner.set(owner, [...(byOwner.get(owner) ?? []), it.id]);
+    }
+    for (const [owner, ids] of byOwner) {
+      const person = peopleById.get(owner);
+      if (!person) continue;
+      if (person.isMe) {
+        if (!integrations.immich_url) continue;
+        immichApi
+          .photosForCheckins(ids)
+          .then((data) => setPhotosMap((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, data[id] ?? []])) })))
+          .catch(() => {});
+      } else if (person.photos) {
+        sharingApi
+          .photosForCheckins(owner, ids)
+          .then((data) =>
+            setPhotosMap((prev) => ({
+              ...prev,
+              ...Object.fromEntries(ids.map((id) => [id, (data[id] ?? []).map((a) => ({ ...a, owner: person.person }))])),
+            })),
+          )
+          .catch(() => {});
+      }
+    }
+  }, [pickedItems, integrations.immich_url, photosMap, ownerOf, peopleById]);
 
   // Keyboard: Escape closes the card or the filters; arrows and Page keys
   // move through time, Home goes back to now, +/- zoom, M mutes and unmutes.
@@ -475,6 +726,42 @@ export default function Timeline3D() {
             </span>
           )}
         </button>
+        {people.length > 1 && (
+          <div className="relative pointer-events-auto">
+            <button
+              type="button"
+              onClick={() => setPeopleMenu((v) => !v)}
+              className={toolbarButton}
+              aria-label={`Whose timeline: ${focus.isMe ? 'yours' : personName(focus.person)}`}
+              aria-expanded={peopleMenu}
+              title="Whose timeline"
+            >
+              {focus.isMe ? <Users size={16} /> : <OwnerDot person={focus.person} size={18} />}
+              <span className="hidden sm:inline">{focus.isMe ? 'Mine' : personName(focus.person)}</span>
+            </button>
+            {peopleMenu && (
+              <div role="menu" className="absolute left-0 mt-1 w-52 rounded-xl border border-white/15 bg-gray-900/95 py-1 shadow-xl">
+                {people.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={p.id === focusId}
+                    onClick={() => {
+                      setPeopleMenu(false);
+                      setFocus(p.id);
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-100 hover:bg-white/10"
+                  >
+                    {p.isMe ? <Users size={16} className="shrink-0" /> : <OwnerDot person={p.person} size={18} />}
+                    <span className="flex-1 truncate">{p.isMe ? 'My timeline' : `${personName(p.person)}'s timeline`}</span>
+                    {p.id === focusId && <Check size={14} className="shrink-0" />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         <div className="flex-1 text-center text-sm font-semibold text-gray-100 drop-shadow tabular-nums" aria-live="polite">
           {cameraTime !== null && (
             <>
@@ -560,6 +847,18 @@ export default function Timeline3D() {
 
       <NowPlayingCard playing={soundtrack.playing} period={soundtrack.period} />
       <ExpandableFAB />
+      {others.map((p) => (
+        <PersonExtrasLoader
+          key={p.id}
+          person={p}
+          range={range}
+          items={itemsByPerson.get(p.id) ?? []}
+          showHeart={!laneVisibility.hidden.has(HEART_LANE)}
+          showPhotos={showPhotoLane}
+          distanceUnit={distanceUnit}
+          onUpdate={onOtherExtras}
+        />
+      ))}
 
       {weatherModalDay !== null && (
         <WeatherModal
@@ -580,12 +879,14 @@ export default function Timeline3D() {
       )}
 
       {/* Detail card */}
-      {picked && pickedPhotos.length > 0 && pickedDay && (
+      {picked && pickedPhotos.length > 0 && pickedDay && photoExtras && (
         <PhotoDayGrid
           dateLabel={MODAL_DATE.format(parseAt(pickedDay) ?? Date.now())}
-          photos={extras.photosForDay(pickedDay)}
+          photos={photoExtras.photosForDay(pickedDay)}
           highlight={pickedPhotos[0]}
           immichUrl={integrations.immich_url ?? null}
+          owner={photoOwner && !photoOwner.isMe ? photoOwner.person : null}
+          thumbUrl={photoOwner?.source.photoUrl}
           onClose={() => setPicked(null)}
         />
       )}
@@ -613,17 +914,28 @@ export default function Timeline3D() {
             {pickedItems.map((item) => {
               const plugin = getClientPlugin(item.type);
               if (!plugin) return null;
+              const owner = peopleById.get(ownerOf(item));
+              const card = (
+                <PluginTimelineCard
+                  item={item as unknown as PluginTimelineEntry}
+                  plugin={plugin}
+                  integrations={owner && !owner.isMe ? { immich_url: null, dawarich_url: null } : integrations}
+                  photos={photosMap[item.id] ?? null}
+                  settings={pluginSettings[item.type]}
+                />
+              );
+              const shared = owner && !owner.isMe;
               return (
                 <div key={`${item.type}:${item.id}`} className="space-y-1">
-                  <PluginTimelineCard
-                    item={item as unknown as PluginTimelineEntry}
-                    plugin={plugin}
-                    integrations={integrations}
-                    photos={photosMap[item.id] ?? null}
-                    settings={pluginSettings[item.type]}
-                  />
+                  {shared ? (
+                    <SharedCard owner={owner.person} item={item}>
+                      {card}
+                    </SharedCard>
+                  ) : (
+                    card
+                  )}
                   <Link
-                    to={timelineDetailPath(item)}
+                    to={shared ? sharedDetailPath(item) : timelineDetailPath(item)}
                     className="flex items-center gap-1 px-2 text-xs font-medium text-primary-600 dark:text-primary-400"
                   >
                     <ExternalLink size={12} /> Open

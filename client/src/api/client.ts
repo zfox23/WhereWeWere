@@ -515,7 +515,52 @@ export const sharing = {
     request<{ enabled: boolean; assets: DayPhoto[] }>(`/sharing/from/${ownerId}/immich/day/${date}`),
   thumbnailUrl: (ownerId: string, assetId: string, size: 'thumbnail' | 'preview' = 'thumbnail') =>
     `${API_BASE}/sharing/from/${ownerId}/immich/thumbnail/${assetId}?size=${size}`,
+  /** How close two people were over [from, to): each is 'me' or someone who shares with you. */
+  proximity: (a: string, b: string, from: number, to: number) =>
+    request<Proximity>(`/sharing/proximity?${new URLSearchParams({ a, b, from: String(from), to: String(to) })}`),
+  /** Time together with each person who shares with you (Profile). */
+  together: (from?: number, to?: number) =>
+    request<TogetherSummary>(
+      `/sharing/together?${new URLSearchParams({ ...(from ? { from: String(from) } : {}), ...(to ? { to: String(to) } : {}) })}`,
+    ),
 };
+
+/** A stretch of time two people spent together (ms). */
+export interface TogetherSpan {
+  start: number;
+  end: number;
+  /** A venue one of them checked in at during it. */
+  place: string | null;
+  /** Closest they were (metres). */
+  closest: number;
+}
+
+export interface Proximity {
+  /** Distance (metres) between the two at moment t, from sightings dt apart. */
+  samples: { t: number; d: number; dt: number }[];
+  together: TogetherSpan[];
+  sources: { a: { checkins: boolean; photos: boolean }; b: { checkins: boolean; photos: boolean } };
+}
+
+export interface TogetherPerson {
+  owner: SharePerson;
+  /** False when they share no location data (check-ins or photos) to compare with. */
+  comparable: boolean;
+  sources: { checkins: boolean; photos: boolean };
+  total_ms: number;
+  span_count: number;
+  day_count: number;
+  longest: TogetherSpan | null;
+  places: { name: string; count: number; total_ms: number }[];
+  by_month: { month: string; ms: number }[];
+  recent: TogetherSpan[];
+}
+
+export interface TogetherSummary {
+  from: number;
+  to: number;
+  people: TogetherPerson[];
+}
 
 // Music listening shown on other check-ins' timeline cards
 export const musicListening = {

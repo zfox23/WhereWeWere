@@ -50,7 +50,7 @@ import {
   widenFor,
 } from '../zoom';
 import { bendObject, CurveTexture } from './bend';
-import { emptyLayout, LaneLayout } from '../laneLayout';
+import { emptyLayout, LaneLayout, type Interval, type LaneGroup } from '../laneLayout';
 import type { EnergyFn } from '../energy';
 import {
   grabDeltaMs,
@@ -75,6 +75,16 @@ import { ItemLayer, type ItemLayerContext } from './itemLayer';
 import type { TrackItem } from '../items';
 import type { SceneExtras } from './extras';
 
+/** Someone else's lanes are `@<personId>/<laneId>`; this is the `<laneId>`. */
+export function baseLaneId(id: string): string {
+  return id.startsWith('@') ? id.slice(id.indexOf('/') + 1) : id;
+}
+
+/** The lane id for `laneId` on `personId`'s track (beside the main one). */
+export function personLaneId(personId: string, laneId: string): string {
+  return `@${personId}/${laneId}`;
+}
+
 export interface LaneSpec {
   id: string;
   /** CSS color of the lane. */
@@ -82,6 +92,28 @@ export interface LaneSpec {
   title: string;
   /** No lane surface: only what's drawn on it (the heart rate line), in a thin slot. */
   bare?: boolean;
+}
+
+/**
+ * Someone else's track beside the main one (see LaneLayout groups): its
+ * lanes, which side it's on and how far out it sits over time (closer when
+ * you were nearer each other), and when you were together (bridged).
+ */
+export interface TrackGroupSpec {
+  /** Their account id. */
+  id: string;
+  /** Their name, floated over their track. */
+  name: string;
+  /** Their colour (CSS), for the name and the bridges. */
+  color: string;
+  /** Their lanes' ids, in order; every one must be in the lanes given with them. */
+  laneIds: string[];
+  side: 1 | -1;
+  /** Gap (world units) out from what's inside it, over time. */
+  gap: (t: number) => number;
+  maxGap: number;
+  /** When you were together: drawn as a glowing bridge between the tracks. */
+  together: Interval[];
 }
 
 export interface PickResult {
@@ -216,6 +248,15 @@ export class TimelineScene {
   /** The future paths past Now (not bent: they wander off straight from Now). */
   private futureGroup = new THREE.Group();
   private lanes: LaneSpec[] = [];
+  /** Other people's tracks beside the main one. */
+  private groups: TrackGroupSpec[] = [];
+  /** Their names, floated over their tracks near the camera. */
+  private groupLabels = new Map<string, THREE.Sprite>();
+  private groupLabelGroup = new THREE.Group();
+  /** Their photos, floating around their tracks. */
+  private groupClouds = new Map<string, PhotoCloud>();
+  private groupPhotosVisible = true;
+  private groupMaterials = new Map<string, { bridge: THREE.MeshBasicMaterial; edge: THREE.MeshBasicMaterial; day: THREE.MeshBasicMaterial }>();
   private laneColors = new Map<string, THREE.Color>();
   private chunks = new Map<number, Chunk>();
   private trackVersion = 0;
@@ -293,7 +334,8 @@ export class TimelineScene {
     this.camera.add(key);
     this.scene.add(this.camera);
     this.scene.add(this.world);
-    this.world.add(this.nowGroup, this.futureGroup);
+    this.world.add(this.nowGroup, this.futureGroup, this.groupLabelGroup);
+    bendObject(this.groupLabelGroup);
     this.photoCloud = new PhotoCloud(opts.photoUrl ?? ((id) => `/api/v1/immich/thumbnail/${id}`));
     this.world.add(this.photoCloud.group);
 
@@ -343,8 +385,13 @@ export class TimelineScene {
   // Public API
   // ---------------------------------------------------------------------
 
-  setLanes(lanes: LaneSpec[]) {
+  /**
+   * The lanes, left to right: the main track's, then each group's (other
+   * people's tracks, see TrackGroupSpec), in the groups' order.
+   */
+  setLanes(lanes: LaneSpec[], groups: TrackGroupSpec[] = []) {
     this.lanes = lanes;
+    this.setGroups(groups);
     this.laneColors = new Map(lanes.map((l) => [l.id, cssToColor(l.color)]));
     for (const m of this.laneMaterials.values()) {
       m.fill.dispose();
@@ -365,6 +412,90 @@ export class TimelineScene {
     this.items.setLaneColors(this.laneColors);
     this.relayout();
     this.resize();
+  }
+
+  private setGroups(groups: TrackGroupSpec[]) {
+    this.groups = groups;
+    for (const m of this.groupMaterials.values()) {
+      m.bridge.dispose();
+      m.edge.dispose();
+      m.day.dispose();
+    }
+    this.groupMaterials.clear();
+    for (const g of groups) {
+      const color = cssToColor(g.color);
+      this.groupMaterials.set(g.id, {
+        // Additive, so the bridge glows (and the bloom picks it up).
+        bridge: new THREE.MeshBasicMaterial({
+          color: color.clone().multiplyScalar(0.55),
+          transparent: true,
+          opacity: 0.55,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+        edge: new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(1.1), side: THREE.DoubleSide }),
+        day: new THREE.MeshBasicMaterial({ color: 0xdbe4ff, transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
+      });
+    }
+    // Name labels: one per group.
+    for (const [id, sprite] of this.groupLabels) {
+      if (!groups.some((g) => g.id === id)) {
+        this.groupLabelGroup.remove(sprite);
+        disposeLabel(sprite);
+        this.groupLabels.delete(id);
+      }
+    }
+    for (const g of groups) {
+      const old = this.groupLabels.get(g.id);
+      if (old && old.userData.text === g.name && old.userData.color === g.color) continue;
+      if (old) {
+        this.groupLabelGroup.remove(old);
+        disposeLabel(old);
+      }
+      const label = makeLabel(g.name, { color: '#05060f', background: g.color, weight: 600, height: 0.36 });
+      label.userData.text = g.name;
+      label.userData.color = g.color;
+      label.userData.labelClass = LABEL_CLASS.day;
+      label.userData.labelKey = `person:${g.id}`;
+      this.groupLabels.set(g.id, label);
+      this.groupLabelGroup.add(label);
+    }
+    // Clouds of people no longer beside the track go.
+    for (const [id, cloud] of this.groupClouds) {
+      if (!groups.some((g) => g.id === id)) {
+        this.world.remove(cloud.group);
+        cloud.disposeAll();
+        this.groupClouds.delete(id);
+      }
+    }
+  }
+
+  /**
+   * Someone's photos (null: none) floating around their track; `url` gives a
+   * photo's thumbnail, picks come back as `photo:<personId>:<photoId>`.
+   */
+  setGroupPhotos(personId: string, photos: CloudPhoto[] | null, url: (id: string) => string) {
+    let cloud = this.groupClouds.get(personId);
+    if (!photos) {
+      if (cloud) {
+        this.world.remove(cloud.group);
+        cloud.disposeAll();
+        this.groupClouds.delete(personId);
+      }
+      return;
+    }
+    if (!cloud) {
+      cloud = new PhotoCloud(url, undefined, (id) => `photo:${personId}:${id}`);
+      this.groupClouds.set(personId, cloud);
+      this.world.add(cloud.group);
+    }
+    cloud.setPhotos(photos);
+  }
+
+  /** Show or hide other people's photos. */
+  setGroupPhotosVisible(visible: boolean) {
+    this.groupPhotosVisible = visible;
   }
 
   setItems(items: TrackItem[]) {
@@ -408,7 +539,15 @@ export class TimelineScene {
     this.lanes.forEach((lane, i) => {
       if (lane.bare) busy[i] = [];
     });
-    this.layout = new LaneLayout(busy, this.unitsPerHour);
+    const groups: LaneGroup[] = [];
+    for (const g of this.groups) {
+      const indices = g.laneIds.map((id) => ids.indexOf(id)).filter((i) => i >= 0);
+      if (indices.length === 0) continue;
+      groups.push({ first: Math.min(...indices), count: indices.length, side: g.side, gap: g.gap, maxGap: g.maxGap });
+    }
+    this.layout = new LaneLayout(busy, this.unitsPerHour, groups);
+    this.dayBounds.clear();
+    this.dayBoundsVersion = -1;
     this.tints = new Map();
     for (const id of ids) {
       const tint = this.items.tintFor(id);
@@ -484,6 +623,13 @@ export class TimelineScene {
     this.clearNow();
     this.items.dispose();
     this.photoCloud.disposeAll();
+    for (const cloud of this.groupClouds.values()) cloud.disposeAll();
+    for (const sprite of this.groupLabels.values()) disposeLabel(sprite);
+    for (const m of this.groupMaterials.values()) {
+      m.bridge.dispose();
+      m.edge.dispose();
+      m.day.dispose();
+    }
     for (const m of Object.values(this.materials)) m.dispose();
     for (const m of this.laneMaterials.values()) {
       m.fill.dispose();
@@ -545,7 +691,13 @@ export class TimelineScene {
 
   /** Every lane at full width, plus margin: the most the camera ever frames. */
   private fullWidth(): number {
-    return trackWidth(this.lanes.length) + 1.4;
+    return trackWidth(this.mainLaneCount()) + 1.4;
+  }
+
+  /** Lanes of the main track (before other people's). */
+  private mainLaneCount(): number {
+    const grouped = new Set(this.groups.flatMap((g) => g.laneIds));
+    return this.lanes.filter((l) => !grouped.has(l.id)).length;
   }
 
   private applyQuality(level: { pixelRatio: number; bloom: boolean }) {
@@ -609,7 +761,7 @@ export class TimelineScene {
       box.expandByPoint(this.scratch.set(p.x, p.y, p.z));
     }
     // Room for the widest track (widened when zoomed out), and for what stands on it.
-    const reach = SAFE_HALF_WIDTH * MAX_WIDEN;
+    const reach = Math.max(SAFE_HALF_WIDTH, this.layout.maxExtent) * MAX_WIDEN;
     box.expandByVector(this.scratch.set(reach, 3, reach));
     this.dayBounds.set(start, box);
     return box;
@@ -655,6 +807,7 @@ export class TimelineScene {
     this.updateChunks(camTime, now);
     this.updateNow(camTime, now);
     this.updateCursor(camTime);
+    this.updateGroupLabels(camTime);
     this.items.setOverview(this.overview);
     // Dots grow with the track.
     this.items.setDotScale(Math.sqrt(this.curve.widthScale));
@@ -680,6 +833,29 @@ export class TimelineScene {
       flatness,
       yaw: this.cameraYaw(camTime),
       level: flatness > 0 ? this.currentMosaicLevel(camTime, now) : undefined,
+    });
+    // Other people's photos float around their tracks (close in only).
+    const U = this.unitsPerHour;
+    this.groups.forEach((g, gi) => {
+      const cloud = this.groupClouds.get(g.id);
+      if (!cloud) return;
+      cloud.visible = this.groupPhotosVisible && !flat;
+      const edges = (t: number) => this.layout.groupEdges(gi, t);
+      const around = { half: (t: number) => Math.abs(edges(t).outer - edges(t).inner) / 2 } as unknown as LaneLayout;
+      const shifted: Vec3 = { x: 0, y: 0, z: 0 };
+      cloud.update(camTime, U, this.aheadMs(), (2 / U) * HOUR_MS, around, this.camera, {
+        bend: (p, out) => {
+          const t = camTime - (p.z / U) * HOUR_MS;
+          const e = edges(t);
+          shifted.x = p.x + (e.inner + e.outer) / 2;
+          shifted.y = p.y;
+          shifted.z = p.z;
+          return this.curve.bend(shifted, camTime, out);
+        },
+        frameAt: (ms) => this.curve.frame(ms),
+        flatness: 0,
+        yaw: this.cameraYaw(camTime),
+      });
     });
   }
 
@@ -716,7 +892,8 @@ export class TimelineScene {
    */
   private widthScale(zoom = this.zoomLevel): number {
     if (this.xrMode) return 1;
-    const half = trackWidth(this.lanes.length) / 2;
+    // With other people's tracks beside it, the whole spread must fit the curve.
+    const half = this.groups.length ? Math.max(trackWidth(this.mainLaneCount()) / 2, this.layout.maxExtent) : trackWidth(this.lanes.length) / 2;
     const room = Math.min((CURVE_MIN_SPACING - 1.5) / (2 * half), (CURVE_MIN_RADIUS * 0.95) / half);
     return widenFor(zoom, room);
   }
@@ -780,6 +957,21 @@ export class TimelineScene {
     this.camera.lookAt(look.add(this.camera.position));
   }
 
+  /** Each other person's name, over their track a little ahead of the camera. */
+  private updateGroupLabels(camTime: number) {
+    const U = this.unitsPerHour;
+    const ahead = Math.min(nearHours(U) * 0.35, 6) * HOUR_MS;
+    const at = Math.min(camTime + ahead, Date.now());
+    this.groups.forEach((g, i) => {
+      const label = this.groupLabels.get(g.id);
+      if (!label) return;
+      const { inner, outer } = this.layout.groupEdges(i, at);
+      const p = pointOnTrack(trackFrame(at, camTime, U), (inner + outer) / 2, 0.9);
+      label.position.set(p.x, p.y, p.z);
+      label.userData.inRange = !this.xrMode && inner !== outer;
+    });
+  }
+
   /** The bar at the camera's moment, as wide as the track there. */
   private updateCursor(camTime: number) {
     this.cursor.scale.x = this.layout.half(camTime) + 0.45;
@@ -790,6 +982,7 @@ export class TimelineScene {
   private labelSprites(): THREE.Sprite[] {
     const sprites: THREE.Sprite[] = [];
     if (this.nowLabel) sprites.push(this.nowLabel);
+    sprites.push(...this.groupLabels.values());
     for (const chunk of this.chunks.values()) sprites.push(...chunk.sprites);
     sprites.push(...this.items.labelSprites());
     return sprites;
@@ -846,6 +1039,11 @@ export class TimelineScene {
     return {
       lanes: this.lanes,
       laneIndex: (id: string) => this.lanes.findIndex((l) => l.id === id),
+      // Someone else's lane takes the gem shape of the same type on the main track.
+      shapeIndex: (id: string) => {
+        const own = this.lanes.findIndex((l) => l.id === baseLaneId(id));
+        return own >= 0 ? own : this.lanes.findIndex((l) => l.id === id);
+      },
       unitsPerHour: this.unitsPerHour,
       extras: this.extras,
       layout: this.layout,
@@ -996,6 +1194,30 @@ export class TimelineScene {
       add(stripGeometry(chunk.start, laneEnd, chunk.start, U, (t) => right(t) - EDGE, right, 0.01, false, edgeAt), edge);
     });
 
+    // Other people's tracks: a faint day line across each, and a glowing
+    // bridge to the main track while you were together.
+    this.groups.forEach((g, gi) => {
+      const mats = this.groupMaterials.get(g.id);
+      if (!mats || laneEnd <= chunk.start) return;
+      const edges = (t: number) => layout.groupEdges(gi, t);
+      const lo = (t: number) => Math.min(edges(t).inner, edges(t).outer);
+      const hi = (t: number) => Math.max(edges(t).inner, edges(t).outer);
+      const dayMs = (0.06 / U) * HOUR_MS;
+      add(stripGeometry(chunk.start, chunk.start + dayMs, chunk.start, U, lo, hi, 0.015), mats.day);
+      for (const span of g.together) {
+        const from = Math.max(span.start, chunk.start);
+        const to = Math.min(span.end, laneEnd);
+        if (to <= from) continue;
+        // From the main track's edge on their side to their inner edge.
+        const mainEdge = (t: number) => g.side * layout.half(t);
+        const left = (t: number) => Math.min(mainEdge(t), edges(t).inner);
+        const right = (t: number) => Math.max(mainEdge(t), edges(t).inner);
+        add(stripGeometry(from, to, chunk.start, U, left, right, 0.005), mats.bridge);
+        add(stripGeometry(from, to, chunk.start, U, left, (t) => left(t) + EDGE, 0.012), mats.edge);
+        add(stripGeometry(from, to, chunk.start, U, (t) => right(t) - EDGE, right, 0.012), mats.edge);
+      }
+    });
+
     const half = layout.half(chunk.start) + 0.25;
     // Day line at midnight (the date and weather are in the page's top bar).
     add(crossbarGeometry(chunk.start, chunk.start, U, half, 0.1, 0.02), this.materials.dayLine);
@@ -1080,8 +1302,9 @@ export class TimelineScene {
   private buildFuture(now: number) {
     const frame = trackFrame(now, now, this.unitsPerHour);
     const seedDay = new Date(now).toDateString();
-    const n = this.lanes.length;
-    this.lanes.forEach((lane, i) => {
+    // Only the main track's lanes carry on past Now.
+    const n = this.mainLaneCount();
+    this.lanes.slice(0, n).forEach((lane, i) => {
       // A tinted lane carries its colour at Now into the future.
       const color = this.tints.get(lane.id)?.(now) ?? this.laneColors.get(lane.id);
       if (!color) return;
@@ -1393,7 +1616,8 @@ export class TimelineScene {
     const ndc = new THREE.Vector2((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
     let photo: { keys: string[]; depth: number } | null = null;
-    for (const hit of this.raycaster.intersectObject(this.photoCloud.group, true)) {
+    const clouds = [this.photoCloud.group, ...[...this.groupClouds.values()].map((c) => c.group)];
+    for (const hit of this.raycaster.intersectObjects(clouds, true)) {
       const keys = hit.object.userData.keys as string[] | undefined;
       if (keys?.length && hit.object.parent?.visible) {
         photo = { keys, depth: hit.distance };

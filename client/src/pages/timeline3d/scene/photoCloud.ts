@@ -284,6 +284,8 @@ export class PhotoCloud {
   constructor(
     private urlFor: (id: string) => string,
     private now: () => number = () => performance.now(),
+    /** What a tap on the photo reports (see TimelineScene's picks). */
+    private pickKey: (id: string) => string = (id) => `photo:${id}`,
   ) {}
 
   /** All loaded photos (any order). */
@@ -512,7 +514,7 @@ export class PhotoCloud {
     const image = new THREE.Mesh(this.plane, face);
     image.name = 'image';
     for (const m of [border, image]) {
-      m.userData.keys = [`photo:${photo.id}`];
+      m.userData.keys = [this.pickKey(photo.id)];
       // Drawn after the glow, in true colours (fog still applies).
       m.layers.set(LABEL_LAYER);
       group.add(m);

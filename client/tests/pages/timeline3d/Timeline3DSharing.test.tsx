@@ -1,0 +1,210 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SceneOptions } from '../../../src/pages/timeline3d/scene/TimelineScene';
+
+const { timelineListMock, proximityMock, sceneInstances, FakeScene } = vi.hoisted(() => {
+  const instances: { opts: SceneOptions; items: unknown[]; lanes: unknown[]; groups: unknown[]; zoomBy: ReturnType<typeof vi.fn>; goNow: ReturnType<typeof vi.fn> }[] = [];
+  class Fake {
+    opts: SceneOptions;
+    items: unknown[] = [];
+    lanes: unknown[] = [];
+    zoomBy = vi.fn();
+    goNow = vi.fn();
+    goTo = vi.fn();
+    scrollBy = vi.fn();
+    dispose = vi.fn();
+    constructor(_host: HTMLElement, opts: SceneOptions) {
+      this.opts = opts;
+      instances.push(this);
+    }
+    groups: unknown[] = [];
+    setLanes(l: unknown[], g: unknown[] = []) {
+      this.lanes = l;
+      this.groups = g;
+    }
+    setGroupPhotos = vi.fn();
+    setGroupPhotosVisible = vi.fn();
+    setItems(i: unknown[]) {
+      this.items = i;
+    }
+    setExtras() {}
+    setEnergy = vi.fn();
+    setPhotos = vi.fn();
+    setPhotosVisible = vi.fn();
+    enterXR = vi.fn(() => Promise.resolve());
+    refreshExtras() {}
+    refreshDayCaptions() {}
+    visibleRange() {
+      return { aheadMs: 3 * 86_400_000, behindMs: 86_400_000 };
+    }
+  }
+  return { timelineListMock: vi.fn(), proximityMock: vi.fn(), sceneInstances: instances, FakeScene: Fake };
+});
+
+vi.mock('../../../src/pages/timeline3d/scene/TimelineScene', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/pages/timeline3d/scene/TimelineScene')>();
+  return { ...actual, TimelineScene: FakeScene };
+});
+vi.mock('../../../src/contexts/AuthContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/contexts/AuthContext')>();
+  return { ...actual, useAuth: () => ({ user: { id: ME, username: 'me' } }) };
+});
+
+const ME = 'me-id';
+const SAM = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', username: 'sam', display_name: 'Sam' };
+const SHARE = {
+  id: 'share-1',
+  owner: SAM,
+  all_types: false,
+  checkin_types: ['location'],
+  share_immich: false,
+  show_checkins: true,
+  show_photos: false,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
+vi.mock('../../../src/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/api/client')>();
+  return {
+    ...actual,
+    timeline: { ...actual.timeline, list: (...args: unknown[]) => timelineListMock(...args) },
+    sharing: {
+      ...actual.sharing,
+      list: () => Promise.resolve({ outgoing: [], incoming: [SHARE] }),
+      proximity: (...args: unknown[]) => proximityMock(...args),
+      photosForCheckins: () => Promise.resolve({}),
+    },
+    settings: { ...actual.settings, get: () => Promise.resolve({}), update: () => Promise.resolve({}) },
+    weather: {
+      ...actual.weather,
+      day: (date: string) =>
+        Promise.resolve({
+          date, final: true, code: 61, tmax: 12, tmin: 7, precip: 1, rain: 1, snow: 0, wind_max: 10, gust_max: 20,
+          humidity_mean: 80, sunrise: null, sunset: null, uv_max: 1, hourly: [], latitude: 40.7, longitude: -74, place: 'New York',
+        }),
+      forDates: (dates: string[]) =>
+        Promise.resolve({
+          enabled: true,
+          days: Object.fromEntries(
+            dates.map((d) => [d, {
+              final: true, code: 61, tmax: 12, tmin: 7, precip: 1, rain: 1, snow: 0, wind_max: null,
+              gust_max: null, humidity_mean: null, sunrise: null, sunset: null, uv_max: null,
+            }]),
+          ),
+        }),
+    },
+    daySummaries: {
+      ...actual.daySummaries,
+      photos: () => Promise.resolve({ enabled: false, assets: [] }),
+      energy: () => Promise.resolve({ days: { '2026-12-03': { score: 0.9, parts: {} } } }),
+    },
+  };
+});
+vi.mock('../../../../plugins/health/ui/api', () => ({
+  health: { series: () => Promise.resolve({ metric: 'heart_rate', kind: 'measured', points: [] }) },
+}));
+vi.mock('../../../src/plugins/api', () => ({
+  plugins: { settings: { get: () => Promise.resolve({}) } },
+}));
+
+import Timeline3D from '../../../src/pages/timeline3d/Timeline3D';
+
+function Probe() {
+  const loc = useLocation();
+  return <div data-testid="path">{loc.pathname}{loc.search}</div>;
+}
+
+function renderPage(url = '/timeline-3d') {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <Probe />
+      <Routes>
+        <Route path="/timeline-3d" element={<Timeline3D />} />
+        <Route path="*" element={<div>other page</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+const mine = {
+  type: 'location',
+  id: 'c1',
+  user_id: ME,
+  checked_in_at: new Date(Date.now() - 3_600_000).toISOString(),
+  created_at: new Date().toISOString(),
+  notes: null,
+  timezone: 'UTC',
+  venue_name: 'Corner Café',
+  data: null,
+};
+
+const theirs = { ...mine, id: 'c2', user_id: SAM.id, venue_name: "Sam's Diner" };
+
+type Group = { id: string; name: string; laneIds: string[]; together: unknown[]; gap: (t: number) => number };
+
+describe('Timeline3D with people who share', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sceneInstances.length = 0;
+    timelineListMock.mockReset();
+    timelineListMock.mockResolvedValue([mine, theirs]);
+    const now = Date.now();
+    proximityMock.mockReset();
+    proximityMock.mockResolvedValue({
+      samples: [{ t: now - 3_600_000, d: 20, dt: 60_000 }],
+      together: [{ start: now - 2 * 3_600_000, end: now - 3_000_000, place: 'Cafe', closest: 20 }],
+      sources: { a: { checkins: true, photos: true }, b: { checkins: true, photos: false } },
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((kind: string) => (kind.startsWith('webgl') ? {} : null)) as never);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("puts their check-ins on their own track beside yours, closer when together", async () => {
+    renderPage();
+    act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 6 * 3_600_000));
+    await waitFor(() => expect(timelineListMock.mock.calls.some((c) => c[0].users === `me,${SAM.id}`)).toBe(true));
+    await waitFor(() => expect(sceneInstances[0].items).toHaveLength(2));
+    const types = (sceneInstances[0].items as { type: string }[]).map((t) => t.type).sort();
+    expect(types).toEqual([`@${SAM.id}/location`, 'location']);
+
+    await waitFor(() => expect((sceneInstances[0].groups as Group[]).length).toBe(1));
+    await waitFor(() => expect((sceneInstances[0].groups as Group[])[0].together).toHaveLength(1));
+    const group = (sceneInstances[0].groups as Group[])[0];
+    expect(group.name).toBe('Sam');
+    // Only the types they share: location, on their side.
+    expect(group.laneIds).toEqual([`@${SAM.id}/location`]);
+    // Alongside while together, further out otherwise.
+    expect(group.gap(Date.now() - 1.5 * 3_600_000)).toBeLessThan(group.gap(Date.now() - 30 * 86_400_000));
+    expect(proximityMock).toHaveBeenCalledWith(ME, SAM.id, expect.any(Number), expect.any(Number));
+  });
+
+  it('swaps to their timeline: theirs in the middle, yours beside it', async () => {
+    renderPage();
+    act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 6 * 3_600_000));
+    fireEvent.click(await screen.findByRole('button', { name: /Whose timeline/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Sam's timeline/ }));
+    await waitFor(() => expect(screen.getByTestId('path').textContent).toContain(`track=${SAM.id}`));
+    await waitFor(() => {
+      const types = (sceneInstances[0].items as { type: string }[]).map((t) => t.type).sort();
+      expect(types).toEqual([`@${ME}/location`, 'location']);
+    });
+    const group = (sceneInstances[0].groups as Group[])[0];
+    expect(group.name).toBe('You');
+    // Their main track has only what they share.
+    expect((sceneInstances[0].lanes as { id: string }[]).filter((l) => !l.id.startsWith('@')).map((l) => l.id)).toEqual(['location']);
+  });
+
+  it('opens their check-in as shared, marked with their dot', async () => {
+    renderPage();
+    act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 6 * 3_600_000));
+    await waitFor(() => expect(sceneInstances[0].items).toHaveLength(2));
+    act(() => sceneInstances[0].opts.onPick?.({ keys: ['location:c2'], x: 10, y: 10 }));
+    const dialog = await screen.findByRole('dialog', { name: 'Check-in details' });
+    expect(within(dialog).getAllByRole('img', { name: 'Shared by Sam' }).length).toBeGreaterThan(0);
+    expect(within(dialog).getByRole('link', { name: /Open/ }).getAttribute('href')).toBe(`/shared/${SAM.id}/location/c2`);
+  });
+});

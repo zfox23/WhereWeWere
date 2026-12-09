@@ -18,9 +18,13 @@ const { timelineListMock, sceneInstances, FakeScene } = vi.hoisted(() => {
       this.opts = opts;
       instances.push(this);
     }
-    setLanes(l: unknown[]) {
+    groups: unknown[] = [];
+    setLanes(l: unknown[], g: unknown[] = []) {
       this.lanes = l;
+      this.groups = g;
     }
+    setGroupPhotos = vi.fn();
+    setGroupPhotosVisible = vi.fn();
     setItems(i: unknown[]) {
       this.items = i;
     }
