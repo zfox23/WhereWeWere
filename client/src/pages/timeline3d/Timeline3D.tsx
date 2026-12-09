@@ -404,6 +404,9 @@ export default function Timeline3D() {
   const others = useMemo(() => people.filter((p) => !p.isMe), [people]);
   const extrasOf = useCallback((personId: string) => (personId === meId ? extras : otherExtras[personId]), [meId, extras, otherExtras]);
   const otherVersions = others.map((p) => otherExtras[p.id]?.version ?? 0).join(',');
+  const otherSceneVersions = others.map((p) => otherExtras[p.id]?.sceneVersion ?? 0).join(',');
+  /** Whose extras have arrived (their drawing functions never change after that). */
+  const otherReady = others.map((p) => (otherExtras[p.id] ? 1 : 0)).join('');
 
   // How close the person in focus was to each of the others.
   const proximity = useProximity(
@@ -464,7 +467,7 @@ export default function Timeline3D() {
         people.map((p) => ({ prefix: prefixOf(p.id), extras: p.isMe ? extras.extras : otherExtras[p.id]?.extras })),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [people, prefixOf, extras.extras, otherVersions],
+    [people, prefixOf, extras.extras, otherReady],
   );
   useEffect(() => {
     sceneRef.current?.setExtras(sceneExtras);
@@ -513,9 +516,14 @@ export default function Timeline3D() {
     scene.setGroupPhotosVisible(showPhotoLane);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extras.version, otherVersions, focusId, people, showPhotoLane, groups, photosOf]);
+  // Only the days where something drawn changed are built again (new
+  // photos float apart from the track: they never need it).
   useEffect(() => {
-    if (extras.version || otherVersions) sceneRef.current?.refreshExtras();
-  }, [extras.version, otherVersions]);
+    if (!extras.sceneVersion && !/[1-9]/.test(otherSceneVersions)) return;
+    const changed = [...extras.takeChanges(), ...others.flatMap((p) => otherExtras[p.id]?.takeChanges() ?? [])];
+    if (changed.length) sceneRef.current?.refreshExtras(changed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [extras.sceneVersion, otherSceneVersions]);
 
   // Integration URLs and plugin settings, for the detail cards.
   useEffect(() => {

@@ -105,6 +105,11 @@ class TextureCache {
   }
 }
 
+/** What about an item shows on the track (an ongoing span's end follows the clock, so it's left out). */
+function itemSignature(it: TrackItem): string {
+  return [it.type, it.start, it.ongoing ? 'ongoing' : it.end, it.label, it.image, it.icon, it.pin, it.tint].join('|');
+}
+
 function gemGeometries(): THREE.BufferGeometry[] {
   return [
     new THREE.OctahedronGeometry(0.3),
@@ -178,8 +183,36 @@ export class ItemLayer {
   private dotMaterial = new THREE.PointsMaterial({ size: DOT_PX, sizeAttenuation: false, vertexColors: true });
   private overview = false;
 
-  setItems(items: TrackItem[]) {
+  /** Each item's signature (see itemSignature), by key, as last set. */
+  private signatures = new Map<string, string>();
+
+  /**
+   * Set the items; returns the stretches of time whose items changed (each
+   * added, removed or changed item's own stretch, widened for a tinted one
+   * to the tinted items either side, whose blend it changes), so only
+   * those days need building again.
+   */
+  setItems(items: TrackItem[]): Interval[] {
+    const before = this.items;
     this.items = [...items].sort((a, b) => a.start - b.start);
+    const signatures = new Map(this.items.map((it) => [it.key, itemSignature(it)]));
+    const changed: TrackItem[] = [];
+    for (const it of this.items) if (this.signatures.get(it.key) !== signatures.get(it.key)) changed.push(it);
+    for (const it of before) if (!signatures.has(it.key)) changed.push(it);
+    this.signatures = signatures;
+    const out: Interval[] = [];
+    for (const it of changed) {
+      const range = { start: it.start, end: it.ongoing ? Infinity : it.end ?? it.start };
+      if (it.tint) {
+        // The lane's colour blends between tinted items: from the one before to the one after.
+        const stops = [...before, ...this.items].filter((o) => o.type === it.type && o.tint).map((o) => o.start);
+        range.start = Math.max(-Infinity, ...stops.filter((t) => t < it.start));
+        const after = stops.filter((t) => t > it.start);
+        range.end = after.length ? Math.min(...after) : Infinity;
+      }
+      out.push(range);
+    }
+    return out;
   }
 
   setLaneColors(colors: Map<string, THREE.Color>) {

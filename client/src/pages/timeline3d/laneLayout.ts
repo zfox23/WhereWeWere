@@ -58,6 +58,24 @@ function distanceTo(list: Interval[], t: number): number {
   return best;
 }
 
+/**
+ * Where two sets of lanes' busy stretches (each merged, see mergeIntervals)
+ * differ: every stretch in one but not the other. Lane widths only change
+ * within reach (see LaneLayout.reachMs) of these.
+ */
+export function laneChanges(before: Interval[][], after: Interval[][]): Interval[] {
+  const out: Interval[] = [];
+  const key = (i: Interval) => `${i.start}:${i.end}`;
+  after.forEach((list, lane) => {
+    const was = before[lane] ?? [];
+    const had = new Set(was.map(key));
+    const has = new Set(list.map(key));
+    for (const i of list) if (!had.has(key(i))) out.push(i);
+    for (const i of was) if (!has.has(key(i))) out.push(i);
+  });
+  return out;
+}
+
 export interface LayoutAt {
   centres: number[];
   widths: number[];
@@ -114,6 +132,11 @@ export class LaneLayout {
   }
 
   /** The deepest any group can sink. */
+  /** How far (ms) from a busy stretch a lane's width still feels it. */
+  get reachMs(): number {
+    return this.holdMs + this.rampMs;
+  }
+
   get maxDepth(): number {
     return Math.max(0, ...this.groups.map((g) => g.maxDepth ?? 0));
   }

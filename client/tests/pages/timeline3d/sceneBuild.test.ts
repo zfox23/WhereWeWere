@@ -425,3 +425,35 @@ describe('ItemLayer picking and overview', () => {
     layer.dispose();
   });
 });
+
+describe('ItemLayer.setItems changes', () => {
+  it('reports only the stretches of items added, removed or changed', () => {
+    const layer = new ItemLayer();
+    const a = track('location', 'a', 9, null);
+    const s = track('sleep', 's', 1, 7);
+    expect(layer.setItems([a, s])).toHaveLength(2);
+    // The same items again (new objects): nothing changed.
+    expect(layer.setItems([{ ...a }, { ...s }])).toEqual([]);
+    // One renamed, one removed, one added.
+    const b = track('location', 'b', 12, null);
+    const changed = layer.setItems([{ ...a, label: 'renamed' }, b]);
+    expect(changed).toEqual(expect.arrayContaining([
+      { start: a.start, end: a.start },
+      { start: s.start, end: s.end },
+      { start: b.start, end: b.start },
+    ]));
+    expect(changed).toHaveLength(3);
+  });
+
+  it('widens a tinted item to the tinted items either side, and ignores an ongoing span\'s moving end', () => {
+    const layer = new ItemLayer();
+    const mood = (id: string, h: number) => track('mood', id, h, null, null, { tint: '#ff0000' });
+    layer.setItems([mood('m1', 2), mood('m2', 8), mood('m3', 14)]);
+    expect(layer.setItems([mood('m1', 2), { ...mood('m2', 8), tint: '#00ff00' }, mood('m3', 14)])).toEqual([
+      { start: mood('m1', 2).start, end: mood('m3', 14).start },
+    ]);
+    const live = track('sleep', 'live', 20, 21, null, { ongoing: true });
+    layer.setItems([live]);
+    expect(layer.setItems([{ ...live, end: live.end! + HOUR_MS }])).toEqual([]);
+  });
+});

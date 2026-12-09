@@ -58,3 +58,16 @@ describe('mergeIntervals', () => {
     ]);
   });
 });
+
+describe('laneChanges', () => {
+  it('lists the stretches only one side has, lane by lane', async () => {
+    const { laneChanges } = await import('../../../src/pages/timeline3d/laneLayout');
+    const a = { start: 0, end: 10 };
+    const b = { start: 20, end: 30 };
+    const c = { start: 40, end: 50 };
+    expect(laneChanges([[a, b], [c]], [[a, b], [c]])).toEqual([]);
+    const changed = laneChanges([[a, b], []], [[a], [c]]);
+    expect(changed).toHaveLength(2);
+    expect(changed).toEqual(expect.arrayContaining([b, c]));
+  });
+});

@@ -50,7 +50,7 @@ import {
   widenFor,
 } from '../zoom';
 import { bendObject, CurveTexture } from './bend';
-import { emptyLayout, LaneLayout, type Interval, type LaneGroup } from '../laneLayout';
+import { emptyLayout, laneChanges, LaneLayout, mergeIntervals, type Interval, type LaneGroup } from '../laneLayout';
 import type { EnergyFn } from '../energy';
 import {
   grabDeltaMs,
@@ -309,6 +309,8 @@ export class TimelineScene {
   /** Fade state by label identity, so a label rebuilt with its day keeps its opacity. */
   private labelFade = new Map<string, { alpha: number; shown: boolean }>();
   private layout: LaneLayout = emptyLayout(0, DEFAULT_UNITS_PER_HOUR);
+  /** Each lane's busy stretches (merged) the layout was made from. */
+  private busy: Interval[][] = [];
   /** Whether the overview is on (gems as dots). */
   private overview = false;
   /** Lane colour over time for tinted lanes (e.g. mood), by lane id. */
@@ -418,7 +420,7 @@ export class TimelineScene {
       });
     }
     this.items.setLaneColors(this.laneColors);
-    this.relayout();
+    this.relayout('all');
     this.resize();
   }
 
@@ -499,14 +501,14 @@ export class TimelineScene {
   }
 
   setItems(items: TrackItem[]) {
-    this.items.setItems(items);
-    this.relayout();
+    this.relayout(this.items.setItems(items));
   }
 
   /** Heart rate, sleep stages, album covers: anything drawn per day beyond check-ins. */
   setExtras(extras: SceneExtras | null) {
+    if (extras === this.extras) return;
     this.extras = extras;
-    this.relayout();
+    this.relayout('all');
   }
 
   /** Photos for the cloud around the track (all loaded ones; it samples them). */
@@ -530,33 +532,43 @@ export class TimelineScene {
     this.photoCloud.visible = visible;
   }
 
-  /** Something the extras depend on changed (e.g. new heart rate data). */
-  refreshExtras() {
-    this.relayout();
+  /**
+   * Something the extras depend on changed (e.g. new heart rate data),
+   * over the stretches `changed` (all of it when not given).
+   */
+  refreshExtras(changed?: Interval[]) {
+    this.relayout(changed ?? 'all');
   }
 
   /**
    * Work out lane widths again (lanes swell around their check-ins) and
-   * rebuild everything that sits on the lanes.
+   * rebuild what sits on the lanes: everything (`'all'`), or only the days
+   * near the stretches that `changed` and where lanes changed width. When
+   * no lane changed, the layout is kept as it was (so what depends on it,
+   * like the photo mosaic, isn't worked out again).
    */
-  private relayout() {
+  private relayout(changed: Interval[] | 'all') {
     const ids = this.lanes.map((l) => l.id);
-    const busy = this.items.busyIntervals(ids, Date.now());
+    const raw = this.items.busyIntervals(ids, Date.now());
     ids.forEach((id, i) => {
       const extra = this.extras?.laneIntervals?.(id);
-      if (extra) busy[i].push(...extra);
+      if (extra) raw[i].push(...extra);
     });
     // A bare lane stays a thin slot (its line is drawn, not a surface).
-    this.lanes.forEach((lane, i) => {
-      if (lane.bare) busy[i] = [];
-    });
-    const groups: LaneGroup[] = [];
-    for (const g of this.groups) {
-      const indices = g.laneIds.map((id) => ids.indexOf(id)).filter((i) => i >= 0);
-      if (indices.length === 0) continue;
-      groups.push({ first: Math.min(...indices), count: indices.length, side: g.side, gap: g.gap, maxGap: g.maxGap, depth: g.depth, maxDepth: g.maxDepth });
+    const busy = raw.map((list, i) => (this.lanes[i].bare ? [] : mergeIntervals(list)));
+    const before = this.busy;
+    this.busy = busy;
+    if (changed !== 'all') {
+      const widths = busy.length === before.length ? laneChanges(before, busy) : null;
+      if (!widths) changed = 'all';
+      else {
+        const dirty = [...changed, ...widths];
+        if (widths.length) this.layout = this.buildLayout(ids, busy);
+        if (dirty.length) this.markDirty(dirty);
+        return;
+      }
     }
-    this.layout = new LaneLayout(busy, this.unitsPerHour, groups);
+    this.layout = this.buildLayout(ids, busy);
     this.dayBounds.clear();
     this.dayBoundsVersion = -1;
     this.tints = new Map();
@@ -567,6 +579,36 @@ export class TimelineScene {
     this.trackVersion++;
     this.itemsVersion++;
     this.nowBuiltAt = 0;
+  }
+
+  /** Rebuild the days (and Now) within reach of the stretches `dirty`: lanes swell this far around what's on them. */
+  private markDirty(dirty: Interval[]) {
+    const ids = this.lanes.map((l) => l.id);
+    // A tinted item may have changed the lane's colours.
+    this.tints = new Map();
+    for (const id of ids) {
+      const tint = this.items.tintFor(id);
+      if (tint) this.tints.set(id, tint);
+    }
+    const pad = this.layout.reachMs;
+    const near = (from: number, to: number) => dirty.some((r) => r.start - pad < to && r.end + pad > from);
+    for (const chunk of this.chunks.values()) {
+      if (!near(chunk.start, chunk.end)) continue;
+      chunk.trackVersion = -1;
+      chunk.itemsVersion = -1;
+    }
+    const now = Date.now();
+    if (near(now - DAY_MS, now + DAY_MS)) this.nowBuiltAt = 0;
+  }
+
+  private buildLayout(ids: string[], busy: Interval[][]): LaneLayout {
+    const groups: LaneGroup[] = [];
+    for (const g of this.groups) {
+      const indices = g.laneIds.map((id) => ids.indexOf(id)).filter((i) => i >= 0);
+      if (indices.length === 0) continue;
+      groups.push({ first: Math.min(...indices), count: indices.length, side: g.side, gap: g.gap, maxGap: g.maxGap, depth: g.depth, maxDepth: g.maxDepth });
+    }
+    return new LaneLayout(busy, this.unitsPerHour, groups);
   }
 
   /** How energetic each day was: shapes the track's turns and hills. */

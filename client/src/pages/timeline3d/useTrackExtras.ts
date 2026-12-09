@@ -97,6 +97,10 @@ export interface TrackExtras {
   extras: SceneExtras;
   /** Bumps when heart rate, photos or sleep stages arrive. */
   version: number;
+  /** Bumps when something drawn on the track arrives (not photos): see takeChanges. */
+  sceneVersion: number;
+  /** The stretches of time whose drawn extras changed since last asked (and forgets them). */
+  takeChanges: () => { start: number; end: number }[];
   /** Bumps when weather arrives. */
   weatherVersion: number;
   caption: (dayStart: number) => string | null;
@@ -138,15 +142,33 @@ export function useTrackExtras(opts: {
   const photosOff = useRef(false);
   const weatherOff = useRef(false);
   const [version, setVersion] = useState(0);
+  const [sceneVersion, setSceneVersion] = useState(0);
   const [weatherVersion, setWeatherVersion] = useState(0);
   const bumpTimer = useRef<number | null>(null);
+  /** Stretches of time whose drawn extras changed since takeChanges last ran. */
+  const changes = useRef<{ start: number; end: number }[]>([]);
+  const sceneDirty = useRef(false);
 
-  const bump = useCallback(() => {
+  /** New data arrived; `changed` is the stretch it changes on the track (none for photos, which float apart). */
+  const bump = useCallback((changed?: { start: number; end: number }) => {
+    if (changed) {
+      changes.current.push(changed);
+      sceneDirty.current = true;
+    }
     if (bumpTimer.current !== null) return;
     bumpTimer.current = window.setTimeout(() => {
       bumpTimer.current = null;
       setVersion((v) => v + 1);
+      if (sceneDirty.current) {
+        sceneDirty.current = false;
+        setSceneVersion((v) => v + 1);
+      }
     }, BUMP_DELAY_MS);
+  }, []);
+  const takeChanges = useCallback(() => {
+    const out = changes.current;
+    changes.current = [];
+    return out;
   }, []);
   useEffect(() => () => {
     if (bumpTimer.current !== null) window.clearTimeout(bumpTimer.current);
@@ -180,7 +202,7 @@ export function useTrackExtras(opts: {
               .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.bpm))
               .sort((a, b) => a.t - b.t),
           );
-          if (points.length) bump();
+          if (points.length) bump(windowRange(k));
         })
         .catch(() => requested.current.heart.delete(k));
     }
@@ -243,7 +265,7 @@ export function useTrackExtras(opts: {
         .night(id)
         .then((night) => {
           nights.current.set(id, night.session);
-          if (night.session?.stages.length) bump();
+          if (night.session?.stages.length) bump({ start: item.start, end: item.end ?? item.start });
         })
         .catch(() => requested.current.nights.delete(id));
     }
@@ -264,7 +286,7 @@ export function useTrackExtras(opts: {
         .then((plays) => {
           const stretches = albumStretches(plays);
           sessionAlbums.current.set(id, stretches);
-          if (stretches.some((s) => s.artId)) bump();
+          if (stretches.some((s) => s.artId)) bump({ start: item.start, end: item.end ?? item.start });
         })
         .catch(() => requested.current.sessions.delete(id));
     }
@@ -349,5 +371,5 @@ export function useTrackExtras(opts: {
   );
   const weatherFor = useCallback((dayStart: number) => weather.current.get(localDate(dayStart)), []);
 
-  return { extras, version, weatherVersion, caption, weather: weatherFor, photo, allPhotos, photosForDay };
+  return { extras, version, sceneVersion, takeChanges, weatherVersion, caption, weather: weatherFor, photo, allPhotos, photosForDay };
 }
