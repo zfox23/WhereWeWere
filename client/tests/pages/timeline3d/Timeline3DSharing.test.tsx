@@ -270,7 +270,11 @@ describe('Timeline3D with people who share', () => {
 
   it("leaves their photos out of yours when they're on their own track", async () => {
     const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const at = new Date(Date.now() - 3 * 3_600_000);
+    // Yesterday at noon, so the photo and the camera (three hours before it)
+    // fall on the same day whatever time the test runs.
+    const at = new Date();
+    at.setDate(at.getDate() - 1);
+    at.setHours(12, 0, 0, 0);
     const local = `${day(at)}T${String(at.getHours()).padStart(2, '0')}:00:00.000Z`;
     const photo = (id: string) => ({ id, thumbhash: null, originalFileName: `${id}.jpg`, localDateTime: local });
     // Your Immich returns their photo too (Immich partner sharing).
@@ -285,7 +289,7 @@ describe('Timeline3D with people who share', () => {
     await refreshIncomingShares();
     try {
       renderPage();
-      act(() => sceneInstances[0].opts.onCameraTime?.(Date.now() - 6 * 3_600_000));
+      act(() => sceneInstances[0].opts.onCameraTime?.(at.getTime() - 3 * 3_600_000));
       const scene = sceneInstances[0] as unknown as { setPhotos: ReturnType<typeof vi.fn>; setGroupPhotos: ReturnType<typeof vi.fn> };
       await waitFor(() => {
         const groupCall = scene.setGroupPhotos.mock.calls.filter((c) => c[0] === SAM.id).at(-1);
