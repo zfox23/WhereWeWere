@@ -170,7 +170,7 @@ const SKY_AHEAD_MS = 90 * 60 * 1000;
 /** How far the distant ground's haze goes from the ground's dark toward the sky's horizon colour. */
 const HAZE = 0.55;
 /** How brightly the neon lights the ground around the track: at night, and in full daylight. */
-const NEON_SPILL = { night: 0.2, day: 0.025 };
+const NEON_SPILL = { night: 0.1, day: 0.025 };
 
 const VERTICAL_FOV = 55;
 /** How far ahead (in time) the camera may see at most in a headset, so chunk counts stay bounded. */
