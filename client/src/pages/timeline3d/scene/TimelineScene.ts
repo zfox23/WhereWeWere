@@ -206,6 +206,8 @@ const TICK_HOURS = 6;
 /** The camera's hour, shown faintly above the left end of the bar at the camera's moment. */
 const CURSOR_HOUR_STYLE = { color: '#9aa3c7', halo: 'rgba(5, 6, 15, 0.85)', weight: 400, height: 0.3, anchorX: 0 } as const;
 const CURSOR_HOUR_OPACITY = 0.7;
+/** Height of the hour's bottom edge above the track (the bar is a few hundredths up). */
+const CURSOR_HOUR_GAP = 0.09;
 /** How quickly labels fade in and out (per second). */
 const LABEL_FADE_RATE = 10;
 /** While nothing changes, the scene is drawn again this often anyway (for the clock: Now, ongoing spans). */
@@ -1329,12 +1331,14 @@ export class TimelineScene {
       this.cursorHour = label;
     }
     const label = this.cursorHour;
-    // Track space: the camera's moment is z = 0 (the bar's own place).
-    label.position.set(-reach, 0.35, 0);
+    // Track space: the camera's moment is z = 0 (the bar's own place). The
+    // text sits just clear of the bar, its bottom a hair above it.
     const base = label.userData.baseScale as { x: number; y: number };
-    const scale = this.labelScale();
+    const scale = this.xrMode ? 1 : this.labelScale();
     label.scale.set(base.x * scale, base.y * scale, 1);
-    label.visible = !this.xrMode;
+    label.position.set(-reach, CURSOR_HOUR_GAP + (base.y * scale) / 2, 0);
+    // Shown in a headset too (the bar isn't: you stand on it).
+    label.visible = true;
   }
 
   /** Every text label in the scene: Now, hours, and item names. */
@@ -1835,6 +1839,7 @@ export class TimelineScene {
 
     this.updateChunks(camTime, now);
     this.updateNow(camTime, now);
+    this.updateCursor(camTime);
     if (this.privateMode) this.items.updateLabels(camTime, U, 0, 0);
     else this.items.updateLabels(camTime, U, NEAR_UNITS * 0.6);
     this.items.updateRecords(camTime, U, XR_READING_SPOT_M / s);

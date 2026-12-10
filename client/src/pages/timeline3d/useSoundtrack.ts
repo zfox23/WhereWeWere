@@ -38,6 +38,9 @@ function remember(key: string, value: string) {
 /** A list of what's playing, as text that changes when it visibly would. */
 const signature = (playing: NowPlaying[]) => playing.map((p) => `${p.song.songKey}:${p.weight.toFixed(2)}`).join('|');
 
+/** How long the animation frames may stall before a timer steps the soundtrack instead (ms). */
+const BACKSTOP_MS = 200;
+
 export function useSoundtrack(cameraTime: () => number | null, available: boolean) {
   const [on, setOn] = useState(() => available && recall(STORAGE_KEY) === 'on');
   const [period, setPeriodState] = useState<Period>(() => {
@@ -102,8 +105,9 @@ export function useSoundtrack(cameraTime: () => number | null, available: boolea
     let frame = 0;
     let reportedAt = 0;
     let reported = '';
-    const loop = (t: number) => {
-      frame = requestAnimationFrame(loop);
+    let steppedAt = 0;
+    const step = (t: number) => {
+      steppedAt = t;
       const camTime = cameraTime();
       if (camTime === null) return;
       p.tick(camTime, period);
@@ -116,9 +120,21 @@ export function useSoundtrack(cameraTime: () => number | null, available: boolea
         setPlaying(now);
       }
     };
+    const loop = (t: number) => {
+      frame = requestAnimationFrame(loop);
+      step(t);
+    };
     frame = requestAnimationFrame(loop);
+    // In a headset (immersive VR or AR) the page's animation frames stop:
+    // only the session's run. Keep the soundtrack following the camera on a
+    // timer whenever they stall, or the song would never change there.
+    const backstop = window.setInterval(() => {
+      const t = performance.now();
+      if (t - steppedAt > BACKSTOP_MS) step(t);
+    }, BACKSTOP_MS / 2);
     return () => {
       cancelAnimationFrame(frame);
+      window.clearInterval(backstop);
       for (const type of gestures) window.removeEventListener(type, resume, true);
       window.removeEventListener('focus', resume);
       document.removeEventListener('visibilitychange', resumeWhenShown);
