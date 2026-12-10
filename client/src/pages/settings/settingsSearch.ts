@@ -31,6 +31,7 @@ export const CORE_SECTION_KEYWORDS: Record<string, string[]> = {
     'Backup & Restore', 'Export', 'Import', 'Download', 'Jobs', 'Timestamp Reconciliation',
     'Timezones', 'Start Over', 'Danger zone', 'Delete all data',
   ],
+  credits: ['Credits', 'Attribution', 'Licences', 'Milky Way', 'ESO', 'Poly Haven', 'Sky', 'Photos'],
   users: ['Add a user', 'Users', 'Accounts', 'Admin', 'Reset password', 'Disable user', 'Delete user'],
 };
 

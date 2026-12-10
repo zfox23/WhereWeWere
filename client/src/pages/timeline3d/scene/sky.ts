@@ -8,8 +8,8 @@
  * the bloom pass only glows what has alpha (see TimelineScene), so a bright
  * daytime sky never glows.
  *
- * Each panorama is the sky only (the zenith down to a little below the
- * horizon), turned so its sun sits where the real sun was. Clear nights
+ * Each panorama is the sky only (the zenith down to the horizon; below it
+ * the horizon's colours sink into the ground's), turned so its sun sits where the real sun was. Clear nights
  * have no photo: just the stars and a faint glow low down. Night photos'
  * alpha is how much their clouds hide the stars.
  */
@@ -25,6 +25,8 @@ const SKIES = SKY_MANIFEST.skies as unknown as Record<string, SkyEntry>;
 const BASE = '/skies';
 /** Images not shown for this long are let go (unless one of the next two). */
 const KEEP_MS = 20_000;
+/** The Milky Way photo, a little brighter than it comes, so it reads on a small screen. */
+const STAR_GAIN = 1.4;
 
 const VERTEX = /* glsl */ `
   varying vec3 vDir;
@@ -57,23 +59,28 @@ const FRAGMENT = /* glsl */ `
   uniform float starStrength;
   uniform mat3 toGalactic;
   uniform float spanRad;
+  uniform vec3 groundColour;
 
   const float PI = 3.141592653589793;
 
   // Equirectangular lookup without the seam: derivatives from whichever
   // of two wraps is continuous here.
-  vec4 sampleWrapped(sampler2D tex, vec2 uv) {
+  // 'blur' widens the footprint (a softer, lower-detail read).
+  vec4 sampleWrapped(sampler2D tex, vec2 uv, float blur) {
     vec2 a = vec2(fract(uv.x), uv.y);
     vec2 b = vec2(fract(uv.x + 0.5) - 0.5, uv.y);
     vec2 dxa = dFdx(a), dya = dFdy(a), dxb = dFdx(b), dyb = dFdy(b);
     bool useB = dot(dxb, dxb) + dot(dyb, dyb) < dot(dxa, dxa) + dot(dya, dya);
-    return textureGrad(tex, a, useB ? dxb : dxa, useB ? dyb : dya);
+    return textureGrad(tex, a, (useB ? dxb : dxa) * blur, (useB ? dyb : dya) * blur);
   }
 
   vec4 layer(sampler2D tex, vec3 info, vec3 zenith, vec3 horizon, float fallbackAlpha, float az, float alt) {
     if (info.x > 0.5) {
+      // Below the horizon the photos have nothing real: carry the horizon's
+      // colours down, softened so no row streaks downward.
       float v = 1.0 - (PI * 0.5 - max(alt, PI * 0.5 - spanRad)) / spanRad;
-      return sampleWrapped(tex, vec2(az / (2.0 * PI) + info.y, clamp(v, 0.001, 0.999)));
+      float blur = 1.0 + 23.0 * smoothstep(0.0, 0.02, -alt);
+      return sampleWrapped(tex, vec2(az / (2.0 * PI) + info.y, clamp(v, 0.002, 0.999)), blur);
     }
     float h = pow(1.0 - clamp(alt / (PI * 0.5), 0.0, 1.0), 3.0);
     return vec4(mix(zenith, horizon, h), fallbackAlpha);
@@ -90,9 +97,9 @@ const FRAGMENT = /* glsl */ `
       vec3 g = toGalactic * d;
       float l = atan(g.y, g.x);
       float b = asin(clamp(g.z, -1.0, 1.0));
-      starColour = sampleWrapped(stars, vec2(0.5 - l / (2.0 * PI), 0.5 + b / PI)).rgb * starStrength;
-      // Thicker air low down dims them.
-      starColour *= smoothstep(-0.02, 0.25, alt);
+      starColour = sampleWrapped(stars, vec2(0.5 - l / (2.0 * PI), 0.5 + b / PI), 1.0).rgb * starStrength;
+      // Undimmed right down to the horizon; none below it (the ground).
+      starColour *= step(0.0, alt);
     }
 
     vec4 a = layer(skyA, layerA, zenithA, horizonA, fallbackAlphaA, az, alt);
@@ -102,6 +109,9 @@ const FRAGMENT = /* glsl */ `
     vec3 ca = mix(starColour, a.rgb, a.a) + (layerA.x > 0.5 ? vec3(0.0) : a.rgb * (1.0 - a.a));
     vec3 cb = mix(starColour, b.rgb, b.a) + (layerB.x > 0.5 ? vec3(0.0) : b.rgb * (1.0 - b.a));
     vec3 colour = ca * layerA.z + cb * layerB.z;
+    // Under the horizon: the horizon's glow sinking into the dark ground
+    // (the floor fades into this at its far edge).
+    colour = mix(colour, groundColour, smoothstep(0.0, 0.04, -alt));
     // Alpha 0: the bloom pass leaves the sky alone.
     gl_FragColor = vec4(colour, 0.0);
   }
@@ -125,8 +135,6 @@ export class SkyBackdrop {
   readonly mesh: THREE.Mesh;
   /** The sky's colour at the horizon right now (linear), for the floor's haze. */
   readonly horizon = new THREE.Color();
-  /** How much the Milky Way shows (0..1), for its credit. */
-  starsShown = 0;
   private material: THREE.ShaderMaterial;
   private loaded = new Map<string, Loaded>();
   private stars: Loaded = { texture: null, loading: false, usedAt: 0 };
@@ -165,6 +173,7 @@ export class SkyBackdrop {
         starsReady: { value: 0 },
         starStrength: { value: 0 },
         toGalactic: { value: new THREE.Matrix3() },
+        groundColour: { value: new THREE.Color() },
         spanRad: { value: THREE.MathUtils.degToRad(90 + SKY_MANIFEST.belowDeg) },
       },
     });
@@ -205,14 +214,18 @@ export class SkyBackdrop {
     for (const key of next) this.texture(key, now);
 
     // Stars only behind night skies (twilight and day photos are opaque).
-    const strength = mix.stars * Math.min(1, starsWanted * 1.5);
+    const strength = STAR_GAIN * mix.stars * Math.min(1, starsWanted * 1.5);
     if (strength > 0) this.starsTexture(now);
     u.starsReady.value = this.stars.texture ? 1 : 0;
     u.starStrength.value = strength;
-    this.starsShown = this.stars.texture ? strength : 0;
     const m = galactic;
     (u.toGalactic.value as THREE.Matrix3).set(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]);
     this.release(now);
+  }
+
+  /** The ground's colour far off (the floor's fog), which the sky turns into below the horizon. */
+  setGround(colour: THREE.Color) {
+    (this.material.uniforms.groundColour.value as THREE.Color).copy(colour);
   }
 
   private load(url: string, slot: Loaded) {

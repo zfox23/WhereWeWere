@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Loader2, User, Link2, Download, Ruler, Users, Bell, Share2, Search, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { Loader2, User, Link2, Download, Ruler, Users, Bell, Share2, Award, Search, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { settings } from '../api/client';
 import { usePageTitle } from '../utils/pageTitle';
 import { allClientPlugins } from '../plugins/registry';
@@ -12,6 +12,7 @@ import { IntegrationsTab } from './settings/IntegrationsTab';
 import { DataTab } from './settings/DataTab';
 import { NotificationsTab } from './settings/NotificationsTab';
 import { SharingTab } from './settings/SharingTab';
+import { CreditsTab } from './settings/CreditsTab';
 import { CORE_SECTION_KEYWORDS, PLUGIN_SECTION_KEYWORDS, matchSection } from './settings/settingsSearch';
 import type { UserSettings } from '../types';
 import type { CheckinTypeClient } from 'wwp-shared';
@@ -23,13 +24,13 @@ import type { CheckinTypeClient } from 'wwp-shared';
  */
 const SETTINGS_PLUGINS = allClientPlugins().filter((p) => p.client.settings);
 
-type SettingsTab = 'account' | 'users' | 'display' | 'notifications' | 'integrations' | 'sharing' | 'data' | `plugin:${string}`;
+type SettingsTab = 'account' | 'users' | 'display' | 'notifications' | 'integrations' | 'sharing' | 'data' | 'credits' | `plugin:${string}`;
 
 // `users` (account management) only exists for admins.
 const isSettingsTab = (value: string | null, isAdmin: boolean): value is SettingsTab => {
   if (!value) return false;
   if (value === 'users') return isAdmin;
-  if (value === 'account' || value === 'display' || value === 'notifications' || value === 'integrations' || value === 'sharing' || value === 'data') {
+  if (value === 'account' || value === 'display' || value === 'notifications' || value === 'integrations' || value === 'sharing' || value === 'data' || value === 'credits') {
     return true;
   }
   if (value.startsWith('plugin:')) {
@@ -66,6 +67,7 @@ function buildNavGroups(isAdmin: boolean): NavGroup[] {
         core('integrations', 'Integrations', Link2),
         core('sharing', 'Sharing', Share2),
         core('data', 'Data', Download),
+        core('credits', 'Credits', Award),
       ],
     },
     {
@@ -213,6 +215,9 @@ export default function Settings() {
     }
     if (activeTab === 'sharing') {
       return <SharingTab immichConfigured={Boolean(data?.immich_url && data?.immich_api_key)} />;
+    }
+    if (activeTab === 'credits') {
+      return <CreditsTab />;
     }
     if (activeTab === 'data') {
       return <DataTab jobRefreshKey={jobRefreshKey} onImportComplete={() => setJobRefreshKey((k) => k + 1)} />;

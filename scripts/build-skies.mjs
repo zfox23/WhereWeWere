@@ -8,7 +8,7 @@
  *   (their tonemapped JPGs), one real photo per cell where one exists and
  *   graded from the nearest real one where it doesn't (rain, storms, snow,
  *   fog and cloudy nights). Each is cropped to the sky (the zenith down to
- *   5° below the horizon) and written at 4K and 2K.
+ *   the horizon) and written at 4K and 2K.
  * - The Milky Way: ESO's all-sky panorama (eso0932a, ESO/S. Brunier, CC BY
  *   4.0), in galactic coordinates, at its full 6000 px and at 2K.
  *
@@ -32,8 +32,12 @@ const OUT_DIR = path.join(ROOT, 'client/public/skies');
 const MANIFEST = path.join(ROOT, 'client/src/pages/timeline3d/sky/skyManifest.ts');
 const CACHE = process.env.SKY_CACHE || '/tmp/sky-sources';
 
-/** The crop: from the zenith down to this far below the horizon (degrees). */
-const BELOW_DEG = 5;
+/**
+ * The crop: from the zenith down to this far below the horizon (degrees).
+ * None: Poly Haven's pure skies have no real ground, only the horizon
+ * smeared downward, so the sky draws its own (see scene/sky.ts).
+ */
+const BELOW_DEG = 0;
 const SPAN_DEG = 90 + BELOW_DEG;
 const SIZES = { '4k': 4096, '2k': 2048 };
 
@@ -197,7 +201,7 @@ function grade(img, ops = []) {
     }
     if (op.haze !== undefined) {
       // Mist: everything toward the horizon's colour, most low down.
-      const hz = bandColour(img, -2, 6).map((v) => v * 1.08);
+      const hz = bandColour(img, 0, 6).map((v) => v * 1.08);
       for (let y = 0; y < height; y++) {
         const alt = Math.max(0, rowAlt(y, height));
         const w = Math.min(1, op.haze + (1 - op.haze) * Math.exp(-alt / 10) * 0.9);
@@ -238,7 +242,7 @@ function sunU(img) {
   const cols = new Float64Array(width);
   for (let y = 0; y < height; y++) {
     const alt = rowAlt(y, height);
-    if (alt < -1 || alt > 75) continue;
+    if (alt > 75) continue;
     for (let x = 0; x < width; x++) {
       const k = (y * width + x) * 4;
       const l = luma(px[k], px[k + 1], px[k + 2]);
@@ -309,7 +313,7 @@ async function main() {
     const alpha = key.startsWith('night-');
     let bytes = 0;
     for (const [name, size] of Object.entries(SIZES)) bytes += await writeSky(img, path.join(OUT_DIR, `${key}-${name}.webp`), size, alpha);
-    const horizon = bandColour(img, -1, 4);
+    const horizon = bandColour(img, 0, 4);
     const zenith = bandColour(img, 70, 90);
     manifest.skies[key] = { src: spec.src, alpha, sunU: Number(u.toFixed(4)), horizon: hex(horizon), zenith: hex(zenith) };
     console.log(`  sunU ${u.toFixed(3)} horizon ${hex(horizon)} zenith ${hex(zenith)} (${(bytes / 1e6).toFixed(2)} MB)`);

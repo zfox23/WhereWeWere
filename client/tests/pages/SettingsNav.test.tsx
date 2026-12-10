@@ -148,3 +148,12 @@ describe('matchSection', () => {
     expect(matchSection(section, 'dark font')).toEqual({ matches: false });
   });
 });
+
+describe('Settings credits', () => {
+  it('credits the Milky Way photo and the sky panoramas', async () => {
+    renderSettings('/settings?tab=credits');
+    expect(await screen.findByRole('heading', { name: '3D timeline sky' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'ESO/S. Brunier' })).toHaveAttribute('href', 'https://www.eso.org/public/images/eso0932a/');
+    expect(screen.getByRole('link', { name: 'Poly Haven' })).toBeInTheDocument();
+  });
+});

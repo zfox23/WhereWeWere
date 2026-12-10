@@ -200,8 +200,6 @@ export default function Timeline3D() {
   /** Thumbnails for the main track's photo cloud (whoever is in focus). */
   const mainPhotoUrl = useRef<(id: string) => string>((id) => immichApi.thumbnailUrl(id));
   const sceneRef = useRef<TimelineScene | null>(null);
-  /** The Milky Way is in view: its photo's credit shows (ESO asks for it). */
-  const [starsCredit, setStarsCredit] = useState(false);
   const soundtrack = useSoundtrack(
     useCallback(() => sceneRef.current?.cameraTime ?? null, []),
     PLUGIN_IDS.includes('music'),
@@ -334,7 +332,6 @@ export default function Timeline3D() {
       onXRChange: () => setXrMenu(false),
       onPick: (pick) => setPicked(privacyRef.current ? null : pick),
       onDriftEnd: () => autoplayEnded.current(),
-      onStarsCredit: setStarsCredit,
       onCameraTime: (ms) => {
         setCameraTime(ms);
         const { aheadMs, behindMs } = scene.visibleRange();
@@ -936,17 +933,6 @@ export default function Timeline3D() {
           onUpdate={onOtherExtras}
         />
       ))}
-
-      {starsCredit && (
-        <a
-          href="https://www.eso.org/public/images/eso0932a/"
-          target="_blank"
-          rel="noreferrer"
-          className="absolute left-3 bottom-2 text-[10px] text-white/45 hover:text-white/80"
-        >
-          Milky Way: ESO/S. Brunier
-        </a>
-      )}
 
       {weatherModalDay !== null && (
         <WeatherModal

@@ -148,8 +148,6 @@ export interface SceneOptions {
   onXRChange?: (mode: XRMode | null) => void;
   /** Autoplay (see setDrift) reached the present and stopped. */
   onDriftEnd?: () => void;
-  /** The Milky Way came into view (true) or left it (false): its photo's credit must show while it does. */
-  onStarsCredit?: (shown: boolean) => void;
 }
 
 const BACKGROUND = 0x05060f;
@@ -157,8 +155,7 @@ const BACKGROUND = 0x05060f;
 const FLOOR_BELOW = 3.6;
 /** How far either side of the camera's moment the sky looks for images to fetch ahead. */
 const SKY_AHEAD_MS = 90 * 60 * 1000;
-/** The Milky Way's credit shows once it's at least this bright. */
-const STARS_CREDIT_FROM = 0.15;
+
 const VERTICAL_FOV = 55;
 /** How far ahead (in time) the camera may see at most in a headset, so chunk counts stay bounded. */
 const MAX_AHEAD_MS = 21 * DAY_MS;
@@ -349,7 +346,6 @@ export class TimelineScene {
   private skyConditions: ((ms: number) => SkyConditions | null) | null = null;
   private galactic: number[] = new Array(9).fill(0);
   private floorContours = true;
-  private starsCredit = false;
   private floorBase = new THREE.Color();
   private floorLine = new THREE.Color();
   private scratchColour = new THREE.Color();
@@ -1146,11 +1142,6 @@ export class TimelineScene {
     worldToGalactic(camTime, here.latitude, here.longitude, this.galactic);
     this.sky.update(mix, this.galactic, now, next);
 
-    const credit = this.sky.starsShown >= STARS_CREDIT_FROM;
-    if (credit !== this.starsCredit) {
-      this.starsCredit = credit;
-      this.opts.onStarsCredit?.(credit);
-    }
     if (this.xrMode) return false;
 
     // The ground: near black, lifted a little by the sky's light.
@@ -1159,6 +1150,7 @@ export class TimelineScene {
     this.floorLine.copy(this.floorBase).multiplyScalar(2.4).add(this.scratchColour.copy(horizon).multiplyScalar(0.03));
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(this.floorBase).multiplyScalar(0.85);
+    this.sky.setGround(fog.color);
     const moment = this.curve.frame(camTime).pos;
     const { pending } = this.floor.update({
       curve: this.curve,
