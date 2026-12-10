@@ -25,6 +25,12 @@ export interface WeatherSummary {
   sunrise: string | null;
   sunset: string | null;
   uv_max: number | null;
+  /** Where the weather is for, and its time zone (in the /weather summaries). */
+  latitude?: number | null;
+  longitude?: number | null;
+  timezone?: string | null;
+  /** Each local hour's WMO code, from midnight (in the /weather summaries). */
+  hourly_codes?: (number | null)[] | null;
 }
 
 export interface WeatherDay extends WeatherSummary {

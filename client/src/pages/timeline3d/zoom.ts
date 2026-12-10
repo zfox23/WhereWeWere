@@ -51,6 +51,24 @@ export function overheadFor(zoom: number): number {
   return outness(zoom, 10);
 }
 
+/** Camera tilt below level (degrees): the default view (about 15% of the screen sky), fully zoomed in (near eye level), and overhead. */
+export const DEFAULT_PITCH_DEG = 20;
+export const CLOSE_PITCH_DEG = 3.5;
+export const OVERHEAD_PITCH_DEG = 74;
+
+/**
+ * How far the camera looks down (radians): tilting up toward eye level as
+ * it comes in from the default, and down smoothly all the way to
+ * overhead as it pulls back.
+ */
+export function pitchFor(zoom: number): number {
+  const deg =
+    zoom >= 1
+      ? DEFAULT_PITCH_DEG + (CLOSE_PITCH_DEG - DEFAULT_PITCH_DEG) * smooth(Math.log(zoom) / Math.log(MAX_ZOOM))
+      : DEFAULT_PITCH_DEG + (OVERHEAD_PITCH_DEG - DEFAULT_PITCH_DEG) * overheadFor(zoom);
+  return (deg * Math.PI) / 180;
+}
+
 /** Widest the track is drawn, as a multiple of its built width, when fully zoomed out (room permitting). */
 export const MAX_WIDEN = 3;
 

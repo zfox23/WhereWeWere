@@ -32,6 +32,7 @@ const { timelineListMock, sceneInstances, FakeScene } = vi.hoisted(() => {
     }
     setExtras() {}
     setEnergy = vi.fn();
+    setSkyConditions = vi.fn();
     setPhotos = vi.fn();
     setPhotosVisible = vi.fn();
     setPhotoBorderColor = vi.fn();

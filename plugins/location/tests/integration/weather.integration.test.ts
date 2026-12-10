@@ -114,6 +114,9 @@ describe('Weather (integration)', () => {
     expect(list.body.enabled).toBe(true);
     expect(list.body.days['2020-03-02']).toMatchObject({ code: 71, tmax: 1, tmin: -5, final: true });
     expect(list.body.days['2020-03-02'].hourly).toBeUndefined();
+    // Where it was for and each hour's code, for the 3D timeline's sky.
+    expect(list.body.days['2020-03-02']).toMatchObject({ latitude: 40.7128, longitude: -74.006, timezone: expect.any(String) });
+    expect(list.body.days['2020-03-02'].hourly_codes).toHaveLength(1);
     const day = await request(app).get('/api/v1/weather/2020-03-02');
     expect(day.body.hourly).toHaveLength(1);
     expect(day.body.place).toMatchObject({ name: 'NYC' });

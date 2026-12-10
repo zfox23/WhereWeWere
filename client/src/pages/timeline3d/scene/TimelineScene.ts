@@ -20,6 +20,10 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { SkyBackdrop } from './sky';
+import { Floor } from './floor';
+import { skyMix, type SkyConditions } from '../sky/skyState';
+import { worldToGalactic } from '../sky/astro';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   nextLocalDay,
@@ -42,6 +46,7 @@ import {
   MAX_WIDEN,
   OVERVIEW_FROM_ZOOM,
   overheadFor,
+  pitchFor,
   photoFlatness,
   fixedHeadingFor,
   MIN_ZOOM,
@@ -143,17 +148,22 @@ export interface SceneOptions {
   onXRChange?: (mode: XRMode | null) => void;
   /** Autoplay (see setDrift) reached the present and stopped. */
   onDriftEnd?: () => void;
+  /** The Milky Way came into view (true) or left it (false): its photo's credit must show while it does. */
+  onStarsCredit?: (shown: boolean) => void;
 }
 
 const BACKGROUND = 0x05060f;
+/** The floor sits this far below the lowest the track's hills reach (plus how far other people's tracks sink). */
+const FLOOR_BELOW = 3.6;
+/** How far either side of the camera's moment the sky looks for images to fetch ahead. */
+const SKY_AHEAD_MS = 90 * 60 * 1000;
+/** The Milky Way's credit shows once it's at least this bright. */
+const STARS_CREDIT_FROM = 0.15;
 const VERTICAL_FOV = 55;
 /** How far ahead (in time) the camera may see at most in a headset, so chunk counts stay bounded. */
 const MAX_AHEAD_MS = 21 * DAY_MS;
 /** Most days on screen at once (zoomed all the way out). */
 const MAX_DAYS = 60;
-/** Camera angle below level: the chase view, and fully zoomed out (radians). */
-const CHASE_PITCH = THREE.MathUtils.degToRad(23);
-const OVERHEAD_PITCH = THREE.MathUtils.degToRad(74);
 /** How far below the screen's centre the camera's moment sits (as a share of the half-height): chase, overhead. */
 const CHASE_MOMENT_NDC = 0.54;
 const OVERHEAD_MOMENT_NDC = 0.3;
@@ -333,6 +343,16 @@ export class TimelineScene {
   private busy: Interval[][] = [];
   /** Whether the overview is on (gems as dots). */
   private overview = false;
+  /** The sky and the ground (see sky.ts, floor.ts). */
+  private sky: SkyBackdrop;
+  private floor: Floor;
+  private skyConditions: ((ms: number) => SkyConditions | null) | null = null;
+  private galactic: number[] = new Array(9).fill(0);
+  private floorContours = true;
+  private starsCredit = false;
+  private floorBase = new THREE.Color();
+  private floorLine = new THREE.Color();
+  private scratchColour = new THREE.Color();
   /** Lane colour over time for tinted lanes (e.g. mood), by lane id. */
   private tints = new Map<string, (t: number) => THREE.Color | null>();
 
@@ -362,8 +382,16 @@ export class TimelineScene {
     host.appendChild(this.renderer.domElement);
 
     this.camera = new THREE.PerspectiveCamera(VERTICAL_FOV, 1, 0.1, 400);
-    this.scene.background = new THREE.Color(BACKGROUND);
     this.scene.fog = new THREE.Fog(BACKGROUND, 40, 200);
+    // The sky (behind everything) and the ground under the track.
+    this.sky = new SkyBackdrop({
+      renderer: this.renderer,
+      large: !window.matchMedia?.('(pointer: coarse)').matches && Math.max(window.screen.width, window.screen.height) * (window.devicePixelRatio || 1) >= 1800,
+      onLoad: () => this.invalidate(),
+    });
+    this.scene.add(this.sky.mesh);
+    this.floor = new Floor();
+    this.scene.add(this.floor.mesh);
     // Matrices are brought up to date once a frame (see declutter), not by
     // each of the render passes walking the whole scene again.
     this.scene.matrixWorldAutoUpdate = false;
@@ -382,6 +410,14 @@ export class TimelineScene {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     // A soft glow on the brightest things only (lane edges, the now line).
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.3, 0.5);
+    // Only what has alpha glows: the sky writes none, so a bright day
+    // doesn't glow (see sky.ts).
+    const highPass = this.bloom.materialHighPassFilter;
+    highPass.fragmentShader = highPass.fragmentShader.replace(
+      'gl_FragColor = mix( outputColor, texel, alpha );',
+      'gl_FragColor = mix( outputColor, texel, alpha * clamp( texel.a, 0.0, 1.0 ) );',
+    );
+    highPass.needsUpdate = true;
     // Picture cards are drawn on the text layer; they must still be clickable.
     this.raycaster.layers.enableAll();
     this.composer.addPass(this.bloom);
@@ -704,6 +740,15 @@ export class TimelineScene {
     }
   }
 
+  /**
+   * Where you were and the weather, for the sky at any moment (see
+   * sky/skyState.ts); null to guess from the time zone, under a clear sky.
+   */
+  setSkyConditions(conditions: ((ms: number) => SkyConditions | null) | null) {
+    this.skyConditions = conditions;
+    this.invalidate();
+  }
+
   /** Something changed that the next frame must draw. */
   invalidate() {
     this.invalidated = true;
@@ -727,6 +772,8 @@ export class TimelineScene {
     for (const cloud of this.groupClouds.values()) cloud.disposeAll();
     for (const sprite of this.groupLabels.values()) disposeLabel(sprite);
     for (const m of Object.values(this.materials)) m.dispose();
+    this.sky.dispose();
+    this.floor.dispose();
     clearIdleLabels();
     this.composer.dispose();
     this.renderer.dispose();
@@ -799,6 +846,8 @@ export class TimelineScene {
     this.renderer.setPixelRatio(ratio);
     this.composer.setPixelRatio(ratio);
     this.bloom.enabled = level.bloom;
+    // The lowest level draws the ground plain.
+    this.floorContours = level.bloom || level.pixelRatio > 1;
     if (this.width > 1) this.resize();
   }
 
@@ -932,6 +981,7 @@ export class TimelineScene {
     this.items.updateRecords(camTime, this.unitsPerHour, this.readingSpotAhead(camTime));
     if (this.updatePhotos(camTime, now)) animating = true;
     if (this.declutter(dt)) animating = true;
+    if (this.updateSkyAndFloor(camTime)) animating = true;
     this.reportCamera(t, camTime);
     this.composer.render(dt);
     this.animating = animating;
@@ -1066,6 +1116,67 @@ export class TimelineScene {
     };
   }
 
+  /** Conditions for the sky at `ms`: the page's, or a guess from the time zone under a clear sky. */
+  private skyAt(ms: number): SkyConditions {
+    const given = this.skyConditions?.(ms);
+    if (given) return given;
+    return {
+      latitude: 40,
+      longitude: (-new Date(ms).getTimezoneOffset() / 60) * 15,
+      code: null,
+      nextCode: null,
+      hourFraction: 0,
+    };
+  }
+
+  /**
+   * The sky for the camera's moment (time of day and weather, the stars
+   * turned to the real sky), and the ground tinted by it. Returns whether
+   * the ground still has work to finish (draw again).
+   */
+  private updateSkyAndFloor(camTime: number): boolean {
+    const ar = this.xrMode === 'immersive-ar';
+    this.sky.mesh.visible = !ar;
+    this.floor.mesh.visible = !this.xrMode;
+    if (ar) return false;
+    const now = performance.now();
+    const here = this.skyAt(camTime);
+    const mix = skyMix(camTime, here);
+    const next = [camTime - SKY_AHEAD_MS, camTime + SKY_AHEAD_MS].flatMap((ms) => skyMix(ms, this.skyAt(ms)).layers.map((l) => l.key));
+    worldToGalactic(camTime, here.latitude, here.longitude, this.galactic);
+    this.sky.update(mix, this.galactic, now, next);
+
+    const credit = this.sky.starsShown >= STARS_CREDIT_FROM;
+    if (credit !== this.starsCredit) {
+      this.starsCredit = credit;
+      this.opts.onStarsCredit?.(credit);
+    }
+    if (this.xrMode) return false;
+
+    // The ground: near black, lifted a little by the sky's light.
+    const horizon = this.sky.horizon;
+    this.floorBase.set(BACKGROUND).multiplyScalar(1.5).add(this.scratchColour.copy(horizon).multiplyScalar(0.025));
+    this.floorLine.copy(this.floorBase).multiplyScalar(2.4).add(this.scratchColour.copy(horizon).multiplyScalar(0.03));
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.copy(this.floorBase).multiplyScalar(0.85);
+    const moment = this.curve.frame(camTime).pos;
+    const { pending } = this.floor.update({
+      curve: this.curve,
+      moment,
+      camera: this.camera,
+      y: -FLOOR_BELOW - this.layout.maxDepth,
+      reach: this.camera.far,
+      fogNear: fog.near,
+      fogFar: fog.far,
+      base: this.floorBase,
+      line: this.floorLine,
+      fog: fog.color,
+      contours: this.floorContours,
+      now,
+    });
+    return pending;
+  }
+
   /**
    * The camera sits behind and above its moment on the track, facing its
    * yaw (see cameraYaw). Pulled back, it rises and tilts toward looking
@@ -1075,7 +1186,7 @@ export class TimelineScene {
     const f = this.curve.frame(camTime);
     const yaw = this.cameraYaw(camTime);
     const over = overheadFor(this.zoomLevel);
-    const pitch = CHASE_PITCH + (OVERHEAD_PITCH - CHASE_PITCH) * over;
+    const pitch = pitchFor(this.zoomLevel);
     const ndc = CHASE_MOMENT_NDC + (OVERHEAD_MOMENT_NDC - CHASE_MOMENT_NDC) * over;
     // The moment sits this far below the line of sight.
     const below = Math.atan(ndc * Math.tan(THREE.MathUtils.degToRad(VERTICAL_FOV) / 2));
@@ -1554,7 +1665,6 @@ export class TimelineScene {
     this.world.position.set(0, 0, 0);
     this.world.quaternion.identity();
     this.camera.layers.disable(LABEL_LAYER);
-    this.scene.background = new THREE.Color(BACKGROUND);
     this.scene.fog = new THREE.Fog(BACKGROUND, 40, 200);
     this.renderer.setClearColor(BACKGROUND, 1);
     for (const grip of this.xrGrips) grip.visible = false;
@@ -1646,6 +1756,7 @@ export class TimelineScene {
       sprite.visible = sprite.userData.inRange !== false;
     }
 
+    this.updateSkyAndFloor(camTime);
     this.reportCamera(t, camTime);
     this.scene.updateMatrixWorld();
     // No glow pass in a headset: plain rendering.

@@ -10,7 +10,8 @@ export const weatherRouter = Router();
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // GET /weather?dates=YYYY-MM-DD,... - weather summaries for the given days
-// (hourly data left out); `enabled` tells the timeline whether to show any.
+// (with where they were for and each hour's code, the rest of the hourly
+// data left out); `enabled` tells the timeline whether to show any.
 weatherRouter.get('/', async (req: Request, res: Response) => {
   try {
     const enabled = await isWeatherEnabled(currentUserId());
@@ -21,13 +22,25 @@ weatherRouter.get('/', async (req: Request, res: Response) => {
       .slice(0, 200);
     const days: Record<string, unknown> = {};
     if (dates.length > 0) {
+      // Where it was and each hour's weather code (for the 3D timeline's
+      // sky), but not the rest of the hourly data.
       const result = await query(
-        `SELECT TO_CHAR(local_date, 'YYYY-MM-DD') AS date, data - 'hourly' AS data
+        `SELECT TO_CHAR(local_date, 'YYYY-MM-DD') AS date, data - 'hourly' AS data,
+                latitude, longitude, timezone,
+                (SELECT jsonb_agg(h->'code') FROM jsonb_array_elements(data->'hourly') h) AS hourly_codes
            FROM daily_weather
           WHERE user_id = $1 AND status = 'ok' AND local_date = ANY($2::date[])`,
         [currentUserId(), dates],
       );
-      for (const row of result.rows) days[row.date] = row.data;
+      for (const row of result.rows) {
+        days[row.date] = {
+          ...row.data,
+          latitude: row.latitude == null ? null : Number(row.latitude),
+          longitude: row.longitude == null ? null : Number(row.longitude),
+          timezone: row.timezone ?? null,
+          hourly_codes: row.hourly_codes ?? null,
+        };
+      }
     }
     res.json({ enabled, days });
   } catch (err) {

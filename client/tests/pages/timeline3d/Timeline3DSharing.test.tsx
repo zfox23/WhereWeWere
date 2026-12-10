@@ -32,6 +32,7 @@ const { timelineListMock, proximityMock, dayPhotosMock, myDayPhotosMock, sceneIn
     }
     setExtras() {}
     setEnergy = vi.fn();
+    setSkyConditions = vi.fn();
     setPhotos = vi.fn();
     setPhotosVisible = vi.fn();
     setPhotoBorderColor = vi.fn();
