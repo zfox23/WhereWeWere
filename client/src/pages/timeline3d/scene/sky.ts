@@ -99,8 +99,9 @@ const FRAGMENT = /* glsl */ `
       float l = atan(g.y, g.x);
       float b = asin(clamp(g.z, -1.0, 1.0));
       starColour = sampleWrapped(stars, vec2(0.5 - l / (2.0 * PI), 0.5 + b / PI), 1.0).rgb * starStrength;
-      // Undimmed right down to the horizon; none below it (the ground).
-      starColour *= step(0.0, alt);
+      // Undimmed right down to the horizon (just softened over its last half
+      // degree, so the edge isn't a jagged line); none below it (the ground).
+      starColour *= smoothstep(0.0, 0.009, alt);
     }
 
     vec4 a = layer(skyA, layerA, zenithA, horizonA, fallbackAlphaA, az, alt);

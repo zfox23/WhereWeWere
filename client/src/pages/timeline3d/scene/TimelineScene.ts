@@ -1151,10 +1151,12 @@ export class TimelineScene {
     this.floorBase.set(BACKGROUND).multiplyScalar(1.5).add(this.scratchColour.copy(horizon).multiplyScalar(0.025));
     this.floorLine.copy(this.floorBase).multiplyScalar(2.4).add(this.scratchColour.copy(horizon).multiplyScalar(0.03));
     const fog = this.scene.fog as THREE.Fog;
-    // Far off it fades into a haze of the sky's horizon colour (as distance
-    // does), so dark ground meets a bright horizon without a dark band.
-    // Kept well under the glow's threshold.
-    fog.color.copy(this.floorBase).lerp(horizon, HAZE);
+    // By day, far off it fades into a haze of the sky's horizon colour (as
+    // distance does), so dark ground meets a bright horizon without a dark
+    // band (kept well under the glow's threshold). By night there's no haze:
+    // the ground stays darker than the starry sky, a horizon's silhouette.
+    const daylight = THREE.MathUtils.smoothstep(mix.sun.altitude, -8, 4);
+    fog.color.copy(this.floorBase).lerp(horizon, HAZE * daylight);
     this.sky.setGround(fog.color);
     const moment = this.curve.frame(camTime).pos;
     const { pending } = this.floor.update({
