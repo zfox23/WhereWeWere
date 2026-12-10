@@ -158,9 +158,9 @@ const BACKGROUND = 0x05060f;
  * brightest channel), wider, and the neon is drawn over-bright to feed it.
  */
 const BLOOM_PLAIN = { strength: 0.32, radius: 0.3, threshold: 0.5 };
-const BLOOM_HDR = { strength: 0.55, radius: 0.5, threshold: 1.0 };
+const BLOOM_HDR = { strength: 0.38, radius: 0.5, threshold: 1.0 };
 /** How over-bright (HDR) the lane edges, the Now line and the cursor are. */
-const HDR_EDGE = 1.3;
+const HDR_EDGE = 1.1;
 const HDR_NOW = 2.6;
 const HDR_CURSOR = 1.6;
 /** The floor sits this far below the lowest the track's hills reach (plus how far other people's tracks sink). */
