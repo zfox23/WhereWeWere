@@ -276,10 +276,11 @@ const FRAGMENT = /* glsl */ `
       colour = mix(colour, lineColour, line * 0.9);
     }
 
-    // Fades with the track into the fog, then, in the last degree under the
-    // horizon, into the sky's own horizon (sunset glow and all).
+    // Fades with the track into the fog, then, in the last fifth of a degree
+    // under the horizon, into the sky's own horizon (sunset glow and all):
+    // just enough to soften the line, not enough to show a band of sky.
     colour = mix(colour, fogColour, smoothstep(fogNear, fogFar, dist));
-    gl_FragColor = vec4(colour, smoothstep(0.0, 0.02, -d.y));
+    gl_FragColor = vec4(colour, smoothstep(0.0, 0.0035, -d.y));
   }
 `;
 

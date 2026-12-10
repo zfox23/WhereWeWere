@@ -80,7 +80,7 @@ const FRAGMENT = /* glsl */ `
       // Below the horizon the photos have nothing real: carry the horizon's
       // colours down, softened so no row streaks downward.
       float v = 1.0 - (PI * 0.5 - max(alt, PI * 0.5 - spanRad)) / spanRad;
-      float blur = 1.0 + 23.0 * smoothstep(0.0, 0.02, -alt);
+      float blur = 1.0 + 23.0 * smoothstep(0.0, 0.005, -alt);
       return sampleWrapped(tex, vec2(az / (2.0 * PI) + info.y, clamp(v, 0.002, 0.999)), blur);
     }
     float h = pow(1.0 - clamp(alt / (PI * 0.5), 0.0, 1.0), 3.0);
@@ -113,7 +113,7 @@ const FRAGMENT = /* glsl */ `
     vec3 colour = ca * layerA.z + cb * layerB.z;
     // Under the horizon: the horizon's glow sinking into the dark ground
     // (the floor fades into this at its far edge).
-    colour = mix(colour, groundColour, smoothstep(0.0, 0.04, -alt));
+    colour = mix(colour, groundColour, smoothstep(0.0, 0.006, -alt));
     // Alpha 0: the bloom pass leaves the sky alone.
     gl_FragColor = vec4(colour, 0.0);
   }
