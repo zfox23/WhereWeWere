@@ -1162,9 +1162,7 @@ export class TimelineScene {
     const { pending } = this.floor.update({
       curve: this.curve,
       moment,
-      camera: this.camera,
       y: -FLOOR_BELOW - this.layout.maxDepth,
-      reach: this.camera.far,
       fogNear: fog.near,
       fogFar: fog.far,
       base: this.floorBase,

@@ -1,6 +1,6 @@
 /**
  * The ground under the track: dark, grainy, with faint contour lines, out
- * to the horizon, where it thins out into the sky.
+ * to the true horizon, where it thins out into the sky.
  *
  * It's flat, below everything (other people's tracks sink toward it), and
  * the contours are drawn like a map's: lines of a landscape whose hills are
@@ -191,18 +191,23 @@ function boxBlur(src: Float32Array, dst: Float32Array, n: number, r: number, row
   }
 }
 
+// Drawn over the whole screen (like the sky): each pixel looking down finds
+// where its ray meets the ground, so the ground reaches the true horizon
+// whatever the camera's height, with no edge.
 const VERTEX = /* glsl */ `
-  varying vec3 vWorld;
+  varying vec3 vDir;
   void main() {
-    vec4 world = modelMatrix * vec4(position, 1.0);
-    vWorld = world.xyz;
-    gl_Position = projectionMatrix * viewMatrix * world;
+    vec4 clip = vec4(position.xy, 0.9999, 1.0);
+    vec4 world = inverse(projectionMatrix * mat4(mat3(viewMatrix))) * clip;
+    vDir = world.xyz / world.w;
+    gl_Position = clip;
   }
 `;
 
 const FRAGMENT = /* glsl */ `
   precision highp float;
-  varying vec3 vWorld;
+  varying vec3 vDir;
+  uniform float floorY;
   uniform sampler2D noise;
   uniform sampler2D relief;
   uniform vec4 reliefArea; // centre x, z, extent, on (0/1)
@@ -212,7 +217,6 @@ const FRAGMENT = /* glsl */ `
   uniform vec3 fogColour;
   uniform float fogNear;
   uniform float fogFar;
-  uniform float edge;
   uniform float contours;
 
   float n(vec2 p, float scale, mat2 turn) {
@@ -226,8 +230,18 @@ const FRAGMENT = /* glsl */ `
   }
 
   void main() {
+    vec3 d = normalize(vDir);
+    // Sky: nothing to draw (and nothing to work out).
+    if (d.y > 0.002) {
+      gl_FragColor = vec4(0.0);
+      return;
+    }
+    // Where the ray meets the ground (rays at or above the horizon never do:
+    // they get the sky, which this fades into just under the horizon).
+    float down = max(-d.y, 1e-4);
+    float dist = min((cameraPosition.y - floorY) / down, 1e6);
+    vec3 vWorld = cameraPosition + d * dist;
     vec2 land = vWorld.xz + landOffset;
-    float dist = distance(cameraPosition, vWorld);
 
     // The landscape: slow wandering hills...
     const mat2 T1 = mat2(0.8, 0.6, -0.6, 0.8);
@@ -262,10 +276,10 @@ const FRAGMENT = /* glsl */ `
       colour = mix(colour, lineColour, line * 0.9);
     }
 
-    // Fades with the track into the dark, then thins out into the sky at
-    // the horizon (the sky's own colours there, sunset glow and all).
+    // Fades with the track into the fog, then, in the last degree under the
+    // horizon, into the sky's own horizon (sunset glow and all).
     colour = mix(colour, fogColour, smoothstep(fogNear, fogFar, dist));
-    gl_FragColor = vec4(colour, 1.0 - smoothstep(fogFar * 0.97, edge, dist));
+    gl_FragColor = vec4(colour, smoothstep(0.0, 0.02, -d.y));
   }
 `;
 
@@ -283,9 +297,15 @@ export class Floor {
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
-      // See-through only at the horizon; drawn before anything else see-through.
-      transparent: true,
+      // Behind everything (it's below everything), right after the sky, and
+      // blended into it at the horizon.
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
       uniforms: {
+        floorY: { value: 0 },
         noise: { value: this.noise },
         relief: { value: this.relief.texture },
         reliefArea: { value: new THREE.Vector4() },
@@ -295,28 +315,25 @@ export class Floor {
         fogColour: { value: new THREE.Color() },
         fogNear: { value: 0 },
         fogFar: { value: 1 },
-        edge: { value: 2 },
         contours: { value: 1 },
       },
     });
-    const geometry = new THREE.PlaneGeometry(2, 2);
-    geometry.rotateX(-Math.PI / 2);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.mesh = new THREE.Mesh(geometry, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -900;
   }
 
   /**
-   * Place the floor under the camera at height `y`, reaching `reach` from
-   * the camera, and keep the landscape and relief in step with the curve.
+   * Put the ground at height `y`, and keep the landscape and relief in
+   * step with the curve.
    * Returns whether the relief still needs working out again (draw on).
    */
   update(opts: {
     curve: CurveTable;
     moment: { x: number; z: number };
-    camera: THREE.Camera;
     y: number;
-    reach: number;
     fogNear: number;
     fogFar: number;
     base: THREE.Color;
@@ -325,7 +342,7 @@ export class Floor {
     contours: boolean;
     now: number;
   }): { pending: boolean } {
-    const { curve, moment, camera } = opts;
+    const { curve, moment } = opts;
     // The curve was worked out again: shift the land so the point under
     // the camera's moment is the same bit of land as before.
     if (curve.version !== this.lastVersion) {
@@ -337,10 +354,6 @@ export class Floor {
     }
     this.lastMoment.set(moment.x, moment.z);
 
-    this.mesh.position.set(camera.position.x, opts.y, camera.position.z);
-    this.mesh.scale.set(opts.reach, 1, opts.reach);
-    this.mesh.updateMatrixWorld();
-
     // The relief covers what the fog leaves in view.
     const extent = Math.max(60, opts.fogFar * 1.6);
     this.relief.follow(curve, moment.x, moment.z, extent, opts.now);
@@ -351,7 +364,7 @@ export class Floor {
     (u.fogColour.value as THREE.Color).copy(opts.fog);
     u.fogNear.value = opts.fogNear;
     u.fogFar.value = opts.fogFar;
-    u.edge.value = opts.reach * 0.98;
+    u.floorY.value = opts.y;
     u.contours.value = opts.contours ? 1 : 0;
     return { pending: this.relief.pending };
   }
