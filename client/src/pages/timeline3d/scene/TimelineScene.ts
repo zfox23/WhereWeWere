@@ -72,7 +72,7 @@ import { msPerPixel, TimeScroller } from '../scrollPhysics';
 import { crossbarGeometry, mergeParts, paintGeometry, stripGeometry } from './geometry';
 import { futurePathSpec, futureStripGeometry } from './futurePaths';
 import { clearIdleLabels, cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
-import { QualityGovernor } from './quality';
+import { PHONE_START_LEVEL, pixelRatioFor, QualityGovernor, type QualityLevel } from './quality';
 import { framedWidthTarget, stepFramedWidth } from './framing';
 import { PhotoCloud, type CloudPhoto } from './photoCloud';
 import { chooseLabels, LABEL_CLASS, spriteRect, type LabelCandidate } from './declutter';
@@ -429,7 +429,9 @@ export class TimelineScene {
       this.previousOnProgress?.(...args);
     };
 
-    this.quality = new QualityGovernor((level) => this.applyQuality(level));
+    // Desktops start at the top (smooth edges, supersampled); phones where they always have.
+    const finePointer = !window.matchMedia?.('(pointer: coarse)').matches;
+    this.quality = new QualityGovernor((level) => this.applyQuality(level), finePointer ? 0 : PHONE_START_LEVEL);
     this.applyQuality(this.quality.level);
 
     this.items = new ItemLayer();
@@ -839,10 +841,19 @@ export class TimelineScene {
     return this.lanes.filter((l) => !grouped.has(l.id)).length;
   }
 
-  private applyQuality(level: { pixelRatio: number; bloom: boolean }) {
-    const ratio = Math.min(window.devicePixelRatio || 1, level.pixelRatio);
+  private applyQuality(level: QualityLevel) {
+    const ratio = pixelRatioFor(level, window.devicePixelRatio || 1);
     this.renderer.setPixelRatio(ratio);
     this.composer.setPixelRatio(ratio);
+    // Multisampled scene buffers smooth the track's edges (the canvas's own
+    // antialiasing never reaches them: everything goes through these).
+    const canMultisample = this.renderer.extensions.has('EXT_color_buffer_float') || this.renderer.extensions.has('EXT_color_buffer_half_float');
+    const samples = canMultisample ? Math.min(level.samples, this.renderer.capabilities.maxSamples) : 0;
+    for (const target of [this.composer.renderTarget1, this.composer.renderTarget2]) {
+      if (target.samples === samples) continue;
+      target.samples = samples;
+      target.dispose();
+    }
     this.bloom.enabled = level.bloom;
     // The lowest level draws the ground plain.
     this.floorContours = level.bloom || level.pixelRatio > 1;

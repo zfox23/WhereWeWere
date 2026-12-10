@@ -90,6 +90,11 @@ const FRAGMENT = /* glsl */ `
   void main() {
     vec3 d = normalize(vDir);
     float alt = asin(clamp(d.y, -1.0, 1.0));
+    // Well under the horizon the ground covers this completely: skip the work.
+    if (alt < -0.006) {
+      gl_FragColor = vec4(groundColour, 0.0);
+      return;
+    }
     float az = atan(d.x, -d.z);
 
     // The Milky Way, turned to the real sky.
@@ -152,7 +157,8 @@ export class SkyBackdrop {
     const maxTexture = opts.renderer.capabilities.maxTextureSize;
     this.size = opts.large && maxTexture >= 4096 ? '4k' : '2k';
     this.starSize = opts.large && maxTexture >= 6000 ? '6k' : '2k';
-    this.anisotropy = Math.min(4, opts.renderer.capabilities.getMaxAnisotropy());
+    // Sharper toward the horizon on desktops (where the sky is squeezed most).
+    this.anisotropy = Math.min(opts.large ? 16 : 4, opts.renderer.capabilities.getMaxAnisotropy());
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.material = new THREE.ShaderMaterial({
