@@ -91,13 +91,16 @@ export default function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const { user } = useAuth();
   const userId = user?.id;
+  // The 3D timeline fills the viewport below the header: no bottom nav, and
+  // no page-enter transform (it would pin the fixed canvas to the wrapper).
+  const immersive = pathname === '/timeline-3d';
 
   // Plugin background work for the signed-in account (e.g. uploading audio
   // recordings that were saved on this device but not yet sent).
   useEffect(() => (userId ? startBackgroundTasks(userId) : undefined), [userId]);
 
   return (
-    <div className="app-shell min-h-screen pb-16 md:pb-0 flex flex-col">
+    <div className={`app-shell min-h-screen flex flex-col ${immersive ? '' : 'pb-16 md:pb-0'}`}>
       <AppBackdrop />
       {/* Top nav — glass header */}
       <header className="sticky top-0 z-60 bg-white/70 dark:bg-gray-900/70 border-b backdrop-blur-sm border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3">
@@ -127,28 +130,30 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       {/* Main */}
       <main className="max-w-5xl mx-auto px-2 md:px-4 py-6 flex-1 w-full">
-        <div key={pathname} className="page-enter">
+        <div key={pathname} className={immersive ? undefined : 'page-enter'}>
           {children}
         </div>
       </main>
 
       {/* Bottom nav (mobile) — glass */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/70 dark:bg-gray-900/70 border-t backdrop-blur-sm border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3 z-60">
-        <div className="flex justify-around">
-          {navItems.map(({ to, label, icon: Icon }) => (
-            <Link
-              key={to}
-              to={to}
-              className={`flex flex-col items-center py-2 px-3 text-xs transition-colors ${
-                isActive(pathname, to) ? 'text-primary-600 dark:text-primary-400' : 'text-gray-500 dark:text-gray-400'
-              }`}
-            >
-              <Icon size={20} />
-              <span className="mt-0.5">{label}</span>
-            </Link>
-          ))}
-        </div>
-      </nav>
+      {!immersive && (
+        <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/70 dark:bg-gray-900/70 border-t backdrop-blur-sm border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3 z-60">
+          <div className="flex justify-around">
+            {navItems.map(({ to, label, icon: Icon }) => (
+              <Link
+                key={to}
+                to={to}
+                className={`flex flex-col items-center py-2 px-3 text-xs transition-colors ${
+                  isActive(pathname, to) ? 'text-primary-600 dark:text-primary-400' : 'text-gray-500 dark:text-gray-400'
+                }`}
+              >
+                <Icon size={20} />
+                <span className="mt-0.5">{label}</span>
+              </Link>
+            ))}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

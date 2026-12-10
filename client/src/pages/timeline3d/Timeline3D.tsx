@@ -5,7 +5,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { CalendarDays, Check, ExternalLink, Glasses, List, Loader2, Minus, Plus, SlidersHorizontal, Users, X } from 'lucide-react';
 import { settings as settingsApi, immich as immichApi, sharing as sharingApi, type IncomingShare, type SharePerson } from '../../api/client';
@@ -753,10 +752,11 @@ export default function Timeline3D() {
     );
   }
 
-  // Portalled to <body>: the page wrapper animates with a transform, which
-  // would pin a fixed element to the wrapper instead of the viewport.
-  return createPortal(
-    <div className="fixed inset-x-0 top-14 bottom-16 md:bottom-0 z-50 bg-[#05060f] overflow-hidden">
+  // Fixed to the viewport under the header (Layout skips the page-enter
+  // transform and the bottom nav on this route). Not portalled out of the app
+  // shell, so the header and its account menu stay above the canvas.
+  return (
+    <div className="fixed inset-x-0 top-14 bottom-0 z-50 bg-[#05060f] overflow-hidden">
       <div ref={hostRef} className="absolute inset-0" data-testid="timeline3d-canvas" />
 
       {/* Top bar */}
@@ -1026,7 +1026,6 @@ export default function Timeline3D() {
           </div>
         </div>
       )}
-    </div>,
-    document.body,
+    </div>
   );
 }
