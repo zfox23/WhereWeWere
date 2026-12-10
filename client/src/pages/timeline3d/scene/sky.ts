@@ -9,7 +9,8 @@
  * daytime sky never glows.
  *
  * Each panorama is the sky only (the zenith down to the horizon; below it
- * the horizon's colours sink into the ground's), turned so its sun sits where the real sun was. Clear nights
+ * the horizon's colours sink into the distant ground's haze), turned so its
+ * sun sways gently with the time of day (see skyTurn). Clear nights
  * have no photo: just the stars and a faint glow low down. Night photos'
  * alpha is how much their clouds hide the stars.
  */
@@ -191,7 +192,7 @@ export class SkyBackdrop {
   update(mix: SkyMix, galactic: number[], now: number, next: string[] = []) {
     const u = this.material.uniforms;
     const layers = [mix.layers[0], mix.layers[1] ?? { key: mix.layers[0].key, weight: 0 }];
-    const sunTurn = mix.sun.azimuth / 360;
+    const sunTurn = mix.turn / 360;
     let starsWanted = 0;
     this.horizon.setRGB(0, 0, 0);
     layers.forEach((layer, i) => {
@@ -199,7 +200,7 @@ export class SkyBackdrop {
       const entry = SKIES[layer.key];
       const tex = layer.weight > 0 || i === 0 ? this.texture(layer.key, now) : null;
       const info = u[`layer${suffix}`].value as THREE.Vector3;
-      // Turn the photo so its sun sits at the real sun's azimuth.
+      // Turn the photo so its sun sits where the sky's turn says (see skyTurn).
       info.set(tex ? 1 : 0, entry ? entry.sunU - sunTurn : 0, layer.weight);
       u[`sky${suffix}`].value = tex;
       if (entry) {
@@ -216,6 +217,7 @@ export class SkyBackdrop {
     // Stars only behind night skies (twilight and day photos are opaque).
     const strength = STAR_GAIN * mix.stars * Math.min(1, starsWanted * 1.5);
     if (strength > 0) this.starsTexture(now);
+    u.stars.value = this.stars.texture;
     u.starsReady.value = this.stars.texture ? 1 : 0;
     u.starStrength.value = strength;
     const m = galactic;
@@ -223,7 +225,7 @@ export class SkyBackdrop {
     this.release(now);
   }
 
-  /** The ground's colour far off (the floor's fog), which the sky turns into below the horizon. */
+  /** The distant ground's haze (the floor's fog), which the sky turns into below the horizon. */
   setGround(colour: THREE.Color) {
     (this.material.uniforms.groundColour.value as THREE.Color).copy(colour);
   }

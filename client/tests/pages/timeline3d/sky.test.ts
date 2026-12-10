@@ -129,3 +129,15 @@ describe('pitchFor', () => {
     }
   });
 });
+
+describe('skyTurn', () => {
+  it('sways gently either side of the noon sun instead of following it round', async () => {
+    const { skyTurn, SKY_SWAY_DEG } = await import('../../../src/pages/timeline3d/sky/skyState');
+    expect(skyTurn(45, 0)).toBe(180);
+    expect(skyTurn(45, 90)).toBeCloseTo(180 + SKY_SWAY_DEG, 6);
+    expect(skyTurn(45, -90)).toBeCloseTo(180 - SKY_SWAY_DEG, 6);
+    expect(skyTurn(-30, 0)).toBe(0);
+    // No jump at solar midnight.
+    expect(Math.abs(skyTurn(45, 179.9) - skyTurn(45, -179.9))).toBeLessThan(0.2);
+  });
+});

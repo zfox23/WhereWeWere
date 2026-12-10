@@ -32,6 +32,8 @@ export interface SunPosition {
   altitude: number;
   /** Degrees clockwise from north (east 90). */
   azimuth: number;
+  /** Degrees since local solar noon (-180..180; negative in the morning). */
+  hourAngle: number;
 }
 
 /** Where the sun is in the sky over (lat, lon) at `ms`. */
@@ -49,7 +51,8 @@ export function sunPosition(ms: number, latDeg: number, lonDeg: number): SunPosi
   const north = Math.sin(dec) * Math.cos(phi) - Math.cos(dec) * Math.cos(H) * Math.sin(phi);
   const up = Math.sin(dec) * Math.sin(phi) + Math.cos(dec) * Math.cos(H) * Math.cos(phi);
   const azimuth = ((Math.atan2(east, north) / DEG) % 360 + 360) % 360;
-  return { altitude: Math.asin(Math.max(-1, Math.min(1, up))) / DEG, azimuth };
+  const hourAngle = ((((H / DEG) % 360) + 540) % 360) - 180;
+  return { altitude: Math.asin(Math.max(-1, Math.min(1, up))) / DEG, azimuth, hourAngle };
 }
 
 /** Equatorial (J2000) to galactic coordinates, row-major. */

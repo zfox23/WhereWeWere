@@ -155,6 +155,8 @@ const BACKGROUND = 0x05060f;
 const FLOOR_BELOW = 3.6;
 /** How far either side of the camera's moment the sky looks for images to fetch ahead. */
 const SKY_AHEAD_MS = 90 * 60 * 1000;
+/** How far the distant ground's haze goes from the ground's dark toward the sky's horizon colour. */
+const HAZE = 0.55;
 
 const VERTICAL_FOV = 55;
 /** How far ahead (in time) the camera may see at most in a headset, so chunk counts stay bounded. */
@@ -1149,7 +1151,10 @@ export class TimelineScene {
     this.floorBase.set(BACKGROUND).multiplyScalar(1.5).add(this.scratchColour.copy(horizon).multiplyScalar(0.025));
     this.floorLine.copy(this.floorBase).multiplyScalar(2.4).add(this.scratchColour.copy(horizon).multiplyScalar(0.03));
     const fog = this.scene.fog as THREE.Fog;
-    fog.color.copy(this.floorBase).multiplyScalar(0.85);
+    // Far off it fades into a haze of the sky's horizon colour (as distance
+    // does), so dark ground meets a bright horizon without a dark band.
+    // Kept well under the glow's threshold.
+    fog.color.copy(this.floorBase).lerp(horizon, HAZE);
     this.sky.setGround(fog.color);
     const moment = this.curve.frame(camTime).pos;
     const { pending } = this.floor.update({

@@ -71,7 +71,25 @@ export interface SkyMix {
   /** One or two skies, weights adding to 1, heaviest first. */
   layers: SkyLayer[];
   sun: { altitude: number; azimuth: number };
+  /** Where (degrees from north) the photos put their sun: see skyTurn. */
+  turn: number;
   stars: number;
+}
+
+/** How far (degrees) the photos' sun sways either side of the noon sun's direction over a day. */
+export const SKY_SWAY_DEG = 30;
+
+/**
+ * Where the sky photos put their sun (degrees from north): where the noon
+ * sun is (south in the north, north in the south), swaying gently east in
+ * the morning and west in the evening. Following the real sun turned the
+ * whole sky round by half a turn a day, which spun past when scrolling.
+ */
+export function skyTurn(latitude: number, hourAngle: number): number {
+  const noon = latitude >= 0 ? 180 : 0;
+  const sway = SKY_SWAY_DEG * Math.sin((hourAngle * Math.PI) / 180);
+  // The sun moves westward: clockwise seen from the north, anticlockwise from the south.
+  return noon + (latitude >= 0 ? sway : -sway);
 }
 
 /** The skies to show at `ms`. */
@@ -95,5 +113,5 @@ export function skyMix(ms: number, c: SkyConditions): SkyMix {
   const layers = cells.slice(0, 2);
   const total = layers.reduce((s, l) => s + l.weight, 0) || 1;
   for (const l of layers) l.weight /= total;
-  return { layers, sun, stars: starVisibility(sun.altitude) };
+  return { layers, sun, turn: skyTurn(c.latitude, sun.hourAngle), stars: starVisibility(sun.altitude) };
 }
