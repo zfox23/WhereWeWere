@@ -329,3 +329,14 @@ describe('windows', () => {
     expect(windowsToEvict([1, 2], [])).toEqual([]);
   });
 });
+
+describe('hourText', () => {
+  it('writes hours as 6am, 12pm, 2pm, 12am', async () => {
+    const { hourText } = await import('../../../src/pages/timeline3d/scene/TimelineScene');
+    const at = (h: number) => new Date(2026, 11, 9, h, 30).getTime();
+    expect(hourText(at(6))).toBe('6am');
+    expect(hourText(at(12))).toBe('12pm');
+    expect(hourText(at(14))).toBe('2pm');
+    expect(hourText(at(0))).toBe('12am');
+  });
+});

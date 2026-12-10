@@ -201,10 +201,11 @@ const READING_SPOT_NDC = new THREE.Vector2(0, -1 / 3);
 const HEART_THREAD_WIDTH = 0.14;
 /** Width of the bright line along each lane edge. */
 const EDGE = 0.035;
-/** Hours between hour ticks. */
-const TICK_HOURS = 3;
-/** Hours whose tick gets a label. */
-const LABELLED_HOURS = new Set([6, 12, 18]);
+/** Hours between hour ticks (6am, noon, 6pm; midnight has the day line). */
+const TICK_HOURS = 6;
+/** The camera's hour, shown faintly above the left end of the bar at the camera's moment. */
+const CURSOR_HOUR_STYLE = { color: '#9aa3c7', halo: 'rgba(5, 6, 15, 0.85)', weight: 400, height: 0.3, anchorX: 0 } as const;
+const CURSOR_HOUR_OPACITY = 0.7;
 /** How quickly labels fade in and out (per second). */
 const LABEL_FADE_RATE = 10;
 /** While nothing changes, the scene is drawn again this often anyway (for the clock: Now, ongoing spans). */
@@ -235,7 +236,11 @@ class LabelPass extends RenderPass {
 }
 
 
-const HOUR_FORMAT = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
+/** An hour as "6am", "12pm", "2pm". */
+export function hourText(ms: number): string {
+  const h = new Date(ms).getHours();
+  return `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
+}
 
 interface Chunk {
   start: number;
@@ -246,7 +251,6 @@ interface Chunk {
   items: THREE.Group;
   trackVersion: number;
   itemsVersion: number;
-  hourLabels: { sprite: THREE.Sprite; at: number }[];
   geometries: THREE.BufferGeometry[];
   sprites: THREE.Sprite[];
 }
@@ -283,6 +287,8 @@ export class TimelineScene {
   private shownTo = 0;
   /** The thin white bar across the track at the camera's moment. */
   private cursor: THREE.Mesh;
+  /** The camera's hour over the bar's left end (see updateCursor). */
+  private cursorHour: THREE.Sprite | null = null;
   /** The future paths past Now (not bent: they wander off straight from Now). */
   private futureGroup = new THREE.Group();
   private lanes: LaneSpec[] = [];
@@ -797,6 +803,7 @@ export class TimelineScene {
     setTrackEnergy(null);
     this.curveTexture.dispose();
     this.cursor.geometry.dispose();
+    if (this.cursorHour) disposeLabel(this.cursorHour);
     this.resizeObserver.disconnect();
     this.detachInput();
     for (const chunk of this.chunks.values()) this.disposeChunk(chunk);
@@ -1303,8 +1310,31 @@ export class TimelineScene {
 
   /** The bar at the camera's moment, as wide as the track there. */
   private updateCursor(camTime: number) {
-    this.cursor.scale.x = this.layout.half(camTime) + 0.45;
+    const reach = this.layout.half(camTime) + 0.45;
+    this.cursor.scale.x = reach;
     this.cursor.visible = !this.xrMode;
+    // The hour, faintly, just above the bar's left end: time ticking by as you scroll.
+    const text = hourText(camTime);
+    if (!this.cursorHour || this.cursorHour.userData.text !== text) {
+      if (this.cursorHour) {
+        this.world.remove(this.cursorHour);
+        disposeLabel(this.cursorHour);
+      }
+      const label = makeLabel(text, CURSOR_HOUR_STYLE);
+      label.userData.text = text;
+      label.userData.baseScale = { x: label.scale.x, y: label.scale.y };
+      label.material.opacity = CURSOR_HOUR_OPACITY;
+      bendObject(label);
+      this.world.add(label);
+      this.cursorHour = label;
+    }
+    const label = this.cursorHour;
+    // Track space: the camera's moment is z = 0 (the bar's own place).
+    label.position.set(-reach, 0.35, 0);
+    const base = label.userData.baseScale as { x: number; y: number };
+    const scale = this.labelScale();
+    label.scale.set(base.x * scale, base.y * scale, 1);
+    label.visible = !this.xrMode;
   }
 
   /** Every text label in the scene: Now, hours, and item names. */
@@ -1472,17 +1502,10 @@ export class TimelineScene {
     }
 
     const U = this.unitsPerHour;
-    const labels = this.xrMode || this.zoomLevel > LABELS_UNTIL_ZOOM;
     for (const chunk of this.chunks.values()) {
       const z = -((chunk.start - camTime) / HOUR_MS) * U;
       chunk.track.position.z = z;
       chunk.items.position.z = z;
-      // Hour labels only close to the camera.
-      for (const { sprite, at } of chunk.hourLabels) {
-        const ahead = ((at - camTime) / HOUR_MS) * U;
-        sprite.userData.inRange =
-          labels && (this.xrMode ? Math.abs(ahead) < NEAR_UNITS * 0.9 : ahead > -4 && ahead < NEAR_UNITS * 0.9);
-      }
     }
     return pending;
   }
@@ -1495,7 +1518,6 @@ export class TimelineScene {
       items: new THREE.Group(),
       trackVersion: -1,
       itemsVersion: -1,
-      hourLabels: [],
       geometries: [],
       sprites: [],
     };
@@ -1510,7 +1532,6 @@ export class TimelineScene {
     for (const s of chunk.sprites) disposeLabel(s);
     chunk.geometries = [];
     chunk.sprites = [];
-    chunk.hourLabels = [];
   }
 
   private buildTrack(chunk: Chunk) {
@@ -1569,15 +1590,6 @@ export class TimelineScene {
       if (at >= laneEnd) break;
       const tickHalf = layout.half(at) + 0.25;
       marks.push(paintGeometry(crossbarGeometry(at, chunk.start, U, tickHalf - 0.2, 0.035), TICK_COLOR, 0.35));
-      if (!LABELLED_HOURS.has(h)) continue;
-      const label = makeLabel(HOUR_FORMAT.format(at), { color: '#9aa3c7', halo: 'rgba(5, 6, 15, 0.85)', weight: 400, height: 0.3, anchorX: 0 });
-      const lp = pointOnTrack(trackFrame(at, chunk.start, U), -tickHalf + 0.1, 0.3);
-      label.position.set(lp.x, lp.y, lp.z);
-      label.userData.labelClass = LABEL_CLASS.hour;
-      label.userData.labelKey = `hour:${at}`;
-      chunk.sprites.push(label);
-      chunk.hourLabels.push({ sprite: label, at });
-      chunk.track.add(label);
     }
     // Surfaces first, then the lines over them (both see-through).
     const parts: [THREE.BufferGeometry[], THREE.Material, number][] = [
