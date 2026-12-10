@@ -20,8 +20,9 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { SkyBackdrop } from './sky';
-import { Floor } from './floor';
+import { Floor, type LaneLightSource } from './floor';
 import { skyMix, type SkyConditions } from '../sky/skyState';
 import { worldToGalactic } from '../sky/astro';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -69,7 +70,7 @@ import {
   type XRMode,
 } from '../xr';
 import { msPerPixel, TimeScroller } from '../scrollPhysics';
-import { crossbarGeometry, mergeParts, paintGeometry, stripGeometry } from './geometry';
+import { crossbarGeometry, mergeParts, paintGeometry, setTrackDetail, stripGeometry } from './geometry';
 import { futurePathSpec, futureStripGeometry } from './futurePaths';
 import { clearIdleLabels, cssToColor, disposeLabel, LABEL_LAYER, makeLabel } from './labels';
 import { PHONE_START_LEVEL, pixelRatioFor, QualityGovernor, type QualityLevel } from './quality';
@@ -151,12 +152,25 @@ export interface SceneOptions {
 }
 
 const BACKGROUND = 0x05060f;
+/**
+ * The glow: plain (threshold on brightness, the same look as ever), and
+ * with HDR, where only over-bright light glows (any colour, by its
+ * brightest channel), wider, and the neon is drawn over-bright to feed it.
+ */
+const BLOOM_PLAIN = { strength: 0.32, radius: 0.3, threshold: 0.5 };
+const BLOOM_HDR = { strength: 0.55, radius: 0.5, threshold: 1.0 };
+/** How over-bright (HDR) the lane edges, the Now line and the cursor are. */
+const HDR_EDGE = 2.2;
+const HDR_NOW = 2.6;
+const HDR_CURSOR = 1.6;
 /** The floor sits this far below the lowest the track's hills reach (plus how far other people's tracks sink). */
 const FLOOR_BELOW = 3.6;
 /** How far either side of the camera's moment the sky looks for images to fetch ahead. */
 const SKY_AHEAD_MS = 90 * 60 * 1000;
 /** How far the distant ground's haze goes from the ground's dark toward the sky's horizon colour. */
 const HAZE = 0.55;
+/** How brightly the neon lights the ground around the track: at night, and in full daylight. */
+const NEON_SPILL = { night: 0.2, day: 0.025 };
 
 const VERTICAL_FOV = 55;
 /** How far ahead (in time) the camera may see at most in a headset, so chunk counts stay bounded. */
@@ -243,6 +257,9 @@ export class TimelineScene {
   private renderer: THREE.WebGLRenderer;
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
+  private smaa: SMAAPass;
+  /** Whether the HDR look is on (see applyQuality). */
+  private hdr = false;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private scroller: TimeScroller;
@@ -351,6 +368,9 @@ export class TimelineScene {
   private floorBase = new THREE.Color();
   private floorLine = new THREE.Color();
   private scratchColour = new THREE.Color();
+  /** Bumped whenever the lane layout changes (the ground's neon light follows it). */
+  private layoutVersion = 0;
+  private laneLights: { key: string; sources: LaneLightSource[] } = { key: '', sources: [] };
   /** Lane colour over time for tinted lanes (e.g. mood), by lane id. */
   private tints = new Map<string, (t: number) => THREE.Color | null>();
 
@@ -410,17 +430,23 @@ export class TimelineScene {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.3, 0.5);
     // Only what has alpha glows: the sky writes none, so a bright day
     // doesn't glow (see sky.ts).
+    // With HDR, brightness is the brightest channel (so blue and red neon
+    // glow as readily as yellow).
     const highPass = this.bloom.materialHighPassFilter;
-    highPass.fragmentShader = highPass.fragmentShader.replace(
-      'gl_FragColor = mix( outputColor, texel, alpha );',
-      'gl_FragColor = mix( outputColor, texel, alpha * clamp( texel.a, 0.0, 1.0 ) );',
-    );
+    highPass.uniforms.byChannel = { value: 0 };
+    highPass.fragmentShader = highPass.fragmentShader
+      .replace('uniform float smoothWidth;', 'uniform float smoothWidth;\nuniform float byChannel;')
+      .replace('float v = luminance( texel.xyz );', 'float v = mix( luminance( texel.xyz ), max( max( texel.r, texel.g ), texel.b ), byChannel );')
+      .replace('gl_FragColor = mix( outputColor, texel, alpha );', 'gl_FragColor = mix( outputColor, texel, alpha * clamp( texel.a, 0.0, 1.0 ) );');
     highPass.needsUpdate = true;
     // Picture cards are drawn on the text layer; they must still be clickable.
     this.raycaster.layers.enableAll();
     this.composer.addPass(this.bloom);
     this.composer.addPass(new LabelPass(this.scene, this.camera));
     this.composer.addPass(new OutputPass());
+    // Smoothing for what multisampling misses, on the finished picture.
+    this.smaa = new SMAAPass();
+    this.composer.addPass(this.smaa);
 
     // A texture finishing loading (photos, posters, covers) needs drawing.
     this.previousOnProgress = THREE.DefaultLoadingManager.onProgress;
@@ -431,10 +457,14 @@ export class TimelineScene {
 
     // Desktops start at the top (smooth edges, supersampled); phones where they always have.
     const finePointer = !window.matchMedia?.('(pointer: coarse)').matches;
+    // Desktops build the track twice as finely (smoother bends and edges).
+    setTrackDetail(finePointer);
     this.quality = new QualityGovernor((level) => this.applyQuality(level), finePointer ? 0 : PHONE_START_LEVEL);
     this.applyQuality(this.quality.level);
 
     this.items = new ItemLayer();
+    // Soft contact shadows under gems and covers on desktops.
+    this.items.setShadows(finePointer);
 
     // A day's track draws in three calls, colour (and see-through-ness)
     // from the vertices: lane surfaces, lane edges, and day and hour lines.
@@ -443,6 +473,7 @@ export class TimelineScene {
     this.materials.trackMarks = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide });
     this.materials.now = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
     this.materials.cursor = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide });
+    this.applyHdrMaterials();
     // A bar one unit either side of the centreline, stretched to the track's width each frame.
     this.cursor = new THREE.Mesh(crossbarGeometry(0, 0, DEFAULT_UNITS_PER_HOUR, 1, 0.05, 0.03), this.materials.cursor);
     this.cursor.renderOrder = 5;
@@ -620,12 +651,16 @@ export class TimelineScene {
       if (!widths) changed = 'all';
       else {
         const dirty = [...changed, ...widths];
-        if (widths.length) this.layout = this.buildLayout(ids, busy);
+        if (widths.length) {
+          this.layout = this.buildLayout(ids, busy);
+          this.layoutVersion++;
+        }
         if (dirty.length) this.markDirty(dirty);
         return;
       }
     }
     this.layout = this.buildLayout(ids, busy);
+    this.layoutVersion++;
     this.dayBounds.clear();
     this.dayBoundsVersion = -1;
     this.tints = new Map();
@@ -855,9 +890,31 @@ export class TimelineScene {
       target.dispose();
     }
     this.bloom.enabled = level.bloom;
+    this.smaa.enabled = level.smaa;
+    // HDR: over-bright neon and sun, a wider glow on only what's over-bright,
+    // tone mapped back into range (gently: colours below the highlights
+    // stay as they are).
+    this.hdr = level.hdr;
+    const glow = level.hdr ? BLOOM_HDR : BLOOM_PLAIN;
+    this.bloom.strength = glow.strength;
+    this.bloom.radius = glow.radius;
+    this.bloom.threshold = glow.threshold;
+    (this.bloom.materialHighPassFilter.uniforms.byChannel as { value: number }).value = level.hdr ? 1 : 0;
+    this.renderer.toneMapping = level.hdr ? THREE.NeutralToneMapping : THREE.NoToneMapping;
+    this.sky?.setHdr(level.hdr);
+    this.applyHdrMaterials();
     // The lowest level draws the ground plain.
     this.floorContours = level.bloom || level.pixelRatio > 1;
     if (this.width > 1) this.resize();
+  }
+
+  /** Draw the neon over-bright with HDR on (it feeds the glow), as plain colour otherwise. */
+  private applyHdrMaterials() {
+    const m = this.materials as Partial<Record<string, THREE.MeshBasicMaterial>>;
+    m.trackEdge?.color.setScalar(this.hdr ? HDR_EDGE : 1);
+    m.now?.color.setScalar(this.hdr ? HDR_NOW : 1);
+    m.cursor?.color.setScalar(this.hdr ? HDR_CURSOR : 1);
+    this.invalidate();
   }
 
   /** Distance from the camera to the near point that fits the framed width across the screen. */
@@ -1180,9 +1237,28 @@ export class TimelineScene {
       line: this.floorLine,
       fog: fog.color,
       contours: this.floorContours,
+      lanes: this.laneLightSources(),
+      lanesKey: this.laneLights.key,
+      // Neon lights the ground strongly at night, faintly by day.
+      lightStrength: this.floorContours ? NEON_SPILL.night + (NEON_SPILL.day - NEON_SPILL.night) * daylight : 0,
       now,
     });
     return pending;
+  }
+
+  /** Each lane as a light on the ground (rebuilt only when the lanes or their layout change). */
+  private laneLightSources(): LaneLightSource[] {
+    const key = `${this.layoutVersion}|${this.lanes.map((l) => `${l.id}:${l.color}`).join(',')}`;
+    if (key !== this.laneLights.key) {
+      this.laneLights = {
+        key,
+        sources: this.lanes.map((l, i) => ({
+          offset: (t: number) => this.layout.centre(i, t),
+          colour: this.laneColors.get(l.id) ?? new THREE.Color(0x9ca3af),
+        })),
+      };
+    }
+    return this.laneLights.sources;
   }
 
   /**

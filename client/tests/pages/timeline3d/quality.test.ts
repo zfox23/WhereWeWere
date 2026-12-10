@@ -12,7 +12,10 @@ describe('quality levels', () => {
     expect(pixelRatioFor(QUALITY_LEVELS[0], 2)).toBe(2);
     expect(pixelRatioFor(QUALITY_LEVELS[1], 1)).toBe(1);
     expect(QUALITY_LEVELS[0].samples).toBeGreaterThan(0);
-    expect(QUALITY_LEVELS[PHONE_START_LEVEL]).toMatchObject({ samples: 0, supersample: 1, bloom: true });
+    expect(QUALITY_LEVELS[PHONE_START_LEVEL]).toMatchObject({ samples: 0, supersample: 1, bloom: true, hdr: false, smaa: false });
+    // The HDR look and extra smoothing only where multisampling is.
+    for (const level of QUALITY_LEVELS) expect(level.hdr).toBe(level.samples > 0);
+    for (const level of QUALITY_LEVELS) expect(level.smaa).toBe(level.samples > 0);
   });
 });
 

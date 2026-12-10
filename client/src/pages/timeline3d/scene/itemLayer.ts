@@ -206,8 +206,46 @@ interface DayState {
   start: number;
 }
 
+/** A soft round shadow: opaque in the middle, fading to nothing at the rim. */
+function shadowTexture(): THREE.DataTexture {
+  const n = 64;
+  const data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const dx = (x + 0.5) / n * 2 - 1;
+      const dy = (y + 0.5) / n * 2 - 1;
+      const r2 = Math.min(1, dx * dx + dy * dy);
+      const a = (1 - r2) ** 2;
+      const i = (y * n + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = Math.round(a * 255);
+      data[i + 3] = 255;
+    }
+  }
+  const texture = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** How dark contact shadows are at their middle, and how far above the lane they lie. */
+const SHADOW_OPACITY = 0.6;
+const SHADOW_LIFT = 0.035;
+
 export class ItemLayer {
   private items: TrackItem[] = [];
+  /** Soft contact shadows under gems and covers (desktops; see setShadows). */
+  private shadowsOn = false;
+  private shadowTex = shadowTexture();
+  private shadowGeometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  private shadowMaterial = new THREE.MeshBasicMaterial({
+    color: 0x000000,
+    alphaMap: this.shadowTex,
+    transparent: true,
+    opacity: SHADOW_OPACITY,
+    depthWrite: false,
+  });
   private laneColors = new Map<string, THREE.Color>();
   private gems = gemGeometries();
   private gemMaterials = new Map<string, THREE.MeshStandardMaterial>();
@@ -221,6 +259,11 @@ export class ItemLayer {
   private days = new Map<THREE.Group, DayState>();
   private dotMaterial = new THREE.PointsMaterial({ size: DOT_PX, sizeAttenuation: false, vertexColors: true });
   private overview = false;
+
+  /** Draw soft contact shadows under gems and covers (set before days are built). */
+  setShadows(on: boolean) {
+    this.shadowsOn = on;
+  }
 
   /** Each item's signature (see itemSignature), by key, as last set. */
   private signatures = new Map<string, string>();
@@ -368,6 +411,8 @@ export class ItemLayer {
       else byLane.set(c.type, [c]);
     }
     const matrix = new THREE.Matrix4();
+    /** Where shadows lie (on the lane under each gem and cover) and their size across and along. */
+    const shadows: { p: Vec3; across: number; along: number }[] = [];
     const dotPositions: Vec3[] = [];
     const dotColors: THREE.Color[] = [];
     const quat = new THREE.Quaternion();
@@ -424,9 +469,11 @@ export class ItemLayer {
           state.detail.push(mesh);
           state.picks.push({ keys: c.members.map((m) => m.key), points: [p], radius: (POSTER_H / 2) * size });
           top = lift + (POSTER_H / 2) * size + 0.2;
+          shadows.push({ p: pointOnTrack(frame, centre, SHADOW_LIFT), across: POSTER_W * size * 1.5, along: 0.45 * size });
         } else {
           plain.push(c);
           top = GEM_LIFT * size + 0.55 * size;
+          shadows.push({ p: pointOnTrack(frame, centre, SHADOW_LIFT), across: 0.85 * size, along: 0.85 * size });
           state.picks.push({ keys: c.members.map((m) => m.key), points: [pointOnTrack(frame, centre, GEM_LIFT * size)], radius: 0.32 * size });
         }
         dotPositions.push(pointOnTrack(frame, centre, 0.1));
@@ -460,6 +507,24 @@ export class ItemLayer {
       });
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
+      group.add(mesh);
+      state.detail.push(mesh);
+      state.disposables.push(mesh);
+    }
+
+    // Soft contact shadows, all of a day's in one draw (close in only).
+    if (this.shadowsOn && shadows.length) {
+      const mesh = new THREE.InstancedMesh(this.shadowGeometry, this.shadowMaterial, shadows.length);
+      const scale = new THREE.Vector3();
+      const position = new THREE.Vector3();
+      const level = new THREE.Quaternion();
+      shadows.forEach((sh, i) => {
+        matrix.compose(position.set(sh.p.x, sh.p.y, sh.p.z), level, scale.set(sh.across, 1, sh.along));
+        mesh.setMatrixAt(i, matrix);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      // Over the lane surfaces, under everything standing on them.
+      mesh.renderOrder = 3;
       group.add(mesh);
       state.detail.push(mesh);
       state.disposables.push(mesh);
@@ -685,6 +750,9 @@ export class ItemLayer {
     for (const group of [...this.days.keys()]) this.clearChunk(group);
     for (const g of this.gems) g.dispose();
     this.posterGeometry.dispose();
+    this.shadowGeometry.dispose();
+    this.shadowMaterial.dispose();
+    this.shadowTex.dispose();
     this.recordGeometry.dispose();
     this.textures.dispose();
     for (const m of this.gemMaterials.values()) m.dispose();

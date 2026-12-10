@@ -3,6 +3,7 @@
 export const SKY_MANIFEST = {
   "belowDeg": 0,
   "sizes": [
+    "8k",
     "4k",
     "2k"
   ],
@@ -10,13 +11,15 @@ export const SKY_MANIFEST = {
     "day-clear": {
       "src": "qwantani_noon_puresky",
       "alpha": false,
-      "sunU": 0.6002,
+      "gain": "gain-qwantani_noon_puresky.webp",
+      "sunU": 0.6003,
       "horizon": "#bdc5ce",
       "zenith": "#6989b3"
     },
     "day-partly": {
       "src": "kloofendal_48d_partly_cloudy_puresky",
       "alpha": false,
+      "gain": "gain-kloofendal_48d_partly_cloudy_puresky.webp",
       "sunU": 0.597,
       "horizon": "#9ca1af",
       "zenith": "#99a1b6"
@@ -24,20 +27,23 @@ export const SKY_MANIFEST = {
     "day-overcast": {
       "src": "kloofendal_overcast_puresky",
       "alpha": false,
-      "sunU": 0.5826,
+      "gain": "gain-kloofendal_overcast_puresky.webp",
+      "sunU": 0.5827,
       "horizon": "#7c7f87",
       "zenith": "#939eaf"
     },
     "day-fog": {
       "src": "kloofendal_misty_morning_puresky",
       "alpha": false,
-      "sunU": 0.5399,
+      "gain": "gain-kloofendal_misty_morning_puresky.webp",
+      "sunU": 0.54,
       "horizon": "#c2c1c5",
       "zenith": "#cdd4df"
     },
     "day-rain": {
       "src": "mud_road_puresky",
       "alpha": false,
+      "gain": "gain-mud_road_puresky.webp",
       "sunU": 0.2587,
       "horizon": "#80838b",
       "zenith": "#c3c9d8"
@@ -45,6 +51,7 @@ export const SKY_MANIFEST = {
     "day-snow": {
       "src": "snow_field_puresky",
       "alpha": false,
+      "gain": "gain-snow_field_puresky.webp",
       "sunU": 0.608,
       "horizon": "#929495",
       "zenith": "#9fa2a4"
@@ -52,27 +59,31 @@ export const SKY_MANIFEST = {
     "day-storm": {
       "src": "overcast_soil_puresky",
       "alpha": false,
-      "sunU": 0.5026,
+      "gain": "gain-overcast_soil_puresky.webp",
+      "sunU": 0.5025,
       "horizon": "#404243",
       "zenith": "#71777d"
     },
     "twilight-clear": {
       "src": "syferfontein_0d_clear_puresky",
       "alpha": false,
-      "sunU": 0.5985,
+      "gain": "gain-syferfontein_0d_clear_puresky.webp",
+      "sunU": 0.5988,
       "horizon": "#7a7473",
       "zenith": "#2c4271"
     },
     "twilight-partly": {
       "src": "belfast_sunset_puresky",
       "alpha": false,
-      "sunU": 0.6759,
+      "gain": "gain-belfast_sunset_puresky.webp",
+      "sunU": 0.6758,
       "horizon": "#685d4f",
       "zenith": "#55596f"
     },
     "twilight-overcast": {
       "src": "kloppenheim_01_puresky",
       "alpha": false,
+      "gain": "gain-kloppenheim_01_puresky.webp",
       "sunU": 0.6093,
       "horizon": "#4f5057",
       "zenith": "#505b6d"
@@ -80,6 +91,7 @@ export const SKY_MANIFEST = {
     "twilight-fog": {
       "src": "kloppenheim_01_puresky",
       "alpha": false,
+      "gain": "gain-kloppenheim_01_puresky.webp",
       "sunU": 0.6093,
       "horizon": "#53545b",
       "zenith": "#525865"
@@ -87,6 +99,7 @@ export const SKY_MANIFEST = {
     "twilight-rain": {
       "src": "kloppenheim_01_puresky",
       "alpha": false,
+      "gain": "gain-kloppenheim_01_puresky.webp",
       "sunU": 0.6093,
       "horizon": "#383a40",
       "zenith": "#3b424f"
@@ -94,6 +107,7 @@ export const SKY_MANIFEST = {
     "twilight-snow": {
       "src": "kloppenheim_01_puresky",
       "alpha": false,
+      "gain": "gain-kloppenheim_01_puresky.webp",
       "sunU": 0.6093,
       "horizon": "#52545b",
       "zenith": "#585f6c"
@@ -101,13 +115,15 @@ export const SKY_MANIFEST = {
     "twilight-storm": {
       "src": "belfast_sunset_puresky",
       "alpha": false,
-      "sunU": 0.6759,
+      "gain": "gain-belfast_sunset_puresky.webp",
+      "sunU": 0.6758,
       "horizon": "#382f27",
       "zenith": "#272837"
     },
     "night-clear": {
       "none": true,
       "alpha": true,
+      "gain": false,
       "sunU": 0,
       "horizon": "#0b1020",
       "zenith": "#02030a"
@@ -115,6 +131,7 @@ export const SKY_MANIFEST = {
     "night-partly": {
       "src": "kloofendal_48d_partly_cloudy_puresky",
       "alpha": true,
+      "gain": false,
       "sunU": 0.597,
       "horizon": "#2f2c2e",
       "zenith": "#1b191a"
@@ -122,35 +139,40 @@ export const SKY_MANIFEST = {
     "night-overcast": {
       "src": "kloppenheim_07_puresky",
       "alpha": true,
-      "sunU": 0.5941,
+      "gain": false,
+      "sunU": 0.5942,
       "horizon": "#12110f",
       "zenith": "#101112"
     },
     "night-fog": {
       "src": "kloppenheim_07_puresky",
       "alpha": true,
-      "sunU": 0.5941,
+      "gain": false,
+      "sunU": 0.5942,
       "horizon": "#131110",
       "zenith": "#111111"
     },
     "night-rain": {
       "src": "kloppenheim_07_puresky",
       "alpha": true,
-      "sunU": 0.5941,
+      "gain": false,
+      "sunU": 0.5942,
       "horizon": "#0d0c0b",
       "zenith": "#0c0d0d"
     },
     "night-snow": {
       "src": "kloppenheim_07_puresky",
       "alpha": true,
-      "sunU": 0.5941,
+      "gain": false,
+      "sunU": 0.5942,
       "horizon": "#141516",
       "zenith": "#131518"
     },
     "night-storm": {
       "src": "kloppenheim_07_puresky",
       "alpha": true,
-      "sunU": 0.5941,
+      "gain": false,
+      "sunU": 0.5942,
       "horizon": "#030202",
       "zenith": "#020202"
     }
@@ -237,5 +259,6 @@ export const SKY_MANIFEST = {
       "license": "CC BY 4.0",
       "page": "https://www.eso.org/public/images/eso0932a/"
     }
-  ]
+  ],
+  "gainStops": 6
 } as const;

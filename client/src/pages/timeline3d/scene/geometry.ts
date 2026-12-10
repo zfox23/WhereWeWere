@@ -8,9 +8,15 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HOUR_MS } from '../timeScale';
 import { pointOnTrack, trackFrame } from '../track';
 
-/** Distance between samples along the track, in world units. */
-const STEP_UNITS = 0.5;
-const MAX_SAMPLES = 600;
+/** Distance between samples along the track, in world units (finer on desktops, see setTrackDetail). */
+let STEP_UNITS = 0.5;
+let MAX_SAMPLES = 600;
+
+/** Build track geometry twice as finely (smoother bends and edges; desktops). Set before building. */
+export function setTrackDetail(fine: boolean) {
+  STEP_UNITS = fine ? 0.25 : 0.5;
+  MAX_SAMPLES = fine ? 1200 : 600;
+}
 
 function sampleTimes(t0: number, t1: number, unitsPerHour: number): number[] {
   const lengthUnits = ((t1 - t0) / HOUR_MS) * unitsPerHour;

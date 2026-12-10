@@ -12,6 +12,10 @@
  * - The Milky Way: ESO's all-sky panorama (eso0932a, ESO/S. Brunier, CC BY
  *   4.0), in galactic coordinates, at its full 6000 px and at 2K.
  *
+ * Day and twilight skies also get a gain map (from Poly Haven's real HDR
+ * files): how many times brighter than the photo each part of the sky
+ * really is (the sun, bright cloud edges), so it can glow on desktops.
+ *
  * Night skies carry an alpha channel: how much they hide the stars (clouds).
  * The manifest records where each photo's sun is (so the sky can be turned
  * to put it where the real sun was), and its horizon colour.
@@ -39,7 +43,10 @@ const CACHE = process.env.SKY_CACHE || '/tmp/sky-sources';
  */
 const BELOW_DEG = 0;
 const SPAN_DEG = 90 + BELOW_DEG;
-const SIZES = { '4k': 4096, '2k': 2048 };
+const SIZES = { '8k': 8192, '4k': 4096, '2k': 2048 };
+/** The HDR gain maps: this wide, and how many stops (doublings) of brightness 255 stands for. */
+const GAIN_WIDTH = 1024;
+const GAIN_STOPS = 6;
 
 const polyHaven = (id) => ({
   id,
@@ -277,6 +284,110 @@ async function writeSky(img, file, size, alpha) {
   return fs.statSync(file).size;
 }
 
+/** Decode a Radiance .hdr (RGBE, flat or run-length encoded) into linear RGB floats. */
+function parseHdr(buf) {
+  let pos = 0;
+  const line = () => {
+    const end = buf.indexOf(0x0a, pos);
+    const text = buf.toString('latin1', pos, end);
+    pos = end + 1;
+    return text;
+  };
+  if (!line().startsWith('#?')) throw new Error('Not a Radiance HDR file');
+  while (line().trim() !== '') {
+    /* header */
+  }
+  const m = line().match(/-Y (\d+) \+X (\d+)/);
+  if (!m) throw new Error('Unsupported HDR orientation');
+  const height = Number(m[1]);
+  const width = Number(m[2]);
+  const out = new Float32Array(width * height * 3);
+  const scan = new Uint8Array(width * 4);
+  for (let y = 0; y < height; y++) {
+    if (width >= 8 && width < 32768 && buf[pos] === 2 && buf[pos + 1] === 2 && ((buf[pos + 2] << 8) | buf[pos + 3]) === width) {
+      pos += 4;
+      for (let c = 0; c < 4; c++) {
+        let x = 0;
+        while (x < width) {
+          let count = buf[pos++];
+          if (count > 128) {
+            count -= 128;
+            const v = buf[pos++];
+            for (let k = 0; k < count; k++) scan[(x++) * 4 + c] = v;
+          } else {
+            for (let k = 0; k < count; k++) scan[(x++) * 4 + c] = buf[pos++];
+          }
+        }
+      }
+    } else {
+      for (let x = 0; x < width; x++) for (let c = 0; c < 4; c++) scan[x * 4 + c] = buf[pos++];
+    }
+    for (let x = 0; x < width; x++) {
+      const e = scan[x * 4 + 3];
+      const f = e ? 2 ** (e - 136) : 0;
+      const o = (y * width + x) * 3;
+      out[o] = scan[x * 4] * f;
+      out[o + 1] = scan[x * 4 + 1] * f;
+      out[o + 2] = scan[x * 4 + 2] * f;
+    }
+  }
+  return { width, height, data: out };
+}
+
+/**
+ * The gain map for a source: per patch of sky, log2 of how much brighter
+ * the real (HDR) sky is than the photo, relative to the sky's typical
+ * patch (so ordinary sky stays as photographed and only the sun, its glow
+ * and bright cloud edges rise), as 0..255 over GAIN_STOPS stops.
+ */
+async function writeGainMap(id, ldrFile, outFile) {
+  const files = await (await fetch(`https://api.polyhaven.com/files/${id}`, { headers: { 'User-Agent': 'WhereWeWere-sky-builder' } })).json();
+  const url = files?.hdri?.['2k']?.hdr?.url;
+  if (!url) throw new Error(`No 2k HDR for ${id}`);
+  const hdrFile = await download(url, path.join(CACHE, `${id}_2k.hdr`));
+  const hdr = parseHdr(fs.readFileSync(hdrFile));
+  const w = GAIN_WIDTH;
+  const h = Math.round((w / 2) * (SPAN_DEG / 180));
+  // The photo at the same size (linear).
+  const meta = await sharp(ldrFile, { limitInputPixels: false }).metadata();
+  const { data: ldr } = await sharp(ldrFile, { limitInputPixels: false })
+    .extract({ left: 0, top: 0, width: meta.width, height: Math.round((meta.height * SPAN_DEG) / 180) })
+    .resize(w, h, { fit: 'fill', kernel: 'cubic' })
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  // The HDR box-averaged to the same grid.
+  const sx = hdr.width / w;
+  const sy = hdr.height / (w / 2);
+  const ratio = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let sum = 0, n = 0;
+      for (let yy = Math.floor(y * sy); yy < Math.floor((y + 1) * sy); yy++) {
+        for (let xx = Math.floor(x * sx); xx < Math.floor((x + 1) * sx); xx++) {
+          const o = (yy * hdr.width + xx) * 3;
+          sum += luma(hdr.data[o], hdr.data[o + 1], hdr.data[o + 2]);
+          n++;
+        }
+      }
+      const j = (y * w + x) * 3;
+      const l = luma(LUT[ldr[j]], LUT[ldr[j + 1]], LUT[ldr[j + 2]]);
+      ratio[y * w + x] = sum / Math.max(1, n) / Math.max(0.02, l);
+    }
+  }
+  const sorted = Float32Array.from(ratio).sort();
+  const median = sorted[Math.floor(sorted.length / 2)] || 1;
+  const out = Buffer.alloc(w * h);
+  let peak = 0;
+  for (let i = 0; i < w * h; i++) {
+    const stops = Math.min(GAIN_STOPS, Math.max(0, Math.log2(ratio[i] / median)));
+    peak = Math.max(peak, stops);
+    out[i] = Math.round((stops / GAIN_STOPS) * 255);
+  }
+  await sharp(out, { raw: { width: w, height: h, channels: 1 } }).blur(1.2).webp({ lossless: true }).toFile(outFile);
+  return peak;
+}
+
 const hex = (lin) => '#' + lin.map((v) => Math.round(toSrgb(v) * 255).toString(16).padStart(2, '0')).join('');
 
 async function main() {
@@ -290,16 +401,18 @@ async function main() {
     credits: [],
   };
   const used = new Set();
+  const gainsDone = new Map();
+  manifest.gainStops = GAIN_STOPS;
   for (const [key, spec] of Object.entries(SKIES)) {
     console.log(key);
     if (spec.none) {
-      manifest.skies[key] = { none: true, alpha: true, sunU: 0, horizon: '#0b1020', zenith: '#02030a' };
+      manifest.skies[key] = { none: true, alpha: true, gain: false, sunU: 0, horizon: '#0b1020', zenith: '#02030a' };
       continue;
     }
     const src = polyHaven(spec.src);
     used.add(spec.src);
     const file = await download(src.url, path.join(CACHE, `${spec.src}.jpg`));
-    const img = await loadSky(file, SIZES['4k']);
+    const img = await loadSky(file, SIZES['8k']);
     // Where the sun is, before grading (fog and night hide it).
     const u = sunU(img);
     // Poly Haven's JPGs are each exposed to look like daylight: bring
@@ -315,7 +428,18 @@ async function main() {
     for (const [name, size] of Object.entries(SIZES)) bytes += await writeSky(img, path.join(OUT_DIR, `${key}-${name}.webp`), size, alpha);
     const horizon = bandColour(img, 0, 4);
     const zenith = bandColour(img, 70, 90);
-    manifest.skies[key] = { src: spec.src, alpha, sunU: Number(u.toFixed(4)), horizon: hex(horizon), zenith: hex(zenith) };
+    // Real brightness for day and twilight skies (night ones have no sun).
+    let gain = false;
+    if (!alpha) {
+      const gainName = `gain-${spec.src}.webp`;
+      if (!gainsDone.has(spec.src)) {
+        const peak = await writeGainMap(spec.src, file, path.join(OUT_DIR, gainName));
+        gainsDone.set(spec.src, peak);
+        console.log(`  gain map: up to ${peak.toFixed(1)} stops`);
+      }
+      gain = gainName;
+    }
+    manifest.skies[key] = { src: spec.src, alpha, gain, sunU: Number(u.toFixed(4)), horizon: hex(horizon), zenith: hex(zenith) };
     console.log(`  sunU ${u.toFixed(3)} horizon ${hex(horizon)} zenith ${hex(zenith)} (${(bytes / 1e6).toFixed(2)} MB)`);
   }
   for (const id of used) {

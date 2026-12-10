@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import { SKY_MANIFEST } from '../sky/skyManifest';
 import type { SkyMix } from '../sky/skyState';
 
-type SkyEntry = { none?: boolean; sunU: number; horizon: string; zenith: string; alpha: boolean };
+type SkyEntry = { none?: boolean; sunU: number; horizon: string; zenith: string; alpha: boolean; gain: string | false };
 const SKIES = SKY_MANIFEST.skies as unknown as Record<string, SkyEntry>;
 
 /** Where the images are served from. */
@@ -61,6 +61,13 @@ const FRAGMENT = /* glsl */ `
   uniform mat3 toGalactic;
   uniform float spanRad;
   uniform vec3 groundColour;
+  // HDR: per layer, a gain map (log2 of how much brighter the real sky is,
+  // over gainStops stops) and whether it's in; and whether HDR is on.
+  uniform sampler2D gainA;
+  uniform sampler2D gainB;
+  uniform vec2 gainReady;
+  uniform float gainStops;
+  uniform float hdr;
 
   const float PI = 3.141592653589793;
 
@@ -75,13 +82,16 @@ const FRAGMENT = /* glsl */ `
     return textureGrad(tex, a, (useB ? dxb : dxa) * blur, (useB ? dyb : dya) * blur);
   }
 
-  vec4 layer(sampler2D tex, vec3 info, vec3 zenith, vec3 horizon, float fallbackAlpha, float az, float alt) {
+  vec4 layer(sampler2D tex, sampler2D gain, float gainOn, vec3 info, vec3 zenith, vec3 horizon, float fallbackAlpha, float az, float alt) {
     if (info.x > 0.5) {
       // Below the horizon the photos have nothing real: carry the horizon's
       // colours down, softened so no row streaks downward.
       float v = 1.0 - (PI * 0.5 - max(alt, PI * 0.5 - spanRad)) / spanRad;
       float blur = 1.0 + 23.0 * smoothstep(0.0, 0.005, -alt);
-      return sampleWrapped(tex, vec2(az / (2.0 * PI) + info.y, clamp(v, 0.002, 0.999)), blur);
+      vec2 uv = vec2(az / (2.0 * PI) + info.y, clamp(v, 0.002, 0.999));
+      vec4 c = sampleWrapped(tex, uv, blur);
+      if (hdr > 0.5 && gainOn > 0.5) c.rgb *= exp2(sampleWrapped(gain, uv, blur).r * gainStops);
+      return c;
     }
     float h = pow(1.0 - clamp(alt / (PI * 0.5), 0.0, 1.0), 3.0);
     return vec4(mix(zenith, horizon, h), fallbackAlpha);
@@ -109,8 +119,8 @@ const FRAGMENT = /* glsl */ `
       starColour *= smoothstep(0.0, 0.009, alt);
     }
 
-    vec4 a = layer(skyA, layerA, zenithA, horizonA, fallbackAlphaA, az, alt);
-    vec4 b = layer(skyB, layerB, zenithB, horizonB, fallbackAlphaB, az, alt);
+    vec4 a = layer(skyA, gainA, gainReady.x, layerA, zenithA, horizonA, fallbackAlphaA, az, alt);
+    vec4 b = layer(skyB, gainB, gainReady.y, layerB, zenithB, horizonB, fallbackAlphaB, az, alt);
     // Clear patches of a night sky show the stars; a clear night (no
     // photo) adds its faint glow, brightest low down.
     vec3 ca = mix(starColour, a.rgb, a.a) + (layerA.x > 0.5 ? vec3(0.0) : a.rgb * (1.0 - a.a));
@@ -119,8 +129,10 @@ const FRAGMENT = /* glsl */ `
     // Under the horizon: the horizon's glow sinking into the dark ground
     // (the floor fades into this at its far edge).
     colour = mix(colour, groundColour, smoothstep(0.0, 0.006, -alt));
-    // Alpha 0: the bloom pass leaves the sky alone.
-    gl_FragColor = vec4(colour, 0.0);
+    // Alpha 0: the bloom pass leaves the sky alone, except, with HDR, the
+    // truly over-bright (the sun and its glow).
+    float glow = hdr > 0.5 ? smoothstep(1.5, 4.0, max(max(colour.r, colour.g), colour.b)) : 0.0;
+    gl_FragColor = vec4(colour, glow);
   }
 `;
 
@@ -131,7 +143,7 @@ interface Loaded {
 }
 
 export interface SkyBackdropOptions {
-  /** Big images (desktop): 4K skies and the full-size Milky Way. */
+  /** Big images (desktop): 8K skies (4K where the GPU can't take 8K) and the full-size Milky Way. */
   large: boolean;
   /** An image finished loading (draw again). */
   onLoad: () => void;
@@ -150,12 +162,15 @@ export class SkyBackdrop {
   private starSize: string;
   private anisotropy: number;
   private disposed = false;
+  private hdrOn = false;
+  /** Gain maps by file (several skies share one source). */
+  private gains = new Map<string, Loaded>();
   private scratchA = new THREE.Color();
   private scratchB = new THREE.Color();
 
   constructor(private opts: SkyBackdropOptions) {
     const maxTexture = opts.renderer.capabilities.maxTextureSize;
-    this.size = opts.large && maxTexture >= 4096 ? '4k' : '2k';
+    this.size = opts.large ? (maxTexture >= 8192 ? '8k' : maxTexture >= 4096 ? '4k' : '2k') : '2k';
     this.starSize = opts.large && maxTexture >= 6000 ? '6k' : '2k';
     // Sharper toward the horizon on desktops (where the sky is squeezed most).
     this.anisotropy = Math.min(opts.large ? 16 : 4, opts.renderer.capabilities.getMaxAnisotropy());
@@ -182,6 +197,11 @@ export class SkyBackdrop {
         starStrength: { value: 0 },
         toGalactic: { value: new THREE.Matrix3() },
         groundColour: { value: new THREE.Color() },
+        gainA: { value: null },
+        gainB: { value: null },
+        gainReady: { value: new THREE.Vector2() },
+        gainStops: { value: SKY_MANIFEST.gainStops },
+        hdr: { value: 0 },
         spanRad: { value: THREE.MathUtils.degToRad(90 + SKY_MANIFEST.belowDeg) },
       },
     });
@@ -210,6 +230,9 @@ export class SkyBackdrop {
       // Turn the photo so its sun sits where the sky's turn says (see skyTurn).
       info.set(tex ? 1 : 0, entry ? entry.sunU - sunTurn : 0, layer.weight);
       u[`sky${suffix}`].value = tex;
+      const gain = this.hdrOn && tex && entry?.gain ? this.gainTexture(entry.gain, now) : null;
+      u[`gain${suffix}`].value = gain;
+      (u.gainReady.value as THREE.Vector2).setComponent(i, gain ? 1 : 0);
       if (entry) {
         (u[`zenith${suffix}`].value as THREE.Color).set(entry.zenith);
         (u[`horizon${suffix}`].value as THREE.Color).set(entry.horizon);
@@ -232,12 +255,18 @@ export class SkyBackdrop {
     this.release(now);
   }
 
+  /** Real sky brightness (the sun can glow), on desktops at the top quality levels. */
+  setHdr(on: boolean) {
+    this.material.uniforms.hdr.value = on ? 1 : 0;
+    this.hdrOn = on;
+  }
+
   /** The distant ground's haze (the floor's fog), which the sky turns into below the horizon. */
   setGround(colour: THREE.Color) {
     (this.material.uniforms.groundColour.value as THREE.Color).copy(colour);
   }
 
-  private load(url: string, slot: Loaded) {
+  private load(url: string, slot: Loaded, colour = true) {
     slot.loading = true;
     this.loader.load(
       url,
@@ -246,7 +275,7 @@ export class SkyBackdrop {
           texture.dispose();
           return;
         }
-        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         texture.wrapS = THREE.RepeatWrapping;
         texture.wrapT = THREE.ClampToEdgeWrapping;
         texture.anisotropy = this.anisotropy;
@@ -279,6 +308,18 @@ export class SkyBackdrop {
     return slot.texture;
   }
 
+  /** A gain map (linear data, not colour), loading it if need be. */
+  private gainTexture(file: string, now: number): THREE.Texture | null {
+    let slot = this.gains.get(file);
+    if (!slot) {
+      slot = { texture: null, loading: false, usedAt: now };
+      this.gains.set(file, slot);
+      this.load(`${BASE}/${file}`, slot, false);
+    }
+    slot.usedAt = now;
+    return slot.texture;
+  }
+
   private starsTexture(now: number) {
     this.stars.usedAt = now;
     if (!this.stars.texture && !this.stars.loading) this.load(`${BASE}/stars-${this.starSize}.webp`, this.stars);
@@ -286,6 +327,11 @@ export class SkyBackdrop {
 
   /** Let go of images not used for a while (big ones take a lot of memory). */
   private release(now: number) {
+    for (const [key, slot] of this.gains) {
+      if (slot.loading || now - slot.usedAt < KEEP_MS) continue;
+      slot.texture?.dispose();
+      this.gains.delete(key);
+    }
     for (const [key, slot] of this.loaded) {
       if (slot.loading || now - slot.usedAt < KEEP_MS) continue;
       slot.texture?.dispose();
@@ -301,6 +347,8 @@ export class SkyBackdrop {
     this.disposed = true;
     for (const slot of this.loaded.values()) slot.texture?.dispose();
     this.loaded.clear();
+    for (const slot of this.gains.values()) slot.texture?.dispose();
+    this.gains.clear();
     this.stars.texture?.dispose();
     this.mesh.geometry.dispose();
     this.material.dispose();

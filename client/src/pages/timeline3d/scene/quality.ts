@@ -18,15 +18,19 @@ export interface QualityLevel {
   /** Multisampling (0: none). */
   samples: number;
   bloom: boolean;
+  /** Over-bright neon and sun with a wider glow, tone mapped (see TimelineScene.applyQuality). */
+  hdr: boolean;
+  /** A smoothing pass for what multisampling misses (thin lines, shader detail). */
+  smaa: boolean;
 }
 
 export const QUALITY_LEVELS: QualityLevel[] = [
-  { pixelRatio: 2, supersample: 1.5, samples: 4, bloom: true },
-  { pixelRatio: 2, supersample: 1, samples: 4, bloom: true },
-  { pixelRatio: 2, supersample: 1, samples: 0, bloom: true },
-  { pixelRatio: 1.5, supersample: 1, samples: 0, bloom: true },
-  { pixelRatio: 1.25, supersample: 1, samples: 0, bloom: false },
-  { pixelRatio: 1, supersample: 1, samples: 0, bloom: false },
+  { pixelRatio: 2, supersample: 1.5, samples: 4, bloom: true, hdr: true, smaa: true },
+  { pixelRatio: 2, supersample: 1, samples: 4, bloom: true, hdr: true, smaa: true },
+  { pixelRatio: 2, supersample: 1, samples: 0, bloom: true, hdr: false, smaa: false },
+  { pixelRatio: 1.5, supersample: 1, samples: 0, bloom: true, hdr: false, smaa: false },
+  { pixelRatio: 1.25, supersample: 1, samples: 0, bloom: false, hdr: false, smaa: false },
+  { pixelRatio: 1, supersample: 1, samples: 0, bloom: false, hdr: false, smaa: false },
 ];
 
 /** Where phones (and anything without a fine pointer) start: no multisampling, no supersampling. */

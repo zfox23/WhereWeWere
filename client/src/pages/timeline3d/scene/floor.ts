@@ -174,6 +174,111 @@ export class TrackRelief {
   }
 }
 
+/** Cells across the neon light map, and the most it spans (world units): fine enough to tell lanes apart. */
+const LIGHT_CELLS = 256;
+const LIGHT_MAX_EXTENT = 160;
+const LIGHT_BLUR = { passes: 3, radius: 3 };
+/** A lone lane's line after the blur peaks at about this (two samples a cell, three box passes): scaled back to 1. */
+const LIGHT_LINE_PEAK = 2 * (37 / 343);
+
+/** A lane, for the light it throws: where it is across the track at a moment, and its colour (linear). */
+export interface LaneLightSource {
+  offset: (t: number) => number;
+  colour: THREE.Color;
+}
+
+/**
+ * The neon's light on the ground around the camera: each lane's colour
+ * spread softly to the ground beneath and beside it.
+ */
+export class LaneLight {
+  readonly texture: THREE.DataTexture;
+  readonly centre = new THREE.Vector2();
+  extent = 0;
+  private data = new Uint16Array(LIGHT_CELLS * LIGHT_CELLS * 4);
+  private sums = [0, 1, 2].map(() => new Float32Array(LIGHT_CELLS * LIGHT_CELLS));
+  private tmp = new Float32Array(LIGHT_CELLS * LIGHT_CELLS);
+  private key = '';
+  private builtAt = -Infinity;
+  pending = false;
+
+  constructor() {
+    this.texture = new THREE.DataTexture(this.data, LIGHT_CELLS, LIGHT_CELLS, THREE.RGBAFormat, THREE.HalfFloatType);
+    this.texture.magFilter = THREE.LinearFilter;
+    this.texture.minFilter = THREE.LinearFilter;
+    this.texture.wrapS = this.texture.wrapT = THREE.ClampToEdgeWrapping;
+  }
+
+  /** Keep the map around (cx, cz) for the curve and lanes as they are (`key` changes when the lanes do). */
+  follow(curve: CurveTable, cx: number, cz: number, extent: number, lanes: LaneLightSource[], key: string, now: number): boolean {
+    extent = Math.min(LIGHT_MAX_EXTENT, extent);
+    const fullKey = `${key}|${curve.version}|${curve.widthScale.toFixed(3)}`;
+    const moved = Math.hypot(cx - this.centre.x, cz - this.centre.y) > this.extent / 5;
+    const resized = extent > this.extent * 1.35 || extent < this.extent / 1.35;
+    if (!moved && !resized && fullKey === this.key) {
+      this.pending = false;
+      return false;
+    }
+    if (!moved && !resized && now - this.builtAt < RELIEF_EVERY_MS) {
+      this.pending = true;
+      return false;
+    }
+    this.pending = false;
+    this.key = fullKey;
+    this.builtAt = now;
+    this.build(curve, cx, cz, extent, lanes);
+    return true;
+  }
+
+  private build(curve: CurveTable, cx: number, cz: number, extent: number, lanes: LaneLightSource[]) {
+    const n = LIGHT_CELLS;
+    const cell = extent / n;
+    this.extent = extent;
+    this.centre.set(cx, cz);
+    const { sums, tmp } = this;
+    for (const a of sums) a.fill(0);
+    const d = curve.data;
+    const stride = Math.max(1, Math.floor(cell / 2 / 0.5));
+    const x0 = cx - extent / 2;
+    const z0 = cz - extent / 2;
+    const reach = extent / 2 + 20;
+    for (let i = 0; i < curve.count; i += stride) {
+      const px = d[i * 4];
+      const pz = d[i * 4 + 2];
+      if (Math.abs(px - cx) > reach || Math.abs(pz - cz) > reach) continue;
+      const h = d[i * 4 + 3];
+      const rx = Math.cos(h);
+      const rz = Math.sin(h);
+      const t = curve.startMs + i * curve.stepMs;
+      for (const lane of lanes) {
+        const off = lane.offset(t) * curve.widthScale;
+        const gx = Math.floor((px + rx * off - x0) / cell);
+        const gz = Math.floor((pz + rz * off - z0) / cell);
+        if (gx < 0 || gz < 0 || gx >= n || gz >= n) continue;
+        const k = gz * n + gx;
+        sums[0][k] += lane.colour.r;
+        sums[1][k] += lane.colour.g;
+        sums[2][k] += lane.colour.b;
+      }
+    }
+    for (const arr of sums) {
+      for (let p = 0; p < LIGHT_BLUR.passes; p++) {
+        boxBlur(arr, tmp, n, LIGHT_BLUR.radius, true);
+        boxBlur(tmp, arr, n, LIGHT_BLUR.radius, false);
+      }
+    }
+    for (let i = 0; i < n * n; i++) {
+      for (let c = 0; c < 3; c++) this.data[i * 4 + c] = THREE.DataUtils.toHalfFloat(sums[c][i] / LIGHT_LINE_PEAK);
+      this.data[i * 4 + 3] = THREE.DataUtils.toHalfFloat(1);
+    }
+    this.texture.needsUpdate = true;
+  }
+
+  dispose() {
+    this.texture.dispose();
+  }
+}
+
 /** One box blur pass along rows (or columns), `src` into `dst`. */
 function boxBlur(src: Float32Array, dst: Float32Array, n: number, r: number, rows: boolean) {
   const span = 2 * r + 1;
@@ -218,6 +323,8 @@ const FRAGMENT = /* glsl */ `
   uniform float fogNear;
   uniform float fogFar;
   uniform float contours;
+  uniform sampler2D light;
+  uniform vec4 lightArea; // centre x, z, extent, strength
 
   float n(vec2 p, float scale, mat2 turn) {
     return texture2D(noise, turn * p / scale).r * 2.0 - 1.0;
@@ -276,6 +383,13 @@ const FRAGMENT = /* glsl */ `
       colour = mix(colour, lineColour, line * 0.9);
     }
 
+    // The neon's light on the ground (strong at night, faint by day).
+    if (lightArea.w > 0.0) {
+      vec2 luv = (vWorld.xz - lightArea.xy) / lightArea.z + 0.5;
+      vec2 edgeFade = smoothstep(0.0, 0.08, luv) * smoothstep(0.0, 0.08, 1.0 - luv);
+      colour += texture2D(light, clamp(luv, 0.0, 1.0)).rgb * lightArea.w * edgeFade.x * edgeFade.y;
+    }
+
     // Fades with the track into the fog, then, in the last fifth of a degree
     // under the horizon, into the sky's own horizon (sunset glow and all):
     // just enough to soften the line, not enough to show a band of sky.
@@ -287,6 +401,7 @@ const FRAGMENT = /* glsl */ `
 export class Floor {
   readonly mesh: THREE.Mesh;
   readonly relief = new TrackRelief();
+  readonly light = new LaneLight();
   private material: THREE.ShaderMaterial;
   private noise = makeNoiseTexture();
   /** Keeps the landscape still under the camera's moment when the curve is worked out again. */
@@ -307,6 +422,8 @@ export class Floor {
       blendDst: THREE.OneMinusSrcAlphaFactor,
       uniforms: {
         floorY: { value: 0 },
+        light: { value: this.light.texture },
+        lightArea: { value: new THREE.Vector4() },
         noise: { value: this.noise },
         relief: { value: this.relief.texture },
         reliefArea: { value: new THREE.Vector4() },
@@ -341,6 +458,10 @@ export class Floor {
     line: THREE.Color;
     fog: THREE.Color;
     contours: boolean;
+    /** The lanes' light, how strong it is (0: none), and a key that changes when the lanes do. */
+    lanes: LaneLightSource[];
+    lanesKey: string;
+    lightStrength: number;
     now: number;
   }): { pending: boolean } {
     const { curve, moment } = opts;
@@ -366,12 +487,15 @@ export class Floor {
     u.fogNear.value = opts.fogNear;
     u.fogFar.value = opts.fogFar;
     u.floorY.value = opts.y;
+    if (opts.lightStrength > 0) this.light.follow(curve, moment.x, moment.z, extent, opts.lanes, opts.lanesKey, opts.now);
+    (u.lightArea.value as THREE.Vector4).set(this.light.centre.x, this.light.centre.y, Math.max(1, this.light.extent), this.light.extent > 0 ? opts.lightStrength : 0);
     u.contours.value = opts.contours ? 1 : 0;
-    return { pending: this.relief.pending };
+    return { pending: this.relief.pending || (opts.lightStrength > 0 && this.light.pending) };
   }
 
   dispose() {
     this.relief.dispose();
+    this.light.dispose();
     this.noise.dispose();
     this.mesh.geometry.dispose();
     this.material.dispose();

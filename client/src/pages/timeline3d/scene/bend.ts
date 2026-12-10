@@ -55,7 +55,15 @@ vec3 curveBend(vec3 worldPos) {
   float f = fi - fl;
   vec4 a = curveSample(i);
   vec4 b = curveSample(i + 1);
-  vec3 c = mix(a.xyz, b.xyz, f);
+  // A smooth (cubic Hermite) curve through the samples rather than straight
+  // pieces between them, so bends have no corners however wide the track.
+  vec3 p0 = curveSample(i - 1).xyz;
+  vec3 p3 = curveSample(i + 2).xyz;
+  vec3 m1 = (b.xyz - p0) * 0.5;
+  vec3 m2 = (p3 - a.xyz) * 0.5;
+  float f2 = f * f;
+  float f3 = f2 * f;
+  vec3 c = (2.0 * f3 - 3.0 * f2 + 1.0) * a.xyz + (f3 - 2.0 * f2 + f) * m1 + (-2.0 * f3 + 3.0 * f2) * b.xyz + (f3 - f2) * m2;
   float h = mix(a.w, b.w, f);
   float m = (b.y - a.y) / uCurveStep;
   vec3 r = vec3(cos(h), 0.0, sin(h));
