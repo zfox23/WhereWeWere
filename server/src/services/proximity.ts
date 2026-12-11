@@ -6,7 +6,9 @@
  * Only data the viewer may see goes in: your own, and from someone who
  * shares with you, their location check-ins if they share that type,
  * their photos' locations if they share Immich, and their imported location
- * history (Google Timeline) if they share that. Nothing here returns a
+ * history (Google Timeline) if they share that. Photos with both of you in
+ * them count too (services/faces.ts): you were together when they were
+ * taken, wherever that was. Nothing here returns a
  * coordinate; callers get distances, times and (for "together" spans) the
  * name of a venue one of you checked in at.
  */
@@ -14,6 +16,7 @@
 import { query } from '../db';
 import { getImmichSettings, searchMetadata, type ImmichSettings } from './immich';
 import { findShare, sharedTypes } from './sharing';
+import { metInPhotos, metPlans, type Met } from './faces';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -164,7 +167,7 @@ function nearestIndex(sorted: Fix[], t: number): number {
  * nearest in time (within PAIR_WINDOW_MS), plus samples all through the
  * times both were staying somewhere (see staySamples). Oldest first.
  */
-export function pairFixes(a: Fix[], b: Fix[]): ProximitySample[] {
+export function pairFixes(a: Fix[], b: Fix[], met: Met[] = []): ProximitySample[] {
   const sa = [...a].sort((x, y) => x.t - y.t);
   const sb = [...b].sort((x, y) => x.t - y.t);
   const out = new Map<string, ProximitySample>();
@@ -184,6 +187,8 @@ export function pairFixes(a: Fix[], b: Fix[]): ProximitySample[] {
   pair(sa, sb);
   pair(sb, sa);
   for (const s of staySamples(a, b)) out.set(`stay:${s.t}`, s);
+  // In a photo together: no distance at all, then.
+  for (const m of met) out.set(`met:${m.t}`, { t: m.t, d: 0, dt: 0 });
   return [...out.values()].sort((x, y) => x.t - y.t);
 }
 
@@ -224,6 +229,8 @@ export function togetherSpans(a: Fix[], b: Fix[], samples = pairFixes(a, b)): To
 /** What of a person's whereabouts the viewer may use. */
 export interface FixAccess {
   userId: string;
+  /** Who is asking: whose readable Immich libraries may show the two of you together. */
+  viewerId?: string;
   checkins: boolean;
   photos: boolean;
   /** Imported location history (location_history). */
@@ -235,15 +242,45 @@ export interface FixAccess {
  * to the viewer (null when there's none).
  */
 export async function fixAccessFor(viewerId: string, userId: string): Promise<FixAccess | null> {
-  if (userId === viewerId) return { userId, checkins: true, photos: true, history: true };
+  if (userId === viewerId) return { userId, viewerId, checkins: true, photos: true, history: true };
   const share = await findShare(userId, viewerId);
   if (!share) return null;
-  return { userId, checkins: sharedTypes(share).has('location'), photos: share.shareImmich, history: share.shareLocationHistory };
+  return { userId, viewerId, checkins: sharedTypes(share).has('location'), photos: share.shareImmich, history: share.shareLocationHistory };
 }
 
 /** Whether there's anything of theirs to compare with at all. */
 export function hasLocationAccess(access: FixAccess): boolean {
   return access.checkins || access.photos || access.history;
+}
+
+/**
+ * Whether photos could show the two together: a readable library has the
+ * faces linked (see services/faces.ts).
+ */
+export async function canMeetInPhotos(a: FixAccess, b: FixAccess): Promise<boolean> {
+  if (!a.viewerId) return false;
+  return (await metPlans(a.viewerId, a.userId, b.userId)).length > 0;
+}
+
+/**
+ * Photos of the two together in [from, to), and both sides' sightings with
+ * the located ones added to each (so the distances around them agree).
+ */
+export async function withMet(
+  a: FixAccess,
+  b: FixAccess,
+  fa: Fix[],
+  fb: Fix[],
+  from: number,
+  to: number,
+): Promise<{ met: Met[]; fa: Fix[]; fb: Fix[] }> {
+  const met = a.viewerId ? await metInPhotos(a.viewerId, a.userId, b.userId, from, to) : [];
+  const located: Fix[] = met
+    .filter((m) => m.lat !== undefined && m.lng !== undefined)
+    .map((m) => ({ t: m.t, lat: m.lat!, lng: m.lng!, kind: 'photo' }));
+  if (located.length === 0) return { met, fa, fb };
+  const byTime = (x: Fix, y: Fix) => x.t - y.t;
+  return { met, fa: [...fa, ...located].sort(byTime), fb: [...fb, ...located].sort(byTime) };
 }
 
 /** Imported history in [from, to): points, and visits overlapping it. */
@@ -436,6 +473,8 @@ export interface Proximity {
   together: TogetherSpan[];
   /** What each side's sightings were made of. */
   stats: { a: FixStats; b: FixStats };
+  /** Photos with the two of you in them (see services/faces.ts). */
+  photosTogether: number;
 }
 
 /**
@@ -447,9 +486,13 @@ export async function proximityBetween(a: FixAccess, b: FixAccess, from: number,
   const pad = PAIR_WINDOW_MS;
   const before = Math.max(pad, CHECKIN_STAY_MS);
   const [la, lb] = await Promise.all([loadFixesWithStats(a, from - before, to + pad), loadFixesWithStats(b, from - before, to + pad)]);
-  const fa = la.fixes;
-  const fb = lb.fixes;
-  const samples = pairFixes(fa, fb);
+  const { met, fa, fb } = await withMet(a, b, la.fixes, lb.fixes, from - before, to + pad);
+  const samples = pairFixes(fa, fb, met);
   const together = togetherSpans(fa, fb, samples).filter((s) => s.end >= from && s.start < to);
-  return { samples: samples.filter((s) => s.t >= from - pad && s.t < to + pad), together, stats: { a: la.stats, b: lb.stats } };
+  return {
+    samples: samples.filter((s) => s.t >= from - pad && s.t < to + pad),
+    together,
+    stats: { a: la.stats, b: lb.stats },
+    photosTogether: met.filter((m) => m.t >= from && m.t < to).length,
+  };
 }

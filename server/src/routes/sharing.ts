@@ -30,6 +30,15 @@
  *   GET /together?from&to                    -> time together with each sharer (Profile)
  *   GET /together-at?at[&lat&lng]            -> who you were with at a moment (companion
  *                                               suggestions); lat/lng add where you are now
+ *
+ * Faces (see services/faces.ts): which person in your Immich library is
+ * which account you share with, so photos of you together count as together:
+ *
+ *   GET    /faces                         -> { immich, people: [{ id, username, display_name, link }] }
+ *   GET    /faces/immich-people           -> the named people in your Immich library
+ *   GET    /faces/immich-people/:id/thumbnail
+ *   PUT    /faces/:userId                 -> { person_id, person_name } links them
+ *   DELETE /faces/:userId                 -> unlinks them
  */
 
 import { Router, Request, Response, NextFunction } from 'express';
@@ -52,13 +61,28 @@ import {
   checkinTimestamps,
   fetchThumbnail,
   getImmichSettings,
+  IMMICH_IMAGE_TIMEOUT_MS,
   isIsoDate,
   photosForCheckinTimes,
   photosForDay,
   relayImage,
 } from '../services/immich';
 import { queryTimeline } from './timeline';
-import { CHECKIN_STAY_MS, fixAccessFor, hasLocationAccess, loadFixes, proximityBetween, togetherSpans, TOGETHER_MS, type Fix, type TogetherSpan } from '../services/proximity';
+import {
+  canMeetInPhotos,
+  CHECKIN_STAY_MS,
+  fixAccessFor,
+  hasLocationAccess,
+  loadFixes,
+  pairFixes,
+  proximityBetween,
+  togetherSpans,
+  TOGETHER_MS,
+  withMet,
+  type Fix,
+  type TogetherSpan,
+} from '../services/proximity';
+import { connectedPeople, listFaceLinks, listImmichPeople, setFaceLink } from '../services/faces';
 
 const router = Router();
 
@@ -224,7 +248,7 @@ router.get('/together', async (req: Request, res: Response) => {
     for (const share of incoming) {
       const theirs = await fixAccessFor(me, share.owner.id);
       if (!theirs) continue;
-      const comparable = hasLocationAccess(theirs);
+      const comparable = hasLocationAccess(theirs) || (await canMeetInPhotos(mine, theirs));
       const { together } = comparable ? await proximityBetween(mine, theirs, from, to) : { together: [] };
       people.push({
         owner: share.owner,
@@ -259,12 +283,17 @@ router.get('/together-at', async (req: Request, res: Response) => {
     const to = at + 2 * TOGETHER_MS;
     const { incoming } = await listShares(me);
     if (incoming.length === 0) return res.json({ people: [] });
-    const mine = [...(await loadFixes((await fixAccessFor(me, me))!, from, to)), ...here];
+    const myAccess = (await fixAccessFor(me, me))!;
+    const mine = [...(await loadFixes(myAccess, from, to)), ...here];
     const people = [];
     for (const share of incoming) {
       const access = await fixAccessFor(me, share.owner.id);
-      if (!access || !hasLocationAccess(access)) continue;
-      const spans = togetherSpans(mine, await loadFixes(access, from, to));
+      if (!access) continue;
+      const photos = await canMeetInPhotos(myAccess, access);
+      if (!hasLocationAccess(access) && !photos) continue;
+      const theirs = hasLocationAccess(access) ? await loadFixes(access, from, to) : [];
+      const met = photos ? await withMet(myAccess, access, mine, theirs, from, to) : { met: [], fa: mine, fb: theirs };
+      const spans = togetherSpans(met.fa, met.fb, pairFixes(met.fa, met.fb, met.met));
       const hit = spans.find((s) => s.start - TOGETHER_MS / 2 <= at && at <= s.end + TOGETHER_MS / 2);
       if (hit) people.push({ owner: share.owner, place: hit.place, closest: hit.closest });
     }
@@ -272,6 +301,80 @@ router.get('/together-at', async (req: Request, res: Response) => {
   } catch (err) {
     console.error('Error finding who you were with:', err);
     res.status(500).json({ error: 'Failed to look up who you were with' });
+  }
+});
+
+// --- Faces ------------------------------------------------------------------
+
+router.get('/faces', async (_req: Request, res: Response) => {
+  try {
+    const me = currentUserId();
+    const [people, links, immich] = await Promise.all([connectedPeople(me), listFaceLinks(me), getImmichSettings(me)]);
+    const byUser = new Map(links.map((l) => [l.user_id, l]));
+    res.json({
+      immich: immich !== null,
+      people: people.map((p) => {
+        const link = byUser.get(p.id);
+        return { ...p, link: link ? { person_id: link.person_id, person_name: link.person_name } : null };
+      }),
+    });
+  } catch (err) {
+    console.error('Error listing faces:', err);
+    res.status(500).json({ error: 'Failed to list faces' });
+  }
+});
+
+router.get('/faces/immich-people', async (_req: Request, res: Response) => {
+  try {
+    const immich = await getImmichSettings(currentUserId());
+    if (!immich) return res.status(404).json({ error: 'Immich is not set up' });
+    res.json({ people: await listImmichPeople(immich) });
+  } catch (err) {
+    console.error('Error listing Immich people:', err);
+    res.status(502).json({ error: 'Could not read people from Immich' });
+  }
+});
+
+router.get('/faces/immich-people/:personId/thumbnail', async (req: Request, res: Response) => {
+  try {
+    const personId = String(req.params.personId);
+    // Interpolated into the upstream URL with the key attached: UUIDs only.
+    if (!isUuid(personId)) return res.status(400).send('Invalid person id');
+    const immich = await getImmichSettings(currentUserId());
+    if (!immich) return res.status(404).send('Immich not configured');
+    const upstream = await fetch(`${immich.url}/api/people/${personId}/thumbnail`, {
+      headers: { 'x-api-key': immich.apiKey },
+      signal: AbortSignal.timeout(IMMICH_IMAGE_TIMEOUT_MS),
+    });
+    await relayImage(upstream, res);
+  } catch (err) {
+    console.error('Error proxying Immich person thumbnail:', err);
+    res.status(502).send('Failed to fetch person photo');
+  }
+});
+
+router.put('/faces/:userId', async (req: Request, res: Response) => {
+  try {
+    const personId = typeof req.body?.person_id === 'string' ? req.body.person_id : '';
+    const personName = typeof req.body?.person_name === 'string' ? req.body.person_name.trim() || null : null;
+    if (!personId) return res.status(400).json({ error: 'person_id is required' });
+    const result = await setFaceLink(currentUserId(), String(req.params.userId), personId, personName);
+    if ('error' in result) return res.status(result.status).json({ error: result.error });
+    res.status(204).end();
+  } catch (err) {
+    console.error('Error linking a face:', err);
+    res.status(500).json({ error: 'Failed to save' });
+  }
+});
+
+router.delete('/faces/:userId', async (req: Request, res: Response) => {
+  try {
+    const result = await setFaceLink(currentUserId(), String(req.params.userId), null, null);
+    if ('error' in result) return res.status(result.status).json({ error: result.error });
+    res.status(204).end();
+  } catch (err) {
+    console.error('Error unlinking a face:', err);
+    res.status(500).json({ error: 'Failed to save' });
   }
 });
 

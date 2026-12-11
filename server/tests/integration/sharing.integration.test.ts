@@ -19,6 +19,7 @@ import { createTestUser, type TestUser } from '../helpers/auth';
 import { registerPlugin } from '../../src/plugins/registry';
 import { genericPlugin, PLUGIN_ID } from '../fixtures/genericPlugin';
 import { clearPhotoFixCache } from '../../src/services/proximity';
+import { clearMetCache } from '../../src/services/faces';
 
 const app = createApp();
 
@@ -407,6 +408,133 @@ describe('Sharing', () => {
     it('rejects missing or huge ranges', async () => {
       expect((await request(app).get(`/api/v1/sharing/proximity?b=${A}`).set('Cookie', b.cookie)).status).toBe(400);
       expect((await request(app).get(`/api/v1/sharing/proximity?b=${A}&from=2020-01-01&to=2025-01-01`).set('Cookie', b.cookie)).status).toBe(400);
+    });
+  });
+
+  describe('faces', () => {
+    const P1 = 'aaaaaaaa-1111-4111-8111-111111111111';
+    const P2 = 'bbbbbbbb-2222-4222-8222-222222222222';
+    const P3 = 'cccccccc-3333-4333-8333-333333333333';
+    const range = 'from=2025-03-01T00:00:00Z&to=2025-03-03T00:00:00Z';
+    const photoAt = (t: string) => ({
+      id: '11111111-1111-4111-8111-111111111111', thumbhash: null, originalFileName: 'p.jpg',
+      localDateTime: t, fileCreatedAt: t, exifInfo: { dateTimeOriginal: t, latitude: null, longitude: null },
+    });
+
+    async function immichFor(userId: string, host: string) {
+      await query(
+        `INSERT INTO user_settings (user_id, immich_url, immich_api_key) VALUES ($1, $2, 'key')
+         ON CONFLICT (user_id) DO UPDATE SET immich_url = EXCLUDED.immich_url, immich_api_key = 'key'`,
+        [userId, `http://${host}`],
+      );
+    }
+
+    /** Immich servers by host: a photo at noon on 1 March for exactly `faces` (sorted ids), nothing else. */
+    function immichMock(photos: Record<string, string>) {
+      const searches: { host: string; personIds?: string[] }[] = [];
+      const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+        const { host, pathname } = new URL(url);
+        if (pathname === '/api/people') {
+          return new Response(JSON.stringify({
+            people: [
+              { id: P2, name: 'Zed', isHidden: false },
+              { id: P1, name: 'Bee', isHidden: false },
+              { id: P3, name: '', isHidden: false },
+            ],
+            hasNextPage: false,
+          }), { status: 200 });
+        }
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        searches.push({ host, personIds: body.personIds });
+        const key = `${host}:${[...(body.personIds ?? [])].sort().join(',')}`;
+        const items = body.personIds && photos[key] ? [photoAt(photos[key])] : [];
+        return new Response(JSON.stringify({ assets: { items, nextPage: null } }), { status: 200 });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      return searches;
+    }
+
+    beforeEach(() => {
+      clearPhotoFixCache();
+      clearMetCache();
+    });
+
+    it('links only people you share with, to an Immich person id', async () => {
+      await immichFor(A, 'a-immich');
+      immichMock({});
+      await share({ username: 'bee', checkin_types: ['mood'] });
+      const listed = await request(app).get('/api/v1/sharing/faces');
+      expect(listed.status).toBe(200);
+      expect(listed.body).toMatchObject({ immich: true, people: [{ id: b.id, username: 'bee', link: null }] });
+
+      const people = await request(app).get('/api/v1/sharing/faces/immich-people');
+      expect(people.body.people).toEqual([{ id: P1, name: 'Bee' }, { id: P2, name: 'Zed' }]);
+
+      expect((await request(app).put(`/api/v1/sharing/faces/${c.id}`).send({ person_id: P1 })).status).toBe(404);
+      expect((await request(app).put(`/api/v1/sharing/faces/${b.id}`).send({ person_id: '../admin' })).status).toBe(400);
+      expect((await request(app).put(`/api/v1/sharing/faces/${A}`).send({ person_id: P1 })).status).toBe(400);
+      expect((await request(app).put(`/api/v1/sharing/faces/${b.id}`).send({ person_id: P1, person_name: 'Bee' })).status).toBe(204);
+      const linked = await request(app).get('/api/v1/sharing/faces');
+      expect(linked.body.people[0].link).toEqual({ person_id: P1, person_name: 'Bee' });
+      // B's own list is separate: A isn't linked in B's library.
+      const theirs = await request(app).get('/api/v1/sharing/faces').set('Cookie', b.cookie);
+      expect(theirs.body).toMatchObject({ immich: false, people: [{ id: A, link: null }] });
+
+      expect((await request(app).delete(`/api/v1/sharing/faces/${b.id}`)).status).toBe(204);
+      expect((await request(app).get('/api/v1/sharing/faces')).body.people[0].link).toBeNull();
+    });
+
+    it('counts a photo of them in your own library as together, with no location shared', async () => {
+      await immichFor(A, 'a-immich');
+      const searches = immichMock({ [`a-immich:${P1}`]: '2025-03-01T12:00:00.000Z' });
+      // B shares only mood with A: no location to compare.
+      await query(`INSERT INTO shares (owner_id, grantee_id, checkin_types) VALUES ($1, $2, '{mood}')`, [b.id, A]);
+      const before = await request(app).get(`/api/v1/sharing/together?${range}`);
+      expect(before.body.people[0]).toMatchObject({ owner: { id: b.id }, comparable: false });
+
+      await request(app).put(`/api/v1/sharing/faces/${b.id}`).send({ person_id: P1 });
+      const res = await request(app).get(`/api/v1/sharing/proximity?b=${b.id}&${range}`);
+      expect(res.status).toBe(200);
+      expect(res.body.together).toHaveLength(1);
+      expect(res.body.photosTogether).toBe(1);
+      expect(searches.some((q) => q.host === 'a-immich' && q.personIds?.join() === P1)).toBe(true);
+      const together = await request(app).get(`/api/v1/sharing/together?${range}`);
+      expect(together.body.people[0]).toMatchObject({ comparable: true, span_count: 1 });
+      const at = await request(app).get('/api/v1/sharing/together-at?at=2025-03-01T12:05:00Z');
+      expect(at.body.people).toMatchObject([{ owner: { id: b.id } }]);
+    });
+
+    it('counts a photo of you in their library, only when they share Immich with you', async () => {
+      await immichFor(b.id, 'b-immich');
+      immichMock({ [`b-immich:${P2}`]: '2025-03-01T12:00:00.000Z' });
+      await query(`INSERT INTO shares (owner_id, grantee_id, checkin_types) VALUES ($1, $2, '{mood}')`, [b.id, A]);
+      // B links A in B's library.
+      expect((await request(app).put(`/api/v1/sharing/faces/${A}`).set('Cookie', b.cookie).send({ person_id: P2 })).status).toBe(204);
+      const unshared = await request(app).get(`/api/v1/sharing/proximity?b=${b.id}&${range}`);
+      expect(unshared.body.together).toEqual([]);
+
+      await query(`UPDATE shares SET share_immich = TRUE WHERE owner_id = $1`, [b.id]);
+      const res = await request(app).get(`/api/v1/sharing/proximity?b=${b.id}&${range}`);
+      expect(res.body.together).toHaveLength(1);
+      expect(res.body.photosTogether).toBe(1);
+    });
+
+    it("counts a photo of you both in a third person's library they share with you", async () => {
+      await immichFor(c.id, 'c-immich');
+      immichMock({ [`c-immich:${[P1, P2].sort().join(',')}`]: '2025-03-01T12:00:00.000Z' });
+      await query(
+        `INSERT INTO shares (owner_id, grantee_id, checkin_types, share_immich) VALUES ($1, $2, '{mood}', FALSE), ($3, $2, '{mood}', TRUE), ($3, $1, '{mood}', FALSE)`,
+        [b.id, A, c.id],
+      );
+      // C names both of them in C's library.
+      expect((await request(app).put(`/api/v1/sharing/faces/${A}`).set('Cookie', c.cookie).send({ person_id: P1 })).status).toBe(204);
+      expect((await request(app).put(`/api/v1/sharing/faces/${b.id}`).set('Cookie', c.cookie).send({ person_id: P2 })).status).toBe(204);
+      const res = await request(app).get(`/api/v1/sharing/proximity?b=${b.id}&${range}`);
+      expect(res.body.together).toHaveLength(1);
+      // Only one of the two named: nothing.
+      await request(app).delete(`/api/v1/sharing/faces/${b.id}`).set('Cookie', c.cookie);
+      const one = await request(app).get(`/api/v1/sharing/proximity?b=${b.id}&${range}`);
+      expect(one.body.together).toEqual([]);
     });
   });
 

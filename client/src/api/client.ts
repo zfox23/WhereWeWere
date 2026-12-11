@@ -528,12 +528,25 @@ export const sharing = {
     request<{ people: { owner: SharePerson; place: string | null; closest: number }[] }>(
       `/sharing/together-at?${new URLSearchParams({ at: String(at), ...(coords ? { lat: String(coords.lat), lng: String(coords.lng) } : {}) })}`,
     ),
+  /** People you share with (either way), and which Immich person in your library each one is. */
+  faces: () => request<{ immich: boolean; people: FacePerson[] }>('/sharing/faces'),
+  /** The named people in your own Immich library. */
+  immichPeople: () => request<{ people: { id: string; name: string }[] }>('/sharing/faces/immich-people'),
+  immichPersonThumbnailUrl: (personId: string) => `${API_BASE}/sharing/faces/immich-people/${personId}/thumbnail`,
+  linkFace: (userId: string, personId: string, personName: string) =>
+    request<void>(`/sharing/faces/${userId}`, { method: 'PUT', body: JSON.stringify({ person_id: personId, person_name: personName }) }),
+  unlinkFace: (userId: string) => request<void>(`/sharing/faces/${userId}`, { method: 'DELETE' }),
   /** Time together with each person who shares with you (Profile). */
   together: (from?: number, to?: number) =>
     request<TogetherSummary>(
       `/sharing/together?${new URLSearchParams({ ...(from ? { from: String(from) } : {}), ...(to ? { to: String(to) } : {}) })}`,
     ),
 };
+
+/** Someone you share with (either way), and who they are in your Immich library. */
+export interface FacePerson extends SharePerson {
+  link: { person_id: string; person_name: string | null } | null;
+}
 
 /** A stretch of time two people spent together (ms). */
 export interface TogetherSpan {
@@ -558,6 +571,8 @@ export interface Proximity {
   sources: { a: ProximitySources; b: ProximitySources };
   /** What each side's sightings were made of (for the debug readout). */
   stats?: { a: SightingStats; b: SightingStats };
+  /** Photos with the two of them in it (linked faces in Immich). */
+  photosTogether?: number;
 }
 
 export interface SightingStats {

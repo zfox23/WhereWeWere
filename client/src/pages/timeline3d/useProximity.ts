@@ -24,6 +24,8 @@ export interface ProximityState {
     sources: Proximity['sources'] | null;
     /** Sightings summed over the loaded weeks (each counted with a few hours' margin). */
     stats: { a: SightingStats; b: SightingStats } | null;
+    /** Photos of the two together (linked Immich faces), over the loaded weeks. */
+    photosTogether: number;
   };
   /** Bumps on every response, empty ones too (for the debug readout only). */
   loadedTick: number;
@@ -90,7 +92,7 @@ export function useProximity(focus: string | null, others: string[], range: { fr
 
   const info = useCallback(
     (other: string) => {
-      if (!focus) return { windows: 0, failed: 0, sources: null, stats: null };
+      if (!focus) return { windows: 0, failed: 0, sources: null, stats: null, photosTogether: 0 };
       const pk = pairKey(focus, other);
       const windows = loaded.current.get(pk);
       const all = windows ? [...windows.values()] : [];
@@ -114,6 +116,7 @@ export function useProximity(focus: string | null, others: string[], range: { fr
         failed: failures.current.get(pk) ?? 0,
         sources: last?.sources ?? null,
         stats: a && b ? { a, b } : null,
+        photosTogether: all.reduce((n, p) => n + (p.photosTogether ?? 0), 0),
       };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

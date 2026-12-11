@@ -25,7 +25,7 @@ export const CORE_SECTION_KEYWORDS: Record<string, string[]> = {
   ],
   sharing: [
     'Share with someone', 'Shared with you', 'You share with', 'Stop sharing', 'Username', 'All data',
-    'Immich photos', 'Family', 'Partner', 'Friends', 'Together',
+    'Immich photos', 'Family', 'Partner', 'Friends', 'Together', 'Faces', "Who's who in your Immich",
   ],
   data: [
     'Backup & Restore', 'Export', 'Import', 'Download', 'Jobs', 'Timestamp Reconciliation',

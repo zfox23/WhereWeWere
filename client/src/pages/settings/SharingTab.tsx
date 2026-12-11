@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Check, Image as ImageIcon, Layers, Loader2, Pencil, Share2, Trash2, UserPlus, Users } from 'lucide-react';
-import { sharing, type IncomingShare, type OutgoingShare, type ShareInput } from '../../api/client';
+import { AlertCircle, Check, Image as ImageIcon, Layers, Loader2, Pencil, ScanFace, Share2, Trash2, UserPlus, Users } from 'lucide-react';
+import { sharing, type FacePerson, type IncomingShare, type OutgoingShare, type ShareInput } from '../../api/client';
 import { allClientPlugins } from '../../plugins/registry';
 import { ToggleRow } from '../../components/ToggleRow';
 import { OwnerDot } from '../../sharing/OwnerDot';
@@ -366,6 +366,135 @@ function IncomingRow({ share, onChanged }: { share: IncomingShare; onChanged: ()
   );
 }
 
+type ImmichPerson = { id: string; name: string };
+
+/** One person you share with, and which Immich person in your library they are. */
+function FaceRow({ person, choices, onChanged }: { person: FacePerson; choices: ImmichPerson[] | null; onChanged: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<Message>(null);
+  const name = personName(person);
+  const linked = person.link;
+  // Still offer the linked person if they've since been renamed or hidden in Immich.
+  const options = useMemo(() => {
+    const list = choices ?? [];
+    if (linked && !list.some((c) => c.id === linked.person_id)) {
+      return [{ id: linked.person_id, name: linked.person_name ?? 'Linked person' }, ...list];
+    }
+    return list;
+  }, [choices, linked]);
+
+  const choose = async (personId: string) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      if (!personId) await sharing.unlinkFace(person.id);
+      else await sharing.linkFace(person.id, personId, options.find((o) => o.id === personId)?.name ?? '');
+      await onChanged();
+    } catch (err) {
+      setMessage({ type: 'error', text: errorText(err, 'Could not save.') });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <li className="py-3 flex items-center gap-3 flex-wrap">
+      {linked ? (
+        <img
+          src={sharing.immichPersonThumbnailUrl(linked.person_id)}
+          alt=""
+          className="w-9 h-9 rounded-full object-cover bg-gray-200 dark:bg-gray-700 shrink-0"
+          loading="lazy"
+        />
+      ) : (
+        <div className="w-9 h-9 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center shrink-0 text-gray-400">
+          <ScanFace size={18} />
+        </div>
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+          {name}
+          <span className="ml-1.5 font-normal text-gray-500 dark:text-gray-400">@{person.username}</span>
+        </div>
+        <div className={HINT_CLASS}>{linked ? `Is ${linked.person_name ?? 'linked'} in your Immich` : 'Not linked to anyone in your Immich'}</div>
+      </div>
+      <label className="sr-only" htmlFor={`face-${person.id}`}>
+        {name} in your Immich
+      </label>
+      <select
+        id={`face-${person.id}`}
+        value={linked?.person_id ?? ''}
+        disabled={busy || choices === null}
+        onChange={(e) => choose(e.target.value)}
+        className="max-w-[14rem] rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-1.5 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
+      >
+        <option value="">{choices === null ? 'Loading people…' : 'Not linked'}</option>
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+          </option>
+        ))}
+      </select>
+      {busy && <Loader2 size={16} className="animate-spin text-primary-600" />}
+      {message && (
+        <div className="basis-full">
+          <StatusMessage message={message} />
+        </div>
+      )}
+    </li>
+  );
+}
+
+/**
+ * Which person in your Immich library is which account you share with, so
+ * photos of you together (or of them in your library) count as together.
+ */
+function FacesSection({ refreshKey }: { refreshKey: string }) {
+  const [data, setData] = useState<{ immich: boolean; people: FacePerson[] } | null>(null);
+  const [choices, setChoices] = useState<ImmichPerson[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = useCallback(async () => setData(await sharing.faces()), []);
+
+  useEffect(() => {
+    reload().catch((err) => setError(errorText(err, 'Could not load faces.')));
+  }, [reload, refreshKey]);
+
+  const wantChoices = Boolean(data?.immich && data.people.length > 0);
+  useEffect(() => {
+    if (!wantChoices) return;
+    sharing
+      .immichPeople()
+      .then((r) => setChoices(r.people))
+      .catch((err) => setError(errorText(err, 'Could not read people from Immich.')));
+  }, [wantChoices]);
+
+  if (!data || data.people.length === 0) return error ? <StatusMessage message={{ type: 'error', text: error }} /> : null;
+
+  return (
+    <section className={SECTION_CLASS}>
+      <h2 className={HEADING_CLASS}>
+        <ScanFace size={20} /> Who's who in your Immich
+      </h2>
+      <p className={HINT_CLASS}>
+        Pick who each person is among the named people in your Immich library. Then a photo of them in your library
+        counts as time together, as does a photo of you in their library once they pick you, or a photo of you both in
+        the library of someone who shares theirs with you. Only times are used, in the 3D timeline and Together stats.
+      </p>
+      {!data.immich ? (
+        <p className={HINT_CLASS}>Set up Immich in Integrations first.</p>
+      ) : (
+        <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+          {data.people.map((p) => (
+            <FaceRow key={p.id} person={p} choices={choices} onChanged={reload} />
+          ))}
+        </ul>
+      )}
+      {error && <StatusMessage message={{ type: 'error', text: error }} />}
+    </section>
+  );
+}
+
 export function SharingTab({ immichConfigured }: { immichConfigured: boolean }) {
   const [data, setData] = useState<{ outgoing: OutgoingShare[]; incoming: IncomingShare[] } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -435,6 +564,10 @@ export function SharingTab({ immichConfigured }: { immichConfigured: boolean }) 
           </>
         )}
       </section>
+
+      <FacesSection
+        refreshKey={data ? [...data.outgoing.map((s) => s.grantee.id), ...data.incoming.map((s) => s.owner.id)].join(',') : ''}
+      />
     </div>
   );
 }

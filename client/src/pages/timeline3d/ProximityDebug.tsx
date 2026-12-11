@@ -90,7 +90,7 @@ export function ProximityDebug({
             <div className="text-gray-300">{sightings(focusName, info.stats?.a)}</div>
             <div className="text-gray-300">{sightings(g.name, info.stats?.b)}</div>
             <div className="text-gray-400">
-              weeks loaded {info.windows}
+              photos of you together {info.photosTogether ?? 0} · weeks loaded {info.windows}
               {info.failed ? ` · ${info.failed} failed` : ''} · data: {focusName} {access(info.sources?.a)}, {g.name}{' '}
               {access(info.sources?.b)}
             </div>

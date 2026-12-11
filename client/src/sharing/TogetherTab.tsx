@@ -118,11 +118,13 @@ function PersonCard({ person, from, to }: { person: TogetherPerson; from: number
       {!person.comparable ? (
         <p className="text-sm text-gray-500 dark:text-gray-400">
           {name} doesn't share location check-ins, photos or location history with you, so there's nothing to compare.
+          Linking {name} to their face in Settings &gt; Sharing lets photos of you together count.
         </p>
       ) : person.span_count === 0 ? (
         <p className="text-sm text-gray-500 dark:text-gray-400">
           No time together found in this period. Together means within about 250 m of each other, about the same time,
-          from your location check-ins and photos and what {name} shares.
+          from your location check-ins and photos and what {name} shares, or a photo of you together (with their face
+          linked in Settings &gt; Sharing).
         </p>
       ) : (
         <>

@@ -83,4 +83,17 @@ describe('proximity', () => {
     expect(spans).toHaveLength(1);
     expect(spans[0].start).toBeLessThanOrEqual(T0 + 12 * 60 * MIN);
   });
+
+  it('a photo of you together is a together moment, even with no location at all', () => {
+    // Far apart by check-ins, but a photo of both at 120 minutes.
+    const met = [{ t: T0 + 120 * MIN }];
+    const samples = pairFixes([at(0)], [at(0, 0.5)], met);
+    expect(samples.some((s) => s.t === T0 + 120 * MIN && s.d === 0 && s.dt === 0)).toBe(true);
+    const spans = togetherSpans([at(0)], [at(0, 0.5)], samples);
+    expect(spans).toHaveLength(1);
+    expect(spans[0].start).toBeLessThan(T0 + 120 * MIN);
+    expect(spans[0].end).toBeGreaterThan(T0 + 120 * MIN);
+    // With no sightings at all either side, the photo alone still counts.
+    expect(togetherSpans([], [], pairFixes([], [], met))).toHaveLength(1);
+  });
 });
