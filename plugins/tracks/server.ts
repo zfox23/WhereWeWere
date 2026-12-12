@@ -59,6 +59,8 @@ import {
 } from './services/trackFiles';
 import { findTrimRange, sliceTrackPoints } from './services/trackBackup';
 import { daySummary } from './daySummary';
+import { mountStravaRoutes } from './stravaRoutes';
+import { describeSync, STRAVA_SYNC_JOB, startStravaAutoSync, stravaSyncJob } from './services/stravaSync';
 
 // ---------------------------------------------------------------------------
 // Plugin-owned API: /api/v1/tracks
@@ -66,6 +68,9 @@ import { daySummary } from './daySummary';
 // ---------------------------------------------------------------------------
 
 export const tracksRouter = Router();
+
+// Strava first: `DELETE /strava` must not reach `DELETE /:id`.
+mountStravaRoutes(tracksRouter);
 
 const trackStorage = multer.diskStorage({
   destination: (_req, _file, cb) => {
@@ -891,6 +896,23 @@ export const server: CheckinTypeServerPlugin = {
   // The framework mounts this at /api/v1/tracks (the pre-plugin URL).
   api: [{ mount: '/tracks', router: tracksRouter }],
 
+  // Strava: "Sync now" starts this job; the automatic sync (started below)
+  // runs the same sync hourly, and every 15 minutes while a backfill waits.
+  jobs: [
+    {
+      jobType: STRAVA_SYNC_JOB,
+      handler: async (ctx) => {
+        const summary = await stravaSyncJob(currentUserId(), {
+          isCancelled: () => ctx.isCancelled(),
+          onProgress: (message) => ctx.updateProgress({ phase: 'strava', message }),
+        });
+        await ctx.updateProgress({ phase: 'done', message: describeSync(summary), ...summary });
+      },
+    },
+  ],
+
+  onServerStart: () => startStravaAutoSync(),
+
   // ------------------------------------------------------------------
   // Unified timeline
   // ------------------------------------------------------------------
@@ -967,7 +989,9 @@ export const server: CheckinTypeServerPlugin = {
               avg_hr, max_hr, point_count::int, file_hash, source_filename,
               ST_AsGeoJSON(path) AS geojson,
               points,
-              created_at, updated_at
+              created_at, updated_at,
+              (SELECT s.activity_id::text FROM tracks_strava_activities s
+                WHERE s.user_id = tracks.user_id AND s.track_id = tracks.id LIMIT 1) AS strava_activity_id
        FROM tracks
        WHERE user_id = $1
        ORDER BY started_at ASC`,
@@ -995,6 +1019,8 @@ export const server: CheckinTypeServerPlugin = {
         point_count: Number(row.point_count),
         file_hash: row.file_hash ?? null,
         source_filename: row.source_filename ?? null,
+        // The Strava activity it was imported from, so a restore doesn't import it again.
+        strava_activity_id: row.strava_activity_id ?? null,
         created_at: row.created_at,
         updated_at: row.updated_at,
       };
@@ -1117,7 +1143,10 @@ export const server: CheckinTypeServerPlugin = {
         } else {
           insertedCount = await insertTrackRow(client, user_id, row);
         }
-        if (insertedCount > 0) inserted++;
+        if (insertedCount > 0) {
+          inserted++;
+          await rememberStravaActivity(client, user_id, row);
+        }
       }
     } finally {
       if (ownsClient) client.release();
@@ -1168,6 +1197,10 @@ export const server: CheckinTypeServerPlugin = {
     const run = (sql: string, values: unknown[]) =>
       client ? client.query(sql, values) : query(sql, values);
     let deleted = 0;
+    // What Strava syncs have seen goes with the tracks, so a sync after
+    // Start Over imports them again. The Strava app and sign-in are settings
+    // (see resetSettings).
+    await run('DELETE FROM tracks_strava_activities WHERE user_id = $1', [user_id]);
     // Companion rows for this user's tracks (shared core table).
     {
       const result = await run(
@@ -1186,6 +1219,13 @@ export const server: CheckinTypeServerPlugin = {
       deleteStoredTrack(user_id, String(row.id));
     }
     return deleted;
+  },
+
+  // Resetting Tracks' settings forgets the Strava app and sign-in.
+  resetSettings: async ({ user_id, client: txClient }) => {
+    const sql = 'DELETE FROM tracks_strava_accounts WHERE user_id = $1';
+    const result = txClient ? await txClient.query(sql, [user_id]) : await query(sql, [user_id]);
+    return result.rowCount ?? 0;
   },
 
   // ------------------------------------------------------------------
@@ -1320,6 +1360,25 @@ export const server: CheckinTypeServerPlugin = {
     },
   },
 };
+
+/**
+ * After restoring a track imported from Strava, remember its activity as
+ * imported (and as this track), so the next sync doesn't import it again.
+ */
+async function rememberStravaActivity(
+  client: { query: (sql: string, values: unknown[]) => Promise<unknown> },
+  user_id: string,
+  row: Record<string, any>,
+): Promise<void> {
+  const activityId = row.strava_activity_id == null ? '' : String(row.strava_activity_id);
+  if (!/^\d{1,19}$/.test(activityId) || !row.started_at) return;
+  await client.query(
+    `INSERT INTO tracks_strava_activities (user_id, activity_id, start_date, status, track_id, processed_at)
+     VALUES ($1, $2::bigint, $3::timestamptz, 'imported', $4, NOW())
+     ON CONFLICT (user_id, activity_id) DO UPDATE SET status = 'imported', track_id = EXCLUDED.track_id, error = NULL`,
+    [user_id, activityId, row.started_at, row.id],
+  );
+}
 
 /**
  * Read + parse a user's stored original track file for backup export.

@@ -340,13 +340,15 @@ describe('tracks plugin — backup & cleanup hooks', () => {
 
   it("deletes the user's tracks (and their companion rows) on start-over", async () => {
     queryMock
+      .mockResolvedValueOnce({ rowCount: 4, rows: [] }) // Strava activities seen
       .mockResolvedValueOnce({ rowCount: 3, rows: [] }) // companion rows
       .mockResolvedValueOnce({ rowCount: 2, rows: [] }); // track rows
     expect(await server.deleteUserData!({ user_id: 'u1' } as any)).toBe(5);
-    const [compSql] = queryMock.mock.calls[0];
+    expect(queryMock.mock.calls[0][0]).toContain('DELETE FROM tracks_strava_activities WHERE user_id = $1');
+    const [compSql] = queryMock.mock.calls[1];
     expect(compSql).toContain('DELETE FROM companions');
     expect(compSql).toContain("checkin_type = 'tracks'");
-    const [sql, values] = queryMock.mock.calls[1];
+    const [sql, values] = queryMock.mock.calls[2];
     expect(sql).toContain('DELETE FROM tracks WHERE user_id = $1');
     expect(values).toEqual(['u1']);
   });

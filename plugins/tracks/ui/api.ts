@@ -103,3 +103,33 @@ export const tracks = {
 export interface DuplicateTrackError extends Error {
   duplicate: { id: string; name: string };
 }
+
+export interface StravaStatus {
+  configured: boolean;
+  connected: boolean;
+  client_id: string | null;
+  athlete_name: string | null;
+  last_synced_at: string | null;
+  last_attempt_at: string | null;
+  last_error: string | null;
+  last_summary: { imported: number; duplicate: number; no_gps: number; failed: number; pending: number } | null;
+  rate_limited_until: string | null;
+  counts: { imported: number; pending: number; no_gps: number; duplicate: number; failed: number };
+  callback_path: string;
+}
+
+export const strava = {
+  status: () => request<StravaStatus>(`${BASE}/strava/status`),
+  saveCredentials: (client_id: string, client_secret: string) =>
+    request<StravaStatus>(`${BASE}/strava/credentials`, {
+      method: 'PUT',
+      body: JSON.stringify({ client_id, client_secret }),
+    }),
+  remove: () => request<{ ok: true }>(`${BASE}/strava`, { method: 'DELETE' }),
+  authorize: () =>
+    request<{ url: string }>(`${BASE}/strava/authorize`, {
+      method: 'POST',
+      body: JSON.stringify({ origin: window.location.origin }),
+    }),
+  disconnect: () => request<{ ok: true }>(`${BASE}/strava/disconnect`, { method: 'POST' }),
+};

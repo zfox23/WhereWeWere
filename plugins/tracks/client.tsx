@@ -25,8 +25,19 @@ import TrackDetailPage from './ui/TrackDetail';
 import { TrackCard } from './ui/TrackCard';
 import { TrackFilter } from './ui/TrackFilter';
 import { TracksSettings } from './ui/TracksSettings';
+import { StravaSettings } from './ui/StravaSettings';
 import { TracksTab } from './ui/TracksTab';
 import { TrackReflectionCard } from './ui/TrackReflectionCard';
+
+/** Settings → Tracks: the Strava sync, then the activity types. */
+function TracksSettingsPane() {
+  return (
+    <div className="space-y-4">
+      <StravaSettings />
+      <TracksSettings />
+    </div>
+  );
+}
 
 export const client: CheckinTypeClientPlugin = {
   icon: Route,
@@ -51,7 +62,7 @@ export const client: CheckinTypeClientPlugin = {
   },
   filterSection: (props: PluginFilterSectionProps) => <TrackFilter {...props} />,
   profileTab: (props: PluginProfileTabProps) => <TracksTab {...props} />,
-  settings: TracksSettings,
+  settings: TracksSettingsPane,
   reflectionCard: (props: PluginReflectionCardProps) => <TrackReflectionCard {...props} />,
 };
 

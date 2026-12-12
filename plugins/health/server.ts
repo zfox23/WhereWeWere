@@ -312,6 +312,17 @@ const RESTORE_MEASUREMENTS = `
 
 const DAY_LINE_HOUR = 12;
 
+/**
+ * Workouts whose time a track covers: at least half of the shorter of the
+ * two overlaps. Kept off the timeline (the workout page still has them).
+ */
+const COVERED_BY_TRACK_SQL = `NOT EXISTS (
+  SELECT 1 FROM tracks t
+  WHERE t.user_id = hw.user_id AND t.started_at < hw.ended_at AND t.ended_at > hw.started_at
+    AND LEAST(t.ended_at, hw.ended_at) - GREATEST(t.started_at, hw.started_at)
+        >= LEAST(t.ended_at - t.started_at, hw.ended_at - hw.started_at) / 2
+)`;
+
 export const server: CheckinTypeServerPlugin = {
   storage: 'custom',
   daySummary,
@@ -370,13 +381,18 @@ export const server: CheckinTypeServerPlugin = {
     `,
   }),
 
-  buildTimelineWhere: (ctx: PluginTimelineContext) =>
-    timelineWhereConditions(ctx, {
+  buildTimelineWhere: (ctx: PluginTimelineContext) => {
+    const conds = timelineWhereConditions(ctx, {
       alias: 'hw',
       timestampColumn: 'started_at',
       timezoneColumn: 'timezone',
       search: (c, q) => c.push(`(hw.name ILIKE '%' || ? || '%' OR hw.title ILIKE '%' || ? || '%')`, q, q),
-    }).build(),
+    });
+    // A workout recorded with GPS also arrives as a track (Strava sync, or an
+    // upload); the track shows the route, so the workout leaves the timeline.
+    conds.push(COVERED_BY_TRACK_SQL);
+    return conds.build();
+  },
 
   resolveTimestamps: () => ({
     sql: 'SELECT id, started_at AS checked_in_at FROM health_workouts WHERE id = ANY($1::uuid[])',
