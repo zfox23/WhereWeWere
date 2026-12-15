@@ -1,6 +1,7 @@
 import { Smile } from 'lucide-react';
 import PluginFilterShell from '../../../client/src/components/filters/PluginFilterShell';
-import { MOOD_LABELS, MOOD_COLORS } from './MoodIcons';
+import { MOOD_COLORS } from './MoodIcons';
+import { levelName, useMoodOptions } from './moodOptions';
 
 export interface ActivityOption {
   id: string;
@@ -33,6 +34,14 @@ export default function MoodFilter({
   onSetMood,
   onSetActivity,
 }: MoodFilterProps) {
+  const moodOptions = useMoodOptions();
+  const customMoods = moodOptions.filter((o) => o.default_level == null);
+  const chipClass = (isActive: boolean) =>
+    `px-2.5 py-2 rounded-lg text-xs font-medium transition-colors border disabled:cursor-not-allowed disabled:opacity-60 ${
+      isActive
+        ? 'bg-primary-600 text-white border-primary-600'
+        : 'bg-white/70 dark:bg-gray-800/70 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-primary-400 dark:hover:border-primary-600'
+    }`;
   return (
     <PluginFilterShell
       icon={<Smile size={16} className="text-green-500" />}
@@ -52,17 +61,32 @@ export default function MoodFilter({
                 key={m}
                 disabled={sectionDisabled}
                 onClick={() => onSetMood(isActive ? '' : String(m))}
-                className={`px-2.5 py-2 rounded-lg text-xs font-medium transition-colors border disabled:cursor-not-allowed disabled:opacity-60 ${
-                  isActive
-                    ? 'bg-primary-600 text-white border-primary-600'
-                    : 'bg-white/70 dark:bg-gray-800/70 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-primary-400 dark:hover:border-primary-600'
-                }`}
+                className={chipClass(isActive)}
+                title={`Every mood at level ${m}`}
               >
-                <span className={isActive ? '' : MOOD_COLORS[m]}>{MOOD_LABELS[m]}</span>
+                <span className={isActive ? '' : MOOD_COLORS[m]}>{levelName(moodOptions, m)}</span>
               </button>
             );
           })}
         </div>
+        {customMoods.length > 0 && (
+          <div className="flex gap-1.5 flex-wrap mt-1.5">
+            {customMoods.map((o) => {
+              const isActive = mood === o.id;
+              return (
+                <button
+                  key={o.id}
+                  disabled={sectionDisabled}
+                  onClick={() => onSetMood(isActive ? '' : o.id)}
+                  className={chipClass(isActive)}
+                  title={`Only "${o.name}"`}
+                >
+                  <span className={isActive ? '' : MOOD_COLORS[o.level]}>{o.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
       <div>
         <select

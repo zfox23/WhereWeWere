@@ -3,7 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Loader2, Trash2, ArrowLeft, Check, ChevronDown, Settings as SettingsIcon } from 'lucide-react';
 import { moodCheckins, moodActivities } from './api';
 import { plugins } from '../../../client/src/plugins/api';
-import { MoodIcon, MOOD_LABELS, MOOD_COLORS } from './MoodIcons';
+import { MoodIcon, MOOD_COLORS, MOOD_RING_COLORS } from './MoodIcons';
+import { optionFor, pickerOptions, storedOptionId, useMoodOptions } from './moodOptions';
 import { resolveActivityIcon } from '../../../client/src/utils/icons';
 import type { MoodActivityGroup } from './types';
 import { usePageTitle } from '../../../client/src/utils/pageTitle';
@@ -115,7 +116,16 @@ export default function MoodCheckInPage() {
 
   const defaultCheckedInAt = toLocalDatetimeString(new Date());
 
-  const [mood, setMood] = useState<number>(0);
+  // The chosen mood as a check-in stores it: level + custom mood (null = the
+  // level's default), so it survives the mood list loading after the check-in.
+  const [choice, setChoice] = useState<{ level: number; optionId: string | null } | null>(null);
+  const moodOptions = useMoodOptions();
+  const selectedOption = choice ? optionFor(moodOptions, choice.level, choice.optionId) : null;
+  const visibleOptions = useMemo(
+    () => pickerOptions(moodOptions, selectedOption?.id),
+    [moodOptions, selectedOption?.id],
+  );
+  const mood = choice?.level ?? 0;
   const [note, setNote] = useState('');
   const [checkedInAt, setCheckedInAt] = useState(
     hasDatePrefill ? applyDateToLocalDatetime(dateParam, defaultCheckedInAt) : defaultCheckedInAt
@@ -144,7 +154,7 @@ export default function MoodCheckInPage() {
     if (!editId) return;
     setLoading(true);
     moodCheckins.get(editId).then((mc: any) => {
-      setMood(mc.mood);
+      setChoice({ level: mc.mood, optionId: (mc as any).mood_option_id ?? null });
       setNote(mc.note || '');
       setCheckedInAt(toLocalDatetimeString(new Date(mc.checked_in_at)));
       setSelectedActivities(new Set(mc.activities.map((a: any) => a.id)));
@@ -264,14 +274,16 @@ export default function MoodCheckInPage() {
         }
       }
 
-      if (event.key >= '1' && event.key <= '5') {
-        setMood(Number(event.key));
+      // 1-9 pick the moods in picker order.
+      if (event.key >= '1' && event.key <= '9') {
+        const option = visibleOptions[Number(event.key) - 1];
+        if (option) setChoice({ level: option.level, optionId: storedOptionId(option) });
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [visibleOptions]);
 
   const handleSubmit = async () => {
     // The keyboard shortcut bypasses the disabled Save button.
@@ -282,6 +294,7 @@ export default function MoodCheckInPage() {
     try {
       const data = {
         mood,
+        mood_option_id: choice?.optionId ?? null,
         note: note.trim() || null,
         checked_in_at: toOffsetDateTime(checkedInAt),
         mood_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || null,
@@ -336,24 +349,26 @@ export default function MoodCheckInPage() {
 
       {/* Mood selector */}
       <div className="bg-white/60 dark:bg-gray-900/60 rounded-2xl border border-white/40 dark:border-gray-700/40 p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-around">
-          {[1, 2, 3, 4, 5].map((m) => (
+        <div className="flex flex-wrap items-start justify-around gap-y-2">
+          {visibleOptions.map((option, index) => (
             <button
-              key={m}
-              onClick={() => setMood(m)}
-              className={`flex flex-col items-center gap-1.5 p-3 rounded-xl transition-all ${
-                mood === m
-                  ? `scale-110 bg-gray-100 dark:bg-gray-800 ring-2 ring-offset-1 ${m === 1 ? 'ring-red-400' : m === 2 ? 'ring-orange-400' : m === 3 ? 'ring-yellow-400' : m === 4 ? 'ring-lime-400' : 'ring-green-400'}`
+              key={option.id}
+              onClick={() => setChoice({ level: option.level, optionId: storedOptionId(option) })}
+              className={`flex min-w-16 max-w-24 flex-col items-center gap-1.5 p-3 rounded-xl transition-all ${
+                selectedOption?.id === option.id
+                  ? `scale-110 bg-gray-100 dark:bg-gray-800 ring-2 ring-offset-1 ${MOOD_RING_COLORS[option.level]}`
                   : 'hover:bg-gray-50 dark:hover:bg-gray-800/50'
               }`}
             >
-              <MoodIcon mood={m} pack={iconPack} size={32} />
-              <span className={`text-xs font-medium ${MOOD_COLORS[m]}`}>
-                {MOOD_LABELS[m]}
+              <MoodIcon mood={option.level} option={option} pack={iconPack} size={32} />
+              <span className={`text-xs font-medium text-center break-words ${MOOD_COLORS[option.level]}`}>
+                {option.name}
               </span>
-              <span className="rounded-md border border-gray-200/80 bg-white/70 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-gray-500 dark:border-gray-700 dark:bg-gray-800/80 dark:text-gray-300">
-                {m}
-              </span>
+              {index < 9 && (
+                <span className="rounded-md border border-gray-200/80 bg-white/70 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-gray-500 dark:border-gray-700 dark:bg-gray-800/80 dark:text-gray-300">
+                  {index + 1}
+                </span>
+              )}
             </button>
           ))}
         </div>

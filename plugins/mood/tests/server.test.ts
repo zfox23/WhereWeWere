@@ -187,10 +187,10 @@ describe('mood plugin — backup & cleanup hooks', () => {
     expect(await server.deleteUserData!({ user_id: 'u1' } as any)).toBe(3);
   });
 
-  it('wipes mood activity groups on start-over (framework handles the rest)', async () => {
-    queryMock.mockResolvedValueOnce({ rowCount: 1 });
-    expect(await server.resetSettings!({ user_id: 'u1' } as any)).toBe(1);
-    const [sql] = queryMock.mock.calls[0];
-    expect(sql).toContain('DELETE FROM mood_activity_groups');
+  it('wipes mood activity groups and moods on start-over (framework handles the rest)', async () => {
+    queryMock.mockResolvedValueOnce({ rowCount: 1 }).mockResolvedValueOnce({ rowCount: 6 });
+    expect(await server.resetSettings!({ user_id: 'u1' } as any)).toBe(7);
+    expect(queryMock.mock.calls[0][0]).toContain('DELETE FROM mood_activity_groups');
+    expect(queryMock.mock.calls[1][0]).toContain('DELETE FROM mood_options');
   });
 });

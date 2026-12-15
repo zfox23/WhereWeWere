@@ -15,6 +15,13 @@ export function moodLabel(value: number): string {
   return `${option.icon ?? ''} ${option.label}`.trim();
 }
 
+/** A check-in's label: its mood's name (custom or renamed) with its level's icon. */
+function checkinLabel(level: number, name: string | null): string {
+  if (!name) return moodLabel(level);
+  const option = MOOD_OPTIONS.find((o) => Number(o.value) === level);
+  return `${option?.icon ?? ''} ${name}`.trim();
+}
+
 const VALUE_LABELS: Record<string, string> = Object.fromEntries(
   MOOD_OPTIONS.map((o) => [String(o.value), o.label]),
 );
@@ -22,7 +29,11 @@ const VALUE_LABELS: Record<string, string> = Object.fromEntries(
 export const daySummary: PluginDaySummaryHook = {
   summarize: async (userId, dates, detail) => {
     const result = await query(
-      `SELECT mc.id, mc.mood, mc.note, mc.checked_in_at, mc.mood_timezone AS timezone,
+      `SELECT mc.id, mc.mood, mc.note,
+              COALESCE(
+                (SELECT mo.name FROM mood_options mo WHERE mo.id = mc.mood_option_id),
+                (SELECT mo.name FROM mood_options mo WHERE mo.user_id = mc.user_id AND mo.default_level = mc.mood)
+              ) AS mood_name, mc.checked_in_at, mc.mood_timezone AS timezone,
               ${localDateTextSql('mc.checked_in_at', 'mc.mood_timezone')} AS date,
               COALESCE((SELECT array_agg(ma.name ORDER BY ma.display_order)
                           FROM mood_checkin_activities mca
@@ -52,9 +63,9 @@ export const daySummary: PluginDaySummaryHook = {
         valueLabels: VALUE_LABELS,
         points: rows.map((r) => ({ at: iso(r.checked_in_at), timezone: r.timezone, value: Number(r.mood) })),
       }];
-      s.events = rows.map((r) => ({ at: iso(r.checked_in_at), timezone: r.timezone, label: moodLabel(Number(r.mood)) }));
+      s.events = rows.map((r) => ({ at: iso(r.checked_in_at), timezone: r.timezone, label: checkinLabel(Number(r.mood), r.mood_name) }));
       s.highlights = rows.map((r) => ({
-        title: moodLabel(Number(r.mood)),
+        title: checkinLabel(Number(r.mood), r.mood_name),
         subtitle: [(r.activities as string[]).join(', '), r.note].filter(Boolean).join(' — ') || null,
         href: `/mood-checkins/${r.id}`,
         at: iso(r.checked_in_at),

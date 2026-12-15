@@ -8,7 +8,9 @@
 
 import { useState, useRef } from 'react';
 import { DownloadIcon, Upload, FileText, Loader2, Check, AlertCircle, Ruler } from 'lucide-react';
-import { daylioImport } from './api';
+import { daylioImport, type DaylioMoodMappingNeeded } from './api';
+import { levelName, loadMoodOptions, useMoodOptions } from './moodOptions';
+import { MOOD_COLORS } from './MoodIcons';
 
 type ImportResult = {
   imported: number;
@@ -27,12 +29,18 @@ export function DaylioImportSection() {
   const [importError, setImportError] = useState<string | null>(null);
   const [replaceError, setReplaceError] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
+  // Mood names the file uses that WhereWeWere doesn't know, and the choice
+  // for each: "new:<level>" (a new mood) or "opt:<id>" (an existing one).
+  const [unknownMoods, setUnknownMoods] = useState<DaylioMoodMappingNeeded['unknown_moods'] | null>(null);
+  const [moodChoices, setMoodChoices] = useState<Record<string, string>>({});
+  const moodOptions = useMoodOptions();
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] || null;
     setSelectedFile(file);
     setResult(null);
     setImportError(null);
+    setUnknownMoods(null);
   };
 
   const handleImport = async () => {
@@ -41,10 +49,23 @@ export function DaylioImportSection() {
     setResult(null);
     setImportError(null);
     try {
-      const data = await daylioImport.importFile(selectedFile);
+      const mapping = unknownMoods
+        ? Object.fromEntries(unknownMoods.map((u) => {
+            const choice = moodChoices[u.name] ?? '';
+            return [u.name, choice.startsWith('opt:') ? { option_id: choice.slice(4) } : { level: Number(choice.slice(4)) || 3 }];
+          }))
+        : undefined;
+      const data = await daylioImport.importFile(selectedFile, mapping);
+      if ('needs_mood_mapping' in data) {
+        setUnknownMoods(data.unknown_moods);
+        setMoodChoices(Object.fromEntries(data.unknown_moods.map((u) => [u.name, `new:${u.suggested_level ?? 3}`])));
+        return;
+      }
       setResult(data);
+      setUnknownMoods(null);
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
+      if (mapping) await loadMoodOptions(true).catch(() => {});
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Import failed');
     } finally {
@@ -77,7 +98,8 @@ export function DaylioImportSection() {
         (.csv). CSV times carry no time zone, so each is read in the time zone your other
         check-ins place you in at that moment (this browser&apos;s time zone before your
         first one), and their activities go to the matching activity you already have,
-        or to a new &ldquo;Daylio&rdquo; group.
+        or to a new &ldquo;Daylio&rdquo; group. Moods match yours by name; for any the file
+        names that you don&apos;t have, you choose where they go before anything is imported.
       </p>
 
       <div
@@ -105,6 +127,48 @@ export function DaylioImportSection() {
               {selectedFile.name}
             </span>
           </div>
+          {unknownMoods && (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-900/10 p-3 space-y-2">
+              <p className="text-sm text-gray-700 dark:text-gray-300">
+                This file uses {unknownMoods.length === 1 ? 'a mood' : `${unknownMoods.length} moods`} WhereWeWere
+                doesn&apos;t have yet. Choose where each one goes, then import again.
+              </p>
+              {unknownMoods.map((u) => (
+                <label key={u.name} className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="font-medium text-gray-800 dark:text-gray-200 min-w-24">
+                    &ldquo;{u.name}&rdquo;
+                    <span className="ml-1 text-xs font-normal text-gray-500">({u.count} entr{u.count === 1 ? 'y' : 'ies'})</span>
+                  </span>
+                  <select
+                    value={moodChoices[u.name] ?? ''}
+                    onChange={(e) => setMoodChoices({ ...moodChoices, [u.name]: e.target.value })}
+                    className="input flex-1 min-w-48"
+                    aria-label={`Where "${u.name}" goes`}
+                  >
+                    <optgroup label={`New mood "${u.name}" at level`}>
+                      {[5, 4, 3, 2, 1].map((level) => (
+                        <option key={level} value={`new:${level}`}>
+                          New mood, level {level} (with {levelName(moodOptions, level)})
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Same as an existing mood">
+                      {moodOptions.filter((o) => !o.id.startsWith('builtin-')).map((o) => (
+                        <option key={o.id} value={`opt:${o.id}`}>{o.name} (level {o.level})</option>
+                      ))}
+                    </optgroup>
+                  </select>
+                  {(() => {
+                    const choice = moodChoices[u.name] ?? '';
+                    const level = choice.startsWith('new:')
+                      ? Number(choice.slice(4))
+                      : moodOptions.find((o) => `opt:${o.id}` === choice)?.level;
+                    return level ? <span className={`text-xs ${MOOD_COLORS[level]}`}>level {level}</span> : null;
+                  })()}
+                </label>
+              ))}
+            </div>
+          )}
           <button
             onClick={handleImport}
             disabled={importing}
@@ -118,7 +182,7 @@ export function DaylioImportSection() {
             ) : (
               <>
                 <Upload size={16} className="mr-2" />
-                Import
+                {unknownMoods ? 'Import with these moods' : 'Import'}
               </>
             )}
           </button>

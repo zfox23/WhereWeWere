@@ -1,5 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
-import { MoodIcon, MOOD_LABELS, MOOD_COLORS, MOOD_BG_COLORS } from './MoodIcons';
+import { MoodIcon, MOOD_COLORS, MOOD_BG_COLORS } from './MoodIcons';
+import { optionFor, useMoodOptions } from './moodOptions';
 import { resolveActivityIcon } from '../../../client/src/utils/icons';
 import type { TimelineItem, ImmichAsset } from '../../../client/src/types';
 import { CardShell } from '../../../client/src/components/checkin-card/CardShell';
@@ -26,6 +27,7 @@ function renderIcon(iconName?: string): React.ReactNode {
 export default function MoodCheckInCard({ item, iconPack = 'emoji', immichUrl, photos, compact = false }: MoodCheckInCardProps) {
   const { pathname } = useLocation();
   const mood = typeof item.mood === 'number' && item.mood >= 1 && item.mood <= 5 ? item.mood : 3;
+  const option = optionFor(useMoodOptions(), mood, item.mood_option_id);
   const activities = Array.isArray(item.activities) ? item.activities : [];
   const resolvedAssets = useResolvedPhotos(item.id, immichUrl, photos);
 
@@ -34,10 +36,10 @@ export default function MoodCheckInCard({ item, iconPack = 'emoji', immichUrl, p
       <CardShell compact>
         <div className="flex items-center gap-2 min-w-0">
           <div className={`flex items-center justify-center w-6 h-6 rounded-lg shrink-0 ${MOOD_BG_COLORS[mood]}`}>
-            <MoodIcon mood={mood} pack={iconPack} size={14} />
+            <MoodIcon mood={mood} option={option} pack={iconPack} size={14} />
           </div>
           <span className={`text-sm font-semibold truncate ${MOOD_COLORS[mood]}`}>
-            {MOOD_LABELS[mood]}
+            {option.name}
           </span>
           {activities.length > 0 && (
             <span className="hidden sm:inline text-xs text-gray-500 dark:text-gray-400 truncate">
@@ -63,10 +65,10 @@ export default function MoodCheckInCard({ item, iconPack = 'emoji', immichUrl, p
           {/* Mood header */}
           <div className="flex items-center gap-2">
             <div className={`flex items-center justify-center w-8 h-8 rounded-xl ${MOOD_BG_COLORS[mood]}`}>
-              <MoodIcon mood={mood} pack={iconPack} size={20} />
+              <MoodIcon mood={mood} option={option} pack={iconPack} size={20} />
             </div>
             <span className={`text-base font-semibold ${MOOD_COLORS[mood]}`}>
-              {MOOD_LABELS[mood]}
+              {option.name}
             </span>
           </div>
 

@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Headphones } from 'lucide-react';
-import { MOOD_LABELS } from '../../../mood/ui/MoodIcons';
+import { BUILTIN_OPTIONS, getMoodOptions, levelName } from '../../../mood/ui/moodOptions';
 import { music } from '../api';
 import { joinArtists } from '../format';
 import { ArtistLink, GenreLink, SongLink } from '../links';
@@ -33,7 +33,11 @@ const MIN_DISTINCTIVE_PLAYS = 2;
 type Order = 'played' | 'distinctive';
 
 export function groupLabel(by: LifeBy, group: Pick<LifeGroup, 'key' | 'label'>): string {
-  if (by === 'mood') return MOOD_LABELS[Number(group.key)] || group.label;
+  if (by === 'mood') {
+    // Mood groups are levels; a level reads as its (maybe renamed) default mood.
+    const level = Number(group.key);
+    return level >= 1 && level <= 5 ? levelName(getMoodOptions() ?? BUILTIN_OPTIONS, level) : group.label;
+  }
   return group.label;
 }
 

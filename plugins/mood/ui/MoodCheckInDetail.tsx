@@ -4,7 +4,8 @@ import { Clock, Pencil, Trash2, Loader2, AlertCircle, CalendarDays } from 'lucid
 import { BackButton } from '../../../client/src/components/BackButton';
 import { moodCheckins } from './api';
 import { plugins } from '../../../client/src/plugins/api';
-import { MoodIcon, MOOD_LABELS, MOOD_COLORS, MOOD_BG_COLORS } from './MoodIcons';
+import { MoodIcon, MOOD_COLORS, MOOD_BG_COLORS } from './MoodIcons';
+import { optionFor, useMoodOptions } from './moodOptions';
 import { resolveActivityIcon } from '../../../client/src/utils/icons';
 import { normalizeTimezoneForDisplay } from '../../../client/src/utils/checkin';
 import { usePageTitle } from '../../../client/src/utils/pageTitle';
@@ -41,10 +42,12 @@ export default function MoodCheckInDetail() {
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [iconPack, setIconPack] = useState('emoji');
+  const moodOptions = useMoodOptions();
+  const option = typeof checkin?.mood === 'number'
+    ? optionFor(moodOptions, checkin.mood, checkin.mood_option_id)
+    : null;
 
-  usePageTitle(
-    typeof checkin?.mood === 'number' ? `Mood Check-In: ${MOOD_LABELS[checkin.mood]}` : 'Mood Check-In'
-  );
+  usePageTitle(option ? `Mood Check-In: ${option.name}` : 'Mood Check-In');
 
   useEffect(() => {
     if (!id) return;
@@ -104,10 +107,10 @@ export default function MoodCheckInDetail() {
         {/* Mood */}
         <div className="flex items-center gap-3">
           <div className={`flex items-center justify-center w-12 h-12 rounded-xl ${MOOD_BG_COLORS[mood]}`}>
-            <MoodIcon mood={mood} pack={iconPack} size={28} />
+            <MoodIcon mood={mood} option={option} pack={iconPack} size={28} />
           </div>
           <div>
-            <h1 className={`text-xl font-bold ${MOOD_COLORS[mood]}`}>{MOOD_LABELS[mood]}</h1>
+            <h1 className={`text-xl font-bold ${MOOD_COLORS[mood]}`}>{option?.name}</h1>
           </div>
         </div>
 
@@ -173,7 +176,7 @@ export default function MoodCheckInDetail() {
             ariaLabel="Copy mood check-in as markdown"
             getMarkdown={() => moodToMarkdown(
               checkin,
-              MOOD_LABELS[mood] ?? 'Mood',
+              option?.name ?? 'Mood',
               formatDate(checkin.checked_in_at, checkin.mood_timezone),
             )}
           />

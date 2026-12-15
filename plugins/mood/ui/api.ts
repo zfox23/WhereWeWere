@@ -76,12 +76,29 @@ export const moodStats = {
     request<{ date: string | null }>(`${STATS}/earliest`),
 };
 
+export interface DaylioImportResult {
+  imported: number;
+  skipped: number;
+  errors: string[];
+  total_errors: number;
+}
+
+export interface DaylioMoodMappingNeeded {
+  needs_mood_mapping: true;
+  unknown_moods: { name: string; count: number; suggested_level: number | null }[];
+}
+
 export const daylioImport = {
-  /** Import a Daylio .daylio backup or .csv export into mood check-ins. */
-  importFile: async (file: File) => {
+  /**
+   * Import a Daylio .daylio backup or .csv export into mood check-ins. When
+   * the file names moods WhereWeWere doesn't know, nothing is imported and
+   * the answer lists them; call again with `moodMapping` for each.
+   */
+  importFile: async (file: File, moodMapping?: Record<string, { option_id: string } | { level: number }>) => {
     const form = new FormData();
     form.append('file', file);
     form.append('source_timezone', Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+    if (moodMapping) form.append('mood_mapping', JSON.stringify(moodMapping));
     const res = await apiFetch(`/api/v1${BASE}/import/daylio`, {
       method: 'POST',
       body: form,
@@ -90,7 +107,7 @@ export const daylioImport = {
       const error = await res.json().catch(() => ({ message: res.statusText }));
       throw new Error(error.error || error.message || `Import failed: ${res.status}`);
     }
-    return res.json() as Promise<{ imported: number; skipped: number; errors: string[]; total_errors: number }>;
+    return res.json() as Promise<DaylioImportResult | DaylioMoodMappingNeeded>;
   },
   /** Replace literal <br> text in existing mood check-in notes with newlines. */
   async replaceBreaks(): Promise<{ updated: number }> {

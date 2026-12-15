@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { Smile, Palette, Loader2 } from 'lucide-react';
+import { Smile, Palette, Loader2, ListOrdered } from 'lucide-react';
 import { moodActivities } from './api';
 import { plugins } from '../../../client/src/plugins/api';
 import { MoodIconRow } from './MoodIcons';
 import ActivityGroupManager from './ActivityGroupManager';
 import { DaylioImportSection } from './DaylioImportSection';
+import { MoodsManager } from './MoodsManager';
 import type { MoodActivityGroup, MoodActivity } from './types';
 
 /**
@@ -125,6 +126,15 @@ export function MoodTab() {
             </button>
           ))}
         </div>
+      </div>
+
+      {/* Moods: names, levels, icons, order, visibility */}
+      <div id="mood-moods" className="bg-white/60 dark:bg-gray-900/60 rounded-2xl border border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3 p-6 space-y-4">
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100 flex items-center gap-2">
+          <ListOrdered size={20} className="text-gray-600 dark:text-gray-400" />
+          Moods
+        </h2>
+        <MoodsManager pack={moodIconPack} />
       </div>
 
       {/* Activity Groups Management */}

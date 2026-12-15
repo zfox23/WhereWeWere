@@ -22,6 +22,8 @@ export interface MoodCheckIn {
   id: string;
   user_id: string;
   mood: number;
+  /** The custom mood (null = the level's default mood). */
+  mood_option_id?: string | null;
   note: string | null;
   mood_timezone?: string | null;
   activities: { id: string; name: string; group_name: string }[];

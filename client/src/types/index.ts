@@ -317,6 +317,8 @@ export interface TimelineItem {
   parent_venue_name?: string;
   // Mood fields
   mood?: number;
+  /** The custom mood (null = the level's default mood). */
+  mood_option_id?: string | null;
   mood_timezone?: string | null;
   activities?: { id: string; name: string; group_name: string; icon?: string | null }[] | null;
   // Media fields

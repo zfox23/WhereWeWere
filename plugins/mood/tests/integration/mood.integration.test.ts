@@ -358,6 +358,235 @@ describe('Mood plugin API', () => {
     });
   });
 
+  describe('custom moods', () => {
+    const MOODS = '/api/v1/mood-checkins/moods/options';
+    const list = async () => (await request(app).get(MOODS)).body as any[];
+    const createMood = async (body: Record<string, unknown>) => {
+      const res = await request(app).post(MOODS).send(body);
+      expect(res.status).toBe(201);
+      return res.body;
+    };
+
+    it('seeds the five defaults in their old order', async () => {
+      const moods = await list();
+      expect(moods.map((m) => [m.name, m.level, m.default_level, m.hidden])).toEqual([
+        ['Awful', 1, 1, false],
+        ['Bad', 2, 2, false],
+        ['Meh', 3, 3, false],
+        ['Good', 4, 4, false],
+        ['Excellent', 5, 5, false],
+      ]);
+      // Seeding is idempotent.
+      expect(await list()).toHaveLength(5);
+    });
+
+    it('creates a custom mood after its level, and check-ins can use it', async () => {
+      const sad = await createMood({ name: 'Sad', level: 2, icon_emoji: '😭', icon_lucide: 'Frown' });
+      expect((await list()).map((m) => m.name)).toEqual(['Awful', 'Bad', 'Sad', 'Meh', 'Good', 'Excellent']);
+      expect((await request(app).post(MOODS).send({ name: 'sad', level: 3 })).status).toBe(400);
+      expect((await request(app).post(MOODS).send({ name: 'X', level: 2, icon_lucide: '<svg>' })).status).toBe(400);
+
+      const created = await request(app).post('/api/v1/mood-checkins').send({ mood_option_id: sad.id });
+      expect(created.status).toBe(201);
+      expect(created.body).toEqual(expect.objectContaining({ mood: 2, mood_option_id: sad.id }));
+
+      // Picking a default stores no option id: the level says it all.
+      const good = (await list()).find((m) => m.name === 'Good');
+      const plain = await request(app).post('/api/v1/mood-checkins').send({ mood_option_id: good.id });
+      expect(plain.body).toEqual(expect.objectContaining({ mood: 4, mood_option_id: null }));
+
+      // Changing the level by number drops the custom mood.
+      const edited = await request(app).put(`/api/v1/mood-checkins/${created.body.id}`).send({ mood: 3 });
+      expect(edited.body).toEqual(expect.objectContaining({ mood: 3, mood_option_id: null }));
+      // An edit that leaves the mood alone keeps it.
+      await request(app).put(`/api/v1/mood-checkins/${plain.body.id}`).send({ mood_option_id: sad.id });
+      const noteOnly = await request(app).put(`/api/v1/mood-checkins/${plain.body.id}`).send({ note: 'hi' });
+      expect(noteOnly.body).toEqual(expect.objectContaining({ mood: 2, mood_option_id: sad.id, note: 'hi' }));
+
+      const counts = Object.fromEntries((await list()).map((m) => [m.name, m.checkin_count]));
+      expect(counts).toEqual(expect.objectContaining({ Sad: 1, Meh: 1, Good: 0 }));
+    });
+
+    it('renames, re-icons and hides defaults, but never deletes or re-levels them', async () => {
+      const [awful, ...rest] = await list();
+      const renamed = await request(app).put(`${MOODS}/${awful.id}`).send({ name: 'Terrible', icon_nature: 'CloudLightning', hidden: true });
+      expect(renamed.status).toBe(200);
+      expect(renamed.body).toEqual(expect.objectContaining({ name: 'Terrible', icon_nature: 'CloudLightning', hidden: true }));
+      // null restores the level's default icon.
+      expect((await request(app).put(`${MOODS}/${awful.id}`).send({ icon_nature: null })).body.icon_nature).toBeNull();
+
+      expect((await request(app).put(`${MOODS}/${awful.id}`).send({ level: 2 })).status).toBe(400);
+      expect((await request(app).delete(`${MOODS}/${awful.id}`)).status).toBe(400);
+      expect((await request(app).put(`${MOODS}/${awful.id}`).send({ name: 'bad' })).status).toBe(400);
+
+      for (const m of rest.slice(0, 3)) await request(app).put(`${MOODS}/${m.id}`).send({ hidden: true });
+      const last = await request(app).put(`${MOODS}/${rest[3].id}`).send({ hidden: true });
+      expect(last.status).toBe(400);
+      expect(last.body.error).toMatch(/visible/);
+    });
+
+    it("moves a custom mood's check-ins when its level changes, and when it is deleted", async () => {
+      const sad = await createMood({ name: 'Sad', level: 2 });
+      const tired = await createMood({ name: 'Tired', level: 3 });
+      const checkin = (await request(app).post('/api/v1/mood-checkins').send({ mood_option_id: sad.id })).body;
+
+      await request(app).put(`${MOODS}/${sad.id}`).send({ level: 1 });
+      expect((await request(app).get(`/api/v1/mood-checkins/${checkin.id}`)).body.mood).toBe(1);
+
+      const refused = await request(app).delete(`${MOODS}/${sad.id}`);
+      expect(refused.status).toBe(409);
+      expect(refused.body.checkin_count).toBe(1);
+
+      const deleted = await request(app).delete(`${MOODS}/${sad.id}`).query({ move_to: tired.id });
+      expect(deleted.body).toEqual({ id: sad.id, moved: 1 });
+      expect((await request(app).get(`/api/v1/mood-checkins/${checkin.id}`)).body).toEqual(
+        expect.objectContaining({ mood: 3, mood_option_id: tired.id }),
+      );
+      const moods = await list();
+      expect(moods.map((m) => m.name)).not.toContain('Sad');
+      expect(moods.map((m) => m.display_order)).toEqual(moods.map((_, i) => i));
+
+      // An unused custom mood deletes without a target.
+      expect((await request(app).put(`/api/v1/mood-checkins/${checkin.id}`).send({ mood: 3 })).status).toBe(200);
+      expect((await request(app).delete(`${MOODS}/${tired.id}`)).status).toBe(200);
+    });
+
+    it('reorders all moods at once', async () => {
+      const ids = (await list()).map((m) => m.id).reverse();
+      const res = await request(app).put(`${MOODS}/reorder`).send({ ids });
+      expect(res.body.map((m: any) => m.name)).toEqual(['Excellent', 'Good', 'Meh', 'Bad', 'Awful']);
+      expect((await request(app).put(`${MOODS}/reorder`).send({ ids: ids.slice(1) })).status).toBe(400);
+    });
+
+    it("keeps each user's moods to themselves", async () => {
+      const other = await createTestUser('other-moods');
+      const sad = await createMood({ name: 'Sad', level: 2 });
+      const theirs = await request(app).get(MOODS).set('Cookie', other.cookie);
+      expect(theirs.body.map((m: any) => m.name)).not.toContain('Sad');
+      const use = await request(app).post('/api/v1/mood-checkins').set('Cookie', other.cookie).send({ mood_option_id: sad.id });
+      expect(use.status).toBe(400);
+      expect((await request(app).put(`${MOODS}/${sad.id}`).set('Cookie', other.cookie).send({ name: 'Mine' })).status).toBe(404);
+      expect((await request(app).delete(`${MOODS}/${sad.id}`).set('Cookie', other.cookie)).status).toBe(404);
+    });
+
+    it('restores custom moods and their check-ins from a backup', async () => {
+      const sad = await createMood({ name: 'Sad', level: 2, icon_emoji: '😭' });
+      const [awful] = await list();
+      await request(app).put(`${MOODS}/${awful.id}`).send({ name: 'Terrible' });
+      const checkin = (await request(app).post('/api/v1/mood-checkins').send({ mood_option_id: sad.id })).body;
+
+      const payload = await exportPluginData(DEFAULT_USER_ID);
+      expect(payload.mood.extra!.moodOptions).toHaveLength(6);
+
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('DELETE FROM mood_checkins');
+        await client.query('DELETE FROM mood_options');
+        // Defaults seeded again under new ids before the restore lands.
+        await client.query(
+          `INSERT INTO mood_options (user_id, name, level, default_level, display_order)
+           SELECT $1, 'Default ' || l, l, l, l - 1 FROM generate_series(1, 5) l`,
+          [DEFAULT_USER_ID],
+        );
+        await importPluginData(client, DEFAULT_USER_ID, { mood: payload.mood });
+        await client.query('COMMIT');
+      } finally {
+        client.release();
+      }
+
+      const moods = await list();
+      expect(moods.map((m) => m.name)).toEqual(['Terrible', 'Bad', 'Sad', 'Meh', 'Good', 'Excellent']);
+      expect(moods.find((m) => m.name === 'Sad').icon_emoji).toBe('😭');
+      expect((await request(app).get(`/api/v1/mood-checkins/${checkin.id}`)).body.mood_option_id).toBe(sad.id);
+    });
+
+    describe('Daylio import', () => {
+      const csv = Buffer.from(
+        'full_date,date,weekday,time,mood,activities,note_title,note\n' +
+        '2025-09-27,Sep 27,Saturday,1:42 PM,sad,,,first\n' +
+        '2025-09-28,Sep 28,Sunday,1:42 PM,Sad,,,second\n' +
+        '2025-09-29,Sep 29,Monday,1:42 PM,good,,,third\n',
+      );
+      const post = (mapping?: unknown) => {
+        const r = request(app).post('/api/v1/mood-checkins/import/daylio').field('source_timezone', 'UTC');
+        if (mapping) r.field('mood_mapping', JSON.stringify(mapping));
+        return r.attach('file', csv, 'export.csv');
+      };
+
+      it('asks to map unknown moods, then imports them as a new mood', async () => {
+        const first = await post();
+        expect(first.status).toBe(200);
+        expect(first.body).toEqual(expect.objectContaining({
+          needs_mood_mapping: true,
+          unknown_moods: [{ name: 'sad', count: 2, suggested_level: null }],
+        }));
+        expect(first.body.moods).toHaveLength(5);
+        expect((await query('SELECT COUNT(*)::int AS c FROM mood_checkins')).rows[0].c).toBe(0);
+
+        const second = await post({ sad: { level: 2 } });
+        expect(second.body).toEqual(expect.objectContaining({ imported: 3, skipped: 0 }));
+        const sad = (await list()).find((m) => m.name === 'sad');
+        expect(sad).toEqual(expect.objectContaining({ level: 2, default_level: null, checkin_count: 2 }));
+        const rows = await query('SELECT note, mood, mood_option_id FROM mood_checkins ORDER BY checked_in_at');
+        expect(rows.rows).toEqual([
+          { note: 'first', mood: 2, mood_option_id: sad.id },
+          { note: 'second', mood: 2, mood_option_id: sad.id },
+          { note: 'third', mood: 4, mood_option_id: null },
+        ]);
+
+        // Known now: no mapping needed, and nothing new to import.
+        expect((await post()).body).toEqual(expect.objectContaining({ imported: 0, skipped: 3 }));
+      });
+
+      it('maps unknown moods onto an existing mood', async () => {
+        const bad = (await list()).find((m) => m.name === 'Bad');
+        const res = await post({ SAD: { option_id: bad.id } });
+        expect(res.body).toEqual(expect.objectContaining({ imported: 3 }));
+        const rows = await query('SELECT mood, mood_option_id FROM mood_checkins ORDER BY checked_in_at');
+        expect(rows.rows.slice(0, 2)).toEqual([{ mood: 2, mood_option_id: null }, { mood: 2, mood_option_id: null }]);
+        expect((await list()).map((m) => m.name)).not.toContain('sad');
+        // "sad" is still not a mood of its own, so a mapping is still needed, and must name a real mood.
+        expect((await post({ sad: { option_id: 'nope' } })).status).toBe(400);
+      });
+
+      it("matches a .daylio backup's custom moods, suggesting their Daylio level", async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'daylio-custom-'));
+        let file: Buffer;
+        try {
+          const backup = {
+            dayEntries: [
+              { id: 1, datetime: Date.UTC(2025, 0, 1, 12), mood: 1, tags: [] },
+              { id: 2, datetime: Date.UTC(2025, 0, 2, 12), mood: 7, tags: [] },
+            ],
+            customMoods: [
+              { id: 1, custom_name: '', mood_group_id: 1 },
+              { id: 7, custom_name: 'Anxious', mood_group_id: 4 },
+            ],
+            tags: [],
+            tag_groups: [],
+          };
+          fs.writeFileSync(path.join(dir, 'backup.daylio'), Buffer.from(JSON.stringify(backup)).toString('base64'));
+          file = await zipDirectory(dir);
+        } finally {
+          fs.rmSync(dir, { recursive: true, force: true });
+        }
+        const send = (mapping?: unknown) => {
+          const r = request(app).post('/api/v1/mood-checkins/import/daylio');
+          if (mapping) r.field('mood_mapping', JSON.stringify(mapping));
+          return r.attach('file', file, 'backup.daylio');
+        };
+        expect((await send()).body.unknown_moods).toEqual([{ name: 'Anxious', count: 1, suggested_level: 2 }]);
+        expect((await send({ Anxious: { level: 2 } })).body.imported).toBe(2);
+        const rows = await query(
+          `SELECT mc.mood, mo.name FROM mood_checkins mc LEFT JOIN mood_options mo ON mo.id = mc.mood_option_id
+            ORDER BY mc.checked_in_at`,
+        );
+        expect(rows.rows).toEqual([{ mood: 5, name: null }, { mood: 2, name: 'Anxious' }]);
+      });
+    });
+  });
+
   describe('multi-user isolation', () => {
     let other: TestUser;
     const as = (r: request.Test) => r.set('Cookie', other.cookie);

@@ -38,7 +38,8 @@ describe('parseDaylioCsv', () => {
       key: 'daylio-csv:2026-12-09T11:25#0',
       instantMs: Date.UTC(2026, 11, 9, 19, 25), // PST is UTC-8
       timeZone: 'America/Los_Angeles',
-      mood: 4,
+      mood: null,
+      moodName: 'good',
       note: null,
       activities: [],
     }));
@@ -87,16 +88,18 @@ describe('parseDaylioCsv', () => {
     ]);
   });
 
-  it('reports rows with unknown moods or unreadable times', () => {
+  it('passes mood names through (custom ones too) and reports rows with no mood or unreadable times', () => {
     const csv =
       'full_date,date,weekday,time,mood,activities\n' +
-      '2026-06-01,Jun 1,Monday,9:00 AM,ecstatic,\n' +
+      '2026-06-01,Jun 1,Monday,9:00 AM,sad,\n' +
       '2026-06-01,Jun 1,Monday,later,good,\n' +
-      '2026-06-02,Jun 2,Tuesday,10:00,bad,\n';
+      '2026-06-02,Jun 2,Tuesday,10:00,bad,\n' +
+      '2026-06-03,Jun 3,Wednesday,10:00,,\n';
     const { entries, errors, skipped } = parseDaylioCsv(csv, () => 'UTC');
-    expect(entries.map((e) => e.mood)).toEqual([2]);
+    expect(entries.map((e) => [e.moodName, e.mood])).toEqual([['sad', null], ['bad', null]]);
     expect(skipped).toBe(2);
-    expect(errors[0]).toMatch(/Row 2 .*unknown mood "ecstatic"/);
-    expect(errors[1]).toMatch(/Row 3 .*unreadable/);
+    expect(errors[0]).toMatch(/Row 3 .*unreadable/);
+    expect(errors[1]).toMatch(/Row 5 .*no mood/);
   });
+
 });

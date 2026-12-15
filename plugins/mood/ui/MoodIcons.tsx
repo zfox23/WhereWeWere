@@ -1,5 +1,7 @@
-import { Frown, Annoyed, Meh, Smile, Laugh, CloudRain, Cloud, CloudSun, Sun, Rainbow } from 'lucide-react';
+import { DEFAULT_EMOJI, lineIconFor, normalizePack } from './moodIconLibrary';
+import type { MoodOption } from './moodOptions';
 
+/** Built-in level names; prefer levelName()/optionFor() from moodOptions for the user's. */
 export const MOOD_LABELS = ['', 'Awful', 'Bad', 'Meh', 'Good', 'Excellent'];
 
 export const MOOD_COLORS = [
@@ -20,22 +22,35 @@ export const MOOD_BG_COLORS = [
   'bg-green-50 dark:bg-green-900/20',
 ];
 
-const EMOJI_ICONS = ['', '😢', '😕', '😐', '🙂', '😄'];
+export const MOOD_RING_COLORS = ['', 'ring-red-400', 'ring-orange-400', 'ring-yellow-400', 'ring-lime-400', 'ring-green-400'];
 
-const LUCIDE_ICONS = [null, Frown, Annoyed, Meh, Smile, Laugh];
-const NATURE_ICONS = [null, CloudRain, Cloud, CloudSun, Sun, Rainbow];
+/** Just the icon fields of a mood (a draft in the editor works too). */
+type MoodIconFields = Pick<MoodOption, 'icon_emoji' | 'icon_lucide' | 'icon_nature'>;
 
-export function MoodIcon({ mood, pack = 'emoji', size = 24 }: { mood: number; pack?: string; size?: number }) {
+/**
+ * A mood's icon in `pack`: the mood's own icon for that pack when it has one,
+ * else its level's default. Line icons take the level's colour.
+ */
+export function MoodIcon({
+  mood,
+  pack = 'emoji',
+  size = 24,
+  option,
+}: {
+  mood: number;
+  pack?: string;
+  size?: number;
+  option?: MoodIconFields | null;
+}) {
   if (mood < 1 || mood > 5) return null;
+  const p = normalizePack(pack);
 
-  if (pack === 'emoji') {
-    return <span style={{ fontSize: size * 0.9, lineHeight: 1 }}>{EMOJI_ICONS[mood]}</span>;
+  if (p === 'emoji') {
+    return <span style={{ fontSize: size * 0.9, lineHeight: 1 }}>{option?.icon_emoji || DEFAULT_EMOJI[mood]}</span>;
   }
 
-  const icons = pack === 'nature' ? NATURE_ICONS : LUCIDE_ICONS;
-  const Icon = icons[mood];
+  const Icon = lineIconFor(p, p === 'nature' ? option?.icon_nature : option?.icon_lucide, mood);
   if (!Icon) return null;
-
   return <Icon size={size} className={MOOD_COLORS[mood]} />;
 }
 

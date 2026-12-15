@@ -12,6 +12,7 @@ import {
 import { moodStats } from './api';
 import { sleepStats } from '../../sleep/ui/api';
 import { MoodIcon } from './MoodIcons';
+import { BUILTIN_OPTIONS, getMoodOptions, levelName, optionFor, useMoodOptions } from './moodOptions';
 import { PeriodRangeSelector } from '../../../client/src/components/PeriodRangeSelector';
 import { StatCard } from '../../../client/src/components/Stats';
 import {
@@ -28,7 +29,13 @@ import {
 } from '../../../client/src/utils/periodRange';
 
 const MOOD_HEX = ['', '#ef4444', '#f97316', '#eab308', '#84cc16', '#22c55e'] as const;
-const MOOD_LABELS = ['', 'Awful', 'Bad', 'Meh', 'Good', 'Excellent'] as const;
+/**
+ * Stats group by level; a level reads as its default mood's (maybe renamed)
+ * name and icon. Read from the shared list, which MoodsTab and
+ * MoodYearInPixels subscribe to so these re-render once it loads.
+ */
+const levelLabel = (level: number) => levelName(getMoodOptions() ?? BUILTIN_OPTIONS, level);
+const levelOption = (level: number) => optionFor(getMoodOptions() ?? BUILTIN_OPTIONS, level);
 const MOOD_TEXT = [
   '',
   'text-red-500',
@@ -479,12 +486,12 @@ function MoodCountSummary({ data }: { data: MoodCount[] }) {
             key={d.mood}
             className="flex items-center gap-1.5 bg-gray-50 dark:bg-gray-800/60 rounded-xl px-3 py-1.5"
           >
-            <MoodIcon mood={d.mood} size={16} />
+            <MoodIcon mood={d.mood} option={levelOption(d.mood)} size={16} />
             <span className={`text-sm font-bold ${MOOD_TEXT[d.mood as 1 | 2 | 3 | 4 | 5]}`}>
               {d.count}
             </span>
             <span className="text-xs text-gray-500 hidden sm:inline">
-              {MOOD_LABELS[d.mood as 1 | 2 | 3 | 4 | 5]}
+              {levelLabel(d.mood)}
             </span>
           </div>
         ))}
@@ -532,7 +539,7 @@ function MoodPieChart({ slices }: { slices: MoodCount[] }) {
       {paths.map((s) => (
         <path key={s.mood} d={s.path} fill={MOOD_HEX[s.mood]}>
           <title>
-            {MOOD_LABELS[s.mood as 1 | 2 | 3 | 4 | 5]}: {s.count} ({(s.pct * 100).toFixed(0)}%)
+            {levelLabel(s.mood)}: {s.count} ({(s.pct * 100).toFixed(0)}%)
           </title>
         </path>
       ))}
@@ -650,14 +657,14 @@ function MoodMonthlySection({
                     openInNewTab(`/?${qp.toString()}`);
                   }}
                   className="w-full flex items-center gap-2 rounded-lg bg-gray-50/80 dark:bg-gray-800/60 px-2.5 py-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-900/25 transition-colors"
-                  title={`Open Home filtered to ${MOOD_LABELS[m]} mood for this visible period`}
+                  title={`Open Home filtered to ${levelLabel(m)} mood for this visible period`}
                 >
                   <div className="w-3.5 h-3.5 rounded-sm shrink-0" style={{ backgroundColor: MOOD_HEX[m] }} />
                   <span className="text-sm font-semibold text-gray-800 dark:text-gray-200 text-right min-w-[20px]">
                     {cnt}
                   </span>
                   <span className="text-xs text-gray-500">
-                    {MOOD_LABELS[m]}
+                    {levelLabel(m)}
                   </span>
                   <span className="text-xs text-gray-400 ml-auto">
                     ({pieTotal ? Math.round((cnt / pieTotal) * 100) : 0}%)
@@ -990,6 +997,7 @@ export function MoodYearInPixels({
   showTitleIcon?: boolean;
   showTitleYear?: boolean;
 }) {
+  useMoodOptions(); // level names in the legend
   const dayMap = new Map(data.map((d) => [d.date, d.avg_mood]));
   const startDate = new Date(year, 0, 1);
   const endDate = new Date(year, 11, 31);
@@ -1100,11 +1108,11 @@ export function MoodYearInPixels({
 
         {/* Legend */}
         <div className="flex items-center gap-1 mt-2 justify-start">
-          <span className="text-[10px] text-gray-400 mr-1">{MOOD_LABELS[1]}</span>
+          <span className="text-[10px] text-gray-400 mr-1">{levelLabel(1)}</span>
           {([1, 2, 3, 4, 5] as const).map((m) => (
             <div key={m} className="w-[12px] h-[12px] rounded-sm" style={{ backgroundColor: MOOD_HEX[m] }} />
           ))}
-          <span className="text-[10px] text-gray-400 ml-1">{MOOD_LABELS[5]}</span>
+          <span className="text-[10px] text-gray-400 ml-1">{levelLabel(5)}</span>
         </div>
       </div>
     </div>
@@ -1114,6 +1122,7 @@ export function MoodYearInPixels({
 // ─── Main Moods Tab ───────────────────────────────────────────────────────────
 
 export function MoodsTab() {
+  useMoodOptions(); // re-render with the user's level names once loaded
   const [searchParams, setSearchParams] = useSearchParams();
   const initialMonthParam = isValidMonthParam(searchParams.get('moodsMonth'))
     ? searchParams.get('moodsMonth')

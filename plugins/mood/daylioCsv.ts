@@ -10,8 +10,9 @@
  * mood *names* instead of numbers, so this turns each row into a
  * DaylioImportEntry the shared import loop can store: the wall time is read
  * in the zone `zoneAt` picks for it (the route asks the user's other
- * check-ins, as the notes importers do), the default mood names map onto the 1–5
- * scale, and activities come without a group. Some exports interleave blank
+ * check-ins, as the notes importers do), the mood name is passed on for the
+ * route to match against the user's moods, and activities come without a
+ * group. Some exports interleave blank
  * rows (",,,,,,,"); those are ignored. Every column but full_date, time and
  * mood is optional.
  */
@@ -29,8 +30,13 @@ export interface DaylioImportEntry {
   instantMs: number;
   /** IANA zone the entry was recorded in. */
   timeZone: string;
-  /** Mood on WhereWeWere's scale: 1 (awful) to 5 (rad). */
-  mood: number;
+  /**
+   * Mood level on WhereWeWere's scale, 1 (awful) to 5 (rad). With moodName
+   * set it is only a suggestion (a .daylio custom mood's group) or null (CSV).
+   */
+  mood: number | null;
+  /** A mood name to match against the user's moods, when the source gives one. */
+  moodName: string | null;
   note: string | null;
   /** group is null when the source does not say (CSV). */
   activities: { name: string; group: string | null }[];
@@ -129,11 +135,8 @@ export function parseDaylioCsv(
       skipped++;
       return;
     }
-    const mood = daylioMoodFromName(moodRaw);
-    if (mood === null) {
-      errors.push(
-        `${label}: unknown mood "${moodRaw}" (custom mood names can't be mapped; expected rad, good, meh, bad or awful)`,
-      );
+    if (!moodRaw) {
+      errors.push(`${label}: no mood`);
       skipped++;
       return;
     }
@@ -149,7 +152,8 @@ export function parseDaylioCsv(
       key: `daylio-csv:${minute}#${n}`,
       instantMs: wallTimeToUtcMs(y, mo, day, hm[0], hm[1], 0, 0, timeZone),
       timeZone,
-      mood,
+      mood: null,
+      moodName: moodRaw.replace(/\s+/g, ' '),
       note: noteFrom(row.note_title, row.note),
       activities: activitiesFrom(row.activities),
     });

@@ -29,7 +29,17 @@ import { createImportUpload, removeImportFile } from '../../server/src/plugins/u
 import { currentUserId, preserveUserContext } from '../../server/src/auth/context';
 import { daySummary } from './daySummary';
 import { parseDaylioCsv, type DaylioImportEntry } from './daylioCsv';
+import { moodNameKey, parseMoodMapping, resolveEntryMoods, unknownMoods } from './daylioMoods';
 import { loadTimezoneAnchors, timezoneAt } from '../../server/src/services/timezoneAnchors';
+import {
+  MOOD_OPTIONS_BACKUP_TABLE,
+  createMoodOption,
+  listMoodOptions,
+  registerMoodOptionRoutes,
+  resolveMoodChoice,
+  storedOptionId,
+  type MoodOption,
+} from './moodOptions';
 
 /**
  * Of `activityIds`, the ones that belong to one of `userId`'s activity
@@ -92,6 +102,9 @@ const ACTIVITIES_JSON = `
 
 const router = Router();
 
+// Custom moods: /moods/options (see moodOptions.ts).
+registerMoodOptionRoutes(router);
+
 // GET / - list mood checkins with activities
 router.get('/', async (req: Request, res: Response) => {
   try {
@@ -127,7 +140,7 @@ router.get('/', async (req: Request, res: Response) => {
     const offsetParam = `$${paramIndex}`;
 
     const sql = `
-      SELECT mc.id, mc.user_id, mc.mood, mc.note,
+      SELECT mc.id, mc.user_id, mc.mood, mc.mood_option_id, mc.note,
              mc.checked_in_at, mc.created_at, mc.updated_at, mc.mood_timezone,
              ${ACTIVITIES_JSON} AS activities
       FROM mood_checkins mc
@@ -150,7 +163,7 @@ router.get('/:id', async (req: Request, res: Response) => {
     const { id } = req.params;
 
     const result = await query(
-      `SELECT mc.id, mc.user_id, mc.mood, mc.note,
+      `SELECT mc.id, mc.user_id, mc.mood, mc.mood_option_id, mc.note,
               mc.checked_in_at, mc.created_at, mc.updated_at, mc.mood_timezone,
               ${ACTIVITIES_JSON} AS activities
        FROM mood_checkins mc
@@ -177,13 +190,14 @@ function validTimeZoneOrNull(value: unknown): string | null {
 router.post('/', async (req: Request, res: Response) => {
   const client = await pool.connect();
   try {
-    const { mood, note, checked_in_at, mood_timezone, activity_ids } = req.body;
-
-    if (!mood || mood < 1 || mood > 5) {
-      return res.status(400).json({ error: 'mood must be between 1 and 5' });
-    }
+    const { note, checked_in_at, mood_timezone, activity_ids } = req.body;
 
     const userId = currentUserId();
+    const choice = await resolveMoodChoice(client, userId, req.body ?? {});
+    if (choice === undefined || typeof choice === 'string') {
+      return res.status(400).json({ error: choice ?? 'mood must be between 1 and 5' });
+    }
+
     if (activity_ids && activity_ids.length > 0) {
       const owned = await ownedActivityIds(client, userId, activity_ids);
       if (activity_ids.some((aid: unknown) => !owned.has(String(aid)))) {
@@ -194,10 +208,10 @@ router.post('/', async (req: Request, res: Response) => {
     await client.query('BEGIN');
 
     const result = await client.query(
-      `INSERT INTO mood_checkins (user_id, mood, note, checked_in_at, mood_timezone)
-       VALUES ($1, $2, $3, COALESCE($4::timestamptz, NOW()), $5)
+      `INSERT INTO mood_checkins (user_id, mood, note, checked_in_at, mood_timezone, mood_option_id)
+       VALUES ($1, $2, $3, COALESCE($4::timestamptz, NOW()), $5, $6)
        RETURNING *`,
-      [userId, mood, note || null, checked_in_at || null, validTimeZoneOrNull(mood_timezone)]
+      [userId, choice.level, note || null, checked_in_at || null, validTimeZoneOrNull(mood_timezone), choice.optionId]
     );
 
     const moodCheckin = result.rows[0];
@@ -230,13 +244,15 @@ router.put('/:id', async (req: Request, res: Response) => {
   const client = await pool.connect();
   try {
     const { id } = req.params;
-    const { mood, note, checked_in_at, mood_timezone, activity_ids } = req.body;
-
-    if (mood !== undefined && (mood < 1 || mood > 5)) {
-      return res.status(400).json({ error: 'mood must be between 1 and 5' });
-    }
+    const { note, checked_in_at, mood_timezone, activity_ids } = req.body;
 
     const userId = currentUserId();
+    // A new mood (by option or bare level) replaces both level and option.
+    const choice = await resolveMoodChoice(client, userId, req.body ?? {});
+    if (typeof choice === 'string') {
+      return res.status(400).json({ error: choice });
+    }
+
     if (Array.isArray(activity_ids) && activity_ids.length > 0) {
       const owned = await ownedActivityIds(client, userId, activity_ids);
       if (activity_ids.some((aid: unknown) => !owned.has(String(aid)))) {
@@ -249,6 +265,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     const result = await client.query(
       `UPDATE mood_checkins
        SET mood = COALESCE($2, mood),
+           mood_option_id = CASE WHEN $8::boolean THEN $9::uuid ELSE mood_option_id END,
            note = CASE WHEN $6::boolean THEN $3 ELSE note END,
            checked_in_at = COALESCE($4::timestamptz, checked_in_at),
            mood_timezone = COALESCE($5, mood_timezone)
@@ -256,12 +273,14 @@ router.put('/:id', async (req: Request, res: Response) => {
        RETURNING *`,
       [
         id,
-        mood ?? null,
+        choice?.level ?? null,
         typeof note === 'string' && note.trim() ? note : null,
         checked_in_at || null,
         validTimeZoneOrNull(mood_timezone),
         'note' in req.body,
         userId,
+        choice !== undefined,
+        choice?.optionId ?? null,
       ]
     );
 
@@ -893,10 +912,20 @@ interface DaylioTagGroup {
   name: string;
 }
 
+/** A mood in a .daylio backup; dayEntries[].mood is its id. */
+interface DaylioCustomMood {
+  id: number;
+  /** Non-empty when the user named (or renamed) the mood. */
+  custom_name?: string;
+  /** 1 = rad .. 5 = awful. */
+  mood_group_id: number;
+}
+
 interface DaylioBackup {
   dayEntries: DaylioEntry[];
   tags: DaylioTag[];
   tag_groups: DaylioTagGroup[];
+  customMoods?: DaylioCustomMood[];
   metadata?: {
     timezone?: string;
     timeZone?: string;
@@ -1188,16 +1217,24 @@ function entriesFromBackup(
 ): { entries: DaylioImportEntry[]; errors: string[]; skipped: number } {
   const tags = new Map<number, DaylioTag>(backup.tags.map((tag) => [tag.id, tag]));
   const groupNames = new Map<number, string>(backup.tag_groups.map((group) => [group.id, group.name]));
+  // Backups list their moods; an entry's mood is a mood id there. Older
+  // backups without the list use the group (1 = rad .. 5 = awful) directly.
+  const customMoods = new Map<number, DaylioCustomMood>(
+    (Array.isArray(backup.customMoods) ? backup.customMoods : []).map((m) => [m.id, m]),
+  );
   const entries: DaylioImportEntry[] = [];
   const errors: string[] = [];
   let skipped = 0;
 
   for (const entry of backup.dayEntries) {
     const { datetime, timeZoneOffset, mood, tags: tagIds = [], note = null } = entry;
-    if (!datetime || !mood || mood < 1 || mood > 5) {
+    const custom = customMoods.size > 0 ? customMoods.get(mood) : undefined;
+    const group = customMoods.size > 0 ? custom?.mood_group_id : mood;
+    if (!datetime || !group || group < 1 || group > 5) {
       skipped++;
       continue;
     }
+    const moodName = custom?.custom_name?.trim() || null;
 
     // Prefer the per-entry timeZoneOffset (converted to IANA name via fix map or Etc/GMT±N),
     // fall back to the global selectedTimezone from the import form / backup metadata.
@@ -1228,7 +1265,8 @@ function entriesFromBackup(
       instantMs: normalizeEpochMillis(datetime),
       timeZone: entryIanaTz,
       // Invert Daylio mood scale (1=Excellent→5, 5=Awful→1 in WhereWeWere)
-      mood: 6 - mood,
+      mood: 6 - group,
+      moodName,
       note,
       activities,
     });
@@ -1313,6 +1351,31 @@ router.post('/import/daylio', preserveUserContext(daylioUpload.single('file')), 
       const selectedTimezone = [importTimezoneRaw, backupTimezoneRaw, 'UTC'].find((tz) => isValidTimeZone(tz)) || 'UTC';
       parsed = entriesFromBackup(backup, selectedTimezone);
     }
+    // Match mood names to the user's moods. Unknown names stop the import
+    // until the user maps each (mood_mapping), so nothing is half-imported.
+    const mapping = parseMoodMapping(req.body?.mood_mapping);
+    if (typeof mapping === 'string') return res.status(400).json({ error: mapping });
+    let options = await listMoodOptions({ query }, userId);
+    const unknown = unknownMoods(parsed.entries, options);
+    const unmapped = unknown.filter((u) => !mapping.has(moodNameKey(u.name)));
+    if (unmapped.length > 0) {
+      return res.json({ needs_mood_mapping: true, unknown_moods: unknown, moods: options });
+    }
+    const mapped = new Map<string, MoodOption>();
+    for (const u of unknown) {
+      const choice = mapping.get(moodNameKey(u.name))!;
+      if ('option_id' in choice) {
+        const target = options.find((o) => o.id === choice.option_id);
+        if (!target) return res.status(400).json({ error: `Unknown mood for "${u.name}"` });
+        mapped.set(moodNameKey(u.name), target);
+      } else {
+        const created = await createMoodOption({ query }, userId, { name: u.name, level: choice.level });
+        if (typeof created === 'string') return res.status(400).json({ error: `${u.name}: ${created}` });
+        options = [...options, created];
+      }
+    }
+    const moods = resolveEntryMoods(parsed.entries, options, mapped);
+
     errors.push(...parsed.errors);
     skipped += parsed.skipped;
 
@@ -1331,7 +1394,13 @@ router.post('/import/daylio', preserveUserContext(daylioUpload.single('file')), 
     const importedHashes = new Set<string>(existing.map((r) => r.daylio_hash));
     const importedMinutes = new Set<string>(existing.map((r) => `${r.minute}:${r.mood}`));
 
-    for (const entry of parsed.entries) {
+    for (const [index, entry] of parsed.entries.entries()) {
+      const mood = moods[index];
+      if (!mood) {
+        errors.push(`${entry.label}: no mood`);
+        skipped++;
+        continue;
+      }
       try {
         const daylioHash = crypto
           .createHash('sha256')
@@ -1341,7 +1410,7 @@ router.post('/import/daylio', preserveUserContext(daylioUpload.single('file')), 
 
         if (
           importedHashes.has(daylioHash) ||
-          importedMinutes.has(`${Math.floor(entry.instantMs / 60000)}:${entry.mood}`)
+          importedMinutes.has(`${Math.floor(entry.instantMs / 60000)}:${mood.level}`)
         ) {
           skipped++;
           continue;
@@ -1353,11 +1422,11 @@ router.post('/import/daylio', preserveUserContext(daylioUpload.single('file')), 
         // ON CONFLICT: a racing import of the same entry is skipped rather
         // than failed.
         const insertResult = await query(
-          `INSERT INTO mood_checkins (user_id, mood, note, checked_in_at, daylio_hash, mood_timezone)
-           VALUES ($1, $2, $3, $4::timestamptz, $5, $6)
+          `INSERT INTO mood_checkins (user_id, mood, note, checked_in_at, daylio_hash, mood_timezone, mood_option_id)
+           VALUES ($1, $2, $3, $4::timestamptz, $5, $6, $7)
            ON CONFLICT DO NOTHING
            RETURNING id`,
-          [userId, entry.mood, entry.note, checkedInAt, daylioHash, entry.timeZone]
+          [userId, mood.level, entry.note, checkedInAt, daylioHash, entry.timeZone, mood.optionId]
         );
         if (insertResult.rows.length === 0) {
           skipped++;
@@ -1481,6 +1550,7 @@ export const server: CheckinTypeServerPlugin = {
         activities: ACTIVITIES_JSON,
         data: `json_build_object(
           'mood', mc.mood,
+          'mood_option_id', mc.mood_option_id,
           'note', mc.note,
           'activities', ${ACTIVITIES_JSON}
         )::jsonb`,
@@ -1499,9 +1569,13 @@ export const server: CheckinTypeServerPlugin = {
       search: (c, q) => c.push(`mc.note ILIKE '%' || ? || '%'`, escapeLike(q)),
     });
 
-    const moodValue = ctx.filterParams.mood ? parseInt(ctx.filterParams.mood, 10) : NaN;
+    // `mood` is a level (1-5: every mood on it) or a custom mood's id.
+    const moodParam = ctx.filterParams.mood ?? '';
+    const moodValue = /^[1-5]$/.test(moodParam) ? Number(moodParam) : NaN;
     if (moodValue >= 1 && moodValue <= 5) {
       conds.push('mc.mood = ?', moodValue);
+    } else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(moodParam)) {
+      conds.push('mc.mood_option_id = ?::uuid', moodParam);
     }
     if (ctx.filterParams.activity) {
       conds.push(
@@ -1519,6 +1593,7 @@ export const server: CheckinTypeServerPlugin = {
   },
 
   extraBackupTables: [
+    MOOD_OPTIONS_BACKUP_TABLE,
     {
       table: 'moodActivityGroups',
       select: `SELECT id, name, display_order, created_at, updated_at
@@ -1557,8 +1632,8 @@ export const server: CheckinTypeServerPlugin = {
     },
   ],
 
-  // FK order: groups -> activities -> checkins -> junction
-  backupOrder: ['moodActivityGroups', 'moodActivities', 'primary', 'moodCheckinActivities'],
+  // FK order: moods, groups -> activities -> checkins -> junction
+  backupOrder: ['moodOptions', 'moodActivityGroups', 'moodActivities', 'primary', 'moodCheckinActivities'],
 
   // When a backup carries a plugins.mood payload the framework restores via
   // backupImport/extraBackupTables and skips these legacy keys. Old backups
@@ -1567,7 +1642,7 @@ export const server: CheckinTypeServerPlugin = {
 
   backupExport: async ({ user_id }) => {
     const result = await query(
-      `SELECT id, mood, note, checked_in_at, mood_timezone, created_at, updated_at, daylio_hash
+      `SELECT id, mood, note, checked_in_at, mood_timezone, created_at, updated_at, daylio_hash, mood_option_id
        FROM mood_checkins WHERE user_id = $1 ORDER BY checked_in_at ASC`,
       [user_id],
     );
@@ -1592,8 +1667,13 @@ export const server: CheckinTypeServerPlugin = {
         const result = await client.query(
           // Target-less DO NOTHING: an id (or a daylio_hash, unique across
           // all users) already used by another user's row is skipped.
-          `INSERT INTO mood_checkins (id, user_id, mood, note, checked_in_at, mood_timezone, created_at, updated_at, daylio_hash)
-           VALUES ($1, $2, $3, $4, $5::timestamptz, $6, COALESCE($7::timestamptz, NOW()), COALESCE($8::timestamptz, NOW()), $9)
+          // A custom mood is kept only when it is the user's own (restored
+          // by moodOptions before this) and on the same level; else the
+          // check-in falls back to its level's default mood.
+          `INSERT INTO mood_checkins (id, user_id, mood, note, checked_in_at, mood_timezone, created_at, updated_at, daylio_hash, mood_option_id)
+           VALUES ($1, $2, $3, $4, $5::timestamptz, $6, COALESCE($7::timestamptz, NOW()), COALESCE($8::timestamptz, NOW()), $9,
+                   (SELECT id FROM mood_options
+                     WHERE id::text = $10 AND user_id = $2 AND level = $3 AND default_level IS NULL))
            ON CONFLICT DO NOTHING`,
           [
             row.id,
@@ -1605,6 +1685,7 @@ export const server: CheckinTypeServerPlugin = {
             row.created_at ?? null,
             row.updated_at ?? null,
             row.daylio_hash ?? null,
+            typeof row.mood_option_id === 'string' ? row.mood_option_id : null,
           ],
         );
         if ((result.rowCount ?? 0) > 0) inserted++;
@@ -1808,6 +1889,7 @@ export const server: CheckinTypeServerPlugin = {
         )::int AS years_ago,
         json_build_object(
           'mood', mc.mood,
+          'mood_option_id', mc.mood_option_id,
           'mood_timezone', mc.mood_timezone,
           'activities', ${ACTIVITIES_JSON}
         )::jsonb AS data
@@ -1833,6 +1915,7 @@ export const server: CheckinTypeServerPlugin = {
         `SELECT mc.checked_in_at, mc.mood_timezone AS timezone,
                 json_build_object(
                   'mood', mc.mood,
+                  'mood_name', (SELECT mo.name FROM mood_options mo WHERE mo.id = mc.mood_option_id),
                   'note', mc.note,
                   'activities', ${ACTIVITIES_JSON}
                 )::jsonb AS data
@@ -1846,12 +1929,14 @@ export const server: CheckinTypeServerPlugin = {
       return result.rows;
     },
     toLines: (row) => {
-      const d = row.data as { mood: number; note: string | null; activities: { name: string }[] };
+      const d = row.data as { mood: number; mood_name?: string | null; note: string | null; activities: { name: string }[] };
       const acts = d.activities?.length
         ? ` (activities: ${d.activities.map((a) => a.name).join(', ')})`
         : '';
       const note = d.note ? ` — note: "${d.note}"` : '';
-      const label = MOOD_LABELS[d.mood] || d.mood;
+      // A custom mood reads as its name plus where it sits on the scale.
+      const level = MOOD_LABELS[d.mood] || d.mood;
+      const label = d.mood_name ? `${d.mood_name} (${level})` : level;
       return [`- mood: ${label}${acts}${note}`];
     },
   },
@@ -1883,7 +1968,7 @@ export const server: CheckinTypeServerPlugin = {
     },
   },
 
-  // Start-over: wipe the user-scoped activity groups/activities. The
+  // Start-over: wipe the user-scoped activity groups/activities and moods. The
   // framework deletes plugin_checkins (deleteUserData) and plugin_settings
   // rows on its own.
   resetSettings: async ({ user_id, client: txClient }) => {
@@ -1894,6 +1979,8 @@ export const server: CheckinTypeServerPlugin = {
       'DELETE FROM mood_activity_groups WHERE user_id = $1 RETURNING id',
       [user_id],
     );
-    return groupsResult.rowCount ?? 0;
+    // Custom moods and renamed/hidden defaults; defaults come back on next use.
+    const optionsResult = await run('DELETE FROM mood_options WHERE user_id = $1 RETURNING id', [user_id]);
+    return (groupsResult.rowCount ?? 0) + (optionsResult.rowCount ?? 0);
   },
 };

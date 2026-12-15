@@ -23,6 +23,7 @@ import MoodCheckInPage from './ui/MoodCheckIn';
 import MoodCheckInDetail from './ui/MoodCheckInDetail';
 import MoodCheckInCard from './ui/MoodCheckInCard';
 import { MoodIcon, MOOD_COLORS } from './ui/MoodIcons';
+import { getMoodOptions, loadMoodOptions, optionFor, BUILTIN_OPTIONS } from './ui/moodOptions';
 import MoodFilter from './ui/MoodFilter';
 import { MoodsTab } from './ui/MoodStats';
 import { MoodTab } from './ui/MoodTab';
@@ -43,6 +44,7 @@ function toTimelineItem(props: CheckinCardProps): TimelineItem {
     created_at: props.item.created_at,
     notes: props.item.notes,
     mood: typeof data.mood === 'number' ? data.mood : undefined,
+    mood_option_id: typeof data.mood_option_id === 'string' ? data.mood_option_id : null,
     mood_timezone: props.item.timezone,
     activities: Array.isArray(data.activities) ? data.activities : null,
   } as TimelineItem;
@@ -136,10 +138,17 @@ export const client: CheckinTypeClientPlugin = {
   timelineCard: MoodCard,
   // On the 3D timeline: the mood's icon (in the user's pack) lies flat on
   // the track, and the lane takes on the mood's colour until the next one.
+  // Rendered to static markup (no hooks), so it reads the shared mood list
+  // directly; until that loads, the level's default icon stands in.
   timelineIcon: ({ item, settings, size }) => {
-    const mood = Number((item.data as { mood?: unknown } | null)?.mood);
+    const data = (item.data ?? null) as { mood?: unknown; mood_option_id?: unknown } | null;
+    const mood = Number(data?.mood);
     const pack = typeof settings?.mood_icon_pack === 'string' ? settings.mood_icon_pack : 'emoji';
-    return <MoodIcon mood={mood} pack={pack} size={size} />;
+    const options = getMoodOptions();
+    if (!options) loadMoodOptions().catch(() => {});
+    const optionId = typeof data?.mood_option_id === 'string' ? data.mood_option_id : null;
+    const option = optionFor(options ?? BUILTIN_OPTIONS, mood, optionId);
+    return <MoodIcon mood={mood} option={option} pack={pack} size={size} />;
   },
   timelineTint: (item) => {
     const mood = Number((item.data as { mood?: unknown } | null)?.mood);
