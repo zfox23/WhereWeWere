@@ -132,6 +132,7 @@ describe('media plugin — plugin shape', () => {
       'steam_api_key',
       'steam_id',
       'steam_auto_sync',
+      'steam_sync_interval_minutes',
     ]);
     expect(server.legacySettingsKeys).toEqual([
       'tmdb_api_key',

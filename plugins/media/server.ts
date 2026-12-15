@@ -15,7 +15,7 @@
  *                       (ex-routes/webhook-plex.ts), and its event count
  *   - /media/steam/*    Steam library sync: verify, status, review list
  *                       (steamRoutes.ts; the sync runs as the steam-sync job
- *                       and hourly, see services/steamSync.ts)
+ *                       and every few minutes, see services/steamSync.ts)
  *
  * Its provider API keys (tmdb/igdb/hardcover) and the plex_usernames filter
  * live in the generic plugin_settings table (declared in settingsKeys; the
@@ -52,7 +52,10 @@ import { igdb, pickIgdbCandidate, type IgdbGameResult } from './services/igdb';
 import { normalizeTitle, titleRelation } from './services/titleMatch';
 import { hardcover } from './services/hardcover';
 import { mountSteamRoutes } from './steamRoutes';
-import { runSteamSync, startSteamAutoSync, STEAM_SYNC_JOB } from './services/steamSync';
+import {
+  runSteamSync, startSteamAutoSync, STEAM_SYNC_JOB,
+  DEFAULT_SYNC_INTERVAL_MINUTES, MIN_SYNC_INTERVAL_MINUTES, MAX_SYNC_INTERVAL_MINUTES,
+} from './services/steamSync';
 import { fillRuntimesSoon, startRuntimeFill } from './services/runtimeFill';
 import {
   normalizeCompanions,
@@ -2567,8 +2570,8 @@ export const server: CheckinTypeServerPlugin = {
     { mount: '/webhook/plex', router: plexStatsRouter },
   ],
 
-  // Steam sync: the "Sync Steam now" button starts this job; the hourly sync
-  // (started below) runs the same sync for users with auto-sync on.
+  // Steam sync: the "Sync Steam now" button starts this job; auto-sync
+  // (started below, every steam_sync_interval_minutes) runs the same sync for users with auto-sync on.
   jobs: [
     {
       jobType: STEAM_SYNC_JOB,
@@ -2863,7 +2866,19 @@ export const server: CheckinTypeServerPlugin = {
           ? null
           : 'steam_id must be a 17-digit SteamID64',
     },
-    { name: 'steam_auto_sync', type: 'boolean', label: 'Sync Steam playtime hourly', default: true },
+    { name: 'steam_auto_sync', type: 'boolean', label: 'Sync Steam playtime automatically', default: true },
+    {
+      name: 'steam_sync_interval_minutes',
+      type: 'number',
+      label: 'Steam auto-sync interval (minutes)',
+      default: DEFAULT_SYNC_INTERVAL_MINUTES,
+      validate: (value) =>
+        value == null ||
+        (typeof value === 'number' && Number.isInteger(value) &&
+          value >= MIN_SYNC_INTERVAL_MINUTES && value <= MAX_SYNC_INTERVAL_MINUTES)
+          ? null
+          : `steam_sync_interval_minutes must be a whole number from ${MIN_SYNC_INTERVAL_MINUTES} to ${MAX_SYNC_INTERVAL_MINUTES}`,
+    },
   ],
 
   // Old backups still carry these in settings.*; restoring them writes the

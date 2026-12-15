@@ -9,7 +9,7 @@ import {
   teardownIntegrationDatabase,
 } from '../../../../server/tests/helpers/testDb';
 import { createTestUser } from '../../../../server/tests/helpers/auth';
-import { runSteamSync } from '../../services/steamSync';
+import { runSteamAutoSync, runSteamSync } from '../../services/steamSync';
 import { igdb, clearIgdbToken } from '../../services/igdb';
 
 const STEAM_ID = '76561197960287930';
@@ -25,6 +25,8 @@ interface OwnedGame {
 let owned: Record<string, OwnedGame[]> = {};
 /** IGDB external_games rows the stub answers with. */
 let igdbExternal: { game: number; uid: string; external_game_source: number }[] = [];
+/** Extra GetPlayerSummaries fields (presence); none by default, i.e. unknown. */
+let presence: Record<string, unknown> = {};
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -42,7 +44,7 @@ function stubFetch() {
           : jsonResponse({ response: { success: 42 } });
       }
       if (url.pathname.includes('GetPlayerSummaries')) {
-        return jsonResponse({ response: { players: [{ personaname: 'Gabe' }] } });
+        return jsonResponse({ response: { players: [{ personaname: 'Gabe', ...presence }] } });
       }
       if (url.pathname.includes('GetOwnedGames')) {
         const games = owned[url.searchParams.get('steamid') ?? ''] ?? [];
@@ -107,6 +109,7 @@ describe('Steam integration', () => {
     await resetIntegrationDatabase();
     owned = {};
     igdbExternal = [];
+    presence = {};
     igdb.clearAll();
     clearIgdbToken();
     stubFetch();
@@ -229,6 +232,29 @@ describe('Steam integration', () => {
       // Nothing new played: nothing new recorded.
       await runSteamSync(DEFAULT_USER_ID, at(4));
       expect(await checkins(game)).toHaveLength(1);
+    });
+
+    it('ends the session minutes after the player leaves the game, when presence is visible', async () => {
+      const MIN = 60 * 1000;
+      const atMin = (m: number) => ({ now: new Date(t0 + m * MIN) });
+      await connectSteam();
+      const game = await createGame('Hades', { minutes: 0 });
+      hades(100);
+      await runSteamSync(DEFAULT_USER_ID, atMin(0));
+
+      // Playing: in game, total rises, then a sync with no rise yet.
+      presence = { communityvisibilitystate: 3, personastate: 1, gameid: '1145360' };
+      hades(130);
+      expect((await runSteamSync(DEFAULT_USER_ID, atMin(30))).checkins_created).toBe(0);
+      expect((await runSteamSync(DEFAULT_USER_ID, atMin(35))).checkins_created).toBe(0);
+
+      // Quit: online, not in game. Waits out the grace, then checks in.
+      presence = { communityvisibilitystate: 3, personastate: 1 };
+      hades(134);
+      expect((await runSteamSync(DEFAULT_USER_ID, atMin(40))).checkins_created).toBe(0);
+      expect((await runSteamSync(DEFAULT_USER_ID, atMin(45))).checkins_created).toBe(0);
+      expect((await runSteamSync(DEFAULT_USER_ID, atMin(50))).checkins_created).toBe(1);
+      expect((await checkins(game)).map((r) => r.time_played_minutes)).toEqual([34]);
     });
 
     it('skips the check-in when one was logged by hand during the session', async () => {
@@ -360,5 +386,32 @@ describe('Steam integration', () => {
     }
     expect(job.status).toBe('completed');
     expect((await item(game)).time_played_minutes).toBe(42);
+  });
+
+  describe('auto-sync schedule', () => {
+    it('syncs each user once their interval has passed since the last attempt', async () => {
+      await connectSteam();
+      await setSetting(DEFAULT_USER_ID, 'steam_sync_interval_minutes', 10);
+      owned[STEAM_ID] = [{ appid: 1, name: 'Some Game', playtime_forever: 10 }];
+      const t = Date.now();
+      const MIN = 60 * 1000;
+
+      expect(await runSteamAutoSync(new Date(t))).toEqual({ synced: 1, failed: 0 });
+      // Only a few minutes later: not due yet.
+      expect(await runSteamAutoSync(new Date(t + 5 * MIN))).toEqual({ synced: 0, failed: 0 });
+      expect(await runSteamAutoSync(new Date(t + 11 * MIN))).toEqual({ synced: 1, failed: 0 });
+    });
+
+    it('skips users who turned auto-sync off', async () => {
+      await connectSteam();
+      await setSetting(DEFAULT_USER_ID, 'steam_auto_sync', false);
+      expect(await runSteamAutoSync()).toEqual({ synced: 0, failed: 0 });
+    });
+
+    it('rejects an interval below the minimum', async () => {
+      await connectSteam();
+      const res = await request(app).put('/api/v1/plugins/media/settings').send({ steam_sync_interval_minutes: 1 });
+      expect(res.status).toBe(400);
+    });
   });
 });

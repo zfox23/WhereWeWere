@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getOwnedGames, parseSteamIdInput, resolveSteamId, SteamError } from '../services/steam';
-import { steamSessionStep, SESSION_IDLE_MS } from '../services/steamSync';
+import { getOwnedGames, getPlayerPresence, parseSteamIdInput, resolveSteamId, SteamError } from '../services/steam';
+import {
+  steamSessionStep, SESSION_IDLE_MS, PRESENCE_GRACE_MS, effectiveIntervals, syncIntervalMinutes,
+  STEAM_CALLS_PER_SYNC, STEAM_DAILY_CALL_LIMIT,
+} from '../services/steamSync';
 import { igdb, clearIgdbToken } from '../services/igdb';
 
 const fetchMock = vi.fn();
@@ -102,6 +105,24 @@ describe('getOwnedGames', () => {
   });
 });
 
+describe('getPlayerPresence', () => {
+  const player = (p: Record<string, unknown>) => jsonResponse({ response: { players: [p] } });
+
+  it('reports the game being played, or none, for a visible online profile', async () => {
+    fetchMock.mockResolvedValueOnce(player({ communityvisibilitystate: 3, personastate: 1, gameid: '1145360' }));
+    expect(await getPlayerPresence('key', ID)).toEqual({ inGameAppid: 1145360 });
+    fetchMock.mockResolvedValueOnce(player({ communityvisibilitystate: 3, personastate: 3 }));
+    expect(await getPlayerPresence('key', ID)).toEqual({ inGameAppid: null });
+  });
+
+  it('cannot tell for an offline (or invisible) or private profile', async () => {
+    fetchMock.mockResolvedValueOnce(player({ communityvisibilitystate: 3, personastate: 0 }));
+    expect(await getPlayerPresence('key', ID)).toBeNull();
+    fetchMock.mockResolvedValueOnce(player({ communityvisibilitystate: 1, personastate: 1, gameid: '440' }));
+    expect(await getPlayerPresence('key', ID)).toBeNull();
+  });
+});
+
 describe('steamSessionStep', () => {
   const now = new Date('2026-11-25T12:00:00Z');
   const hourAgo = new Date(now.getTime() - 60 * 60 * 1000);
@@ -127,6 +148,19 @@ describe('steamSessionStep', () => {
   it('is idle when nothing was played since the baseline', () => {
     expect(steamSessionStep({ ...base, baseline: 195 })).toEqual({ kind: 'idle' });
     expect(steamSessionStep({ ...base, current: 50, previous: 50 })).toEqual({ kind: 'idle' });
+  });
+
+  it('keeps the session open while the player is in the game, even without a rise', () => {
+    expect(steamSessionStep({ ...base, inGame: true })).toEqual({ kind: 'playing' });
+  });
+
+  it('ends soon after the player leaves the game when presence is visible', () => {
+    const justNow = new Date(now.getTime() - PRESENCE_GRACE_MS + 60_000);
+    expect(steamSessionStep({ ...base, lastRiseAt: justNow, inGame: false })).toEqual({ kind: 'waiting' });
+    const aWhile = new Date(now.getTime() - PRESENCE_GRACE_MS);
+    expect(steamSessionStep({ ...base, lastRiseAt: aWhile, inGame: false })).toEqual({ kind: 'ended', minutes: 95 });
+    // The same gap without presence still waits for SESSION_IDLE_MS.
+    expect(steamSessionStep({ ...base, lastRiseAt: aWhile, inGame: null })).toEqual({ kind: 'waiting' });
   });
 
   it('is idle for an unmatched game', () => {
@@ -155,5 +189,27 @@ describe('igdb.steamAppIdsToIgdb', () => {
   it('returns null without IGDB credentials', async () => {
     expect(await igdb.steamAppIdsToIgdb(null, null, [440])).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('auto-sync interval', () => {
+  it('reads the setting, falling back to 5 minutes', () => {
+    expect(syncIntervalMinutes(15)).toBe(15);
+    expect(syncIntervalMinutes('10')).toBe(10);
+    expect(syncIntervalMinutes(undefined)).toBe(5);
+    expect(syncIntervalMinutes(1)).toBe(5);
+    expect(syncIntervalMinutes(2.5)).toBe(5);
+  });
+
+  it('keeps each API key well under Steam\'s 100,000 calls a day', () => {
+    const solo = effectiveIntervals([{ userId: 'a', apiKey: 'k1', intervalMinutes: 2 }]);
+    expect(solo.get('a')).toBe(2);
+
+    // 60 users sharing one key at 2 minutes would be 86,400 calls a day.
+    const users = Array.from({ length: 60 }, (_, i) => ({ userId: `u${i}`, apiKey: 'shared', intervalMinutes: 2 }));
+    const intervals = effectiveIntervals([...users, { userId: 'b', apiKey: 'k2', intervalMinutes: 2 }]);
+    const perDay = users.reduce((sum, u) => sum + (1440 / intervals.get(u.userId)!) * STEAM_CALLS_PER_SYNC, 0);
+    expect(perDay).toBeLessThanOrEqual(STEAM_DAILY_CALL_LIMIT / 2);
+    expect(intervals.get('b')).toBe(2);
   });
 });

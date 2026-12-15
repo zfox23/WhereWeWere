@@ -95,6 +95,24 @@ export async function getPlayerSummary(apiKey: string, steamid: string): Promise
   return player ? { personaName: player.personaname ?? steamid } : null;
 }
 
+/**
+ * What the profile says the player is doing right now: `inGameAppid` is the
+ * Steam game being played, or null when online and not in a game. Returns
+ * null when Steam cannot tell us: a non-public profile, or "offline" (which
+ * is also how an Invisible player who may be in a game looks).
+ */
+export async function getPlayerPresence(apiKey: string, steamid: string): Promise<{ inGameAppid: number | null } | null> {
+  const data = await steamGet<{
+    response?: { players?: { communityvisibilitystate?: number; personastate?: number; gameid?: string }[] };
+  }>(apiUrl('/ISteamUser/GetPlayerSummaries/v2/', { key: apiKey, steamids: steamid }));
+  const player = data.response?.players?.[0];
+  if (!player || player.communityvisibilitystate !== 3) return null;
+  if (typeof player.personastate !== 'number' || player.personastate === 0) return null;
+  const gameid = Number(player.gameid);
+  // Non-Steam shortcuts carry a 64-bit id; only a Steam app id counts.
+  return { inGameAppid: Number.isSafeInteger(gameid) && gameid > 0 && gameid < 2 ** 32 ? gameid : null };
+}
+
 interface OwnedGamesResponse {
   response?: {
     game_count?: number;

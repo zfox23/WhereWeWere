@@ -7,6 +7,10 @@ import type { SteamStatus } from './types';
 import { SteamReview } from './SteamReview';
 
 const JOB_TYPE = 'steam-sync';
+// Mirrors services/steamSync.ts.
+const DEFAULT_INTERVAL = 5;
+const MIN_INTERVAL = 2;
+const MAX_INTERVAL = 24 * 60;
 const POLL_MS = 2000;
 
 function formatWhen(iso: string): string {
@@ -29,6 +33,7 @@ export function SteamSettings() {
   const [apiKey, setApiKey] = useState('');
   const [steamId, setSteamId] = useState('');
   const [autoSync, setAutoSync] = useState(true);
+  const [interval, setIntervalMinutes] = useState(String(DEFAULT_INTERVAL));
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -51,6 +56,7 @@ export function SteamSettings() {
         setApiKey(typeof v.steam_api_key === 'string' ? v.steam_api_key : '');
         setSteamId(typeof v.steam_id === 'string' ? v.steam_id : '');
         setAutoSync(v.steam_auto_sync !== false);
+        if (typeof v.steam_sync_interval_minutes === 'number') setIntervalMinutes(String(v.steam_sync_interval_minutes));
         setLoaded(true);
       })
       .catch((err) => {
@@ -71,8 +77,15 @@ export function SteamSettings() {
     try {
       const key = apiKey.trim();
       const id = steamId.trim();
+      const minutes = Number(interval);
+      if (!Number.isInteger(minutes) || minutes < MIN_INTERVAL || minutes > MAX_INTERVAL) {
+        setMsg({ type: 'error', text: `Sync every ${MIN_INTERVAL} to ${MAX_INTERVAL} minutes (whole minutes).` });
+        return;
+      }
       if (!key && !id) {
-        await plugins.settings.set('media', { steam_api_key: null, steam_id: null, steam_auto_sync: autoSync });
+        await plugins.settings.set('media', {
+          steam_api_key: null, steam_id: null, steam_auto_sync: autoSync, steam_sync_interval_minutes: minutes,
+        });
         setMsg({ type: 'success', text: 'Steam disconnected.' });
       } else if (!key || !id) {
         setMsg({ type: 'error', text: 'Enter both a Steam API key and a Steam ID.' });
@@ -83,6 +96,7 @@ export function SteamSettings() {
           steam_api_key: key,
           steam_id: verified.steamid64,
           steam_auto_sync: autoSync,
+          steam_sync_interval_minutes: minutes,
         });
         setSteamId(verified.steamid64);
         setMsg({
@@ -146,8 +160,9 @@ export function SteamSettings() {
       </h2>
       <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
         Sync time played from your Steam library. A game&rsquo;s time played is only raised, never lowered,
-        and each play session adds one &ldquo;in progress&rdquo; check-in once it ends (up to two hours
-        later), unless you already logged one.
+        and each play session adds one &ldquo;in progress&rdquo; check-in once it ends, unless you already
+        logged one. With your online status visible, that is about 10 minutes after you quit (plus the sync
+        interval); otherwise it waits until playtime has stopped rising for 45 minutes.
       </p>
       <div className="space-y-3">
         <div>
@@ -188,10 +203,24 @@ export function SteamSettings() {
             Your profile&rsquo;s &ldquo;Game details&rdquo; privacy must be set to Public.
           </p>
         </div>
-        <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-          <input type="checkbox" checked={autoSync} onChange={(e) => setAutoSync(e.target.checked)} />
-          Sync automatically every hour
-        </label>
+        <div className="flex flex-wrap items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={autoSync} onChange={(e) => setAutoSync(e.target.checked)} />
+            Sync automatically every
+          </label>
+          <input
+            type="number"
+            aria-label="Sync interval in minutes"
+            min={MIN_INTERVAL}
+            max={MAX_INTERVAL}
+            step={1}
+            value={interval}
+            onChange={(e) => setIntervalMinutes(e.target.value)}
+            disabled={!autoSync}
+            className="input w-20"
+          />
+          <span>minutes</span>
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-2 mt-3">

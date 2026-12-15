@@ -53,7 +53,7 @@ describe('SteamSettings', () => {
     expect(await screen.findByText('Connected as Gabe · 12 games.')).toBeTruthy();
     expect(mocks.verify).toHaveBeenCalledWith('key-1', 'gabe');
     expect(mocks.settingsSet).toHaveBeenCalledWith('media', {
-      steam_api_key: 'key-1', steam_id: STEAM_ID, steam_auto_sync: true,
+      steam_api_key: 'key-1', steam_id: STEAM_ID, steam_auto_sync: true, steam_sync_interval_minutes: 5,
     });
     expect((screen.getByLabelText('Steam ID') as HTMLInputElement).value).toBe(STEAM_ID);
   });

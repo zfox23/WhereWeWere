@@ -9,7 +9,7 @@
  *   POST /steam/games/:appid/ignore     hide it from the review list
  *   POST /steam/games/:appid/unignore   put it back in the review list
  *
- * Syncing itself runs as the `steam-sync` job (and hourly, see steamSync.ts).
+ * Syncing itself runs as the `steam-sync` job (and automatically, see steamSync.ts).
  */
 
 import type { Request, Response, Router } from 'express';
