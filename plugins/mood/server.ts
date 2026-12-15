@@ -29,6 +29,7 @@ import { createImportUpload, removeImportFile } from '../../server/src/plugins/u
 import { currentUserId, preserveUserContext } from '../../server/src/auth/context';
 import { daySummary } from './daySummary';
 import { parseDaylioCsv, type DaylioImportEntry } from './daylioCsv';
+import { loadTimezoneAnchors, timezoneAt } from '../../server/src/services/timezoneAnchors';
 
 /**
  * Of `activityIds`, the ones that belong to one of `userId`'s activity
@@ -1290,10 +1291,16 @@ router.post('/import/daylio', preserveUserContext(daylioUpload.single('file')), 
     const importTimezoneRaw = (req.body?.source_timezone || req.body?.time_zone || '').toString().trim();
     let parsed: { entries: DaylioImportEntry[]; errors: string[]; skipped: number };
     if (isCsvUpload(file)) {
-      // The CSV has wall times only: read them in the importer's zone.
-      const timeZone = isValidTimeZone(importTimezoneRaw) ? importTimezoneRaw : 'UTC';
+      // The CSV has wall times only: read each in the zone the user's other
+      // check-ins put them in at the time, else the importer's browser zone.
+      // (Reconciliation only relabels zones, so the instant must be right here.)
+      const fallback = isValidTimeZone(importTimezoneRaw) ? importTimezoneRaw : 'UTC';
+      const anchors = await loadTimezoneAnchors(userId);
       try {
-        parsed = parseDaylioCsv(fs.readFileSync(file.path, 'utf-8'), timeZone);
+        parsed = parseDaylioCsv(
+          fs.readFileSync(file.path, 'utf-8'),
+          (approxMs) => timezoneAt(anchors, approxMs, fallback),
+        );
       } catch (csvErr: any) {
         return res.status(400).json({ error: 'Could not read the CSV file', details: csvErr?.message || String(csvErr) });
       }

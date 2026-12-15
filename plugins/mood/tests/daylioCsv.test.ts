@@ -30,7 +30,7 @@ describe('parseDaylioCsv', () => {
       ',,,,,,,\n' +
       '2026-12-08,Dec 8,Tuesday,7:21 PM,good,,,\n' +
       ',,,,,,,\n';
-    const { entries, errors, skipped } = parseDaylioCsv(csv, 'America/Los_Angeles');
+    const { entries, errors, skipped } = parseDaylioCsv(csv, () => 'America/Los_Angeles');
     expect(errors).toEqual([]);
     expect(skipped).toBe(0);
     expect(entries).toHaveLength(2);
@@ -51,7 +51,7 @@ describe('parseDaylioCsv', () => {
       '2026-06-01,Jun 1,Monday,9:00 AM,rad,reading | gaming | Reading,,Great day,"First line<br>second, with comma\n""third"""\n' +
       '2026-06-01,Jun 1,Monday,9:00 AM,awful,,,,just a note\n' +
       '2026-06-02,Jun 2,Tuesday,10:00 AM,meh,,,Only a title,\n';
-    const { entries, errors } = parseDaylioCsv(csv, 'UTC');
+    const { entries, errors } = parseDaylioCsv(csv, () => 'UTC');
     expect(errors).toEqual([]);
     expect(entries.map((e) => e.note)).toEqual([
       'Great day\n\nFirst line\nsecond, with comma\n"third"',
@@ -70,13 +70,30 @@ describe('parseDaylioCsv', () => {
     ]);
   });
 
+  it('reads each row in the zone zoneAt picks for its wall time', () => {
+    const csv =
+      'full_date,date,weekday,time,mood\n' +
+      '2026-07-02,Jul 2,Thursday,9:00 AM,good\n' +
+      '2026-06-30,Jun 30,Tuesday,9:00 AM,good\n';
+    const asked: number[] = [];
+    const { entries } = parseDaylioCsv(csv, (approx) => {
+      asked.push(approx);
+      return approx >= Date.UTC(2026, 6, 1) ? 'Europe/Paris' : 'America/New_York';
+    });
+    expect(asked).toEqual([Date.UTC(2026, 6, 2, 9), Date.UTC(2026, 5, 30, 9)]);
+    expect(entries.map((e) => [e.timeZone, e.instantMs])).toEqual([
+      ['Europe/Paris', Date.UTC(2026, 6, 2, 7)], // CEST is UTC+2
+      ['America/New_York', Date.UTC(2026, 5, 30, 13)], // EDT is UTC-4
+    ]);
+  });
+
   it('reports rows with unknown moods or unreadable times', () => {
     const csv =
       'full_date,date,weekday,time,mood,activities\n' +
       '2026-06-01,Jun 1,Monday,9:00 AM,ecstatic,\n' +
       '2026-06-01,Jun 1,Monday,later,good,\n' +
       '2026-06-02,Jun 2,Tuesday,10:00,bad,\n';
-    const { entries, errors, skipped } = parseDaylioCsv(csv, 'UTC');
+    const { entries, errors, skipped } = parseDaylioCsv(csv, () => 'UTC');
     expect(entries.map((e) => e.mood)).toEqual([2]);
     expect(skipped).toBe(2);
     expect(errors[0]).toMatch(/Row 2 .*unknown mood "ecstatic"/);

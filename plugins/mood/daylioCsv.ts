@@ -9,7 +9,8 @@
  * Unlike the .daylio backup it carries no time zone, no activity groups and
  * mood *names* instead of numbers, so this turns each row into a
  * DaylioImportEntry the shared import loop can store: the wall time is read
- * in the importer's time zone, the default mood names map onto the 1–5
+ * in the zone `zoneAt` picks for it (the route asks the user's other
+ * check-ins, as the notes importers do), the default mood names map onto the 1–5
  * scale, and activities come without a group. Some exports interleave blank
  * rows (",,,,,,,"); those are ignored. Every column but full_date, time and
  * mood is optional.
@@ -90,9 +91,14 @@ function activitiesFrom(raw: string | undefined): { name: string; group: null }[
   return [...names.values()].map((name) => ({ name, group: null }));
 }
 
+/**
+ * `zoneAt` gets the row's wall time read as if it were UTC (close enough to
+ * pick where the user was, since zone changes are hours to days apart) and
+ * returns the IANA zone to read that wall time in.
+ */
 export function parseDaylioCsv(
   text: string,
-  timeZone: string,
+  zoneAt: (approxMs: number) => string,
 ): { entries: DaylioImportEntry[]; errors: string[]; skipped: number } {
   const rows = parse(text, {
     columns: (header: string[]) => header.map((h) => h.trim().toLowerCase()),
@@ -137,6 +143,7 @@ export function parseDaylioCsv(
     const n = seenMinutes.get(minute) ?? 0;
     seenMinutes.set(minute, n + 1);
 
+    const timeZone = zoneAt(Date.UTC(y, mo - 1, day, hm[0], hm[1]));
     entries.push({
       label,
       key: `daylio-csv:${minute}#${n}`,

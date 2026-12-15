@@ -74,8 +74,9 @@ export function DaylioImportSection() {
       </h2>
       <p className="text-sm text-gray-500 dark:text-gray-400">
         Import your mood history from a Daylio backup (.daylio) or a Daylio CSV export
-        (.csv). CSV times carry no time zone, so they are read in this browser&apos;s
-        time zone, and their activities go to the matching activity you already have,
+        (.csv). CSV times carry no time zone, so each is read in the time zone your other
+        check-ins place you in at that moment (this browser&apos;s time zone before your
+        first one), and their activities go to the matching activity you already have,
         or to a new &ldquo;Daylio&rdquo; group.
       </p>
 

@@ -647,6 +647,33 @@ describe('Mood plugin API', () => {
         expect(again.body).toEqual(expect.objectContaining({ imported: 0, skipped: 2 }));
       });
 
+      it("reads CSV times in the zone the user's other check-ins place them in, else the browser's", async () => {
+        const venue = await query(`INSERT INTO venues (name, latitude, longitude) VALUES ('Café', 48.85, 2.35) RETURNING id`);
+        await query(
+          `INSERT INTO checkins (user_id, venue_id, checked_in_at, checkin_timezone) VALUES ($1, $2, $3, 'Europe/Paris')`,
+          [DEFAULT_USER_ID, venue.rows[0].id, '2025-01-01T00:00:00Z'],
+        );
+        const csv = Buffer.from(
+          'full_date,date,weekday,time,mood\n' +
+          '2025-01-02,Jan 2,Thursday,9:00 AM,good\n' +
+          '2024-12-30,Dec 30,Monday,9:00 AM,good\n',
+        );
+        const res = await request(app)
+          .post('/api/v1/mood-checkins/import/daylio')
+          .field('source_timezone', 'America/New_York')
+          .attach('file', csv, 'export.csv');
+        expect(res.body).toEqual(expect.objectContaining({ imported: 2, skipped: 0 }));
+
+        const rows = await query(
+          'SELECT mood_timezone, checked_in_at FROM mood_checkins WHERE user_id = $1 ORDER BY checked_in_at',
+          [DEFAULT_USER_ID],
+        );
+        expect(rows.rows.map((r) => [r.mood_timezone, new Date(r.checked_in_at).toISOString()])).toEqual([
+          ['America/New_York', '2024-12-30T14:00:00.000Z'], // before any check-in: the browser's zone
+          ['Europe/Paris', '2025-01-02T08:00:00.000Z'], // after the Paris check-in
+        ]);
+      });
+
       it('skips CSV entries already imported from a .daylio backup', async () => {
         // .daylio entry: mood 1 (rad in Daylio) at 2025-01-01 12:00:30 UTC.
         const backup = await daylioFile([Date.UTC(2025, 0, 1, 12, 0, 30)]);
