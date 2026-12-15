@@ -601,6 +601,75 @@ describe('Mood plugin API', () => {
           { user_id: expect.not.stringMatching(DEFAULT_USER_ID), note: 'entry 0' },
         ]);
       });
+
+      it('imports a Daylio CSV export with notes, reusing activities by name, and dedupes on re-import', async () => {
+        const { activityId } = await seedDefaultUser(); // 'Health' > 'Gym'
+        const csv = Buffer.from(
+          'full_date,date,weekday,time,mood,activities,scales,note_title,note\n' +
+          ',,,,,,,,\n' +
+          '2025-01-02,Jan 2,Thursday,7:21 PM,rad,gym | Reading,,Title,"Line one\nLine two"\n' +
+          ',,,,,,,,\n' +
+          '2025-01-01,Jan 1,Wednesday,11:25 AM,good,,,,\n',
+        );
+        const post = () => request(app)
+          .post('/api/v1/mood-checkins/import/daylio')
+          .field('source_timezone', 'America/New_York')
+          .attach('file', csv, 'daylio_export.csv');
+
+        const res = await post();
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual(expect.objectContaining({ imported: 2, skipped: 0, total_errors: 0 }));
+
+        const rows = await query(
+          `SELECT id, mood, note, mood_timezone, checked_in_at FROM mood_checkins
+            WHERE user_id = $1 AND daylio_hash IS NOT NULL ORDER BY checked_in_at`,
+          [DEFAULT_USER_ID],
+        );
+        expect(rows.rows.map((r) => [r.mood, r.note, r.mood_timezone, new Date(r.checked_in_at).toISOString()])).toEqual([
+          [4, null, 'America/New_York', '2025-01-01T16:25:00.000Z'],
+          [5, 'Title\n\nLine one\nLine two', 'America/New_York', '2025-01-03T00:21:00.000Z'],
+        ]);
+
+        // 'gym' links to the existing 'Gym'; 'Reading' is new, in a 'Daylio' group.
+        const links = await query(
+          `SELECT a.id, a.name, g.name AS group_name FROM mood_checkin_activities ca
+             JOIN mood_activities a ON a.id = ca.activity_id
+             JOIN mood_activity_groups g ON g.id = a.group_id
+            WHERE ca.mood_checkin_id = $1 ORDER BY a.name`,
+          [rows.rows[1].id],
+        );
+        expect(links.rows).toEqual([
+          { id: activityId, name: 'Gym', group_name: 'Health' },
+          { id: expect.any(String), name: 'Reading', group_name: 'Daylio' },
+        ]);
+
+        const again = await post();
+        expect(again.body).toEqual(expect.objectContaining({ imported: 0, skipped: 2 }));
+      });
+
+      it('skips CSV entries already imported from a .daylio backup', async () => {
+        // .daylio entry: mood 1 (rad in Daylio) at 2025-01-01 12:00:30 UTC.
+        const backup = await daylioFile([Date.UTC(2025, 0, 1, 12, 0, 30)]);
+        expect((await request(app).post('/api/v1/mood-checkins/import/daylio').attach('file', backup, 'backup.daylio')).body.imported).toBe(1);
+
+        const csv = Buffer.from(
+          'full_date,date,weekday,time,mood,activities,note_title,note\n' +
+          '2025-01-01,Jan 1,Wednesday,12:00 PM,rad,,,entry 0\n' +
+          '2025-01-01,Jan 1,Wednesday,12:00 PM,bad,,,different mood\n',
+        );
+        const res = await request(app)
+          .post('/api/v1/mood-checkins/import/daylio')
+          .field('source_timezone', 'UTC')
+          .attach('file', csv, 'export.csv');
+        expect(res.body).toEqual(expect.objectContaining({ imported: 1, skipped: 1 }));
+      });
+
+      it('rejects a CSV with no Daylio entries', async () => {
+        const res = await request(app)
+          .post('/api/v1/mood-checkins/import/daylio')
+          .attach('file', Buffer.from('a,b\n1,2\n'), 'other.csv');
+        expect(res.status).toBe(400);
+      });
     });
   });
 });

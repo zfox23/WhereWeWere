@@ -1,7 +1,7 @@
 /**
  * Mood check-in type — Daylio import section (Settings > Data).
  *
- * Pure mood functionality: imports a Daylio backup into mood check-ins and
+ * Pure mood functionality: imports a Daylio backup or CSV export into mood check-ins and
  * offers a note-normalization maintenance action. Rendered by the core Data
  * tab via this plugin's `dataSettings` hook.
  */
@@ -73,7 +73,10 @@ export function DaylioImportSection() {
         Daylio Import
       </h2>
       <p className="text-sm text-gray-500 dark:text-gray-400">
-        Import your mood history from a Daylio backup file.
+        Import your mood history from a Daylio backup (.daylio) or a Daylio CSV export
+        (.csv). CSV times carry no time zone, so they are read in this browser&apos;s
+        time zone, and their activities go to the matching activity you already have,
+        or to a new &ldquo;Daylio&rdquo; group.
       </p>
 
       <div
@@ -82,12 +85,12 @@ export function DaylioImportSection() {
       >
         <Upload size={24} className="mx-auto text-gray-400 mb-2" />
         <p className="text-sm text-gray-600 dark:text-gray-400">
-          {selectedFile ? selectedFile.name : 'Select a .daylio backup file'}
+          {selectedFile ? selectedFile.name : 'Select a .daylio backup or .csv export'}
         </p>
         <input
           ref={fileInputRef}
           type="file"
-          accept=".daylio"
+          accept=".daylio,.csv,text/csv"
           onChange={handleFileChange}
           className="hidden"
         />

@@ -28,6 +28,7 @@ import { timelineWhereConditions } from '../../server/src/plugins/sql';
 import { createImportUpload, removeImportFile } from '../../server/src/plugins/uploads';
 import { currentUserId, preserveUserContext } from '../../server/src/auth/context';
 import { daySummary } from './daySummary';
+import { parseDaylioCsv, type DaylioImportEntry } from './daylioCsv';
 
 /**
  * Of `activityIds`, the ones that belong to one of `userId`'s activity
@@ -859,14 +860,16 @@ router.get('/stats/earliest', async (_req: Request, res: Response) => {
 
 // ---------------------------------------------------------------------------
 // Daylio import
-// (moved from server/src/routes/import-daylio.ts; behavior unchanged)
+// Accepts the .daylio backup (a zip) and the CSV export (see daylioCsv.ts).
 // ---------------------------------------------------------------------------
 
 const daylioUpload = createImportUpload({
   fileFilter: (file) =>
-    file.mimetype === 'application/zip' || file.originalname.endsWith('.daylio')
+    file.mimetype === 'application/zip' ||
+    file.originalname.endsWith('.daylio') ||
+    file.originalname.toLowerCase().endsWith('.csv')
       ? null
-      : 'Only .daylio files are allowed',
+      : 'Only .daylio or .csv files are allowed',
 });
 
 interface DaylioEntry {
@@ -1177,11 +1180,105 @@ async function extractBackupFromZip(zipPath: string): Promise<DaylioBackup> {
   });
 }
 
-// POST /import/daylio - import Daylio .daylio file
+/** The backup's entries as DaylioImportEntry, with per-entry zones resolved. */
+function entriesFromBackup(
+  backup: DaylioBackup,
+  selectedTimezone: string,
+): { entries: DaylioImportEntry[]; errors: string[]; skipped: number } {
+  const tags = new Map<number, DaylioTag>(backup.tags.map((tag) => [tag.id, tag]));
+  const groupNames = new Map<number, string>(backup.tag_groups.map((group) => [group.id, group.name]));
+  const entries: DaylioImportEntry[] = [];
+  const errors: string[] = [];
+  let skipped = 0;
+
+  for (const entry of backup.dayEntries) {
+    const { datetime, timeZoneOffset, mood, tags: tagIds = [], note = null } = entry;
+    if (!datetime || !mood || mood < 1 || mood > 5) {
+      skipped++;
+      continue;
+    }
+
+    // Prefer the per-entry timeZoneOffset (converted to IANA name via fix map or Etc/GMT±N),
+    // fall back to the global selectedTimezone from the import form / backup metadata.
+    let entryIanaTz: string = selectedTimezone;
+    if (timeZoneOffset !== undefined && timeZoneOffset !== null) {
+      const convertedTz = offsetMsToIanaTz(timeZoneOffset);
+      if (convertedTz !== null) {
+        entryIanaTz = convertedTz;
+      } else {
+        errors.push(
+          `Entry ${entry.id}: timeZoneOffset ${timeZoneOffset} is not a whole hour. Using fallback: ${selectedTimezone}`
+        );
+      }
+    }
+
+    // Iterate tag ids (not names): two Daylio tags can share a name in
+    // different groups and must each land in their own group.
+    const activities: DaylioImportEntry['activities'] = [];
+    for (const tagId of new Set<number>(tagIds)) {
+      const tag = tags.get(tagId);
+      const group = tag ? groupNames.get(tag.id_tag_group) : undefined;
+      if (tag?.name && group) activities.push({ name: tag.name, group });
+    }
+
+    entries.push({
+      label: `Entry ${entry.id}`,
+      key: `daylio:${datetime}`,
+      instantMs: normalizeEpochMillis(datetime),
+      timeZone: entryIanaTz,
+      // Invert Daylio mood scale (1=Excellent→5, 5=Awful→1 in WhereWeWere)
+      mood: 6 - mood,
+      note,
+      activities,
+    });
+  }
+  return { entries, errors, skipped };
+}
+
+/** Group CSV activities land in when the user has no activity of that name yet. */
+const DAYLIO_CSV_GROUP = 'Daylio';
+
+/**
+ * An activity named `name` for a source that gives no group (Daylio CSV):
+ * the user's existing activity of that name in any group, else a new one in
+ * the "Daylio" group.
+ */
+async function findOrCreateUngroupedActivity(
+  userId: string,
+  name: string,
+  cache: Map<string, string>,
+  groupCache: Map<string, string>,
+): Promise<string> {
+  const key = `ungrouped:${name.toLowerCase().trim()}`;
+  if (cache.has(key)) return cache.get(key)!;
+  const existing = await query(
+    `SELECT a.id FROM mood_activities a
+       JOIN mood_activity_groups g ON g.id = a.group_id
+      WHERE g.user_id = $1 AND LOWER(a.name) = $2
+      ORDER BY g.display_order NULLS LAST, g.name, a.name
+      LIMIT 1`,
+    [userId, name.toLowerCase().trim()]
+  );
+  let id: string;
+  if (existing.rows.length > 0) {
+    id = existing.rows[0].id;
+  } else {
+    const groupId = await findOrCreateActivityGroup(userId, DAYLIO_CSV_GROUP, groupCache);
+    id = await findOrCreateActivity(name, groupId, cache, guessActivityIcon(name));
+  }
+  cache.set(key, id);
+  return id;
+}
+
+function isCsvUpload(file: Express.Multer.File): boolean {
+  return file.originalname.toLowerCase().endsWith('.csv');
+}
+
+// POST /import/daylio - import a Daylio .daylio backup or a Daylio CSV export
 router.post('/import/daylio', preserveUserContext(daylioUpload.single('file')), async (req: Request, res: Response) => {
   const file = req.file;
   if (!file) {
-    return res.status(400).json({ error: 'No .daylio file provided' });
+    return res.status(400).json({ error: 'No .daylio or .csv file provided' });
   }
   const userId = currentUserId();
 
@@ -1190,107 +1287,70 @@ router.post('/import/daylio', preserveUserContext(daylioUpload.single('file')), 
   const errors: string[] = [];
 
   try {
-    const backup = await extractBackupFromZip(file.path);
     const importTimezoneRaw = (req.body?.source_timezone || req.body?.time_zone || '').toString().trim();
-    const backupTimezoneRaw = backup.metadata?.timezone || backup.metadata?.timeZone || '';
-    const selectedTimezone = [importTimezoneRaw, backupTimezoneRaw, 'UTC'].find((tz) => isValidTimeZone(tz)) || 'UTC';
-
-    // Build tag ID -> tag name mapping
-    const tagMap = new Map<number, string>();
-    backup.tags.forEach((tag) => {
-      tagMap.set(tag.id, tag.name);
-    });
-
-    // Build tag group ID -> group name mapping
-    const tagGroupMap = new Map<number, string>();
-    backup.tag_groups.forEach((group) => {
-      tagGroupMap.set(group.id, group.name);
-    });
-
-    // Build tag ID -> tag group ID mapping
-    const tagToGroupMap = new Map<number, number>();
-    backup.tags.forEach((tag) => {
-      tagToGroupMap.set(tag.id, tag.id_tag_group);
-    });
+    let parsed: { entries: DaylioImportEntry[]; errors: string[]; skipped: number };
+    if (isCsvUpload(file)) {
+      // The CSV has wall times only: read them in the importer's zone.
+      const timeZone = isValidTimeZone(importTimezoneRaw) ? importTimezoneRaw : 'UTC';
+      try {
+        parsed = parseDaylioCsv(fs.readFileSync(file.path, 'utf-8'), timeZone);
+      } catch (csvErr: any) {
+        return res.status(400).json({ error: 'Could not read the CSV file', details: csvErr?.message || String(csvErr) });
+      }
+      if (parsed.entries.length === 0 && parsed.skipped === 0) {
+        return res.status(400).json({ error: 'No Daylio entries found in the CSV file' });
+      }
+    } else {
+      const backup = await extractBackupFromZip(file.path);
+      const backupTimezoneRaw = backup.metadata?.timezone || backup.metadata?.timeZone || '';
+      const selectedTimezone = [importTimezoneRaw, backupTimezoneRaw, 'UTC'].find((tz) => isValidTimeZone(tz)) || 'UTC';
+      parsed = entriesFromBackup(backup, selectedTimezone);
+    }
+    errors.push(...parsed.errors);
+    skipped += parsed.skipped;
 
     // Cache for groups and activities
     const cacheGroupId = new Map<string, string>();
     const cacheActivityId = new Map<string, string>();
 
     // One lookup instead of a SELECT per entry; also catches duplicate
-    // datetimes inside the same file.
-    const importedHashes = new Set<string>(
-      (await query(
-        'SELECT daylio_hash FROM mood_checkins WHERE user_id = $1 AND daylio_hash IS NOT NULL',
-        [userId]
-      )).rows.map(
-        (r: { daylio_hash: string }) => r.daylio_hash
-      )
-    );
+    // keys inside the same file. Entries already imported from the other
+    // Daylio format (same minute, same mood) count as duplicates too.
+    const existing = (await query(
+      `SELECT daylio_hash, mood, FLOOR(EXTRACT(EPOCH FROM checked_in_at) / 60)::bigint AS minute
+         FROM mood_checkins WHERE user_id = $1 AND daylio_hash IS NOT NULL`,
+      [userId]
+    )).rows as { daylio_hash: string; mood: number; minute: string }[];
+    const importedHashes = new Set<string>(existing.map((r) => r.daylio_hash));
+    const importedMinutes = new Set<string>(existing.map((r) => `${r.minute}:${r.mood}`));
 
-    for (const entry of backup.dayEntries) {
+    for (const entry of parsed.entries) {
       try {
-        const { datetime, timeZoneOffset, mood, tags: tagIds = [], note = null } = entry;
-
-        if (!datetime || !mood || mood < 1 || mood > 5) {
-          skipped++;
-          continue;
-        }
-
-        // Invert Daylio mood scale (1=Excellent→5, 5=Awful→1 in WhereWeWere)
-        const invertedMood = 6 - mood;
-
-        // Compute dedup hash from datetime
         const daylioHash = crypto
           .createHash('sha256')
-          .update(`daylio:${datetime}`)
+          .update(entry.key)
           .digest('hex')
           .slice(0, 16);
 
-        // Check for duplicate
-        if (importedHashes.has(daylioHash)) {
+        if (
+          importedHashes.has(daylioHash) ||
+          importedMinutes.has(`${Math.floor(entry.instantMs / 60000)}:${entry.mood}`)
+        ) {
           skipped++;
           continue;
         }
 
-        // Determine the timezone for this entry:
-        // Prefer the per-entry timeZoneOffset (converted to IANA name via fix map or Etc/GMT±N),
-        // fall back to the global selectedTimezone from the import form / backup metadata.
-        let entryIanaTz: string = selectedTimezone;
-        if (timeZoneOffset !== undefined && timeZoneOffset !== null) {
-          const convertedTz = offsetMsToIanaTz(timeZoneOffset);
-          // If conversion failed (returns null), log and use selectedTimezone
-          if (convertedTz === null && !isValidTimeZone(selectedTimezone)) {
-            // Both offset conversion and selectedTimezone failed
-            errors.push(
-              `Entry ${entry.id} (${new Date(normalizeEpochMillis(datetime)).toISOString()}): ` +
-              `timeZoneOffset ${timeZoneOffset} is invalid (not in fix map or convertible), ` +
-              `and fallback timezone "${selectedTimezone}" is also invalid. Using UTC.`
-            );
-            entryIanaTz = 'UTC';
-          } else if (convertedTz !== null) {
-            // Conversion succeeded
-            entryIanaTz = convertedTz;
-          } else {
-            // Offset conversion failed, but selectedTimezone is valid
-            errors.push(
-              `Entry ${entry.id}: timeZoneOffset ${timeZoneOffset} is not a whole hour. Using fallback: ${selectedTimezone}`
-            );
-          }
-        }
-
-        const checkedInAt = toTimezoneAwareIso(normalizeEpochMillis(datetime), entryIanaTz);
+        const checkedInAt = toTimezoneAwareIso(entry.instantMs, entry.timeZone);
 
         // Insert mood checkin (with mood_timezone for correct display).
-        // daylio_hash is still unique across ALL users (migration 010), so
-        // an entry another user already imported conflicts: skip it rather
-        // than fail.
+        // ON CONFLICT: a racing import of the same entry is skipped rather
+        // than failed.
         const insertResult = await query(
           `INSERT INTO mood_checkins (user_id, mood, note, checked_in_at, daylio_hash, mood_timezone)
            VALUES ($1, $2, $3, $4::timestamptz, $5, $6)
            ON CONFLICT DO NOTHING
            RETURNING id`,
-          [userId, invertedMood, note, checkedInAt, daylioHash, entryIanaTz]
+          [userId, entry.mood, entry.note, checkedInAt, daylioHash, entry.timeZone]
         );
         if (insertResult.rows.length === 0) {
           skipped++;
@@ -1300,43 +1360,29 @@ router.post('/import/daylio', preserveUserContext(daylioUpload.single('file')), 
         const moodCheckinId = insertResult.rows[0].id;
         importedHashes.add(daylioHash);
 
-        // Link activities (from tags)
-        if (tagIds && tagIds.length > 0) {
-          // Iterate tag ids (not names): two Daylio tags can share a name in
-          // different groups and must each land in their own group.
-          for (const tagId of new Set<number>(tagIds)) {
-            const tagName = tagMap.get(tagId);
-            if (!tagName) continue;
-            try {
-              const groupId = tagToGroupMap.get(tagId);
-              if (!groupId) continue;
-
-              const groupName = tagGroupMap.get(groupId);
-              if (!groupName) continue;
-
-              // Find or create group
-              const actGroupId = await findOrCreateActivityGroup(userId, groupName, cacheGroupId);
-
-              // Guess icon for activity
-              const icon = guessActivityIcon(tagName);
-
-              // Find or create activity
-              const activityId = await findOrCreateActivity(tagName, actGroupId, cacheActivityId, icon);
-
-              // Link activity to mood checkin
-              await query(
-                'INSERT INTO mood_checkin_activities (mood_checkin_id, activity_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-                [moodCheckinId, activityId]
+        for (const activity of entry.activities) {
+          try {
+            let activityId: string;
+            if (activity.group) {
+              const actGroupId = await findOrCreateActivityGroup(userId, activity.group, cacheGroupId);
+              activityId = await findOrCreateActivity(
+                activity.name, actGroupId, cacheActivityId, guessActivityIcon(activity.name)
               );
-            } catch (actErr: any) {
-              errors.push(`Failed to link activity "${tagName}": ${actErr.message}`);
+            } else {
+              activityId = await findOrCreateUngroupedActivity(userId, activity.name, cacheActivityId, cacheGroupId);
             }
+            await query(
+              'INSERT INTO mood_checkin_activities (mood_checkin_id, activity_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+              [moodCheckinId, activityId]
+            );
+          } catch (actErr: any) {
+            errors.push(`Failed to link activity "${activity.name}": ${actErr.message}`);
           }
         }
 
         imported++;
       } catch (rowErr: any) {
-        errors.push(`Entry error: ${rowErr.message || rowErr}`);
+        errors.push(`${entry.label}: ${rowErr.message || rowErr}`);
         skipped++;
       }
     }

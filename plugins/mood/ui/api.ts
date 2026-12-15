@@ -77,7 +77,7 @@ export const moodStats = {
 };
 
 export const daylioImport = {
-  /** Import a Daylio .daylio backup into mood check-ins. */
+  /** Import a Daylio .daylio backup or .csv export into mood check-ins. */
   importFile: async (file: File) => {
     const form = new FormData();
     form.append('file', file);
@@ -88,7 +88,7 @@ export const daylioImport = {
     });
     if (!res.ok) {
       const error = await res.json().catch(() => ({ message: res.statusText }));
-      throw new Error(error.message || `Import failed: ${res.status}`);
+      throw new Error(error.error || error.message || `Import failed: ${res.status}`);
     }
     return res.json() as Promise<{ imported: number; skipped: number; errors: string[]; total_errors: number }>;
   },
