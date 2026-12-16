@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Users } from 'lucide-react';
+import { Clock, Users } from 'lucide-react';
 import type { TimelineItem } from '../../../client/src/types';
 import { CompanionName } from '../../../client/src/components/CompanionName';
 import { CardShell } from '../../../client/src/components/checkin-card/CardShell';
@@ -21,6 +21,13 @@ export default function MediaCard({ item, compact = false }: MediaCardProps) {
   const epLabel = isTv && item.media_season_number != null
     ? `S${item.media_season_number}E${item.media_episode_number ?? '?'}${item.media_episode_title ? ` · ${item.media_episode_title}` : ''}`
     : null;
+
+  // A game session's playtime (Steam logs one when a session ends, or typed
+  // in by hand), as "2h 10m".
+  const playedMinutes = subtype === 'game'
+    ? Number((item.data as { time_played_minutes?: number | null } | null | undefined)?.time_played_minutes) || 0
+    : 0;
+  const playedLabel = playedMinutes > 0 ? formatPlayed(playedMinutes) : null;
 
   // Slug is derived client-side (single source of truth: slugify).
   const detailHref = item.media_item_id
@@ -68,6 +75,7 @@ export default function MediaCard({ item, compact = false }: MediaCardProps) {
             <span className="text-[11px] text-gray-500 dark:text-gray-400">
               {config.label}
               {epLabel ? ` · ${epLabel}` : ''}
+              {playedLabel ? ` · ${playedLabel}` : ''}
             </span>
           </div>
           {item.media_rating != null && item.media_rating > 0 && (
@@ -125,6 +133,12 @@ export default function MediaCard({ item, compact = false }: MediaCardProps) {
               {epLabel && (
                 <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{epLabel}</p>
               )}
+              {playedLabel && (
+                <p className="mt-0.5 flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400" title="Time played">
+                  <Clock size={12} className="shrink-0" />
+                  {playedLabel}
+                </p>
+              )}
             </div>
             {item.media_rating != null && item.media_rating > 0 && (
               <Stars value={item.media_rating} />
@@ -153,4 +167,13 @@ export default function MediaCard({ item, compact = false }: MediaCardProps) {
       />
     </CardShell>
   );
+}
+
+/** "2h 10m", "45m", "3h" for a number of minutes. */
+function formatPlayed(totalMinutes: number): string {
+  const minutes = Math.round(totalMinutes);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m}m`;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
