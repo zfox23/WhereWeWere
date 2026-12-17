@@ -1,6 +1,6 @@
 /**
  * Profile > Food: headline numbers, most-eaten meals, and the Suggestions
- * section (LLM meal planning).
+ * section (LLM meal ideas).
  */
 
 import { useEffect, useState } from 'react';

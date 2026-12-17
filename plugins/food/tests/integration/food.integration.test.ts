@@ -17,7 +17,7 @@ const MEALIE = 'https://mealie.mydomain.io';
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-/** Routes stubbed external calls (Mealie, Open-Meteo, the LLM) by URL. */
+/** Routes stubbed external calls (Mealie, the LLM) by URL. */
 function stubExternal(llmReply?: string) {
   const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -36,10 +36,6 @@ function stubExternal(llmReply?: string) {
     if (url.startsWith(`${MEALIE}/api/recipes/timeline/events/`)) return json({});
     if (url.startsWith(`${MEALIE}/api/households/self/recipes/`)) return json({ lastMade: null });
     if (url.endsWith('/last-made')) return json({});
-    if (url === `${MEALIE}/api/households/mealplans`) return json({ id: 42 });
-    if (url.startsWith('https://api.open-meteo.com/')) {
-      return json({ daily: { time: ['2026-10-28'], temperature_2m_max: [8], temperature_2m_min: [1], precipitation_probability_max: [90], weather_code: [63] } });
-    }
     if (url === 'http://llm.test/v1/chat/completions') {
       return json({ choices: [{ message: { content: llmReply ?? '' }, finish_reason: 'stop' }] });
     }
@@ -162,32 +158,18 @@ describe('Food plugin (integration)', () => {
     expect((await request(app).get(`/api/v1/food/checkins/${created.body.id}`)).status).toBe(200);
   });
 
-  it('proxies the recipe library and status, and adds suggestions to the meal plan', async () => {
+  it('proxies the recipe library and status', async () => {
     await configureMealie();
-    const fetchMock = stubExternal();
+    stubExternal();
 
     const status = await request(app).get('/api/v1/food/mealie/status');
     expect(status.body).toMatchObject({ configured: true, reachable: true, group_slug: 'home', create_recipe_url: `${MEALIE}/g/home/r/create/url` });
 
     const recipes = await request(app).get('/api/v1/food/mealie/recipes');
     expect(recipes.body.recipes.map((r: { slug: string }) => r.slug)).toEqual(['black-bean-soup', 'fish-tacos']);
-
-    fetchMock.mockClear();
-    const plan = await request(app).post('/api/v1/food/mealie/mealplan').send({
-      entries: [
-        { date: '2026-10-28', meal_type: 'dinner', recipe_id: 'r1', title: 'Black Bean Soup' },
-        { date: '2026-10-29', meal_type: 'dinner', recipe_id: null, title: 'Risotto', reason: 'Something new' },
-      ],
-    });
-    expect(plan.body.results).toEqual([{ ok: true, id: '42' }, { ok: true, id: '42' }]);
-    const bodies = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
-    expect(bodies).toEqual([
-      { date: '2026-10-28', entryType: 'dinner', recipeId: 'r1' },
-      { date: '2026-10-29', entryType: 'dinner', title: 'Risotto', text: 'Something new' },
-    ]);
   });
 
-  it('generates suggestions from history, the library and the forecast', async () => {
+  it('generates a list of library picks plus brand-new dishes from history and the library', async () => {
     await configureMealie();
     await query(
       `UPDATE user_settings SET llm_api_url = 'http://llm.test/v1', llm_model = 'test', llm_context_window = 32768 WHERE user_id = $1`,
@@ -198,8 +180,11 @@ describe('Food plugin (integration)', () => {
                  WHERE NOT EXISTS (SELECT 1 FROM user_settings WHERE user_id = $1)`, [DEFAULT_USER_ID]);
     const fetchMock = stubExternal(JSON.stringify({
       suggestions: [
-        { date: '2026-10-28', meal_type: 'dinner', recipe_id: 'r1', title: 'Black Bean Soup', reason: 'Cold and rainy.' },
-        { date: '2026-10-29', meal_type: 'dinner', recipe_id: null, title: 'Mushroom risotto', reason: 'Something new.' },
+        { meal_type: 'dinner', recipe_id: 'r1', title: 'Black Bean Soup', reason: 'Warming.' },
+        { meal_type: 'dinner', recipe_id: null, title: 'Mushroom risotto', reason: 'Not in the library.' },
+      ],
+      new_dishes: [
+        { meal_type: 'dinner', title: 'Gochujang glazed salmon', reason: 'Something new.' },
       ],
     }));
     await request(app).post('/api/v1/food/checkins').send({
@@ -208,8 +193,7 @@ describe('Food plugin (integration)', () => {
     });
 
     const started = await request(app).post('/api/v1/food/suggestions').send({
-      meal_types: ['dinner'], days: 2, start_date: '2026-10-28', variety: 'balanced',
-      timezone: 'UTC', latitude: 40.7, longitude: -74,
+      meal_types: ['dinner'], count: 2, today: '2026-10-28', variety: 'balanced',
     });
     expect(started.status).toBe(202);
 
@@ -219,15 +203,18 @@ describe('Food plugin (integration)', () => {
       poll = await request(app).get(`/api/v1/food/suggestions/${started.body.task_id}`);
     }
     expect(poll.body.status).toBe('done');
-    expect(poll.body.result).toMatchObject({ weather: true, library_size: 2, missing: [] });
+    expect(poll.body.result).toMatchObject({ library_size: 2 });
     expect(poll.body.result.suggestions.map((s: { kind: string; title: string }) => [s.kind, s.title])).toEqual([
       ['recipe', 'Black Bean Soup'],
-      ['idea', 'Mushroom risotto'],
     ]);
+    expect(poll.body.result.bonus.map((s: { kind: string; title: string }) => [s.kind, s.title])).toEqual([
+      ['bonus', 'Gochujang glazed salmon'],
+    ]);
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes('open-meteo'))).toBe(false);
 
     const llmCall = fetchMock.mock.calls.find(([u]) => String(u).includes('chat/completions'))!;
     const prompt = JSON.parse(String(llmCall[1]?.body)).messages[1].content as string;
-    expect(prompt).toContain('2026-10-28 (Wednesday): dinner — rain');
+    expect(prompt).toContain('- dinner: 2 library recipes, plus 2 new dishes not in the library');
     expect(prompt).toContain('id=r2 | "Fish Tacos" | their rating 4.0/4 | last made 2026-10-25 | made 1x');
     expect(prompt).toContain('2026-10-25 (Sun) dinner: Fish Tacos [id=r2] (rated 4/4)');
   });

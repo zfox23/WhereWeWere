@@ -39,7 +39,7 @@ export const CORE_SECTION_KEYWORDS: Record<string, string[]> = {
 export const PLUGIN_SECTION_KEYWORDS: Record<string, string[]> = {
   mood: ['Icon pack', 'Activities', 'Reminder times'],
   music: ['Scrobbler key', 'Maloja', 'Session gap', 'Timeline sessions', 'Play timezones', 'Music metadata', 'Genres'],
-  food: ['Mealie', 'Meal plan', 'Recipes'],
+  food: ['Mealie', 'Recipes'],
   notes: [
     'Embedding model', 'Transcription', 'Speaker identification', 'Diarization',
     'Similarity Web', 'Voice notes',

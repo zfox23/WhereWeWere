@@ -3,7 +3,6 @@ import {
   MealieError,
   bumpLastMade,
   createMadeThisEvent,
-  createMealPlanEntry,
   createRecipeUrl,
   deleteMadeThisEvent,
   listAllRecipes,
@@ -112,15 +111,5 @@ describe('made this', () => {
     await expect(deleteMadeThisEvent(CONFIG, 'evt1', mockFetch(json({ detail: 'gone' }, 404)))).resolves.toBeUndefined();
     await expect(deleteMadeThisEvent(CONFIG, 'evt1', mockFetch(json({ detail: 'boom' }, 500))))
       .rejects.toBeInstanceOf(MealieError);
-  });
-});
-
-describe('meal plan', () => {
-  it('creates recipe entries and title-only entries', async () => {
-    const fetchImpl = mockFetch(json({ id: 7 }), json({ id: 8 }));
-    expect(await createMealPlanEntry(CONFIG, { date: '2026-10-28', entryType: 'dinner', recipeId: 'r1' }, fetchImpl)).toBe('7');
-    await createMealPlanEntry(CONFIG, { date: '2026-10-29', entryType: 'lunch', title: 'Risotto', text: 'Why not' }, fetchImpl);
-    expect(bodyOf(fetchImpl, 0)).toEqual({ date: '2026-10-28', entryType: 'dinner', recipeId: 'r1' });
-    expect(bodyOf(fetchImpl, 1)).toEqual({ date: '2026-10-29', entryType: 'lunch', title: 'Risotto', text: 'Why not' });
   });
 });

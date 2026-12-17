@@ -70,8 +70,7 @@ export function FoodSettings() {
         Connect your self-hosted{' '}
         <a href="https://mealie.io" target="_blank" rel="noreferrer" className="underline hover:text-gray-800 dark:hover:text-gray-200">Mealie</a>
         {' '}to pick meals from your recipes. Checking in a recipe marks it as made in Mealie and adds a
-        note to its timeline, and meal suggestions can be added to your Mealie meal plan. Create a token
-        in Mealie under your user profile &gt; API Tokens.
+        note to its timeline. Create a token in Mealie under your user profile &gt; API Tokens.
       </p>
       <div>
         <label htmlFor="mealie-url" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Mealie URL</label>

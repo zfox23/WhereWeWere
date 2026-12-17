@@ -12,7 +12,6 @@
  *   GET             /stats             Profile > Food headline numbers
  *   GET             /mealie/status     configured? + front-end links
  *   GET             /mealie/recipes    the recipe library (?refresh=1)
- *   POST            /mealie/mealplan   add suggestions to Mealie's meal plan
  *   POST            /suggestions       start an LLM suggestion run (202 + task id)
  *   GET             /suggestions/:id   poll it
  *
@@ -48,7 +47,6 @@ import {
   MealieError,
   bumpLastMade,
   createMadeThisEvent,
-  createMealPlanEntry,
   createRecipeUrl,
   deleteMadeThisEvent,
   getGroupSlug,
@@ -57,13 +55,12 @@ import {
   updateMadeThisEvent,
   type MealieConfig,
 } from './services/mealie';
-import { MAX_FORECAST_DAYS, fetchForecast, type ForecastDay } from './services/forecast';
 import {
   HISTORY_DAYS,
-  MAX_SUGGESTION_DAYS,
+  MAX_SUGGESTION_COUNT,
   addDays,
+  bonusPerMeal,
   buildPrompt,
-  buildSlots,
   isVariety,
   parseSuggestions,
   type HistoryMeal,
@@ -518,42 +515,6 @@ router.get('/mealie/recipes', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/mealie/mealplan', async (req: Request, res: Response) => {
-  try {
-    const config = await getMealieConfig(currentUserId());
-    if (!config) return res.status(400).json({ error: 'Add your Mealie URL and API token in Settings > Food first.' });
-    const entries = asRecordArray(req.body?.entries);
-    if (entries.length === 0 || entries.length > 100) return res.status(400).json({ error: 'entries must hold 1-100 items' });
-    for (const e of entries) {
-      if (typeof e.date !== 'string' || !DATE_RE.test(e.date) || !isMealType(e.meal_type)) {
-        return res.status(400).json({ error: 'Each entry needs a YYYY-MM-DD date and a meal_type' });
-      }
-      if (!e.recipe_id && !(typeof e.title === 'string' && e.title.trim())) {
-        return res.status(400).json({ error: 'Each entry needs a recipe_id or a title' });
-      }
-    }
-    // Sequential: a household meal plan is small and Mealie is self-hosted.
-    const results: { ok: boolean; id?: string | null; error?: string }[] = [];
-    for (const e of entries) {
-      try {
-        const id = await createMealPlanEntry(config, {
-          date: String(e.date),
-          entryType: e.meal_type as MealType,
-          recipeId: typeof e.recipe_id === 'string' && e.recipe_id ? e.recipe_id : null,
-          title: typeof e.title === 'string' ? e.title.trim().slice(0, 200) : '',
-          text: typeof e.reason === 'string' ? e.reason.trim().slice(0, 1000) : '',
-        });
-        results.push({ ok: true, id });
-      } catch (err) {
-        results.push({ ok: false, error: err instanceof Error ? err.message : 'Mealie request failed' });
-      }
-    }
-    res.json({ results });
-  } catch (err) {
-    sendError(res, err, 'Failed to add to the Mealie meal plan');
-  }
-});
-
 // ---------------------------------------------------------------------------
 // LLM suggestions. Generation on a local model can take minutes, so the POST
 // starts a task and the client polls (same pattern as the life summary).
@@ -563,7 +524,7 @@ interface SuggestionTask {
   /** Only the user who asked can poll it. */
   userId: string;
   state: 'running' | 'done' | 'error';
-  result?: ParsedSuggestions & { weather: boolean; library_size: number };
+  result?: ParsedSuggestions & { library_size: number };
   error?: string;
   finishedAt?: number;
 }
@@ -580,12 +541,11 @@ function pruneSuggestionTasks() {
 
 export interface SuggestRequest {
   meal_types: MealType[];
-  days: number;
-  start_date: string;
+  /** Library picks per meal type. */
+  count: number;
+  /** The user's local date, for the history window. */
+  today: string;
   variety: 'comfort' | 'balanced' | 'adventurous';
-  timezone: string;
-  latitude: number | null;
-  longitude: number | null;
 }
 
 export function parseSuggestRequest(body: Record<string, unknown>): SuggestRequest {
@@ -593,28 +553,15 @@ export function parseSuggestRequest(body: Record<string, unknown>): SuggestReque
   if (mealTypes.length === 0 || !mealTypes.every(isMealType)) {
     throw new InputError(`meal_types must list one or more of ${MEAL_TYPES.join(', ')}`);
   }
-  const days = Number(body.days);
-  if (!Number.isInteger(days) || days < 1 || days > MAX_SUGGESTION_DAYS) {
-    throw new InputError(`days must be 1-${MAX_SUGGESTION_DAYS}`);
+  const count = Number(body.count);
+  if (!Number.isInteger(count) || count < 1 || count > MAX_SUGGESTION_COUNT) {
+    throw new InputError(`count must be 1-${MAX_SUGGESTION_COUNT}`);
   }
-  if (typeof body.start_date !== 'string' || !DATE_RE.test(body.start_date)) {
-    throw new InputError('start_date must be YYYY-MM-DD');
+  if (typeof body.today !== 'string' || !DATE_RE.test(body.today)) {
+    throw new InputError('today must be YYYY-MM-DD');
   }
   if (!isVariety(body.variety)) throw new InputError('variety must be comfort, balanced or adventurous');
-  const timezone = typeof body.timezone === 'string' && isValidTimeZone(body.timezone) ? body.timezone : 'UTC';
-  const lat = body.latitude == null ? null : Number(body.latitude);
-  const lon = body.longitude == null ? null : Number(body.longitude);
-  const coordsOk = lat != null && lon != null && Number.isFinite(lat) && Number.isFinite(lon)
-    && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
-  return {
-    meal_types: mealTypes as MealType[],
-    days,
-    start_date: body.start_date,
-    variety: body.variety,
-    timezone,
-    latitude: coordsOk ? lat : null,
-    longitude: coordsOk ? lon : null,
-  };
+  return { meal_types: mealTypes as MealType[], count, today: body.today, variety: body.variety };
 }
 
 async function loadHistory(fromDate: string): Promise<HistoryMeal[]> {
@@ -655,38 +602,33 @@ async function runSuggestions(req: SuggestRequest): Promise<NonNullable<Suggesti
   if (!llm) throw new InputError('Set up the LLM integration in Settings > Integrations first.');
   const config = await getMealieConfig(currentUserId());
 
-  const endDate = addDays(req.start_date, req.days - 1);
-  const [recipes, history, recipeHistory, forecast] = await Promise.all([
+  const [recipes, history, recipeHistory] = await Promise.all([
     config ? getRecipesCached(config) : Promise.resolve([]),
-    loadHistory(addDays(req.start_date, -HISTORY_DAYS)),
+    loadHistory(addDays(req.today, -HISTORY_DAYS)),
     loadRecipeHistory(),
-    req.latitude != null && req.longitude != null && req.days <= MAX_FORECAST_DAYS
-      ? fetchForecast(req.latitude, req.longitude, req.timezone, req.start_date, endDate).catch((err) => {
-        console.error('Forecast for meal suggestions failed:', err instanceof Error ? err.message : err);
-        return [] as ForecastDay[];
-      })
-      : Promise.resolve([] as ForecastDay[]),
   ]);
 
   const library: LibraryRecipe[] = recipes.map((r) => {
     const h = recipeHistory.get(r.id);
     return { ...r, last_made: h?.last_made ?? null, times_made: h?.times_made ?? 0, avg_rating: h?.avg_rating ?? null };
   });
-  const slots = buildSlots(req.start_date, req.days, req.meal_types);
   const prompt = buildPrompt({
-    slots,
+    meal_types: req.meal_types,
+    count: req.count,
     variety: req.variety,
     library,
     history,
-    forecast,
-    today: req.start_date,
+    today: req.today,
     charBudget: finalCharBudget(llm, 0),
   });
-  const maxTokens = Math.min(8192, 800 + slots.length * 120);
+  const items = req.meal_types.length * (req.count + bonusPerMeal(req.variety));
+  const maxTokens = Math.min(8192, 800 + items * 100);
   const reply = await callLlm(llm, prompt.system, prompt.user, maxTokens);
-  const parsed = parseSuggestions(reply, slots, recipes);
-  if (parsed.suggestions.length === 0) throw new Error('The LLM did not return any usable suggestions. Try again.');
-  return { ...parsed, weather: forecast.length > 0, library_size: recipes.length };
+  const parsed = parseSuggestions(reply, { meal_types: req.meal_types, count: req.count, variety: req.variety, library: recipes });
+  if (parsed.suggestions.length === 0 && parsed.bonus.length === 0) {
+    throw new Error('The LLM did not return any usable suggestions. Try again.');
+  }
+  return { ...parsed, library_size: recipes.length };
 }
 
 router.post('/suggestions', async (req: Request, res: Response) => {

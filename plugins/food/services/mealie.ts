@@ -3,8 +3,7 @@
 //
 // Every call needs the instance URL and a user API token (Mealie > User
 // Profile > API Tokens), stored in this plugin's settings. Reads list the
-// recipe library; writes mark a recipe as made (last-made + a timeline event)
-// and add entries to the household meal plan.
+// recipe library; writes mark a recipe as made (last-made + a timeline event).
 // ============================================================================
 
 import crypto from 'crypto';
@@ -277,32 +276,4 @@ export async function deleteMadeThisEvent(
     if (err instanceof MealieError && err.status === 404) return;
     throw err;
   }
-}
-
-// ---------------------------------------------------------------------------
-// Meal plan
-// ---------------------------------------------------------------------------
-
-export interface MealPlanEntryInput {
-  date: string;
-  entryType: 'breakfast' | 'lunch' | 'dinner' | 'snack';
-  /** A library recipe; omit for a title-only "note" entry. */
-  recipeId?: string | null;
-  title?: string;
-  text?: string;
-}
-
-export async function createMealPlanEntry(
-  config: MealieConfig,
-  entry: MealPlanEntryInput,
-  fetchImpl: FetchImpl = fetch,
-): Promise<string | null> {
-  const body = entry.recipeId
-    ? { date: entry.date, entryType: entry.entryType, recipeId: entry.recipeId }
-    : { date: entry.date, entryType: entry.entryType, title: entry.title ?? '', text: entry.text ?? '' };
-  const created = await mealieFetch<{ id?: number | string }>(config, '/api/households/mealplans', {
-    method: 'POST',
-    body: JSON.stringify(body),
-  }, fetchImpl);
-  return created?.id != null ? String(created.id) : null;
 }

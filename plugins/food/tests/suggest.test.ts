@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDays,
+  bonusPerMeal,
   buildPrompt,
-  buildSlots,
   extractJson,
-  maxNewIdeas,
+  orderMealTypes,
   parseSuggestions,
   weekdayOf,
   type HistoryMeal,
   type LibraryRecipe,
 } from '../services/suggest';
-import { describeWeatherCode, parseForecast } from '../services/forecast';
 
 function recipe(id: string, name: string, over: Partial<LibraryRecipe> = {}): LibraryRecipe {
   return {
@@ -23,28 +22,21 @@ function recipe(id: string, name: string, over: Partial<LibraryRecipe> = {}): Li
 
 const LIBRARY = [recipe('r1', 'Chicken Tikka Masala'), recipe('r2', 'Black Bean Soup'), recipe('r3', 'Fish Tacos')];
 
-describe('dates and slots', () => {
+describe('helpers', () => {
   it('adds days across month ends and names weekdays', () => {
     expect(addDays('2026-10-30', 3)).toBe('2026-11-02');
     expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
     expect(weekdayOf('2026-10-28')).toBe('Wednesday');
   });
 
-  it('builds one slot per day per meal, in meal order', () => {
-    expect(buildSlots('2026-10-28', 2, ['dinner', 'breakfast'])).toEqual([
-      { date: '2026-10-28', meal_type: 'breakfast' },
-      { date: '2026-10-28', meal_type: 'dinner' },
-      { date: '2026-10-29', meal_type: 'breakfast' },
-      { date: '2026-10-29', meal_type: 'dinner' },
-    ]);
+  it('orders meal types breakfast to snack', () => {
+    expect(orderMealTypes(['snack', 'dinner', 'breakfast'])).toEqual(['breakfast', 'dinner', 'snack']);
   });
 
-  it('allows more new ideas as variety goes up, and all of them with no library', () => {
-    expect(maxNewIdeas(7, 'comfort', false)).toBe(1);
-    expect(maxNewIdeas(3, 'comfort', false)).toBe(0);
-    expect(maxNewIdeas(7, 'balanced', false)).toBe(1);
-    expect(maxNewIdeas(14, 'adventurous', false)).toBe(4);
-    expect(maxNewIdeas(5, 'comfort', true)).toBe(5);
+  it('adds brand-new dishes only above comfort', () => {
+    expect(bonusPerMeal('comfort')).toBe(0);
+    expect(bonusPerMeal('balanced')).toBe(2);
+    expect(bonusPerMeal('adventurous')).toBe(2);
   });
 });
 
@@ -59,35 +51,40 @@ describe('buildPrompt', () => {
     notes: i === 0 ? 'too spicy\nnext time less chili' : null,
   }));
 
-  it('includes slots with weather, the variety guidance, the library and history', () => {
+  const base = { meal_types: ['dinner'] as const, count: 5, library: LIBRARY, history, today: '2026-10-28', charBudget: 100_000 };
+
+  it('asks for a list per meal with new dishes, the variety guidance, the library and history', () => {
     const { system, user } = buildPrompt({
-      slots: buildSlots('2026-10-28', 2, ['dinner']),
+      ...base,
+      meal_types: ['dinner', 'breakfast'],
       variety: 'adventurous',
       library: [recipe('r1', 'Chicken Tikka Masala', { total_time: '45 min', last_made: '2026-10-01', times_made: 3, avg_rating: 3.5 })],
-      history,
-      forecast: [{ date: '2026-10-28', tmax: 10, tmin: 2, precip_probability: 80, code: 63 }],
-      today: '2026-10-28',
-      charBudget: 100_000,
     });
     expect(system).toContain('JSON only');
-    expect(user).toContain('2026-10-28 (Wednesday): dinner — rain, high 10°C/50°F, low 2°C/36°F, 80% chance of rain');
-    expect(user).toContain('2026-10-29 (Thursday): dinner — weather unknown');
+    expect(system).toContain('new_dishes');
+    expect(user).toContain('- breakfast: 5 library recipes, plus 2 new dishes not in the library\n- dinner: 5 library recipes, plus 2 new dishes');
     expect(user).toContain('Switch it up');
     expect(user).toContain('id=r1 | "Chicken Tikka Masala" | total 45 min | their rating 3.5/4 | last made 2026-10-01 | made 3x');
     expect(user).toContain('Meal 0 (rated 4/4) — note: "too spicy next time less chili"');
     expect(user).toContain('Meal 1 (eaten out)');
-    expect(user).toContain('at most 1');
+    expect(user).not.toMatch(/weather|forecast/i);
+  });
+
+  it('asks for no new dishes in comfort mode', () => {
+    const { user } = buildPrompt({ ...base, meal_types: ['dinner'], variety: 'comfort' });
+    expect(user).toContain('- dinner: 5 library recipes\n');
+    expect(user).toContain('Return "new_dishes" as an empty list.');
+  });
+
+  it('asks for new dishes in place of library picks when the library is empty', () => {
+    const { user } = buildPrompt({ ...base, meal_types: ['dinner'], variety: 'balanced', library: [] });
+    expect(user).toContain('- dinner: 5 new dishes (put them in "suggestions" with "recipe_id": null)\n');
+    expect(user).toContain('(empty: every suggestion is a new dish)');
   });
 
   it('drops the oldest history to fit the budget', () => {
-    const full = buildPrompt({
-      slots: buildSlots('2026-10-28', 1, ['dinner']), variety: 'balanced', library: LIBRARY, history,
-      forecast: [], today: '2026-10-28', charBudget: 100_000,
-    });
-    const trimmed = buildPrompt({
-      slots: buildSlots('2026-10-28', 1, ['dinner']), variety: 'balanced', library: LIBRARY, history,
-      forecast: [], today: '2026-10-28', charBudget: full.user.length - 200,
-    });
+    const full = buildPrompt({ ...base, meal_types: ['dinner'], variety: 'balanced' });
+    const trimmed = buildPrompt({ ...base, meal_types: ['dinner'], variety: 'balanced', charBudget: full.user.length - 200 });
     expect(trimmed.user.length).toBeLessThanOrEqual(full.user.length - 200);
     expect(trimmed.user).toContain('Meal 0');
     expect(trimmed.user).not.toContain('Meal 39');
@@ -107,59 +104,64 @@ describe('extractJson', () => {
 });
 
 describe('parseSuggestions', () => {
-  const slots = buildSlots('2026-10-28', 3, ['dinner']);
+  const opts = { meal_types: ['dinner', 'lunch'] as ('dinner' | 'lunch')[], count: 2, variety: 'balanced' as const, library: LIBRARY };
 
-  it('maps library ids, falls back to a name match, and keeps new ideas', () => {
+  it('maps library ids, falls back to a name match, and keeps new dishes, meal by meal', () => {
     const reply = JSON.stringify({
       suggestions: [
-        { date: '2026-10-28', meal_type: 'dinner', recipe_id: 'r2', title: 'whatever', reason: 'Cold and rainy.' },
-        { date: '2026-10-29', meal_type: 'dinner', recipe_id: 'bogus', title: 'fish tacos', reason: 'Quick.' },
-        { date: '2026-10-30', meal_type: 'dinner', recipe_id: null, title: 'Mushroom risotto', reason: 'Something new.' },
+        { meal_type: 'dinner', recipe_id: 'r2', title: 'whatever', reason: 'Warming.' },
+        { meal_type: 'lunch', recipe_id: 'bogus', title: 'fish tacos', reason: 'Quick.' },
+      ],
+      new_dishes: [
+        { meal_type: 'dinner', title: 'Miso butter mushroom risotto', reason: 'Creamy and new.' },
       ],
     });
-    const { suggestions, missing } = parseSuggestions(reply, slots, LIBRARY);
-    expect(missing).toEqual([]);
+    const { suggestions, bonus } = parseSuggestions(reply, opts);
     expect(suggestions).toEqual([
-      { date: '2026-10-28', meal_type: 'dinner', kind: 'recipe', recipe_id: 'r2', recipe_slug: 'black-bean-soup', title: 'Black Bean Soup', reason: 'Cold and rainy.' },
-      { date: '2026-10-29', meal_type: 'dinner', kind: 'recipe', recipe_id: 'r3', recipe_slug: 'fish-tacos', title: 'Fish Tacos', reason: 'Quick.' },
-      { date: '2026-10-30', meal_type: 'dinner', kind: 'idea', recipe_id: null, recipe_slug: null, title: 'Mushroom risotto', reason: 'Something new.' },
+      { meal_type: 'lunch', kind: 'recipe', recipe_id: 'r3', recipe_slug: 'fish-tacos', title: 'Fish Tacos', reason: 'Quick.' },
+      { meal_type: 'dinner', kind: 'recipe', recipe_id: 'r2', recipe_slug: 'black-bean-soup', title: 'Black Bean Soup', reason: 'Warming.' },
+    ]);
+    expect(bonus).toEqual([
+      { meal_type: 'dinner', kind: 'bonus', recipe_id: null, recipe_slug: null, title: 'Miso butter mushroom risotto', reason: 'Creamy and new.' },
     ]);
   });
 
-  it('ignores unrequested slots, duplicates and untitled ideas, and reports gaps', () => {
+  it('keeps the main list Mealie-only and drops repeats, overflow, unrequested meals and library "new" dishes', () => {
     const reply = JSON.stringify({
       suggestions: [
-        { date: '2026-10-28', meal_type: 'lunch', recipe_id: 'r1' },
-        { date: '2026-11-15', meal_type: 'dinner', recipe_id: 'r1' },
-        { date: '2026-10-28', meal_type: 'dinner', recipe_id: 'r1', reason: 'first' },
-        { date: '2026-10-28', meal_type: 'dinner', recipe_id: 'r2', reason: 'second' },
-        { date: '2026-10-29', meal_type: 'dinner', recipe_id: null, title: '  ' },
+        { meal_type: 'breakfast', recipe_id: 'r1' },
+        { meal_type: 'dinner', recipe_id: 'r1', reason: 'first' },
+        { meal_type: 'lunch', recipe_id: 'r1', reason: 'repeat' },
+        { meal_type: 'dinner', recipe_id: null, title: 'Mushroom risotto' },
+        { meal_type: 'dinner', recipe_id: 'r2' },
+        { meal_type: 'dinner', recipe_id: 'r3', reason: 'overflow' },
+      ],
+      new_dishes: [
+        { meal_type: 'dinner', title: 'Black Bean Soup' },
+        { meal_type: 'dinner', title: '  ' },
+        { meal_type: 'dinner', title: 'A' },
+        { meal_type: 'dinner', title: 'B' },
+        { meal_type: 'dinner', title: 'C' },
+        { meal_type: 'snack', title: 'D' },
       ],
     });
-    const { suggestions, missing } = parseSuggestions(reply, slots, LIBRARY);
-    expect(suggestions.map((s) => [s.date, s.recipe_id, s.reason])).toEqual([['2026-10-28', 'r1', 'first']]);
-    expect(missing.map((m) => m.date)).toEqual(['2026-10-29', '2026-10-30']);
-  });
-});
-
-describe('forecast', () => {
-  it('parses Open-Meteo daily arrays', () => {
-    expect(parseForecast({
-      daily: {
-        time: ['2026-10-28'],
-        temperature_2m_max: [12.3],
-        temperature_2m_min: [null],
-        precipitation_probability_max: [40],
-        weather_code: [3],
-      },
-    })).toEqual([{ date: '2026-10-28', tmax: 12.3, tmin: null, precip_probability: 40, code: 3 }]);
-    expect(parseForecast({})).toEqual([]);
+    const { suggestions, bonus } = parseSuggestions(reply, opts);
+    expect(suggestions.map((s) => [s.meal_type, s.recipe_id, s.reason])).toEqual([['dinner', 'r1', 'first'], ['dinner', 'r2', '']]);
+    expect(bonus.map((s) => s.title)).toEqual(['A', 'B']);
   });
 
-  it('describes weather codes coarsely', () => {
-    expect(describeWeatherCode(0)).toBe('clear');
-    expect(describeWeatherCode(81)).toBe('rain');
-    expect(describeWeatherCode(73)).toBe('snow');
-    expect(describeWeatherCode(null)).toBeNull();
+  it('ignores new dishes in comfort mode', () => {
+    const reply = JSON.stringify({ suggestions: [], new_dishes: [{ meal_type: 'dinner', title: 'A' }] });
+    expect(parseSuggestions(reply, { ...opts, variety: 'comfort' }).bonus).toEqual([]);
+  });
+
+  it('accepts new ideas in the main list when the library is empty', () => {
+    const reply = JSON.stringify({
+      suggestions: [{ meal_type: 'dinner', recipe_id: null, title: 'Pad see ew' }, { meal_type: 'dinner', title: 'pad see ew' }],
+      new_dishes: [{ meal_type: 'dinner', title: 'A' }],
+    });
+    const { suggestions, bonus } = parseSuggestions(reply, { ...opts, library: [] });
+    expect(suggestions.map((s) => [s.kind, s.title])).toEqual([['idea', 'Pad see ew']]);
+    expect(bonus).toEqual([]);
   });
 });

@@ -38,19 +38,20 @@ describe('parseFoodInput', () => {
 });
 
 describe('parseSuggestRequest', () => {
-  const base = { meal_types: ['dinner'], days: 7, start_date: '2026-10-28', variety: 'balanced', timezone: 'America/New_York' };
+  const base = { meal_types: ['dinner'], count: 7, today: '2026-10-28', variety: 'balanced' };
 
-  it('accepts a valid request and drops bad coordinates', () => {
-    expect(parseSuggestRequest({ ...base, latitude: 40.7, longitude: -74 })).toMatchObject({ latitude: 40.7, longitude: -74 });
-    expect(parseSuggestRequest({ ...base, latitude: 140, longitude: -74 })).toMatchObject({ latitude: null, longitude: null });
+  it('accepts a valid request', () => {
+    expect(parseSuggestRequest({ ...base, meal_types: ['dinner', 'dinner', 'lunch'] }))
+      .toEqual({ meal_types: ['dinner', 'lunch'], count: 7, today: '2026-10-28', variety: 'balanced' });
   });
 
   it.each([
     [{ meal_types: [] }, /meal_types/],
     [{ meal_types: ['dinner', 'tea'] }, /meal_types/],
-    [{ days: 0 }, /days/],
-    [{ days: 15 }, /days/],
-    [{ start_date: 'tomorrow' }, /start_date/],
+    [{ count: 0 }, /count/],
+    [{ count: 15 }, /count/],
+    [{ count: 2.5 }, /count/],
+    [{ today: 'tomorrow' }, /today/],
     [{ variety: 'chaos' }, /variety/],
   ])('rejects %j', (over, message) => {
     expect(() => parseSuggestRequest({ ...base, ...over })).toThrow(message);

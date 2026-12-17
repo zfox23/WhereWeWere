@@ -137,7 +137,7 @@ describe('food: one user never sees or touches another user’s meals', () => {
     );
     vi.stubGlobal('fetch', vi.fn(async () => json({ choices: [{ message: { content: '{"suggestions": []}' } }] })));
     const started = await request(app).post('/api/v1/food/suggestions').send({
-      meal_types: ['dinner'], days: 1, start_date: '2026-10-28', variety: 'balanced', timezone: 'UTC',
+      meal_types: ['dinner'], count: 1, today: '2026-10-28', variety: 'balanced',
     });
     expect(started.status).toBe(202);
     expect((await as(request(app).get(`/api/v1/food/suggestions/${started.body.task_id}`))).status).toBe(404);

@@ -82,9 +82,9 @@ export interface FoodStats {
 export type Variety = 'comfort' | 'balanced' | 'adventurous';
 
 export interface Suggestion {
-  date: string;
   meal_type: MealType;
-  kind: 'recipe' | 'idea';
+  /** 'recipe' = Mealie; 'idea' = new dish (empty library); 'bonus' = brand-new dish on top of the picks. */
+  kind: 'recipe' | 'idea' | 'bonus';
   recipe_id: string | null;
   recipe_slug: string | null;
   title: string;
@@ -93,19 +93,15 @@ export interface Suggestion {
 
 export interface SuggestionResult {
   suggestions: Suggestion[];
-  missing: { date: string; meal_type: MealType }[];
-  weather: boolean;
+  bonus: Suggestion[];
   library_size: number;
 }
 
 export interface SuggestRequest {
   meal_types: MealType[];
-  days: number;
-  start_date: string;
+  count: number;
+  today: string;
   variety: Variety;
-  timezone: string;
-  latitude: number | null;
-  longitude: number | null;
 }
 
 const BASE = '/food';
@@ -125,11 +121,6 @@ export const food = {
   mealieStatus: () => request<MealieStatus>(`${BASE}/mealie/status`),
   recipes: (refresh = false) =>
     request<{ recipes: MealieRecipe[] }>(`${BASE}/mealie/recipes${refresh ? '?refresh=1' : ''}`),
-  addToMealPlan: (entries: { date: string; meal_type: MealType; recipe_id: string | null; title: string; reason: string }[]) =>
-    request<{ results: { ok: boolean; id?: string | null; error?: string }[] }>(`${BASE}/mealie/mealplan`, {
-      method: 'POST',
-      body: JSON.stringify({ entries }),
-    }),
 
   suggest: (body: SuggestRequest) =>
     request<{ task_id: string }>(`${BASE}/suggestions`, { method: 'POST', body: JSON.stringify(body) }),

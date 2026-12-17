@@ -9,8 +9,6 @@ const apiMocks = vi.hoisted(() => ({
   mealieStatus: vi.fn(),
   suggest: vi.fn(),
   suggestStatus: vi.fn(),
-  addToMealPlan: vi.fn(),
-  locationList: vi.fn(),
 }));
 
 vi.mock('../ui/api', async (importOriginal) => ({
@@ -19,21 +17,17 @@ vi.mock('../ui/api', async (importOriginal) => ({
     mealieStatus: apiMocks.mealieStatus,
     suggest: apiMocks.suggest,
     suggestStatus: apiMocks.suggestStatus,
-    addToMealPlan: apiMocks.addToMealPlan,
   },
-}));
-
-vi.mock('../../../client/src/api/client', () => ({
-  checkins: { list: apiMocks.locationList },
 }));
 
 const RESULT = {
   suggestions: [
-    { date: '2026-10-28', meal_type: 'dinner', kind: 'recipe', recipe_id: 'r1', recipe_slug: 'soup', title: 'Black Bean Soup', reason: 'Cold and rainy.' },
-    { date: '2026-10-29', meal_type: 'dinner', kind: 'idea', recipe_id: null, recipe_slug: null, title: 'Mushroom risotto', reason: 'Something new.' },
+    { meal_type: 'breakfast', kind: 'recipe', recipe_id: 'r2', recipe_slug: 'oats', title: 'Overnight Oats', reason: 'Easy.' },
+    { meal_type: 'dinner', kind: 'recipe', recipe_id: 'r1', recipe_slug: 'soup', title: 'Black Bean Soup', reason: 'Warming.' },
   ],
-  missing: [],
-  weather: true,
+  bonus: [
+    { meal_type: 'dinner', kind: 'bonus', recipe_id: null, recipe_slug: null, title: 'Miso mushroom risotto', reason: 'Something new.' },
+  ],
   library_size: 12,
 };
 
@@ -46,10 +40,8 @@ describe('FoodSuggestions', () => {
     apiMocks.mealieStatus.mockResolvedValue({
       configured: true, reachable: true, base_url: 'https://mealie.mydomain.io', group_slug: 'home', create_recipe_url: 'x',
     });
-    apiMocks.locationList.mockResolvedValue([{ venue_latitude: '40.7', venue_longitude: '-74' }]);
     apiMocks.suggest.mockResolvedValue({ task_id: 't1' });
     apiMocks.suggestStatus.mockResolvedValue({ status: 'done', result: RESULT });
-    apiMocks.addToMealPlan.mockResolvedValue({ results: [{ ok: true, id: '1' }, { ok: true, id: '2' }] });
   });
 
   afterEach(() => {
@@ -62,40 +54,37 @@ describe('FoodSuggestions', () => {
     const slider = screen.getByLabelText('Comfort or variety?');
     expect(screen.getByText(/Mix reliable favorites/)).toBeTruthy();
     fireEvent.change(slider, { target: { value: '0' } });
-    expect(screen.getByText(/Repeats are welcome/)).toBeTruthy();
+    expect(screen.getByText(/Repeats are welcome/).textContent).not.toMatch(/brand-new/);
     fireEvent.change(slider, { target: { value: '2' } });
-    expect(screen.getByText(/Something different every time/)).toBeTruthy();
+    expect(screen.getByText(/Something different: rarely or never-made.*Plus 2 brand-new dishes per meal/)).toBeTruthy();
   });
 
-  it('sends the chosen meals, days, variety and last location, then adds results to the meal plan', async () => {
+  it('sends the chosen meals, count and variety, then lists results by meal with new dishes apart', async () => {
     const user = userEvent.setup();
     renderIt();
 
     await user.click(screen.getByRole('button', { name: 'All' }));
-    const days = screen.getByLabelText(/Days ahead/);
-    await user.clear(days);
-    await user.type(days, '3');
+    const count = screen.getByLabelText(/How many per meal/);
+    await user.clear(count);
+    await user.type(count, '3');
     fireEvent.change(screen.getByLabelText('Comfort or variety?'), { target: { value: '2' } });
     await user.click(screen.getByRole('button', { name: /Suggest/ }));
 
-    await waitFor(() => expect(screen.getByText('Mushroom risotto')).toBeTruthy(), { timeout: 4000 });
+    await waitFor(() => expect(screen.getByText('Miso mushroom risotto')).toBeTruthy(), { timeout: 4000 });
     expect(apiMocks.suggest).toHaveBeenCalledWith(expect.objectContaining({
       meal_types: ['breakfast', 'lunch', 'dinner', 'snack'],
-      days: 3,
+      count: 3,
       variety: 'adventurous',
-      latitude: 40.7,
-      longitude: -74,
     }));
-    expect(screen.getByText('Not in Mealie')).toBeTruthy();
+    expect(apiMocks.suggest.mock.calls[0][0].today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(headings).toEqual(['Breakfast', 'Dinner']);
+    expect(screen.getByText(/Something new \(not in Mealie\)/)).toBeTruthy();
     expect(screen.getByRole('link', { name: /Black Bean Soup/ }).getAttribute('href'))
       .toBe('https://mealie.mydomain.io/g/home/r/soup');
-
-    await user.click(screen.getByRole('button', { name: /Add all to Mealie meal plan/ }));
-    await waitFor(() => expect(screen.getAllByText('In meal plan')).toHaveLength(2));
-    expect(apiMocks.addToMealPlan).toHaveBeenCalledWith([
-      { date: '2026-10-28', meal_type: 'dinner', recipe_id: 'r1', title: 'Black Bean Soup', reason: 'Cold and rainy.' },
-      { date: '2026-10-29', meal_type: 'dinner', recipe_id: null, title: 'Mushroom risotto', reason: 'Something new.' },
-    ]);
+    expect(screen.queryByText(/meal plan/i)).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
   it('surfaces server errors', async () => {
