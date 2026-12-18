@@ -168,3 +168,27 @@ export async function importLinks(db: { query: typeof query }, userId: string, r
   }
   return n;
 }
+
+/**
+ * Record known Spotify track ids for songs (from a streaming-history import),
+ * so "Open in Spotify" opens the exact track without a search. A song already
+ * matched keeps its match; one with "no match" on file takes the id.
+ */
+export async function seedSongLinks(userId: string, links: { title: string; artist: string; trackId: string }[]): Promise<number> {
+  let n = 0;
+  for (let i = 0; i < links.length; i += 1000) {
+    const batch = links.slice(i, i + 1000).map((l) => ({ title: l.title, artist: l.artist, id: l.trackId }));
+    const r = await query(
+      `INSERT INTO music_spotify_links (user_id, kind, item_key, spotify_id, looked_up_at)
+       SELECT DISTINCT ON (key) $1::uuid, 'song', key, id, NOW()
+       FROM (SELECT music_song_key(l.title, ARRAY[l.artist]) AS key, l.id
+             FROM jsonb_to_recordset($2::jsonb) AS l(title text, artist text, id text)) k
+       WHERE key IS NOT NULL AND key <> ''
+       ON CONFLICT (user_id, kind, item_key) DO UPDATE SET spotify_id = EXCLUDED.spotify_id, looked_up_at = NOW()
+         WHERE music_spotify_links.spotify_id IS NULL`,
+      [userId, JSON.stringify(batch)],
+    );
+    n += r.rowCount ?? 0;
+  }
+  return n;
+}

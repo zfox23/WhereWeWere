@@ -32,6 +32,8 @@ function sourceShort(source: string | null): string {
   switch (source) {
     case 'lastfm':
       return 'Last.fm import';
+    case 'spotify':
+      return 'Spotify import';
     case 'multi-scrobbler':
       return 'multi-scrobbler';
     case 'manual':

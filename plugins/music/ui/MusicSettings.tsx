@@ -241,7 +241,9 @@ function ImportSection({
           <span>
             Imported {result.inserted.toLocaleString()} new scrobble{result.inserted === 1 ? '' : 's'}
             {result.duplicates > 0 ? `, ${result.duplicates.toLocaleString()} already present` : ''}
-            {result.skipped > 0 ? `, ${result.skipped.toLocaleString()} unreadable` : ''}.
+            {result.skipped > 0 ? `, ${result.skipped.toLocaleString()} unreadable` : ''}
+            {result.short ? `, ${result.short.toLocaleString()} under 30 seconds left out` : ''}
+            {result.other ? `, ${result.other.toLocaleString()} podcast or audiobook stream${result.other === 1 ? '' : 's'} left out` : ''}.
           </span>
         </div>
       )}
@@ -448,6 +450,14 @@ export function MusicSettings() {
       <GenresSection />
       <TimezoneSection onRefreshed={load} />
       <DuplicatesSection onRemoved={load} />
+      <ImportSection
+        title="Import from Spotify"
+        description="Import your Spotify extended streaming history: request it under Account > Privacy on spotify.com, then upload the .zip Spotify emails you (or one of its Streaming_History .json files). Streams under 30 seconds and podcasts are left out. Plays you already have, from an earlier import, Last.fm or a scrobbler, are skipped when the same song started within 3 minutes."
+        accept=".zip,application/zip,.json,application/json"
+        fileLabel="Spotify export (.zip)"
+        run={music.importSpotify}
+        onImported={load}
+      />
       <ImportSection
         title="Import from Last.fm"
         description="Import a Last.fm history export (.csv with the columns uts, artist, album, track). Last.fm keeps each artist credit whole, so names like Above & Beyond stay intact. Plays you already have are skipped."

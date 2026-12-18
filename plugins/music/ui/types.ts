@@ -241,6 +241,10 @@ export interface MusicImportResult {
   inserted: number;
   duplicates: number;
   skipped: number;
+  /** Spotify: music streams under 30 seconds, left out. */
+  short?: number;
+  /** Spotify: podcast episodes and audiobook chapters, left out. */
+  other?: number;
 }
 
 export interface SessionTrack {

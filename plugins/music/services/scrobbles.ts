@@ -721,6 +721,13 @@ export async function insertScrobblesBulk(
     sessionGapMinutes?: number;
     /** Fallback zone for plays with neither a zone nor an earlier check-in (restore). */
     fallbackTimezone?: string;
+    /**
+     * Also skip a play when a play of the same song (same title, case aside, and
+     * one of its artists among the stored play's credits) that was on file before
+     * this import started within this many minutes of it. For history from a
+     * second source, whose times and artist credits differ slightly.
+     */
+    skipNearMinutes?: number;
   } = {},
 ): Promise<number> {
   let inserted = 0;
@@ -765,8 +772,17 @@ export async function insertScrobblesBulk(
            id uuid, played_at timestamptz, title text, artists jsonb, album text, album_artists jsonb,
            track_length int, listened_for int, source text, timezone text,
            note text, latitude double precision, longitude double precision, location_accuracy int)
+         WHERE $3::int IS NULL OR NOT EXISTS (
+           SELECT 1 FROM music_scrobbles m
+           WHERE m.user_id = $1
+             AND m.created_at < NOW()
+             AND m.played_at BETWEEN r.played_at - make_interval(mins => $3) AND r.played_at + make_interval(mins => $3)
+             AND lower(m.title) = lower(r.title)
+             AND EXISTS (
+               SELECT 1 FROM unnest(m.artists || m.album_artists) a
+               WHERE lower(a) IN (SELECT lower(x) FROM jsonb_array_elements_text(r.artists) x)))
          ON CONFLICT DO NOTHING`,
-        [userId, JSON.stringify(batch)],
+        [userId, JSON.stringify(batch), opts.skipNearMinutes ?? null],
       );
       inserted += result.rowCount ?? 0;
     }

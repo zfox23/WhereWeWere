@@ -73,6 +73,8 @@ export function sourceLabel(source: string | null): string {
       return 'Scrobbled by multi-scrobbler';
     case 'lastfm':
       return 'Imported from Last.fm';
+    case 'spotify':
+      return 'Imported from Spotify';
     case 'import':
       return 'Imported';
     default:

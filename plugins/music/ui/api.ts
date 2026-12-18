@@ -237,6 +237,7 @@ export const music = {
     request<{ scrobbler_key: string }>('/music/settings/regenerate-key', { method: 'POST' }),
   importScrobbles: (file: File) => uploadImport('/api/v1/music/import/scrobbles', file),
   importLastfm: (file: File) => uploadImport('/api/v1/music/import/lastfm', file),
+  importSpotify: (file: File) => uploadImport('/api/v1/music/import/spotify', file),
 };
 
 /** Spotify: the user's app and sign-in, Open in Spotify links, playlists and list exports. */

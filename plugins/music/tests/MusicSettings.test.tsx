@@ -8,6 +8,7 @@ const updateMock = vi.fn();
 const regenerateMock = vi.fn();
 const importMock = vi.fn();
 const lastfmMock = vi.fn();
+const spotifyImportMock = vi.fn();
 const albumStatusMock = vi.fn();
 const albumStartMock = vi.fn();
 const refreshMock = vi.fn();
@@ -22,6 +23,7 @@ vi.mock('../ui/api', () => ({
     regenerateKey: () => regenerateMock(),
     importScrobbles: (...args: unknown[]) => importMock(...args),
     importLastfm: (...args: unknown[]) => lastfmMock(...args),
+    importSpotify: (...args: unknown[]) => spotifyImportMock(...args),
     albumStatus: () => albumStatusMock(),
     startAlbumBackfill: (...args: unknown[]) => albumStartMock(...args),
     cancelAlbumBackfill: vi.fn(),
@@ -150,6 +152,25 @@ describe('MusicSettings', () => {
     await waitFor(() => expect(screen.getByText(/Imported 8 new scrobbles\./)).toBeTruthy());
     expect(lastfmMock).toHaveBeenCalledWith(file);
     expect(importMock).not.toHaveBeenCalled();
+  });
+
+  it('imports a Spotify archive and reports what was left out', async () => {
+    const user = userEvent.setup();
+    spotifyImportMock.mockResolvedValue({ parsed: 10, inserted: 7, duplicates: 3, skipped: 0, short: 4, other: 1 });
+    render(<MusicSettings />);
+    await waitFor(() => screen.getByText('abc123key'));
+    const file = new File(['PK'], 'my_spotify_data.zip', { type: 'application/zip' });
+    await user.upload(screen.getByLabelText('Spotify export (.zip)'), file);
+    await user.click(screen.getByRole('button', { name: /^Import$/ }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          /Imported 7 new scrobbles, 3 already present, 4 under 30 seconds left out, 1 podcast or audiobook stream left out\./,
+        ),
+      ).toBeTruthy(),
+    );
+    expect(spotifyImportMock).toHaveBeenCalledWith(file);
+    expect(lastfmMock).not.toHaveBeenCalled();
   });
 
   it('shows metadata lookup progress and starts a lookup, optionally retrying misses', async () => {

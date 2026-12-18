@@ -24,7 +24,7 @@ function strList(value: unknown): string[] {
 }
 
 /** Sources a file may restore; anything else (including hand entries) imports as 'import'. */
-const RESTORABLE_SOURCES = new Set(['lastfm', 'multi-scrobbler', 'import']);
+const RESTORABLE_SOURCES = new Set(['lastfm', 'spotify', 'multi-scrobbler', 'import']);
 
 function seconds(value: unknown): number | null {
   const n = Number(value);

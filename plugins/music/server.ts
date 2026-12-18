@@ -58,6 +58,9 @@ import {
 import { normalizeGenre } from './services/genreProviders';
 import { parseScrobbleExport } from './services/importParser';
 import { parseLastfmCsv } from './services/lastfmCsv';
+import { NOT_SPOTIFY_EXPORT, parseSpotifyHistory, readSpotifyUpload } from './services/spotifyHistory';
+import { seedSongLinks } from './services/spotifyLinks';
+import { ArchiveError } from '../../server/src/services/importArchive';
 import { findDuplicatePlays, removeDuplicatePlays } from './services/duplicates';
 import {
   addItem,
@@ -1044,6 +1047,51 @@ musicRouter.post(
   '/import/lastfm',
   preserveUserContext(importUpload.single('file')),
   importHandler(parseLastfmCsv, ['Not a Last.fm CSV export', 'No scrobbles found in file']),
+);
+
+const spotifyHistoryUpload = createImportUpload({
+  fileFilter: (file) =>
+    /\.(zip|json)$/i.test(file.originalname) ? null : 'Upload the Spotify .zip archive (or one of its .json files)',
+  fileSize: 500 * 1024 * 1024,
+});
+
+/** Same-song plays within this many minutes of an imported Spotify play count as already on file. */
+const SPOTIFY_NEAR_MINUTES = 3;
+
+// POST /import/spotify - Spotify streaming history (.zip from Account > Privacy, or one of its .json files)
+musicRouter.post(
+  '/import/spotify',
+  preserveUserContext(spotifyHistoryUpload.single('file')),
+  async (req: Request, res: Response) => {
+    const file = req.file;
+    if (!file) return res.status(400).json({ error: 'No file uploaded' });
+    try {
+      const parsed = parseSpotifyHistory(await readSpotifyUpload(file.path, file.originalname, (p) => fs.readFileSync(p)));
+      if (parsed.scrobbles.length === 0 && parsed.short === 0 && parsed.other === 0 && parsed.skipped === 0) {
+        return res.status(400).json({ error: 'No plays found in file' });
+      }
+      const userId = currentUserId();
+      const inserted = await insertScrobblesBulk(userId, parsed.scrobbles, { skipNearMinutes: SPOTIFY_NEAR_MINUTES });
+      await seedSongLinks(userId, parsed.links);
+      res.json({
+        parsed: parsed.scrobbles.length,
+        inserted,
+        duplicates: parsed.scrobbles.length - inserted,
+        skipped: parsed.skipped,
+        short: parsed.short,
+        other: parsed.other,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Import failed';
+      if (err instanceof ArchiveError || message === NOT_SPOTIFY_EXPORT || /^\S.* is not (valid JSON|a Spotify streaming history file)$/.test(message)) {
+        return res.status(400).json({ error: message });
+      }
+      console.error('Error importing Spotify history:', err);
+      res.status(500).json({ error: 'Failed to import Spotify history' });
+    } finally {
+      removeImportFile(file.path);
+    }
+  },
 );
 
 // ---------------------------------------------------------------------------
