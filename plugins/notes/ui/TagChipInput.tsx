@@ -13,17 +13,26 @@ interface TagChipInputProps {
   onChange: (names: string[]) => void;
   disabled?: boolean;
   placeholder?: string;
+  /** The user's tags when the caller already has them (skips fetching them again). */
+  tags?: NoteTagSummary[] | null;
 }
 
 /** Neutral look for a tag that doesn't exist yet. */
 const NEW_TAG_COLOR = '#9ca3af';
 
-export default function TagChipInput({ value, onChange, disabled, placeholder = 'Add tags…' }: TagChipInputProps) {
+/** The user's tags (most used first is up to the caller), or null while loading. */
+export function useNoteTags(enabled = true): NoteTagSummary[] | null {
   const [tags, setTags] = useState<NoteTagSummary[] | null>(null);
-
   useEffect(() => {
+    if (!enabled) return;
     notes.tags().then(setTags).catch(() => setTags([]));
-  }, []);
+  }, [enabled]);
+  return tags;
+}
+
+export default function TagChipInput({ value, onChange, disabled, placeholder = 'Add tags…', tags: given }: TagChipInputProps) {
+  const fetched = useNoteTags(given === undefined);
+  const tags = given === undefined ? fetched : given;
 
   const byKey = useMemo(() => new Map((tags ?? []).map((t) => [t.name.toLowerCase(), t])), [tags]);
 

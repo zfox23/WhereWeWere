@@ -23,6 +23,17 @@ export function MarkdownEditor({ id, value, onChange, placeholder }: MarkdownEdi
   // Caret to restore after a keyboard helper rewrites the value.
   const pendingSelection = useRef<[number, number] | null>(null);
 
+  // Grow with the text (no inner scrollbar), keeping the page where it was:
+  // collapsing the height to measure can otherwise clamp the scroll position.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || mode !== 'write') return;
+    const y = window.scrollY;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
+    if (window.scrollY !== y) window.scrollTo(window.scrollX, y);
+  }, [value, mode]);
+
   useLayoutEffect(() => {
     const sel = pendingSelection.current;
     if (sel && ref.current) {
@@ -80,10 +91,10 @@ export function MarkdownEditor({ id, value, onChange, placeholder }: MarkdownEdi
           placeholder={placeholder}
           spellCheck
           style={{ fontFamily: MONO_FONT, tabSize: 2 }}
-          className="input text-sm leading-relaxed resize-y min-h-[45vh] w-full"
+          className="input text-sm leading-relaxed resize-none overflow-hidden min-h-[14rem] sm:min-h-[45vh] w-full"
         />
       ) : (
-        <div className="min-h-[45vh] rounded-lg border border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-gray-800/40 px-4 py-3">
+        <div className="min-h-[14rem] sm:min-h-[45vh] rounded-lg border border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-gray-800/40 px-4 py-3">
           {value.trim() ? <MarkdownNote note={value} /> : <p className="text-sm text-gray-400">Nothing to preview yet.</p>}
         </div>
       )}

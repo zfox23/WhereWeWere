@@ -1,6 +1,8 @@
 /**
- * The audio part of the note form: record from a chosen microphone, attach an
- * existing file, and see every recording's save/upload state.
+ * The audio part of the note form: the recorder (opened from the form's Record
+ * button, microphone settings behind a gear), the note's audio with each
+ * file's save/upload/transcription state, and any unsent recordings. Audio
+ * files are picked by the form's Attach button (see importAudioFile).
  *
  * Nothing here can lose audio: chunks are stored on the device as they are
  * recorded, uploads resume and retry on their own, and anything left over
@@ -8,7 +10,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, CloudUpload, Download, FileAudio, Loader2, Mic, MonitorOff, Pause, Play, Square, Trash2, Plus } from 'lucide-react';
+import { AlertCircle, CheckCircle2, CloudUpload, Download, FileAudio, Loader2, Mic, MonitorOff, Pause, Play, Plus, Settings2, Square, Trash2, X } from 'lucide-react';
 import { notes, type NoteAudio } from '../api';
 import { micErrorMessage, loadPreferredChannels, savePreferredChannels, useAudioInputs } from './audioInput';
 import { AudioAdvancedSettings } from './AudioAdvancedSettings';
@@ -16,7 +18,6 @@ import {
   DEFAULT_PROCESSING, loadProcessing, resetProcessing, saveProcessing, type AudioProcessing, type MicrophoneRef,
 } from './audioSettings';
 import { BlackoutScreen } from './BlackoutScreen';
-import { AUDIO_FILE_ACCEPT, importAudioFile } from './importFile';
 import { NoteRecorder, browserDeps, type Channels, type RecorderState } from './recorder';
 import {
   assembleBlob, deleteRecording, isOrphaned, listRecordings, onRecordingsChanged, recoverRecording, type RecordingMeta,
@@ -121,12 +122,18 @@ export interface AudioSectionProps {
   onServerCount: (count: number) => void;
   /** True while a recording is in progress (the form must not be saved over it). */
   onRecordingChange: (live: boolean) => void;
+  /** Show the recorder (it also stays shown while a recording runs). */
+  recorderOpen: boolean;
+  onCloseRecorder: () => void;
 }
 
-export function AudioSection({ userId, editId, localIds, onLocalIdsChange, onServerCount, onRecordingChange }: AudioSectionProps) {
+export function AudioSection({
+  userId, editId, localIds, onLocalIdsChange, onServerCount, onRecordingChange, recorderOpen, onCloseRecorder,
+}: AudioSectionProps) {
   const inputs = useAudioInputs();
   const [channels, setChannels] = useState<Channels>(() => loadPreferredChannels());
   const [blank, setBlank] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   // Advanced capture settings are saved per microphone: reload them whenever the selection changes.
   const selectedDevice = inputs.devices.find((d) => d.deviceId === inputs.selectedId);
   const mic = useMemo<MicrophoneRef>(
@@ -156,7 +163,6 @@ export function AudioSection({ userId, editId, localIds, onLocalIdsChange, onSer
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const recorderRef = useRef<NoteRecorder | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
   const localIdsRef = useRef(localIds);
   localIdsRef.current = localIds;
 
@@ -272,21 +278,6 @@ export function AudioSection({ userId, editId, localIds, onLocalIdsChange, onSer
     void inputs.refresh();
   };
 
-  const pickFiles = async (files: FileList | null) => {
-    if (!files) return;
-    setError(null);
-    for (const file of Array.from(files)) {
-      try {
-        const meta = await importAudioFile(userId, file);
-        add(meta.id);
-        void processUploads(userId);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not add the file.');
-      }
-    }
-    if (fileRef.current) fileRef.current.value = '';
-  };
-
   const removeLocal = async (meta: RecordingMeta) => {
     if (meta.state !== 'uploaded' && !window.confirm('Delete this recording? The audio has not been saved anywhere else.')) return;
     if (meta.serverId) await notes.removeAudio(meta.serverId).catch(() => {});
@@ -320,91 +311,108 @@ export function AudioSection({ userId, editId, localIds, onLocalIdsChange, onSer
     savePreferredChannels(c);
   };
 
+  const showRecorder = recorderOpen || live || state === 'starting' || state === 'stopping';
+
   return (
-    <div className="space-y-3">
-      <span className={labelClass}>Audio</span>
-
-      <div className="rounded-2xl border border-gray-200 dark:border-gray-700 p-3 space-y-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-[12rem] flex-1">
-            <label htmlFor="audio-input" className={labelClass}>Microphone</label>
-            <select
-              id="audio-input"
-              value={inputs.selectedId}
-              onChange={(e) => inputs.select(e.target.value)}
-              disabled={live}
-              className="input"
-            >
-              <option value="">System default</option>
-              {inputs.devices.map((d, i) => (
-                <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Microphone ${i + 1}`}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <span id="audio-channels-label" className={labelClass}>Channels</span>
-            <div role="radiogroup" aria-labelledby="audio-channels-label" className="inline-flex rounded-lg border border-gray-300 dark:border-gray-600 p-0.5 text-xs">
-              {([[1, 'Mono'], [2, 'Stereo']] as const).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={channels === value}
-                  disabled={live}
-                  onClick={() => chooseChannels(value)}
-                  className={`rounded-md px-3 py-1.5 font-medium disabled:opacity-60 ${channels === value ? 'bg-primary-600 text-white' : 'text-gray-600 dark:text-gray-300'}`}
-                >
-                  {label}
+    <div className="space-y-2">
+      {showRecorder && (
+        <div className="rounded-2xl border border-gray-200 dark:border-gray-700 p-3 space-y-3" role="group" aria-label="Recorder">
+          <div className="flex flex-wrap items-center gap-2">
+            {!live ? (
+              <button type="button" onClick={() => void start()} disabled={state === 'starting' || state === 'stopping'} className="btn-primary inline-flex items-center gap-2 text-sm">
+                {state === 'starting' ? <Loader2 size={16} className="animate-spin" /> : <Mic size={16} />} Record
+              </button>
+            ) : (
+              <>
+                {state === 'recording' ? (
+                  <button type="button" onClick={() => recorderRef.current?.pause()} className={smallBtn}><Pause size={14} /> Pause</button>
+                ) : (
+                  <button type="button" onClick={() => recorderRef.current?.resume()} className={smallBtn}><Play size={14} /> Resume</button>
+                )}
+                <button type="button" onClick={() => void stop()} className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">
+                  <Square size={14} /> Stop
                 </button>
-              ))}
-            </div>
-          </div>
-          {inputs.needsPermission && !live && (
-            <button type="button" onClick={() => void inputs.requestAccess()} className={smallBtn}>Show microphone names</button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {!live ? (
-            <button type="button" onClick={() => void start()} disabled={state === 'starting' || state === 'stopping'} className="btn-primary inline-flex items-center gap-2 text-sm">
-              {state === 'starting' ? <Loader2 size={16} className="animate-spin" /> : <Mic size={16} />} Record
-            </button>
-          ) : (
-            <>
-              {state === 'recording' ? (
-                <button type="button" onClick={() => recorderRef.current?.pause()} className={smallBtn}><Pause size={14} /> Pause</button>
-              ) : (
-                <button type="button" onClick={() => recorderRef.current?.resume()} className={smallBtn}><Play size={14} /> Resume</button>
+                <button type="button" onClick={() => setBlank(true)} className={smallBtn} title="Black out the screen. Double-tap to bring it back.">
+                  <MonitorOff size={14} /> Blank screen
+                </button>
+                <span className="inline-flex items-center gap-2 text-sm tabular-nums text-gray-700 dark:text-gray-200" aria-live="off">
+                  <span className={`h-2.5 w-2.5 rounded-full ${state === 'recording' ? 'animate-pulse bg-red-500' : 'bg-amber-400'}`} />
+                  {formatDuration(elapsed)}{state === 'paused' ? ' (paused)' : ''}
+                </span>
+                <div className="h-2 w-32 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700" role="meter" aria-label="Input level" aria-valuemin={0} aria-valuemax={1} aria-valuenow={level}>
+                  <div className="h-full bg-green-500 transition-[width] duration-75" style={{ width: `${Math.round(level * 100)}%` }} />
+                </div>
+              </>
+            )}
+            <span className="ml-auto inline-flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen((o) => !o)}
+                aria-expanded={settingsOpen}
+                aria-label="Microphone settings"
+                title="Microphone settings"
+                className={`rounded-lg p-2 hover:bg-gray-100 dark:hover:bg-gray-800 ${settingsOpen ? 'text-primary-600 dark:text-primary-400' : 'text-gray-500'}`}
+              >
+                <Settings2 size={16} />
+              </button>
+              {!live && (
+                <button type="button" onClick={onCloseRecorder} aria-label="Close recorder" title="Close recorder" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800">
+                  <X size={16} />
+                </button>
               )}
-              <button type="button" onClick={() => void stop()} className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">
-                <Square size={14} /> Stop
-              </button>
-              <button type="button" onClick={() => setBlank(true)} className={smallBtn} title="Black out the screen. Double-tap to bring it back.">
-                <MonitorOff size={14} /> Blank screen
-              </button>
-              <span className="inline-flex items-center gap-2 text-sm tabular-nums text-gray-700 dark:text-gray-200" aria-live="off">
-                <span className={`h-2.5 w-2.5 rounded-full ${state === 'recording' ? 'animate-pulse bg-red-500' : 'bg-amber-400'}`} />
-                {formatDuration(elapsed)}{state === 'paused' ? ' (paused)' : ''}
-              </span>
-              <div className="h-2 w-32 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700" role="meter" aria-label="Input level" aria-valuemin={0} aria-valuemax={1} aria-valuenow={level}>
-                <div className="h-full bg-green-500 transition-[width] duration-75" style={{ width: `${Math.round(level * 100)}%` }} />
+            </span>
+          </div>
+
+          {settingsOpen && (
+            <div className="space-y-3 border-t border-gray-100 dark:border-gray-800 pt-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="min-w-[12rem] flex-1">
+                  <label htmlFor="audio-input" className={labelClass}>Microphone</label>
+                  <select
+                    id="audio-input"
+                    value={inputs.selectedId}
+                    onChange={(e) => inputs.select(e.target.value)}
+                    disabled={live}
+                    className="input"
+                  >
+                    <option value="">System default</option>
+                    {inputs.devices.map((d, i) => (
+                      <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Microphone ${i + 1}`}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <span id="audio-channels-label" className={labelClass}>Channels</span>
+                  <div role="radiogroup" aria-labelledby="audio-channels-label" className="inline-flex rounded-lg border border-gray-300 dark:border-gray-600 p-0.5 text-xs">
+                    {([[1, 'Mono'], [2, 'Stereo']] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={channels === value}
+                        disabled={live}
+                        onClick={() => chooseChannels(value)}
+                        className={`rounded-md px-3 py-1.5 font-medium disabled:opacity-60 ${channels === value ? 'bg-primary-600 text-white' : 'text-gray-600 dark:text-gray-300'}`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {inputs.needsPermission && !live && (
+                  <button type="button" onClick={() => void inputs.requestAccess()} className={smallBtn}>Show microphone names</button>
+                )}
               </div>
-            </>
+              <AudioAdvancedSettings mic={mic} value={processing} onChange={changeProcessing} onReset={resetSettings} locked={live} applied={applied} />
+            </div>
           )}
-          {!live && (
-            <>
-              <button type="button" onClick={() => fileRef.current?.click()} className={smallBtn}><Plus size={14} /> Add audio file</button>
-              <input ref={fileRef} type="file" accept={AUDIO_FILE_ACCEPT} multiple hidden onChange={(e) => void pickFiles(e.target.files)} />
-            </>
-          )}
+          {live && <p className="text-xs text-gray-500">Saved to this device every second as you record, so a crash or closed tab won't lose it.</p>}
+          {inputs.error && <p className="text-sm text-red-600 dark:text-red-400">{inputs.error}</p>}
+          {warning && <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{warning}</p>}
         </div>
-        <AudioAdvancedSettings mic={mic} value={processing} onChange={changeProcessing} onReset={resetSettings} locked={live} applied={applied} />
-        {live && <p className="text-xs text-gray-500">Saved to this device every second as you record, so a crash or closed tab won't lose it.</p>}
-        {inputs.error && <p className="text-sm text-red-600 dark:text-red-400">{inputs.error}</p>}
-        {warning && <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{warning}</p>}
-        {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
-        {notice && <p role="status" className="text-sm text-green-700 dark:text-green-400">{notice}</p>}
-      </div>
+      )}
+      {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {notice && <p role="status" className="text-sm text-green-700 dark:text-green-400">{notice}</p>}
 
       {(serverAudio.length > 0 || inForm.length > 0) && (
         <ul className="space-y-2" aria-label="Audio attached to this note">

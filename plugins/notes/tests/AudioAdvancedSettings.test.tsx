@@ -177,7 +177,7 @@ describe('AudioSection: settings follow the microphone', () => {
     { deviceId: 'built-in', label: 'Built-in Microphone', kind: 'audioinput' },
     { deviceId: 'usb-9', label: 'Blue Yeti', kind: 'audioinput' },
   ];
-  const sectionProps = { userId: 'u1', editId: null, localIds: [], onLocalIdsChange: vi.fn(), onServerCount: vi.fn(), onRecordingChange: vi.fn() };
+  const sectionProps = { userId: 'u1', editId: null, localIds: [], onLocalIdsChange: vi.fn(), onServerCount: vi.fn(), onRecordingChange: vi.fn(), recorderOpen: true, onCloseRecorder: vi.fn() };
   const saved = (): { deviceId: string; settings: AudioProcessing }[] => JSON.parse(window.localStorage.getItem(PROCESSING_KEY) ?? '[]');
 
   beforeEach(() => setMediaDevices({ enumerateDevices: vi.fn(async () => devices) }));
@@ -185,6 +185,7 @@ describe('AudioSection: settings follow the microphone', () => {
   it('saves a change for the selected microphone only, and restores it when that microphone is selected again', async () => {
     const user = userEvent.setup();
     render(<AudioSection {...sectionProps} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Microphone settings' }));
     await screen.findByRole('option', { name: 'Blue Yeti' });
     await user.selectOptions(screen.getByLabelText('Microphone'), 'usb-9');
     await user.click(screen.getByRole('button', { name: /Advanced audio settings/ }));
@@ -208,6 +209,7 @@ describe('AudioSection: settings follow the microphone', () => {
     window.localStorage.setItem('wwp:notes:audio-input', JSON.stringify({ deviceId: 'built-in', label: 'Built-in Microphone' }));
     const user = userEvent.setup();
     render(<AudioSection {...sectionProps} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Microphone settings' }));
     await screen.findByRole('option', { name: 'Blue Yeti' });
     await user.click(screen.getByRole('button', { name: /Advanced audio settings/ }));
     await waitFor(() => expect(screen.getByRole('checkbox', { name: /Echo cancellation/ })).toBeChecked());
@@ -216,6 +218,7 @@ describe('AudioSection: settings follow the microphone', () => {
   it('reset clears this microphone’s saved settings', async () => {
     const user = userEvent.setup();
     render(<AudioSection {...sectionProps} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Microphone settings' }));
     await screen.findByRole('option', { name: 'Blue Yeti' });
     await user.selectOptions(screen.getByLabelText('Microphone'), 'usb-9');
     await user.click(screen.getByRole('button', { name: /Advanced audio settings/ }));

@@ -11,7 +11,7 @@ const devices = [
   { deviceId: 'spk', label: 'Speakers', kind: 'audiooutput' },
 ];
 
-const props = { userId: 'u1', editId: null, localIds: [], onLocalIdsChange: vi.fn(), onServerCount: vi.fn(), onRecordingChange: vi.fn() };
+const props = { userId: 'u1', editId: null, localIds: [], onLocalIdsChange: vi.fn(), onServerCount: vi.fn(), onRecordingChange: vi.fn(), recorderOpen: true, onCloseRecorder: vi.fn() };
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -22,10 +22,13 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+const openSettings = () => userEvent.click(screen.getByRole('button', { name: 'Microphone settings' }));
+
 describe('AudioSection microphone picker', () => {
   it('lists only input devices and remembers the choice on this device', async () => {
     const user = userEvent.setup();
     const { unmount } = render(<AudioSection {...props} />);
+    await openSettings();
     const select = (await screen.findByLabelText('Microphone')) as HTMLSelectElement;
     await waitFor(() => expect(screen.getByRole('option', { name: 'Blue Yeti' })).toBeInTheDocument());
     expect(screen.queryByRole('option', { name: 'Speakers' })).toBeNull();
@@ -36,12 +39,14 @@ describe('AudioSection microphone picker', () => {
 
     // A later visit starts on the remembered microphone.
     render(<AudioSection {...props} />);
+    await openSettings();
     await waitFor(() => expect((screen.getByLabelText('Microphone') as HTMLSelectElement).value).toBe('usb-9'));
   });
 
   it('falls back to the system default when the remembered microphone is unplugged', async () => {
     window.localStorage.setItem(INPUT_KEY, JSON.stringify({ deviceId: 'gone', label: 'Old Mic' }));
     render(<AudioSection {...props} />);
+    await openSettings();
     await waitFor(() => expect(screen.getByRole('option', { name: 'Blue Yeti' })).toBeInTheDocument());
     expect((screen.getByLabelText('Microphone') as HTMLSelectElement).value).toBe('');
   });
@@ -53,6 +58,7 @@ describe('AudioSection channel choice', () => {
   it('defaults to stereo, and remembers mono on this device', async () => {
     const user = userEvent.setup();
     const { unmount } = render(<AudioSection {...props} />);
+    await openSettings();
     await screen.findByLabelText('Microphone');
     expect(screen.getByRole('radio', { name: 'Stereo' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('radio', { name: 'Mono' })).toHaveAttribute('aria-checked', 'false');
@@ -63,6 +69,7 @@ describe('AudioSection channel choice', () => {
     unmount();
 
     render(<AudioSection {...props} />);
+    await openSettings();
     await screen.findByLabelText('Microphone');
     expect(screen.getByRole('radio', { name: 'Mono' })).toHaveAttribute('aria-checked', 'true');
     expect(group()).toBeInTheDocument();
@@ -71,12 +78,14 @@ describe('AudioSection channel choice', () => {
   it('treats anything unexpected in storage as stereo', async () => {
     window.localStorage.setItem(CHANNELS_KEY, 'surround');
     render(<AudioSection {...props} />);
+    await openSettings();
     await screen.findByLabelText('Microphone');
     expect(screen.getByRole('radio', { name: 'Stereo' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('offers the blank screen only while recording', async () => {
     render(<AudioSection {...props} />);
+    await openSettings();
     await screen.findByLabelText('Microphone');
     expect(screen.queryByRole('button', { name: /Blank screen/ })).toBeNull();
   });

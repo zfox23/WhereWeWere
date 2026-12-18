@@ -55,9 +55,12 @@ describe('NoteCheckIn', () => {
   it('saves the note in the chosen zone with tags', async () => {
     api.create.mockResolvedValue({ id: 'n1' });
     const { onCreated } = renderForm({ dateParam: '2017-10-15' });
-    fireEvent.change(screen.getByLabelText('Title (optional)'), { target: { value: 'Night with Jason' } });
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Night with Jason' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: '# Hello' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Add tags' }));
+    expect(screen.getByLabelText('Tags')).toHaveFocus();
     await userEvent.type(screen.getByLabelText('Tags'), 'Dream Journal{Enter}');
+    await userEvent.click(screen.getByRole('button', { name: /^Date and time:/ }));
     fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'Asia/Tokyo' } });
     await userEvent.click(screen.getByRole('button', { name: /Save note/ }));
 
@@ -92,7 +95,7 @@ describe('NoteCheckIn', () => {
     api.update.mockResolvedValue({ id: 'n1' });
     api.uploadFiles.mockRejectedValueOnce(new Error('A file is larger than 500 MB')).mockResolvedValueOnce([]);
     const { onCreated } = renderForm();
-    fireEvent.change(screen.getByLabelText('Title (optional)'), { target: { value: 'With a file' } });
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'With a file' } });
     await userEvent.upload(screen.getByLabelText('Attach files'), new File(['x'], 'big.bin'));
     await userEvent.click(screen.getByRole('button', { name: /Save note/ }));
     expect(await screen.findByText(/The note is saved, but its files weren't updated: A file is larger than 500 MB/)).toBeTruthy();
@@ -122,6 +125,7 @@ describe('NoteCheckIn', () => {
     renderForm();
     await userEvent.click(screen.getByRole('button', { name: /Save note/ }));
     expect(await screen.findByText(/Write something/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /^Date and time:/ }));
     const tz = screen.getByLabelText('Time zone');
     await userEvent.clear(tz);
     await userEvent.type(tz, 'Mars/Base');
@@ -131,17 +135,72 @@ describe('NoteCheckIn', () => {
     expect(api.create).not.toHaveBeenCalled();
   });
 
-  it('autosaves a draft and offers it back', async () => {
-    const first = renderForm();
-    void first;
+  it('autosaves a draft (people too) and restores it, with an undo', async () => {
+    renderForm();
     fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'Unsaved thoughts' } });
-    await waitFor(() => expect(window.localStorage.getItem(DRAFT_KEY)).toContain('Unsaved thoughts'), { timeout: 2000 });
+    await userEvent.click(screen.getByRole('button', { name: 'Add people' }));
+    await userEvent.type(screen.getByLabelText(/Here with/), 'Jason{Enter}');
+    await waitFor(() => expect(window.localStorage.getItem(DRAFT_KEY)).toContain('Jason'), { timeout: 2000 });
+    expect(screen.getByText(/Draft saved/)).toBeTruthy();
     cleanup();
 
     renderForm();
-    expect(screen.getByText(/unsaved draft/)).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Restore draft' }));
     expect((screen.getByRole('textbox', { name: 'Note' }) as HTMLTextAreaElement).value).toBe('Unsaved thoughts');
+    expect(screen.getByText('Jason')).toBeTruthy();
+    expect(screen.getByText(/Restored your draft/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect((screen.getByRole('textbox', { name: 'Note' }) as HTMLTextAreaElement).value).toBe('');
+    expect(screen.queryByText('Jason')).toBeNull();
+    expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it('keeps a changed date in the draft, but not an untouched "now"', async () => {
+    renderForm();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'x' } });
+    await waitFor(() => expect(window.localStorage.getItem(DRAFT_KEY)).toContain('"when":null'), { timeout: 2000 });
+    await userEvent.click(screen.getByRole('button', { name: /^Date and time:/ }));
+    fireEvent.change(screen.getByLabelText('Date & Time'), { target: { value: '2020-02-02T10:30' } });
+    await waitFor(() => expect(window.localStorage.getItem(DRAFT_KEY)).toContain('2020-02-02T10:30'), { timeout: 2000 });
+    cleanup();
+
+    renderForm();
+    expect(screen.getByRole('button', { name: /^Date and time:/ }).textContent).toMatch(/Feb 2, 2020/);
+  });
+
+  it('restores a draft over the note being edited', async () => {
+    window.localStorage.setItem('wwp:notes:draft:n5', JSON.stringify({ title: 'Old', body: 'Edited body', tags: [], companions: [], when: null, savedAt: 1 }));
+    api.get.mockResolvedValue({
+      id: 'n5', title: 'Old', body: 'Saved body', checked_in_at: '2024-01-01T12:00:00.000Z', checkin_timezone: 'UTC', tags: [], companions: [],
+    });
+    renderForm({ editId: 'n5' });
+    expect(await screen.findByText(/Restored your draft/)).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Note' }) as HTMLTextAreaElement).value).toBe('Edited body');
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect((screen.getByRole('textbox', { name: 'Note' }) as HTMLTextAreaElement).value).toBe('Saved body');
+  });
+
+  it('attaches a video as a plain file, not as audio', async () => {
+    renderForm();
+    await userEvent.upload(screen.getByLabelText('Attach files'), new File(['v'], 'clip.webm', { type: 'video/webm' }));
+    expect(screen.getByRole('list', { name: 'Files attached to this note' })).toHaveTextContent('clip.webm');
+  });
+
+  it('asks before deleting, inline, without a browser popup', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    api.get.mockResolvedValue({
+      id: 'n7', title: 'Bye', body: '', checked_in_at: '2024-01-01T12:00:00.000Z', checkin_timezone: 'UTC', tags: [], companions: [],
+    });
+    api.remove.mockResolvedValue({});
+    renderForm({ editId: 'n7' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(screen.getByText(/Delete this note\? This cannot be undone/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.remove).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await userEvent.click(screen.getByRole('button', { name: /Delete note/ }));
+    await waitFor(() => expect(api.remove).toHaveBeenCalledWith('n7'));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
   });
 
   it('works when storage is blocked', async () => {
@@ -154,7 +213,7 @@ describe('NoteCheckIn', () => {
     renderForm();
     fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'still fine' } });
     await new Promise((r) => setTimeout(r, 600));
-    expect(screen.queryByText(/unsaved draft/)).toBeNull();
+    expect(screen.queryByText(/Restored your draft/)).toBeNull();
     spy.mockRestore();
     set.mockRestore();
   });
@@ -176,7 +235,8 @@ describe('NoteCheckIn', () => {
     });
     api.update.mockResolvedValue({});
     renderForm({ editId: 'n1' });
-    const title = await screen.findByLabelText('Title (optional)');
+    const title = await screen.findByLabelText('Title');
+    await userEvent.click(screen.getByRole('button', { name: /^Date and time:/ }));
     expect((screen.getByLabelText('Date & Time') as HTMLInputElement).value).toBe('2017-10-15T20:00');
     await userEvent.clear(title);
     await userEvent.type(title, 'New');
