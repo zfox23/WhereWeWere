@@ -19,6 +19,7 @@ import {
 } from '../../server/src/services/daySummaryHelpers';
 import { accumulatedSeries, dailyHealth, measuredSeries } from './services/series';
 import { heartRateScale, workoutLabel } from './services/format';
+import { coverageNote, fromDetailedSource, type StepBucket } from './services/stepSources';
 
 /** The local date and hour of a moment in a timezone. */
 function localDateHour(at: string, timezone: string): { date: string; hour: number } {
@@ -40,7 +41,24 @@ function hourName(hour: number): string {
   return hour < 12 ? `${hour} AM` : `${hour - 12} PM`;
 }
 
-async function charts(userId: string, date: string): Promise<DaySummaryChart[]> {
+async function stepBuckets(userId: string, from: Date, to: Date): Promise<StepBucket[]> {
+  const result = await query(
+    `SELECT bucket_start, timezone, total, sources
+       FROM health_buckets
+      WHERE user_id = $1 AND metric = 'steps' AND total IS NOT NULL
+        AND bucket_start >= $2 AND bucket_start < $3
+      ORDER BY bucket_start`,
+    [userId, from.toISOString(), to.toISOString()],
+  );
+  return result.rows.map((r) => ({
+    at: iso(r.bucket_start),
+    timezone: r.timezone,
+    total: Number(r.total),
+    sources: r.sources ?? [],
+  }));
+}
+
+async function charts(userId: string, date: string, daySteps: number | null): Promise<DaySummaryChart[]> {
   // A window wide enough for the local day in any timezone; points outside
   // the day are dropped below by their own timezone.
   const from = new Date(`${addDays(date, -1)}T00:00:00Z`);
@@ -63,13 +81,16 @@ async function charts(userId: string, date: string): Promise<DaySummaryChart[]> 
   }
 
   const byHour = new Map<number, number>();
-  for (const p of await accumulatedSeries(userId, 'steps', from, to, 60)) {
+  const buckets = (await stepBuckets(userId, from, to)).filter((b) => localDateHour(b.at, b.timezone).date === date);
+  const points = buckets.length > 0 ? fromDetailedSource(buckets) : await accumulatedSeries(userId, 'steps', from, to, 60);
+  for (const p of points) {
     const local = localDateHour(p.at, p.timezone);
     if (local.date !== date) continue;
     byHour.set(local.hour, (byHour.get(local.hour) ?? 0) + p.total);
   }
   const hours = [...byHour.entries()].filter(([, steps]) => steps >= 1).sort((a, b) => a[0] - b[0]);
   if (hours.length > 0) {
+    const shown = hours.reduce((sum, [, steps]) => sum + steps, 0);
     out.push({
       kind: 'bars',
       title: 'Steps by hour',
@@ -78,6 +99,7 @@ async function charts(userId: string, date: string): Promise<DaySummaryChart[]> 
         value: steps,
         display: Math.round(steps).toLocaleString('en-US'),
       })),
+      note: coverageNote(shown, daySteps),
     });
   }
   return out;
@@ -144,8 +166,9 @@ export const daySummary: PluginDaySummaryHook = {
       });
     }
 
+    const stepsOn = new Map(days.map((d) => [d.date, d.steps]));
     for (const date of dates) {
-      const dayCharts = await charts(userId, date);
+      const dayCharts = await charts(userId, date, stepsOn.get(date) ?? null);
       if (dayCharts.length > 0) summaryFor(out, date).charts = dayCharts;
     }
     return out;

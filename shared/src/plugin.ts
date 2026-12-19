@@ -268,6 +268,8 @@ export type DaySummaryChart =
       kind: 'bars';
       title: string;
       bars: { label: string; value: number; display: string }[];
+      /** A caveat shown under the bars (e.g. what they leave out). */
+      note?: string;
     };
 
 /** One plugin's contribution to one day. */

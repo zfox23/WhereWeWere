@@ -132,6 +132,7 @@ export function DayChart({ chart, date, color }: { chart: DaySummaryChart; date:
     <figure className="space-y-2">
       <figcaption className="text-xs font-medium text-gray-500 dark:text-gray-400">{chart.title}</figcaption>
       {chart.kind === 'line' ? <LineChart chart={chart} date={date} color={color} /> : <BarsChart chart={chart} color={color} />}
+      {chart.kind === 'bars' && chart.note && <p className="text-xs text-gray-500 dark:text-gray-400">{chart.note}</p>}
     </figure>
   );
 }
