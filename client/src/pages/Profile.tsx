@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Brain, HeartHandshake, Users } from 'lucide-react';
+import { Brain, HeartHandshake, Sparkles, Users } from 'lucide-react';
 import { allClientPlugins } from '../plugins/registry';
 import { AutoProfileTab } from '../plugins/autoProfileTab';
 import { ReflectTab } from '../components/ReflectTab';
+import { FutureTab } from '../components/future/FutureTab';
 import { CompanionsTab } from '../components/CompanionsTab';
 import { TogetherTab } from '../sharing/TogetherTab';
 import { useIncomingShares } from '../sharing/useIncomingShares';
@@ -27,11 +28,11 @@ export default function Profile() {
   // server scopes everything to the session regardless.
   const { user } = useAuth();
   const { shares } = useIncomingShares();
-  type ProfileTab = 'reflect' | 'companions' | 'together' | `plugin:${string}`;
+  type ProfileTab = 'reflect' | 'future' | 'companions' | 'together' | `plugin:${string}`;
 
   const isProfileTab = (value: string | null): value is ProfileTab => {
     if (!value) return false;
-    if (value === 'reflect' || value === 'companions' || value === 'together') {
+    if (value === 'reflect' || value === 'future' || value === 'companions' || value === 'together') {
       return true;
     }
     if (value.startsWith('plugin:')) {
@@ -57,6 +58,7 @@ export default function Profile() {
 
   const tabTitleMap: Record<string, string> = {
     reflect: 'Profile: Reflect',
+    future: 'Profile: My Future',
     companions: 'Profile: Companions',
     together: 'Profile: Together',
     ...Object.fromEntries(PROFILE_PLUGINS.map((p) => [`plugin:${p.id}`, `Profile: ${p.strings.profileTab}`])),
@@ -112,6 +114,7 @@ export default function Profile() {
 
   const renderBody = () => {
     if (activeTab === 'reflect') return <ReflectTab />;
+    if (activeTab === 'future') return <FutureTab />;
     if (activeTab === 'companions') return <CompanionsTab />;
     if (activeTab === 'together') return <TogetherTab />;
     const plugin = PROFILE_PLUGINS.find((p) => `plugin:${p.id}` === activeTab);
@@ -152,6 +155,17 @@ export default function Profile() {
         >
           <Brain size={14} />
           Reflect
+        </button>
+        <button
+          onClick={() => setActiveTab('future')}
+          className={tabButtonClass(activeTab === 'future')}
+          role="tab"
+          aria-selected={activeTab === 'future'}
+          aria-controls="tabpanel-future"
+          id="tab-future"
+        >
+          <Sparkles size={14} />
+          My Future
         </button>
         <button
           onClick={() => setActiveTab('companions')}

@@ -829,3 +829,127 @@ export const notificationsApi = {
   test: (endpoint: string) =>
     request<{ result: 'sent' }>('/notifications/test', { method: 'POST', body: JSON.stringify({ endpoint }) }),
 };
+
+// ---------------------------------------------------------------------------
+// Profile › My Future
+// ---------------------------------------------------------------------------
+
+export type FutureHorizon = 'week' | 'month' | 'quarter';
+export type FutureTone = 'coach' | 'fortune' | 'analytical' | 'blunt';
+export type FutureStatus = 'generating' | 'done' | 'failed';
+
+export interface FutureAgendaEvent {
+  kind: 'event';
+  event_id: string;
+  plugin: string;
+  date: string;
+  time: string | null;
+  end_time: string | null;
+  all_day: boolean;
+  last_date: string | null;
+  title: string;
+  location: string | null;
+  calendar: string | null;
+  note: string | null;
+  count?: number;
+  dates?: string[];
+  event_ids?: string[];
+}
+
+export interface FutureAgendaLikely {
+  kind: 'likely';
+  date: string;
+  time: string | null;
+  title: string;
+  reason: string;
+  match: { type: string; keyword: string } | null;
+}
+
+export type FutureAgendaItem = FutureAgendaEvent | FutureAgendaLikely;
+
+export interface FutureCurvePoint {
+  key: string;
+  label: string;
+  mood: number | null;
+  energy: number | null;
+  note: string | null;
+  estimated: boolean;
+}
+
+export interface FutureResult {
+  headline: string;
+  agenda: { key: string; label: string; items: FutureAgendaItem[] }[];
+  possibilities: { title: string; detail: string; likelihood: 'likely' | 'possible' | 'wildcard' }[];
+  feelings: { summary: string; curve: FutureCurvePoint[] };
+  mindful: { title: string; detail: string }[];
+}
+
+export type FutureEventOutcome = 'attended' | 'missed' | 'unknown' | 'pending' | 'removed';
+
+export interface FutureLookback {
+  through: string;
+  final: boolean;
+  computed_at: string;
+  events: {
+    counts: Record<FutureEventOutcome, number>;
+    items: { event_id: string; title: string; date: string; outcome: FutureEventOutcome }[];
+  };
+  likely: { hit: number; miss: number; items: { date: string; title: string; hit: boolean; matched: string | null }[] };
+  curve: { key: string; mood: number | null; energy: number | null; days: number }[];
+  accuracy: { mood_error: number | null; energy_error: number | null; buckets: number };
+  reflection: string | null;
+  reflection_error: string | null;
+}
+
+export interface FutureForecastSummary {
+  id: string;
+  parent_id: string | null;
+  horizon: FutureHorizon;
+  tone: FutureTone;
+  note: string | null;
+  period_from: string;
+  period_to: string;
+  timezone: string;
+  status: FutureStatus;
+  phase: string | null;
+  error: string | null;
+  headline: string | null;
+  model: string | null;
+  lookback_status: FutureStatus | null;
+  lookback_error: string | null;
+  lookback_final: boolean | null;
+  lookback_at: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface FutureForecast extends FutureForecastSummary {
+  result: FutureResult | null;
+  lookback: FutureLookback | null;
+  meta: {
+    events_total: number | null;
+    history: { from: string; to: string; entries: number; mode: string; chunks: number } | null;
+    prior: { entries: number } | null;
+    routines: number | null;
+  } | null;
+}
+
+export interface FutureStatusInfo {
+  llm_configured: boolean;
+  has_calendars: boolean;
+  running_id: string | null;
+  lookback_running_id: string | null;
+}
+
+export const future = {
+  status: () => request<FutureStatusInfo>('/future/status'),
+  list: () => request<FutureForecastSummary[]>('/future'),
+  get: (id: string) => request<FutureForecast>(`/future/${encodeURIComponent(id)}`),
+  create: (body: { horizon: FutureHorizon; tone: FutureTone; note?: string | null; timezone: string }) =>
+    request<{ id: string }>('/future', { method: 'POST', body: JSON.stringify(body) }),
+  regenerate: (id: string, body: { tone?: FutureTone; note?: string | null }) =>
+    request<{ id: string }>(`/future/${encodeURIComponent(id)}/regenerate`, { method: 'POST', body: JSON.stringify(body) }),
+  remove: (id: string) => request<void>(`/future/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  lookback: (id: string) =>
+    request<{ id: string }>(`/future/${encodeURIComponent(id)}/lookback`, { method: 'POST', body: JSON.stringify({}) }),
+};

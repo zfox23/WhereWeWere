@@ -119,6 +119,8 @@ interface ParsedBackup {
   companions: unknown[] | null;
   /** v2 only: the "Postcard From Your Past" history from postcards.json. */
   postcards: unknown[] | null;
+  /** v2 only: My Future forecasts from forecasts.json. */
+  forecasts?: unknown[] | null;
   /** v1 only: the full `data` object for legacy restore hooks. */
   raw: Record<string, unknown> | null;
   /**
@@ -226,6 +228,7 @@ function parseV2Backup(tempRoot: string): ParsedBackup {
     pluginsPayload,
     companions: readCompanionsFile(tempRoot),
     postcards: readPostcardsFile(tempRoot),
+    forecasts: readForecastsFile(tempRoot),
     raw: null,
     tempRoot,
   };
@@ -240,6 +243,12 @@ function readCompanionsFile(tempRoot: string): unknown[] | null {
   const parsed = readBackupJsonFile(tempRoot, 'companions.json');
   if (!Array.isArray(parsed)) return null;
   return parsed;
+}
+
+/** Read forecasts.json (My Future) from a v2 bundle. */
+function readForecastsFile(tempRoot: string): unknown[] | null {
+  const parsed = readBackupJsonFile(tempRoot, 'forecasts.json');
+  return Array.isArray(parsed) ? parsed : null;
 }
 
 /** Read postcards.json (Postcard From Your Past history) from a v2 bundle. */
@@ -439,7 +448,71 @@ async function runRestore(
     counts.postcards = { inserted, skipped };
   }
 
+  // My Future forecasts (forecasts.json): rows keep their ids so repeated
+  // restores are no-ops; families are relinked in a second pass.
+  if (Array.isArray(backup.forecasts) && backup.forecasts.length > 0) {
+    counts.forecasts = await restoreForecasts(client, userId, backup.forecasts);
+  }
+
   return counts;
+}
+
+const FORECAST_HORIZONS = new Set(['week', 'month', 'quarter']);
+const FORECAST_TONES = new Set(['coach', 'fortune', 'analytical', 'blunt']);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Restore My Future forecasts (rows first, then parent links). */
+async function restoreForecasts(
+  client: import('pg').PoolClient,
+  userId: string,
+  rows: unknown[],
+): Promise<{ inserted: number; skipped: number }> {
+  let inserted = 0;
+  let skipped = 0;
+  const links: [string, string][] = [];
+  const json = (v: unknown) => (v && typeof v === 'object' ? JSON.stringify(v) : null);
+  const text = (v: unknown) => (typeof v === 'string' ? v : null);
+  const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
+  for (const raw of rows) {
+    const f = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const from = day(f.period_from);
+    const to = day(f.period_to);
+    const status = f.status === 'failed' ? 'failed' : f.status === 'done' ? 'done' : null;
+    const lookbackStatus = f.lookback_status === 'done' || f.lookback_status === 'failed' ? f.lookback_status : null;
+    if (
+      typeof f.id !== 'string' || !UUID_RE.test(f.id) || !FORECAST_HORIZONS.has(String(f.horizon)) ||
+      !FORECAST_TONES.has(String(f.tone)) || !from || !to || !status || typeof f.timezone !== 'string'
+    ) {
+      skipped += 1;
+      continue;
+    }
+    const result = await client.query(
+      `INSERT INTO future_forecasts (id, user_id, horizon, tone, note, period_from, period_to, timezone, status,
+                                     error, inputs, result, model, lookback, lookback_status, lookback_error,
+                                     lookback_at, created_at, completed_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, COALESCE($18::timestamptz, NOW()), $19)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        f.id, userId, f.horizon, f.tone, text(f.note), from, to, f.timezone, status,
+        text(f.error), json(f.inputs), json(f.result), text(f.model), json(f.lookback), lookbackStatus,
+        text(f.lookback_error), text(f.lookback_at), text(f.created_at), text(f.completed_at),
+      ],
+    );
+    if ((result.rowCount ?? 0) > 0) {
+      inserted += 1;
+      if (typeof f.parent_id === 'string' && UUID_RE.test(f.parent_id)) links.push([f.id, f.parent_id]);
+    } else {
+      skipped += 1;
+    }
+  }
+  for (const [id, parent] of links) {
+    await client.query(
+      `UPDATE future_forecasts SET parent_id = $2
+       WHERE id = $1 AND user_id = $3 AND EXISTS (SELECT 1 FROM future_forecasts WHERE id = $2 AND user_id = $3)`,
+      [id, parent, userId],
+    );
+  }
+  return { inserted, skipped };
 }
 
 type ExportStage = 'collecting' | 'zipping' | 'ready' | 'error';
@@ -466,6 +539,7 @@ async function buildExport(
       settingsResult,
       companionsResult,
       postcardsResult,
+      forecastsResult,
       pluginsData,
     ] = await Promise.all([
         // Profile fields only: never the password hash, webhook token,
@@ -510,6 +584,18 @@ async function buildExport(
            ORDER BY created_at`,
           [userId]
         ),
+        // My Future forecasts that finished (generating rows never complete
+        // after a restore).
+        query(
+          `SELECT id, parent_id, horizon, tone, note, period_from::text AS period_from, period_to::text AS period_to,
+                  timezone, status, error, inputs, result, model, lookback,
+                  CASE WHEN lookback_status = 'generating' THEN NULL ELSE lookback_status END AS lookback_status,
+                  lookback_error, lookback_at, created_at, completed_at
+           FROM future_forecasts
+           WHERE user_id = $1 AND status <> 'generating'
+           ORDER BY created_at`,
+          [userId]
+        ),
         exportPluginData(userId),
       ]);
 
@@ -537,6 +623,7 @@ async function buildExport(
       postcardsResult.rows,
       (p) => onProgress({ stage: 'zipping', ...p }),
       wallpaper ? [{ absPath: wallpaper.path, name: `appearance/wallpaper.${wallpaper.ext}` }] : [],
+      forecastsResult.rows,
     );
     const day = new Date().toISOString().slice(0, 10);
     return { zipPath, fileName: `wherewewere-backup-v${LATEST_BACKUP_SCHEMA_VERSION}-${day}.zip` };
@@ -761,13 +848,15 @@ router.post('/start-over', async (req: Request, res: Response) => {
     const deleteCompanions = Boolean(rawOptions.delete_companions);
     // "Postcard From Your Past" history (Profile > Reflect).
     const deletePostcards = Boolean(rawOptions.delete_postcards);
+    // My Future forecasts (Profile > My Future).
+    const deleteForecasts = Boolean(rawOptions.delete_forecasts);
     // Per-plugin settings reset: options use `reset_<pluginId>_settings`.
     const selectedPluginSettingsIds = allPlugins()
       .filter((p) => Boolean(rawOptions[`reset_${p.id}_settings`]))
       .map((p) => p.id);
     const resetIntegrationsSettings = Boolean(rawOptions.reset_integrations_settings);
 
-    if (pluginCheckinIds.length === 0 && selectedAllDataIds.length === 0 && !resetAccountSettings && selectedPluginSettingsIds.length === 0 && !resetIntegrationsSettings && !deleteCompanions && !deletePostcards) {
+    if (pluginCheckinIds.length === 0 && selectedAllDataIds.length === 0 && !resetAccountSettings && selectedPluginSettingsIds.length === 0 && !resetIntegrationsSettings && !deleteCompanions && !deletePostcards && !deleteForecasts) {
       return res.status(400).json({
         error: 'No start-over actions selected',
       });
@@ -827,6 +916,11 @@ router.post('/start-over', async (req: Request, res: Response) => {
     if (deletePostcards) {
       const postcardsResult = await client.query('DELETE FROM postcards WHERE user_id = $1', [userId]);
       counts.postcards_deleted = postcardsResult.rowCount ?? 0;
+    }
+
+    if (deleteForecasts) {
+      const forecastsResult = await client.query('DELETE FROM future_forecasts WHERE user_id = $1', [userId]);
+      counts.forecasts_deleted = forecastsResult.rowCount ?? 0;
     }
 
     if (resetIntegrationsSettings) {

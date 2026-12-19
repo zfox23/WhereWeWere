@@ -1,7 +1,6 @@
 import { randomUUID } from 'crypto';
 import { Router, Request, Response } from 'express';
-import type { CheckinTypeServer, PluginLlmHook } from 'wwp-shared';
-import { allPlugins, pluginTimestampBranches, userCheckinRefsSql } from '../plugins/registry';
+import { pluginTimestampBranches, userCheckinRefsSql } from '../plugins/registry';
 import { currentUserId } from '../auth/context';
 import sharp from 'sharp';
 import { query } from '../db';
@@ -13,7 +12,7 @@ import {
   type LlmSettings,
   type LlmContentPart,
 } from '../services/llmClient';
-import { buildChronologicalEntries } from '../services/llmCompaction';
+import { gatherLifeData as gatherLifeDataFor } from '../services/lifeData';
 import { isUuid } from '../services/batching';
 import { getImmichSettings } from '../services/immich';
 import {
@@ -54,44 +53,9 @@ function validateDateRange(from: unknown, to: unknown): { ok: true } | { ok: fal
   return { ok: true };
 }
 
-interface PluginLlmRow {
-  checked_in_at: string;
-  timezone: string | null;
-  data: Record<string, unknown>;
-}
-
-interface LlmPluginEntry {
-  plugin: CheckinTypeServer;
-  hook: PluginLlmHook;
-}
-
-/** Plugins that contribute to the LLM life summary. */
-function allLlmPlugins(): LlmPluginEntry[] {
-  return allPlugins()
-    .map((plugin) => ({ plugin, hook: plugin.server.llm }))
-    .filter((entry): entry is LlmPluginEntry => entry.hook !== null && entry.hook !== undefined);
-}
-
 /** Gather ALL check-ins in the period as one flat chronological entry list. */
-async function gatherLifeData(from: string, to: string) {
-  const llmPlugins = allLlmPlugins();
-  // Every check-in type (location, mood, sleep, tracks, ...) contributes via
-  // its llm hook (gather + toLines).
-  const pluginRowsList = await Promise.all(
-    llmPlugins.map(({ plugin, hook }) => hook.gather(currentUserId(), from, to).catch((err: unknown) => {
-      console.error(`Plugin "${plugin.id}" llm.gather failed:`, err);
-      return [];
-    }))
-  );
-
-  const sources = llmPlugins.map(({ hook }, i) => ({
-    label: hook.label,
-    rows: (pluginRowsList[i] ?? []) as PluginLlmRow[],
-    hook,
-  }));
-
-  const { entries, totals } = await buildChronologicalEntries(sources);
-  return { entries, totals, hasAnyData: entries.length > 0 };
+function gatherLifeData(from: string, to: string) {
+  return gatherLifeDataFor(currentUserId(), from, to);
 }
 
 // Convert an image buffer to JPEG so it always matches the format vision

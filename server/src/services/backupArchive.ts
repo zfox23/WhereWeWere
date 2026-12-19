@@ -6,6 +6,7 @@
  *   backup.json               manifest { format, schemaVersion, exportedAt, user, settings }
  *   companions.json           core companion table dump (all check-in types + standalone names)
  *   postcards.json            "Postcard From Your Past" history (Profile > Reflect)
+ *   forecasts.json            My Future forecasts and look-backs (Profile > My Future)
  *   plugins/<id>.json         one PluginBackupEntry per plugin
  *   plugins/<id>/files/...    optional plugin-owned files (e.g. tracks GPX)
  *   appearance/wallpaper.<ext> optional photo wallpaper (Settings > Display)
@@ -70,6 +71,7 @@ export function buildBackupZip(
   onProgress?: (progress: BackupZipProgress) => void,
   /** Core-owned files: `name` is the full path inside the ZIP. */
   coreFiles: { absPath: string; name: string }[] = [],
+  forecasts?: unknown,
 ): Promise<string> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wwb-export-'));
   const zipPath = path.join(dir, 'backup.zip');
@@ -103,6 +105,9 @@ export function buildBackupZip(
     }
     if (Array.isArray(postcards)) {
       archive.append(JSON.stringify(postcards, null, 2), { name: 'postcards.json' });
+    }
+    if (Array.isArray(forecasts)) {
+      archive.append(JSON.stringify(forecasts, null, 2), { name: 'forecasts.json' });
     }
     for (const [pluginId, entry] of Object.entries(pluginsPayload)) {
       archive.append(JSON.stringify(entry, null, 2), { name: `plugins/${pluginId}.json` });

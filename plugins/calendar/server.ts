@@ -38,10 +38,10 @@ function asRecords(value: unknown): Record<string, any>[] {
   return Array.isArray(value) ? value.filter((v) => v && typeof v === 'object') : [];
 }
 
-function clock(at: unknown, timezone: string | null): string {
+function formatAt(at: unknown, timezone: string | null, withDate: boolean): string {
   try {
     return new Intl.DateTimeFormat('en-US', {
-      weekday: 'short',
+      ...(withDate ? { weekday: 'short', month: 'short', day: 'numeric' } : {}),
       hour: 'numeric',
       minute: '2-digit',
       ...(timezone ? { timeZone: timezone } : {}),
@@ -95,7 +95,7 @@ export const server: CheckinTypeServerPlugin = {
       };
       const when = d.all_day
         ? `all day${d.start_date && d.end_date ? ` ${d.start_date} to ${d.end_date} (exclusive)` : ''}`
-        : `until ${clock(d.ends_at, row.timezone)}`;
+        : `${formatAt(row.checked_in_at, row.timezone, true)}–${formatAt(d.ends_at, row.timezone, false)}`;
       const where = d.location ? ` at ${d.location.split('\n')[0].slice(0, 120)}` : '';
       const went = d.attendance ? ` — ${ATTENDANCE_TEXT[d.attendance] ?? d.attendance}` : '';
       return [`- planned: "${d.title || 'untitled'}" ${when}${where}${went}`];

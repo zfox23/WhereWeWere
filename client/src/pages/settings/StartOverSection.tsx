@@ -12,6 +12,8 @@ type StartOverOptions = {
   delete_companions: boolean;
   /** Deletes every received "Postcard From Your Past" (Profile > Reflect). */
   delete_postcards: boolean;
+  /** Deletes every saved forecast (Profile > My Future). */
+  delete_forecasts: boolean;
   reset_account_settings: boolean;
   reset_integrations_settings: boolean;
   /** Per-plugin options: `delete_<pluginId>_checkins`, `reset_<pluginId>_settings`, `delete_<pluginId>_all`. */
@@ -36,6 +38,7 @@ export function StartOverSection() {
     delete_venue_checkins: false,
     delete_companions: false,
     delete_postcards: false,
+    delete_forecasts: false,
     reset_account_settings: false,
     reset_integrations_settings: false,
     ...Object.fromEntries(plugins.flatMap((p) => [
@@ -187,6 +190,21 @@ export function StartOverSection() {
             All Postcards
             <span className="block text-xs font-normal opacity-80">
               Every postcard received in Profile → Reflect ("Postcard From Your Past").
+            </span>
+          </span>
+        </label>
+        <label className="flex items-start gap-2 text-sm text-red-900 dark:text-red-100">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={options.delete_forecasts}
+            disabled={options.reset_everything}
+            onChange={() => toggleOption('delete_forecasts')}
+          />
+          <span>
+            All Forecasts
+            <span className="block text-xs font-normal opacity-80">
+              Every forecast and look-back saved in Profile → My Future.
             </span>
           </span>
         </label>
