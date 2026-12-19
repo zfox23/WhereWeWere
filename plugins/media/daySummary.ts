@@ -57,7 +57,7 @@ export const daySummary: PluginDaySummaryHook = {
         if (n > 0) s.stats.push({ key: t.key, label: n === 1 ? t.one : t.many, value: n, display: plural(n, t.one, t.many), baseline: 'sum', strip: true });
       }
       const played = rows.reduce((sum, r) => sum + (Number(r.time_played_minutes) || 0), 0);
-      if (played > 0) s.stats.push({ key: 'played_minutes', label: 'played', value: played, display: formatMinutes(played), baseline: 'sum' });
+      if (played > 0) s.stats.push({ key: 'played_minutes', label: 'play time', value: played, display: formatMinutes(played), baseline: 'sum' });
       if (!detail) continue;
       s.events = rows.map((r) => ({ at: iso(r.checked_in_at), timezone: r.timezone, label: r.title }));
       s.highlights = rows.map((r) => {

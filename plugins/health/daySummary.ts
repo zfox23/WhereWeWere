@@ -96,10 +96,10 @@ export const daySummary: PluginDaySummaryHook = {
         stats.push({ key: 'steps', label: 'steps', value: d.steps, display: Math.round(d.steps).toLocaleString('en-US'), baseline: 'sum', strip: true });
       }
       if (d.distance_m != null && d.distance_m > 0) {
-        stats.push({ key: 'distance_m', label: 'walked & ran', value: d.distance_m, display: formatDistance(d.distance_m, unit), baseline: 'sum' });
+        stats.push({ key: 'distance_m', label: 'distance on foot', value: d.distance_m, display: formatDistance(d.distance_m, unit), baseline: 'sum' });
       }
       if (d.active_kcal != null && d.active_kcal > 0) {
-        stats.push({ key: 'active_kcal', label: 'active kcal', value: d.active_kcal, display: Math.round(d.active_kcal).toLocaleString('en-US'), baseline: 'sum' });
+        stats.push({ key: 'active_kcal', label: 'active calories', value: d.active_kcal, display: Math.round(d.active_kcal).toLocaleString('en-US'), baseline: 'sum' });
       }
       if (d.hr_avg != null) {
         stats.push({ key: 'hr_avg', label: 'avg heart rate', value: d.hr_avg, display: `${Math.round(d.hr_avg)} bpm`, baseline: 'mean', personal: true });
@@ -108,7 +108,7 @@ export const daySummary: PluginDaySummaryHook = {
         stats.push({ key: 'hr_low', label: 'lowest heart rate', value: d.hr_low, display: `${Math.round(d.hr_low)} bpm`, baseline: 'mean', personal: true });
       }
       if (d.workout_minutes > 0) {
-        stats.push({ key: 'workout_minutes', label: 'worked out', value: d.workout_minutes, display: formatMinutes(d.workout_minutes), baseline: 'sum' });
+        stats.push({ key: 'workout_minutes', label: 'workout time', value: d.workout_minutes, display: formatMinutes(d.workout_minutes), baseline: 'sum' });
       }
       if (d.spo2 != null) {
         stats.push({ key: 'spo2', label: 'blood oxygen', value: d.spo2, display: `${Math.round(d.spo2)}%`, baseline: 'mean', personal: true });

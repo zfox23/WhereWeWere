@@ -42,7 +42,7 @@ export const daySummary: PluginDaySummaryHook = {
         const max = Math.max(...depths);
         s.stats.push({ key: 'max_depth', label: 'max depth', value: max, display: `${Math.round(max)} m` });
       }
-      if (bottom > 0) s.stats.push({ key: 'bottom_minutes', label: 'underwater', value: bottom, display: formatMinutes(bottom), baseline: 'sum' });
+      if (bottom > 0) s.stats.push({ key: 'bottom_minutes', label: 'time underwater', value: bottom, display: formatMinutes(bottom), baseline: 'sum' });
       if (!detail) continue;
       const placeOf = (d: Record<string, unknown>) => [d.place, d.city].filter(Boolean).join(', ') || 'Dive';
       s.events = rows.map((r, i) => {

@@ -44,7 +44,7 @@ export const daySummary: PluginDaySummaryHook = {
       const minutes = rows.reduce((sum, r) => sum + Number(r.minutes), 0);
       // Averaged over nights that were logged: a night without a record is
       // missing data, not a night without sleep.
-      s.stats.push({ key: 'minutes', label: 'slept', value: minutes, display: formatMinutes(minutes), baseline: 'mean', strip: true });
+      s.stats.push({ key: 'minutes', label: 'asleep', value: minutes, display: formatMinutes(minutes), baseline: 'mean', strip: true });
       const rated = rows.filter((r) => Number(r.rating) > 0);
       if (rated.length > 0) {
         const rating = rated.reduce((sum, r) => sum + Number(r.rating), 0) / rated.length;

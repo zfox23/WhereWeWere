@@ -235,7 +235,7 @@ export async function renderShareImage(canvas: HTMLCanvasElement, input: ShareIn
         ctx.fill();
         ctx.fillStyle = SOFT;
         ctx.font = font(24, 600);
-        ctx.fillText(fitText(ctx, plugin.title.toUpperCase(), tileW - 70), tx + 54, ty + 26);
+        ctx.fillText(fitText(ctx, stat.label.toUpperCase(), tileW - 70), tx + 54, ty + 26);
         ctx.fillStyle = WHITE;
         ctx.font = font(44, 700);
         ctx.fillText(fitText(ctx, stat.display, tileW - 48), tx + 24, ty + 66);

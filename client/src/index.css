@@ -762,6 +762,9 @@ html[data-reduce-motion="on"] .app-motion {
   .dark .input {
     @apply border-gray-700/60 bg-gray-800/70 text-gray-100 focus:border-primary-500;
   }
+  .dark .card {
+    @apply bg-gray-900/70 border-gray-700/40;
+  }
   .dark .glass {
     @apply bg-gray-900/60 border-gray-700/40 shadow-black/10;
   }

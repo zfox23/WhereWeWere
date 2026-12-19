@@ -93,8 +93,8 @@ export const daySummary: PluginDaySummaryHook = {
 function addTotals(s: PluginDaySummary, plays: number, seconds: number): void {
   const minutes = seconds / 60;
   s.stats.push(
-    { key: 'plays', label: 'songs', value: plays, display: plural(plays, 'song'), baseline: 'sum', strip: true },
-    { key: 'minutes', label: 'listening', value: minutes, display: formatMinutes(minutes), baseline: 'sum', strip: true },
+    { key: 'plays', label: 'songs played', value: plays, display: plural(plays, 'song'), baseline: 'sum', strip: true },
+    { key: 'minutes', label: 'listening time', value: minutes, display: formatMinutes(minutes), baseline: 'sum', strip: true },
   );
 }
 

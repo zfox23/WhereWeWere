@@ -191,7 +191,7 @@ export interface PluginLlmHook {
 export interface DaySummaryStat {
   /** Stable key, unique within the plugin (e.g. 'distance_m'). */
   key: string;
-  /** Short label, e.g. 'tracked', 'songs'. */
+  /** Short label shown as the stat's heading, e.g. 'steps', 'deep sleep'. */
   label: string;
   value: number;
   /** Formatted value, e.g. '12.3 km', '2h 10m'. */

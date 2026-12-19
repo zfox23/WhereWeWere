@@ -44,14 +44,14 @@ export const daySummary: PluginDaySummaryHook = {
       const moving = rows.reduce((sum, r) => sum + Number(r.moving_time_s), 0) / 60;
       const climb = rows.reduce((sum, r) => sum + Number(r.elevation_gain_m), 0);
       s.stats.push(
-        { key: 'distance_m', label: 'tracked', value: distance, display: formatDistance(distance, unit), baseline: 'sum', strip: true },
-        { key: 'moving_minutes', label: 'moving', value: moving, display: formatMinutes(moving), baseline: 'sum' },
+        { key: 'distance_m', label: 'distance tracked', value: distance, display: formatDistance(distance, unit), baseline: 'sum', strip: true },
+        { key: 'moving_minutes', label: 'time moving', value: moving, display: formatMinutes(moving), baseline: 'sum' },
         { key: 'tracks', label: 'tracks', value: rows.length, display: plural(rows.length, 'track') },
       );
       if (climb >= 1) {
         s.stats.push({
           key: 'elevation_gain_m',
-          label: 'climbed',
+          label: 'elevation gain',
           value: climb,
           display: unit === 'imperial' ? `${Math.round(climb * 3.28084)} ft` : `${Math.round(climb)} m`,
           baseline: 'sum',

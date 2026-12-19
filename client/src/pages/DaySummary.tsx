@@ -222,9 +222,12 @@ export default function DaySummaryPage() {
                   const cmp = c ? describeComparison(c) : null;
                   return (
                     <div key={`${id}-${stat.key}`} className="card px-3 py-2.5">
-                      <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-gray-400 dark:text-gray-500">
+                      <div
+                        className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                        title={plugin?.strings.title ?? id}
+                      >
                         {Icon && <Icon size={12} className={plugin?.client.iconColor} />}
-                        <span className="truncate">{plugin?.strings.title ?? id}</span>
+                        <span className="truncate">{stat.label}</span>
                       </div>
                       <div className="mt-0.5 text-lg font-semibold text-gray-900 dark:text-white tabular-nums">{stat.display}</div>
                       {cmp && (

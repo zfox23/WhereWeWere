@@ -36,7 +36,7 @@ export const daySummary: PluginDaySummaryHook = {
       const words = rows.reduce((sum, r) => sum + Number(r.word_count), 0);
       s.stats.push(
         { key: 'notes', label: 'notes', value: rows.length, display: plural(rows.length, 'note'), baseline: 'sum', strip: true },
-        { key: 'words', label: 'words', value: words, display: plural(words, 'word'), baseline: 'sum' },
+        { key: 'words', label: 'words written', value: words, display: plural(words, 'word'), baseline: 'sum' },
       );
       if (!detail) continue;
       const titleOf = (r: { title: string | null; body: string | null }) => {
