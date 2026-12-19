@@ -12,12 +12,12 @@ Embeddings (Notes analysis) and audio transcription use their own endpoints, set
 
 ## The LLM machine (llama.cpp)
 
-The reference setup is a separate machine on the local network with two RTX 4090s, running llama.cpp's `llama-server` with Unsloth's **Qwen4-35B-A3B** GGUF (`UD-Q6_K_XL`, about 52 GB). Three scripts on that machine manage it; everything lives under `~/llm` (override with `BASE=`):
+The reference setup is a separate machine on the local network with two RTX 4090s, running llama.cpp's `llama-server` with Unsloth's **Qwen4-35B-A3B** GGUF (`UD-Q6_K_XL`, about 52 GB) plus its vision projector (`mmproj-BF16.gguf`). Three scripts on that machine manage it; everything lives under `~/llm` (override with `BASE=`):
 
 | Script | What it does |
 |---|---|
-| `install.sh` | One-time setup, safe to re-run to update: installs build tools and the CUDA toolkit, builds `llama-server` from llama.cpp master for the 4090 (`sm_89`), and downloads the model with the Hugging Face CLI into `~/llm/models/Qwen4-35B-A3B-GGUF/<QUANT>/`. |
-| `start.sh` | Starts `llama-server` in the background, waits until `/health` answers, and prints the URL and GPU memory. Log: `~/llm/logs/llama-server.log`, PID: `~/llm/llama-server.pid`. |
+| `install.sh` | One-time setup, safe to re-run to update: installs build tools and the CUDA toolkit, builds `llama-server` from llama.cpp master for the 4090 (`sm_89`), and downloads the model with the Hugging Face CLI into `~/llm/models/Qwen4-35B-A3B-GGUF/<QUANT>/`, and the vision projector to `~/llm/models/Qwen4-35B-A3B-GGUF/mmproj-BF16.gguf`. |
+| `start.sh` | Starts `llama-server` in the background, waits until `/health` answers, and prints whether vision is on, the URL and GPU memory. Log: `~/llm/logs/llama-server.log`, PID: `~/llm/llama-server.pid`. |
 | `stop.sh` | Stops it (SIGTERM, then SIGKILL after 30 s). |
 
 How `start.sh` runs the server, and what that means for WhereWeWere:
@@ -31,7 +31,7 @@ How `start.sh` runs the server, and what that means for WhereWeWere:
 | `--jinja` | | Uses the model's chat template, so the reasoning level `none` can turn thinking off (see below). |
 | `MTP_DRAFT` | `1` | Speculative decoding with the model's MTP head; speed only. |
 | Sampling | temp 1.0, top-p 0.95, top-k 20, min-p 0 | Set on the server; WhereWeWere sends no sampling parameters. |
-| No `--mmproj` | | No vision. Untick **Image support**, or requests that include Immich photos are rejected. |
+| `VISION` | `1` | Loads the vision projector (`--mmproj`), so Qwen can see images: tick **Image support** and Life Summary sends up to 10 Immich photos from the period. If `start.sh` prints `Vision: OFF` (projector missing: re-run `install.sh`) or you start it with `VISION=0`, untick Image support, or requests that include photos are rejected. |
 | No `--embeddings` | | This server doesn't serve `/v1/embeddings`; Notes analysis needs a separate embedding endpoint. |
 
 Check it from the WhereWeWere host (the server container must be able to reach the LLM machine's IP):
@@ -49,7 +49,7 @@ curl http://<llm-machine-ip>:8000/v1/models   # lists "qwen4"
 | Model Name | `qwen4` | The `--alias` in `start.sh`. |
 | Reasoning Level | `medium`, or `none` | `low`/`medium`/`high` are sent as `reasoning_effort`, which vLLM and gpt-oss-style models honour and llama-server ignores for Qwen (Qwen thinks as usual). `none` (or `off`) sends `chat_template_kwargs: {"enable_thinking": false}`, which turns Qwen's thinking off: faster, usually a little less thoughtful. |
 | Context Window (tokens) | `1048576` | Must match the server's `CTX`. Used to decide whether a period fits in one request or is condensed in chunks first. |
-| Image support | off | On only for a vision-capable server. |
+| Image support | on | Needs the server started with vision (`start.sh` prints `Vision: on`). Each photo reserves about 1,200 tokens of the context. |
 
 Thinking is returned by llama-server separately from the answer, so it never shows up in summaries; if a server returns `<think>…</think>` inside the answer instead, WhereWeWere strips it.
 

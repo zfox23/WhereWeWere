@@ -190,7 +190,7 @@ export function IntegrationsTab({
                 onChange={(e) => setLlmImageSupport(e.target.checked)}
                 className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
               />
-              Image support (send Immich photos from the selected period to the LLM; needs a vision-capable server, and the LLM machine's start.sh loads no vision projector, so leave this off for it)
+              Image support (send Immich photos from the selected period to the LLM; needs a vision-capable server; the LLM machine's start.sh has vision on unless it prints "Vision: OFF" or runs with VISION=0)
             </label>
           </div>
         </div>
