@@ -93,7 +93,8 @@ describe('SongPage', () => {
     expect(screen.getByRole('region', { name: 'When you play it' })).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Listening by hour of day' })).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Listening by weekday' })).toBeTruthy();
-    expect(tiesMock).toHaveBeenCalledWith({ songKey: 'omt|daft punk' });
+    // The ties card fetches in its own effect, which can run just after the heading paints.
+    await waitFor(() => expect(tiesMock).toHaveBeenCalledWith({ songKey: 'omt|daft punk' }));
     expect((await screen.findByRole('link', { name: 'Sam' })).getAttribute('href')).toBe('/?companion=Sam');
     expect(screen.getByRole('link', { name: 'Gym' }).getAttribute('href')).toBe('/?category=Gym');
   });
