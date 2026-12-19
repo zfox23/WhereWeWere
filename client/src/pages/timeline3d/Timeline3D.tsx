@@ -753,7 +753,7 @@ export default function Timeline3D() {
   }
 
   // Fixed to the viewport under the header (Layout skips the page-enter
-  // transform and the bottom nav on this route). Not portalled out of the app
+  // transform on this route). Not portalled out of the app
   // shell, so the header and its account menu stay above the canvas.
   return (
     <div className="fixed inset-x-0 top-14 bottom-0 z-50 bg-[#05060f] overflow-hidden">

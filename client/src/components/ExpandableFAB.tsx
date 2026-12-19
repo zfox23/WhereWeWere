@@ -41,7 +41,7 @@ export default function ExpandableFAB() {
 
       <button
         onClick={() => setExpanded(!expanded)}
-        className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-40 w-14 h-14 bg-linear-to-br from-primary-500 to-primary-700 text-white rounded-2xl flex items-center justify-center shadow-lg shadow-primary-500/30 hover:shadow-lg hover:shadow-primary-500/50 hover:scale-105 transition-all"
+        className="fixed bottom-6 right-4 md:right-6 z-40 w-14 h-14 bg-linear-to-br from-primary-500 to-primary-700 text-white rounded-2xl flex items-center justify-center shadow-lg shadow-primary-500/30 hover:shadow-lg hover:shadow-primary-500/50 hover:scale-105 transition-all"
         aria-label={expanded ? "Close new check-in menu" : "Open new check-in menu"}
         aria-expanded={expanded}
       >

@@ -1205,7 +1205,7 @@ export default function Home() {
             aria-modal="true"
             aria-label="Filters"
             // Closed: slid off-screen AND invisible (visibility flips only
-            // after the slide), so no edge or shadow peeks over the bottom nav.
+            // after the slide), so no edge or shadow peeks above the screen bottom.
             className={`absolute inset-x-0 bottom-0 max-h-[85vh] max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-white dark:bg-gray-900 px-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] transition-[translate,visibility,box-shadow] duration-300 ease-out ${filterSheetOpen ? 'translate-y-0 visible shadow-xl' : 'translate-y-full invisible shadow-none'}`}
           >
             <div className="sticky top-0 z-10 -mx-4 mb-2 flex items-center justify-between bg-white dark:bg-gray-900 px-4 pt-3 pb-2">
