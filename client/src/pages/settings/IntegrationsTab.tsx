@@ -178,7 +178,7 @@ export function IntegrationsTab({
                   className="input"
                   min={1000}
                   step={1000}
-                  placeholder="1048576"
+                  placeholder="262144"
                 />
                 <p className="text-[11px] text-gray-400 mt-0.5">Match the server's context (start.sh CTX)</p>
               </div>

@@ -16,7 +16,7 @@ import {
 } from './llmCompaction';
 
 /** Default context window: llama-server's default CTX in the LLM machine's start.sh. */
-export const DEFAULT_LLM_CONTEXT_WINDOW = 1048576;
+export const DEFAULT_LLM_CONTEXT_WINDOW = 262144;
 
 /** Reasoning levels that switch the model's thinking off entirely. */
 const THINKING_OFF_LEVELS = new Set(['none', 'off', 'false', 'no']);

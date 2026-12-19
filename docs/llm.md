@@ -12,7 +12,7 @@ Embeddings (Notes analysis) and audio transcription use their own endpoints, set
 
 ## The LLM machine (llama.cpp)
 
-The reference setup is a separate machine on the local network with two RTX 4090s, running llama.cpp's `llama-server` with Unsloth's **Qwen4-35B-A3B** GGUF (`UD-Q6_K_XL`, about 52 GB) plus its vision projector (`mmproj-BF16.gguf`). Three scripts on that machine manage it; everything lives under `~/llm` (override with `BASE=`):
+The reference setup is a separate machine on the local network with two RTX 4090s, running llama.cpp's `llama-server` with Unsloth's **Qwen4-35B-A3B** GGUF (`UD-Q6_K_XL` by default, about 52 GB; `QUANT=` picks another) plus its vision projector (`mmproj-BF16.gguf`). Three scripts on that machine manage it; everything lives under `~/llm` (override with `BASE=`):
 
 | Script | What it does |
 |---|---|
@@ -26,7 +26,7 @@ How `start.sh` runs the server, and what that means for WhereWeWere:
 |---|---|---|
 | `HOST` / `PORT` | `0.0.0.0` / `8000` | Listens on the LAN. API URL: `http://<llm-machine-ip>:8000/v1`. |
 | `--alias qwen4` | | Model name to enter in Settings: `qwen4`. |
-| `CTX` | `1048576` | Context window. Enter the same number in Settings (the app's default is 1048576). If the server was started with `CTX=524288` or `262144` because it ran out of memory, lower the Settings value to match, or long periods will fail with a context-size error. |
+| `CTX` | `262144` | Context window. Enter the same number in Settings (the app's default is 262144). The model's native context is 1,048,576, but `UD-Q6_K_XL` plus vision doesn't fit 1M in 2×24 GB. For a bigger context, start with `CTX=...` (or use `QUANT=UD-Q5_K_XL`, downloaded with `install.sh`, for the full 1M) and raise the Settings value to match. A Settings value above the server's `CTX` makes long periods fail with a context-size error. |
 | `-np 1` | | One request slot. Requests run one at a time; when a long period is condensed in chunks, the chunks queue rather than run in parallel. Each request may take up to 15 minutes, queue time included. |
 | `--jinja` | | Uses the model's chat template, so the reasoning level `none` can turn thinking off (see below). |
 | `MTP_DRAFT` | `1` | Speculative decoding with the model's MTP head; speed only. |
@@ -48,7 +48,7 @@ curl http://<llm-machine-ip>:8000/v1/models   # lists "qwen4"
 | OpenAI-Compatible API URL | `http://<llm-machine-ip>:8000/v1` | Include `/v1`; the app appends `/chat/completions`. |
 | Model Name | `qwen4` | The `--alias` in `start.sh`. |
 | Reasoning Level | `medium`, or `none` | `low`/`medium`/`high` are sent as `reasoning_effort`, which vLLM and gpt-oss-style models honour and llama-server ignores for Qwen (Qwen thinks as usual). `none` (or `off`) sends `chat_template_kwargs: {"enable_thinking": false}`, which turns Qwen's thinking off: faster, usually a little less thoughtful. |
-| Context Window (tokens) | `1048576` | Must match the server's `CTX`. Used to decide whether a period fits in one request or is condensed in chunks first. |
+| Context Window (tokens) | `262144` | Must match the server's `CTX`. Used to decide whether a period fits in one request or is condensed in chunks first. |
 | Image support | on | Needs the server started with vision (`start.sh` prints `Vision: on`). Each photo reserves about 1,200 tokens of the context. |
 
 Thinking is returned by llama-server separately from the answer, so it never shows up in summaries; if a server returns `<think>…</think>` inside the answer instead, WhereWeWere strips it.
