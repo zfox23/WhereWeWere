@@ -516,6 +516,9 @@ export const sharing = {
   /** The owner's photos taken around your own check-ins. */
   photosAround: (ownerId: string, checkinIds: string[]) =>
     request<Record<string, PhotoList>>(`/sharing/from/${ownerId}/immich/around?checkin_ids=${checkinIds.join(',')}`),
+  /** Your own photos taken around the owner's shared check-ins you were together at. */
+  photosMine: (ownerId: string, checkinIds: string[]) =>
+    request<Record<string, PhotoList>>(`/sharing/from/${ownerId}/immich/mine?checkin_ids=${checkinIds.join(',')}`),
   dayPhotos: (ownerId: string, date: string) =>
     request<{ enabled: boolean; assets: DayPhoto[] }>(`/sharing/from/${ownerId}/immich/day/${date}`),
   thumbnailUrl: (ownerId: string, assetId: string, size: 'thumbnail' | 'preview' = 'thumbnail') =>

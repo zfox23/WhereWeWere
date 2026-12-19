@@ -25,6 +25,8 @@ function photoLinks(asset: ImmichAsset, immichUrl?: string | null): { href: stri
       src: sharing.thumbnailUrl(asset.owner.id, asset.id),
     };
   }
+  // Yours on someone else's card: a large preview (the card has no Immich link).
+  if (asset.self) return { href: immichApi.thumbnailUrl(asset.id, 'preview'), src: immichApi.thumbnailUrl(asset.id) };
   return { href: immichUrl ? `${immichUrl}/photos/${asset.id}` : null, src: immichApi.thumbnailUrl(asset.id) };
 }
 
@@ -86,6 +88,7 @@ export function PhotoStrip({ assets, moreUrl, immichUrl }: PhotoStripProps) {
               <span className="block rounded-lg overflow-hidden">{img}</span>
             )}
             {asset.owner && <OwnerDot person={asset.owner} size={16} className="absolute bottom-1 right-1 pointer-events-none" />}
+            {asset.self && <OwnerDot person={asset.self} self size={16} className="absolute bottom-1 right-1 pointer-events-none" />}
           </span>
         );
       })}

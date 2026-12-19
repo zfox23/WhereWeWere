@@ -20,8 +20,10 @@ import { prefersReducedMotion } from '../appearance';
 import { DaySummaryStrip } from '../components/daySummary/DaySummaryStrip';
 import { useDaySummaryStrips } from '../components/daySummary/useDaySummaryStrips';
 import { useAuth } from '../contexts/AuthContext';
-import { shownCheckinOwners, shownPhotoOwners, useIncomingShares } from '../sharing/useIncomingShares';
-import { SharedFilterSection } from '../sharing/SharedFilterSection';
+import { useIncomingShares } from '../sharing/useIncomingShares';
+import { SharedFilterSection, type PeopleViewControl } from '../sharing/SharedFilterSection';
+import { activeOverrides, isShown, offered, withShown } from '../sharing/peopleView';
+import { personName } from '../sharing/people';
 import { SharedCard } from '../sharing/SharedCard';
 import type { IncomingShare } from '../api/client';
 
@@ -132,18 +134,38 @@ export default function Home() {
   // People who share with you, and which of their data you chose to show.
   const { shares } = useIncomingShares();
   const sharesReady = shares !== null;
-  const checkinShares = useMemo(() => shownCheckinOwners(shares), [shares]);
-  const photoShares = useMemo(() => shownPhotoOwners(shares), [shares]);
   const shareByOwner = useMemo(
     () => new Map<string, IncomingShare>((shares ?? []).map((s) => [s.owner.id, s])),
     [shares],
   );
-  // Their check-ins come in through the same timeline query as yours.
-  const usersParam = checkinShares.length > 0
-    ? ['me', ...checkinShares.map((s) => s.owner.id).sort()].join(',')
-    : '';
-
   const [searchParams, setSearchParams] = useSearchParams();
+  // Whose check-ins and photos show: the saved defaults (Settings >
+  // Sharing; yours always on) with the filter sheet's temporary overrides
+  // from the URL (see sharing/peopleView.ts).
+  const showMyCheckins = isShown(searchParams, 'me', 'checkins', shares);
+  const showMyPhotos = isShown(searchParams, 'me', 'photos', shares);
+  const checkinShares = useMemo(
+    () => (shares ?? []).filter((s) => offered(s.owner.id, 'checkins', shares) && isShown(searchParams, s.owner.id, 'checkins', shares)),
+    [shares, searchParams],
+  );
+  const photoShares = useMemo(
+    () => (shares ?? []).filter((s) => offered(s.owner.id, 'photos', shares) && isShown(searchParams, s.owner.id, 'photos', shares)),
+    [shares, searchParams],
+  );
+  const peopleOverrides = useMemo(() => activeOverrides(searchParams, shares), [searchParams, shares]);
+  const peopleView = useMemo<PeopleViewControl>(() => ({
+    isShown: (source, kind) => isShown(searchParams, source, kind, shares),
+    toggle: (source, kind) =>
+      setSearchParams((prev) => withShown(prev, source, kind, !isShown(prev, source, kind, shares), shares), { replace: true }),
+  }), [searchParams, setSearchParams, shares]);
+  // Their check-ins come in through the same timeline query as yours
+  // (absent `users` means just yours).
+  const sharerIds = checkinShares.map((s) => s.owner.id).sort();
+  const usersParam = showMyCheckins
+    ? (sharerIds.length > 0 ? ['me', ...sharerIds].join(',') : '')
+    : sharerIds.join(',');
+  // Everyone's check-ins hidden: nothing to ask the server for.
+  const nothingToLoad = !showMyCheckins && sharerIds.length === 0;
   const navigate = useNavigate();
   const location = useLocation();
   const newId = (location.state as { newId?: string } | null)?.newId ?? null;
@@ -568,6 +590,14 @@ export default function Home() {
       }
       setLoadMoreError(null);
 
+      if (nothingToLoad) {
+        setItems([]);
+        setHasMore(false);
+        setLoading(false);
+        setLoadingMore(false);
+        return;
+      }
+
       try {
         const params: Record<string, string> = {
           limit: String(pageSize),
@@ -618,7 +648,7 @@ export default function Home() {
           }
         }
       },
-      [searchQuery, fromDate, toDate, venueId, category, country, companion, pluginFilterParams, typesParam, usersParam]
+      [searchQuery, fromDate, toDate, venueId, category, country, companion, pluginFilterParams, typesParam, usersParam, nothingToLoad]
     );
 
   // Park the feed for the next mount (see FeedSnapshot). A layout-effect
@@ -733,7 +763,7 @@ export default function Home() {
     }
     return (item: TimelineItem): ImmichAsset[] | null => {
       const mine = isMine(item);
-      const ownAll = mine ? photosMap[item.id] ?? null : null;
+      const ownAll = mine && showMyPhotos ? photosMap[item.id] ?? null : null;
       const own = ownAll && theirIds.size ? ownAll.filter((a) => !theirIds.has(a.id)) : ownAll;
       const shared: ImmichAsset[] = [];
       for (const share of photoShares) {
@@ -746,7 +776,36 @@ export default function Home() {
       if (shared.length === 0) return own;
       return [...(own ?? []), ...shared];
     };
-  }, [photoShares, timelineItems, sharedPhotos, photosMap, isMine]);
+  }, [photoShares, timelineItems, sharedPhotos, photosMap, isMine, showMyPhotos]);
+
+  // Your photos around the check-ins of people whose check-ins you show,
+  // taken while you were together (the server checks). Keyed `${ownerId}:${checkinId}`.
+  const [myPhotosOnTheirs, setMyPhotosOnTheirs] = useState<Record<string, ImmichAsset[]>>({});
+  const myPhotosRequested = useRef(new Set<string>());
+  useEffect(() => {
+    if (!immichUrl || !showMyPhotos) return;
+    for (const share of checkinShares) {
+      const ownerId = share.owner.id;
+      const ids = timelineItems
+        .filter((i) => i.user_id === ownerId)
+        .map((i) => i.id)
+        .filter((id) => !myPhotosRequested.current.has(`${ownerId}:${id}`));
+      for (let k = 0; k < ids.length; k += 100) {
+        const batch = ids.slice(k, k + 100);
+        batch.forEach((id) => myPhotosRequested.current.add(`${ownerId}:${id}`));
+        sharingApi
+          .photosMine(ownerId, batch)
+          .then((data) => {
+            setMyPhotosOnTheirs((prev) => {
+              const next = { ...prev };
+              for (const id of batch) next[`${ownerId}:${id}`] = data[id] ?? [];
+              return next;
+            });
+          })
+          .catch(() => batch.forEach((id) => myPhotosRequested.current.delete(`${ownerId}:${id}`)));
+      }
+    }
+  }, [timelineItems, checkinShares, immichUrl, showMyPhotos]);
 
   // Fetch what was playing at each loaded check-in (music sessions themselves
   // are timeline items, so they get no preview).
@@ -886,16 +945,53 @@ export default function Home() {
 
   const hasNewPluginFilter = Object.keys(pluginIncludes).some((k) => !(pluginIncludes[k] ?? true));
   const hasTypeSelectionFilter = hasNewPluginFilter;
-  const hasActiveFilters = searchQuery || fromDate || toDate || venueId || category || country || companion || hasPluginFilter || hasTypeSelectionFilter;
+  const hasActiveFilters = searchQuery || fromDate || toDate || venueId || category || country || companion || hasPluginFilter || hasTypeSelectionFilter || peopleOverrides.length > 0;
   const visibleItems = useMemo(
     () => items.filter((item) => {
       // Someone else's check-in only while you show theirs.
-      if (!isMine(item) && !checkinShares.some((s) => s.owner.id === item.user_id)) return false;
+      if (isMine(item) ? !showMyCheckins : !checkinShares.some((s) => s.owner.id === item.user_id)) return false;
       if (NEW_PLUGINS.some((p) => p.id === item.type)) return pluginIncludes[item.type] ?? true;
       return false;
     }),
-    [items, pluginIncludes, isMine, checkinShares]
+    [items, pluginIncludes, isMine, checkinShares, showMyCheckins]
   );
+
+  /**
+   * Your photos on their cards: each on one card only (the latest), and
+   * not when it's already on one of your shown cards or shown as theirs.
+   */
+  const myPhotosByTheirCard = useMemo(() => {
+    const out = new Map<string, ImmichAsset[]>();
+    if (!showMyPhotos || !me) return out;
+    const taken = new Set<string>();
+    for (const item of visibleItems) {
+      if (!isMine(item)) continue;
+      for (const a of photosForItem(item) ?? []) taken.add(a.id);
+    }
+    for (const item of visibleItems) {
+      if (isMine(item)) continue;
+      for (const a of photosForItem(item) ?? []) taken.add(a.id);
+    }
+    const self = user ? { id: user.id, username: user.username, display_name: user.display_name } : null;
+    if (!self) return out;
+    for (const item of visibleItems) {
+      if (isMine(item)) continue;
+      const mineHere: ImmichAsset[] = [];
+      for (const a of myPhotosOnTheirs[`${item.user_id}:${item.id}`] ?? []) {
+        if (taken.has(a.id)) continue;
+        taken.add(a.id);
+        mineHere.push({ ...a, self });
+      }
+      if (mineHere.length > 0) out.set(item.id, mineHere);
+    }
+    return out;
+  }, [showMyPhotos, me, user, visibleItems, isMine, photosForItem, myPhotosOnTheirs]);
+  const theirCardPhotos = (item: TimelineItem): ImmichAsset[] | null => {
+    const theirs = photosForItem(item);
+    const mine = myPhotosByTheirCard.get(item.id);
+    if (!mine) return theirs;
+    return [...(theirs ?? []), ...mine];
+  };
   const rawGrouped = groupByDate(visibleItems);
   const grouped = dawarichUrl && !hasActiveFilters ? fillDateGaps(rawGrouped) : rawGrouped;
   // Every shown day gets a summary strip, describing the whole day whatever
@@ -903,7 +999,18 @@ export default function Home() {
   const daySummaryStrips = useDaySummaryStrips(Array.from(grouped.keys()));
 
   // Build active filter pills for display
-  const filterPills: { label: React.ReactNode; key: string }[] = [];
+  const filterPills: { label: React.ReactNode; key: string; onRemove?: () => void }[] = [];
+  // People switched away from their defaults in the filter sheet.
+  for (const o of peopleOverrides) {
+    const owner = o.source === 'me' ? null : shareByOwner.get(o.source)?.owner;
+    const whose = owner ? `${personName(owner)}'s` : 'your';
+    const what = o.kind === 'checkins' ? 'check-ins' : 'photos';
+    filterPills.push({
+      label: `${o.shown ? 'Showing' : 'Hiding'} ${whose} ${what}`,
+      key: `people:${o.source}.${o.kind}`,
+      onRemove: () => setSearchParams((prev) => withShown(prev, o.source, o.kind, !o.shown, shares), { replace: true }),
+    });
+  }
   if (venueId) {
     const locationItem = items.find(i => i.type === 'location');
     filterPills.push({ label: `Venue: ${locationItem?.venue_name || venueId}`, key: 'venue_id' });
@@ -1028,7 +1135,9 @@ export default function Home() {
               <button
                 aria-label={`Remove filter: ${typeof pill.label === 'string' ? pill.label : pill.key}`}
                 onClick={() => {
-                  if (pill.key === 'types') {
+                  if (pill.onRemove) {
+                    pill.onRemove();
+                  } else if (pill.key === 'types') {
                     setAllPluginIncludes(true);
                   } else if (pill.key === 'from' && fromDate === toDate) {
                     setSearchParams((prev) => {
@@ -1075,7 +1184,7 @@ export default function Home() {
               pluginFilterSpecs={pluginFilterSpecs}
               onSelectAllTypes={selectAllPluginTypes}
               onInvertPluginFilters={invertPluginTypes}
-              sharedSection={<SharedFilterSection />}
+              sharedSection={<SharedFilterSection view={peopleView} />}
             />
           </div>
         </div>
@@ -1120,7 +1229,7 @@ export default function Home() {
               pluginFilterSpecs={pluginFilterSpecs}
               onSelectAllTypes={selectAllPluginTypes}
               onInvertPluginFilters={invertPluginTypes}
-              sharedSection={<SharedFilterSection />}
+              sharedSection={<SharedFilterSection view={peopleView} />}
             />
           </div>
         </div>
@@ -1263,7 +1372,7 @@ export default function Home() {
                                 plugin={getClientPlugin(item.type)!}
                                 integrations={{ immich_url: null, dawarich_url: null }}
                                 compact={timelineDensity === 'compact'}
-                                photos={photosForItem(item)}
+                                photos={theirCardPhotos(item)}
                                 settings={pluginSettings[item.type]}
                               />
                             </SharedCard>

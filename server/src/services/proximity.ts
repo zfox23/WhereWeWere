@@ -496,3 +496,52 @@ export async function proximityBetween(a: FixAccess, b: FixAccess, from: number,
     photosTogether: met.filter((m) => m.t >= from && m.t < to).length,
   };
 }
+
+/** Times further apart than this are looked up separately (see togetherAtTimes). */
+const TIME_CLUSTER_GAP_MS = 2 * DAY;
+/** Longest stretch one lookup covers. */
+const TIME_CLUSTER_MAX_MS = 21 * DAY;
+
+/**
+ * Which of `times` (keyed by e.g. check-in id) the viewer and `otherId`
+ * were together at: inside a confirmed together span (not the smoothed 3D
+ * level), with the same slack as the companion suggestions. Uses only what
+ * `otherId` shares with the viewer; nothing when that can't place them.
+ * Times close together are looked up in one go, far-apart ones separately,
+ * so a batch spanning years doesn't load years of sightings.
+ */
+export async function togetherAtTimes(viewerId: string, otherId: string, times: Map<string, Date>): Promise<Set<string>> {
+  const hits = new Set<string>();
+  if (times.size === 0 || otherId === viewerId) return hits;
+  const [mine, theirs] = await Promise.all([fixAccessFor(viewerId, viewerId), fixAccessFor(viewerId, otherId)]);
+  if (!mine || !theirs) return hits;
+  const photos = await canMeetInPhotos(mine, theirs);
+  if (!hasLocationAccess(theirs) && !photos) return hits;
+
+  const sorted = [...times.entries()]
+    .map(([id, d]) => ({ id, t: d.getTime() }))
+    .filter((x) => Number.isFinite(x.t))
+    .sort((x, y) => x.t - y.t);
+  const clusters: { id: string; t: number }[][] = [];
+  for (const x of sorted) {
+    const last = clusters[clusters.length - 1];
+    if (last && x.t - last[last.length - 1].t <= TIME_CLUSTER_GAP_MS && x.t - last[0].t <= TIME_CLUSTER_MAX_MS) last.push(x);
+    else clusters.push([x]);
+  }
+
+  for (const cluster of clusters) {
+    // A check-in hours earlier still says where someone was (see toStays).
+    const from = cluster[0].t - CHECKIN_STAY_MS;
+    const to = cluster[cluster.length - 1].t + 2 * TOGETHER_MS;
+    const [fa, fb] = await Promise.all([
+      loadFixes(mine, from, to),
+      hasLocationAccess(theirs) ? loadFixes(theirs, from, to) : Promise.resolve([] as Fix[]),
+    ]);
+    const met = photos ? await withMet(mine, theirs, fa, fb, from, to) : { met: [] as Met[], fa, fb };
+    const spans = togetherSpans(met.fa, met.fb, pairFixes(met.fa, met.fb, met.met));
+    for (const x of cluster) {
+      if (spans.some((s) => s.start - TOGETHER_MS / 2 <= x.t && x.t <= s.end + TOGETHER_MS / 2)) hits.add(x.id);
+    }
+  }
+  return hits;
+}

@@ -286,19 +286,76 @@ describe('Sharing', () => {
       expect(res.body[generic]).toEqual([]);
     });
 
-    it("finds the owner's photos around the grantee's own check-ins", async () => {
-      const fetchMock = immichMock();
-      const own = await moodCheckin(b.id, '2025-03-02T09:00:00Z');
+    async function placeAt(name: string, lat: number, lng: number): Promise<string> {
+      const r = await query(`INSERT INTO venues (name, latitude, longitude) VALUES ($1, $2, $3) RETURNING id`, [name, lat, lng]);
+      return r.rows[0].id;
+    }
+    async function checkInAt(userId: string, venueId: string, at: string) {
+      await query(`INSERT INTO checkins (user_id, venue_id, checked_in_at) VALUES ($1, $2, $3)`, [userId, venueId, at]);
+    }
+
+    it("finds the owner's photos around the grantee's own check-ins they were together at", async () => {
+      clearPhotoFixCache();
+      immichMock();
+      const cafe = await placeAt('Cafe', 51.5, -0.1);
+      const far = await placeAt('Elsewhere', 52.5, -0.1);
+      // Together on the 2nd (same cafe), apart on the 5th.
+      await checkInAt(A, cafe, '2025-03-02T08:50:00Z');
+      await checkInAt(b.id, cafe, '2025-03-02T08:55:00Z');
+      await checkInAt(A, far, '2025-03-05T08:50:00Z');
+      await checkInAt(b.id, cafe, '2025-03-05T08:55:00Z');
+      const together = await moodCheckin(b.id, '2025-03-02T09:00:00Z');
+      const apart = await moodCheckin(b.id, '2025-03-05T09:00:00Z');
       const aMood = await moodCheckin(A);
-      await share({ username: 'bee', share_immich: true });
+      await share({ username: 'bee', checkin_types: ['location'], share_immich: true });
       const res = await request(app)
-        .get(`/api/v1/sharing/from/${A}/immich/around?checkin_ids=${own},${aMood}`)
+        .get(`/api/v1/sharing/from/${A}/immich/around?checkin_ids=${together},${apart},${aMood}`)
         .set('Cookie', b.cookie);
       expect(res.status).toBe(200);
-      expect(res.body[own]).toHaveLength(1);
+      expect(res.body[together]).toHaveLength(1);
+      expect(res.body[apart]).toEqual([]);
       // A's own check-in isn't B's, so it isn't a valid anchor here.
       expect(res.body[aMood]).toEqual([]);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("finds nothing around the grantee's check-ins when the owner shares no location", async () => {
+      clearPhotoFixCache();
+      immichMock();
+      const own = await moodCheckin(b.id, '2025-03-02T09:00:00Z');
+      await share({ username: 'bee', share_immich: true });
+      const res = await request(app)
+        .get(`/api/v1/sharing/from/${A}/immich/around?checkin_ids=${own}`)
+        .set('Cookie', b.cookie);
+      expect(res.status).toBe(200);
+      expect(res.body[own]).toEqual([]);
+    });
+
+    it("finds the grantee's own photos around the owner's shared check-ins they were together at", async () => {
+      clearPhotoFixCache();
+      const fetchMock = immichMock();
+      await query(`INSERT INTO user_settings (user_id, immich_url, immich_api_key) VALUES ($1, 'http://b-immich', 'b-key')`, [b.id]);
+      const cafe = await placeAt('Cafe', 51.5, -0.1);
+      const far = await placeAt('Elsewhere', 52.5, -0.1);
+      await checkInAt(A, cafe, '2025-03-02T08:50:00Z');
+      await checkInAt(b.id, cafe, '2025-03-02T08:55:00Z');
+      await checkInAt(A, far, '2025-03-05T08:50:00Z');
+      await checkInAt(b.id, cafe, '2025-03-05T08:55:00Z');
+      const together = await moodCheckin(A, '2025-03-02T09:00:00Z');
+      const apart = await moodCheckin(A, '2025-03-05T09:00:00Z');
+      const notShared = await genericCheckin(undefined, '2025-03-02T09:00:00Z');
+      // No Immich share needed: the photos are B's own.
+      await share({ username: 'bee', checkin_types: ['location', 'mood'] });
+      const res = await request(app)
+        .get(`/api/v1/sharing/from/${A}/immich/mine?checkin_ids=${together},${apart},${notShared}`)
+        .set('Cookie', b.cookie);
+      expect(res.status).toBe(200);
+      expect(res.body[together]).toHaveLength(1);
+      expect(res.body[apart]).toEqual([]);
+      expect(res.body[notShared]).toEqual([]);
+      // Only B's Immich was searched for them.
+      const hosts = fetchMock.mock.calls.map(([url]) => new URL(String(url)).host);
+      expect(hosts.length).toBeGreaterThan(0);
+      expect(hosts.every((h) => h === 'b-immich')).toBe(true);
     });
   });
 

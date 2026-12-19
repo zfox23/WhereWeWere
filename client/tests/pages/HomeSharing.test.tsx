@@ -7,6 +7,7 @@ const timelineListMock = vi.fn();
 const photosAroundMock = vi.fn();
 const theirPhotosMock = vi.fn();
 const ownPhotosMock = vi.fn();
+const myPhotosOnTheirsMock = vi.fn();
 
 const OWNER = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', username: 'sam', display_name: null };
 const share = {
@@ -40,6 +41,7 @@ vi.mock('../../src/api/client', async (importOriginal) => {
       list: () => Promise.resolve({ outgoing: [], incoming: [share] }),
       photosAround: (...args: unknown[]) => photosAroundMock(...args),
       photosForCheckins: (...args: unknown[]) => theirPhotosMock(...args),
+      photosMine: (...args: unknown[]) => myPhotosOnTheirsMock(...args),
     },
   };
 });
@@ -62,6 +64,7 @@ const mood = (id: string, userId: string, at: string) => ({
 });
 
 beforeEach(() => {
+  myPhotosOnTheirsMock.mockResolvedValue({});
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: false,
     media: query,
@@ -127,6 +130,69 @@ describe('Home with shared data', () => {
     expect(theirPhotosMock).toHaveBeenCalledWith(OWNER.id, [THEIRS]);
     // My own Immich is only asked about my own check-ins.
     expect(ownPhotosMock).toHaveBeenCalledWith([MINE]);
+  });
+
+  it('hides your own check-ins from the URL and puts your photos on their cards, marked as yours', async () => {
+    timelineListMock.mockResolvedValue([mood(THEIRS, OWNER.id, '2024-05-01T11:00:00Z')]);
+    theirPhotosMock.mockResolvedValue({ [THEIRS]: [] });
+    myPhotosOnTheirsMock.mockResolvedValue({
+      [THEIRS]: [{ id: '44444444-4444-4444-8444-444444444444', thumbhash: null, originalFileName: 'mine-with-sam.jpg' }],
+    });
+    render(
+      <MemoryRouter initialEntries={['/?hide=me.checkins']}>
+        <Routes>
+          <Route path="*" element={<Home />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(timelineListMock).toHaveBeenCalled());
+    // Only theirs is asked for.
+    expect(timelineListMock.mock.calls[0][0]).toMatchObject({ users: OWNER.id });
+    const theirCard = await waitFor(() => {
+      const el = document.querySelector(`[data-timeline-id="${THEIRS}"]`) as HTMLElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    await waitFor(() => expect(within(theirCard).getByAltText('mine-with-sam.jpg')).toBeTruthy());
+    expect(within(theirCard).getAllByRole('img', { name: 'Yours' })).toHaveLength(1);
+    expect(myPhotosOnTheirsMock).toHaveBeenCalledWith(OWNER.id, [THEIRS]);
+    // Counts as a filter, with a pill.
+    expect(screen.getByText('Hiding your check-ins')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Your check-ins' })[0].getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('loads nothing when everyone\'s check-ins are hidden', async () => {
+    timelineListMock.mockResolvedValue([]);
+    render(
+      <MemoryRouter initialEntries={[`/?hide=me.checkins,${OWNER.id}.checkins`]}>
+        <Routes>
+          <Route path="*" element={<Home />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Hiding your check-ins')).toBeTruthy();
+    expect(screen.getByText("Hiding sam's check-ins")).toBeTruthy();
+    expect(timelineListMock).not.toHaveBeenCalled();
+  });
+
+  it('switches in the filter sheet change the URL, not your saved settings', async () => {
+    timelineListMock.mockResolvedValue([]);
+    const setViewSpy = vi.fn();
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const { sharing } = await import('../../src/api/client');
+    (sharing as unknown as { setView: unknown }).setView = setViewSpy;
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route path="*" element={<Home />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const [photos] = await screen.findAllByRole('button', { name: "sam's photos" });
+    await userEvent.click(photos);
+    expect(await screen.findByText("Hiding sam's photos")).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: "sam's photos" })[0].getAttribute('aria-pressed')).toBe('false');
+    expect(setViewSpy).not.toHaveBeenCalled();
   });
 
   it('shows the "Shared with me" filter section', async () => {

@@ -12,7 +12,8 @@ interface PhotoSectionProps {
 
 export function PhotoSection({ immichUrl, assets, checkedInAt, fallbackLinkContent }: PhotoSectionProps) {
   // Photos someone shared with you show even when you have no Immich yourself.
-  const hasShared = Boolean(assets?.some((a) => a.owner));
+  // So do your own photos on someone else's card.
+  const hasShared = Boolean(assets?.some((a) => a.owner || a.self));
   if (!immichUrl && !hasShared) {
     return null;
   }

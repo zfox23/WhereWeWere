@@ -15,14 +15,16 @@ Sharing is one way: to see theirs, they share with you. They see what you share 
 
 ## Data shared with you
 
-When someone shares with you, they appear under **Settings → Sharing → Shared with you**, switched off. Turn on **Show their check-ins** and/or **Show their photos** (the same switches are in the timeline filters under **Shared with me**). **Remove** deletes a share someone gave you; they would have to share again.
+When someone shares with you, they appear under **Settings → Sharing → Shared with you**, switched off. Turn on **Show their check-ins** and/or **Show their photos** (these are the defaults; the Home filters can switch them for a while, and the 3D timeline's filters under **Shared with me** change them). **Remove** deletes a share someone gave you; they would have to share again.
 
 Their check-ins and photos carry a small dot with their initial, in a colour of their own.
 
 ### Home timeline
 
 - Their check-ins merge into your feed and follow the same type filters and search. Tapping anything on their card opens a read-only page for the check-in, with the photos they took around it.
-- Their photos appear under their check-ins, and also on your own check-ins when they took photos around the same time.
+- Their photos appear under their check-ins, and also on your own check-ins when they took photos around the same time **and you were together then** (see [Together](#together)).
+- Your own photos likewise appear on their check-ins when you were together then, marked with your dot ("Yours"). A photo already on one of your shown cards isn't repeated.
+- The filters' **People** section has **Check-ins** and **Photos** switches for **You** and for each person who shares with you. They're a temporary view: they go in the page address (so Back and Forward keep them) and count as filters (**Clear all** resets them). A fresh visit is back to what **Settings → Sharing** says (your own data is always on by default). Hiding your check-ins also hides their photos that were on your cards; your photos still show on their cards when you were together.
 
 ### 3D timeline
 

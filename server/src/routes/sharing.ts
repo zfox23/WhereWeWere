@@ -15,6 +15,9 @@
  *   GET /from/:ownerId/item/:type/:id          -> one shared check-in (timeline row)
  *   GET /from/:ownerId/immich/photos?checkin_ids -> photos around the owner's shared check-ins
  *   GET /from/:ownerId/immich/around?checkin_ids -> the owner's photos around *your* check-ins
+ *                                               you were together at
+ *   GET /from/:ownerId/immich/mine?checkin_ids   -> *your* photos around the owner's shared
+ *                                               check-ins you were together at
  *   GET /from/:ownerId/immich/day/:date        -> the owner's photos taken that day
  *   GET /from/:ownerId/immich/thumbnail/:assetId
  *   GET /from/:ownerId/via/<plugin route>      -> a few plugin reads for the 3D view
@@ -76,6 +79,7 @@ import {
   loadFixes,
   pairFixes,
   proximityBetween,
+  togetherAtTimes,
   togetherSpans,
   TOGETHER_MS,
   withMet,
@@ -458,14 +462,40 @@ from.get('/immich/around', requireImmichShare, async (req: Request, res: Respons
     const immich = await getImmichSettings(share.ownerId);
     const empty = Object.fromEntries(ids.map((id) => [id, []]));
     if (ids.length === 0 || !immich) return res.json(empty);
-    // Your own check-ins: their times come from your account.
-    const times = await checkinTimestamps(currentUserId(), ids);
-    res.json(await photosForCheckinTimes(immich, ids, times));
+    // Your own check-ins: their times come from your account. Only those
+    // you were together at (proximity), so photos from elsewhere stay off.
+    const me = currentUserId();
+    const times = await checkinTimestamps(me, ids);
+    const together = await togetherAtTimes(me, share.ownerId, times);
+    res.json(await photosForCheckinTimes(immich, ids, onlyKeys(times, together)));
   } catch (err) {
     console.error('Error fetching shared photos around check-ins:', err);
     res.status(500).json({ error: 'Failed to fetch photos' });
   }
 });
+
+// Your own photos taken around the owner's shared check-ins you were
+// together at (proximity). Read from your Immich, so no Immich share needed.
+from.get('/immich/mine', async (req: Request, res: Response) => {
+  try {
+    const share = shareOf(res);
+    const me = currentUserId();
+    const ids = parseCheckinIdList(req.query.checkin_ids);
+    const immich = await getImmichSettings(me);
+    const empty = Object.fromEntries(ids.map((id) => [id, []]));
+    if (ids.length === 0 || !immich) return res.json(empty);
+    const times = await checkinTimestamps(share.ownerId, ids, sharedTypes(share));
+    const together = await togetherAtTimes(me, share.ownerId, times);
+    res.json(await photosForCheckinTimes(immich, ids, onlyKeys(times, together)));
+  } catch (err) {
+    console.error('Error fetching your photos around shared check-ins:', err);
+    res.status(500).json({ error: 'Failed to fetch photos' });
+  }
+});
+
+function onlyKeys<V>(map: Map<string, V>, keep: Set<string>): Map<string, V> {
+  return new Map([...map].filter(([k]) => keep.has(k)));
+}
 
 from.get('/immich/day/:date', requireImmichShare, async (req: Request, res: Response) => {
   try {
