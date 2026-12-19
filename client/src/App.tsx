@@ -74,7 +74,7 @@ function PluginDetailPage({ pluginId }: { pluginId: string }) {
   return (
     <>
       {plugin.client.detailPage ? <plugin.client.detailPage id={id ?? ''} /> : <PluginCheckInDetail />}
-      {pluginId !== 'music' && <CheckinListening checkinId={id ?? ''} />}
+      {pluginId !== 'music' && plugin.timeline !== false && <CheckinListening checkinId={id ?? ''} />}
     </>
   );
 }

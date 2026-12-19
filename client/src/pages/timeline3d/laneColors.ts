@@ -7,7 +7,7 @@
 import { useMemo, type ComponentType, type CSSProperties } from 'react';
 import { Activity, Image as ImageIcon } from 'lucide-react';
 import type { LaneColors, LaneTheme } from 'wwp-shared';
-import { allClientPlugins } from '../../plugins/registry';
+import { timelineClientPlugins } from '../../plugins/registry';
 import { usePluginColors } from '../../components/daySummary/usePluginColors';
 import { HEART_LANE, PHOTO_LANE } from './useTrackExtras';
 
@@ -33,7 +33,7 @@ export interface LegendLane {
 export function useLaneList(): LegendLane[] {
   const plugins = useMemo(() => {
     const rank = (id: string) => LANE_ORDER.indexOf(id);
-    return [...allClientPlugins()].sort((a, b) => rank(a.id) - rank(b.id));
+    return [...timelineClientPlugins()].sort((a, b) => rank(a.id) - rank(b.id));
   }, []);
   const colors = usePluginColors(
     plugins.map((p) => p.id),

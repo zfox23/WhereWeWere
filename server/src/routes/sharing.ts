@@ -537,6 +537,10 @@ const VIA_ROUTES: { pattern: RegExp; type: string }[] = [
   { pattern: new RegExp(`^/sleep-entries/${UUID}/night$`, 'i'), type: 'sleep' },
   { pattern: new RegExp(`^/music/sessions/${UUID}/tracks$`, 'i'), type: 'music' },
   { pattern: new RegExp(`^/music/albums/${UUID}/art$`, 'i'), type: 'music' },
+  // Calendar: upcoming events (Home's Upcoming strip) and one event's page.
+  // These routes only cover "show on timeline" calendars and leave out matched check-ins.
+  { pattern: /^\/calendar\/shared\/upcoming$/, type: 'calendar' },
+  { pattern: new RegExp(`^/calendar/shared/events/${UUID}$`, 'i'), type: 'calendar' },
 ];
 
 function apiMounts(): PluginApiMount[] {

@@ -40,6 +40,8 @@ import { server as foodServer } from '../../../plugins/food/server';
 import { manifest as foodManifest } from '../../../plugins/food/manifest';
 import { server as notesServer } from '../../../plugins/notes/server';
 import { manifest as notesManifest } from '../../../plugins/notes/manifest';
+import { server as calendarServer } from '../../../plugins/calendar/server';
+import { manifest as calendarManifest } from '../../../plugins/calendar/manifest';
 
 const registrations: CheckinTypeServer[] = [
   { ...moodManifest, server: moodServer },
@@ -52,17 +54,23 @@ const registrations: CheckinTypeServer[] = [
   { ...musicManifest, server: musicServer },
   { ...foodManifest, server: foodServer },
   { ...notesManifest, server: notesServer },
+  { ...calendarManifest, server: calendarServer },
 ];
 
 const byId = new Map<string, CheckinTypeServer>();
 
-for (const plugin of registrations) {
+/** Refuse a plugin the framework can't serve. */
+function assertRegistrable(plugin: CheckinTypeServer): void {
   if (!isValidPluginId(plugin.id)) {
     throw new Error(`Plugin id "${plugin.id}" is invalid (must match /^[a-z][a-z0-9_]*$/)`);
   }
   if (byId.has(plugin.id)) {
     throw new Error(`Duplicate check-in plugin id: ${plugin.id}`);
   }
+}
+
+for (const plugin of registrations) {
+  assertRegistrable(plugin);
   byId.set(plugin.id, plugin);
 }
 
@@ -78,14 +86,18 @@ export function allPlugins(): CheckinTypeServer[] {
  * the Express app is built (routes capture branch lists at startup).
  */
 export function registerPlugin(plugin: CheckinTypeServer): void {
-  if (!isValidPluginId(plugin.id)) {
-    throw new Error(`Plugin id "${plugin.id}" is invalid (must match /^[a-z][a-z0-9_]*$/)`);
-  }
-  if (byId.has(plugin.id)) {
-    throw new Error(`Duplicate check-in plugin id: ${plugin.id}`);
-  }
+  assertRegistrable(plugin);
   registrations.push(plugin);
   byId.set(plugin.id, plugin);
+}
+
+/**
+ * Plugins whose check-ins make up the unified timeline (Home feed, 3D view,
+ * check-in refs). Types with `timeline: false` (planned calendar events)
+ * are left out.
+ */
+export function timelinePlugins(): CheckinTypeServer[] {
+  return registrations.filter((p) => p.timeline !== false);
 }
 
 /** Look up a plugin by id. */
@@ -181,7 +193,7 @@ export function userCheckinRefsSql(userId: string, paramOffset = 0): { sql: stri
   const values: unknown[] = [userId];
   const userParam = `$${paramOffset + 1}`;
   const branches: string[] = [];
-  for (const plugin of allPlugins()) {
+  for (const plugin of timelinePlugins()) {
     const ctx: PluginTimelineContext = { user_id: userId, from: null, to: null, q: null, filterParams: {} };
     let selectSql: string;
     let clause: { sql: string | null; values: unknown[] } | null;

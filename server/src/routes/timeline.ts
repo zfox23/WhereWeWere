@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { query } from '../db';
-import { allPlugins, rebasePlaceholders } from '../plugins/registry';
+import { allPlugins, rebasePlaceholders, timelinePlugins } from '../plugins/registry';
 import { genericTimelineSelect, genericTimelineWhere } from '../plugins/genericStore';
 import type { PluginTimelineContext } from 'wwp-shared';
 import { currentUserId } from '../auth/context';
@@ -86,7 +86,7 @@ export function pluginFilterParamsFrom(query: Record<string, unknown>): Map<stri
  * allowed types; rows carry their owner's `user_id`.
  */
 export async function queryTimeline(tq: TimelineQuery): Promise<any[]> {
-  const plugins = allPlugins();
+  const plugins = timelinePlugins();
   const { pluginFilterParams } = tq;
   const activePluginFilterIds = plugins
     .filter((p) => Object.keys(pluginFilterParams.get(p.id) ?? {}).length > 0)

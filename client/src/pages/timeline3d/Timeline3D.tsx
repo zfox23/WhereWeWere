@@ -10,7 +10,7 @@ import { CalendarDays, Check, ExternalLink, Glasses, List, Loader2, Minus, Plus,
 import { settings as settingsApi, immich as immichApi, sharing as sharingApi, type IncomingShare, type SharePerson } from '../../api/client';
 import type { ImmichAsset, TimelineItem } from '../../types';
 import { normalizeLaneColors, type LaneColors, type PluginTimelineEntry } from 'wwp-shared';
-import { allClientPlugins, getClientPlugin, timelineDetailPath } from '../../plugins/registry';
+import { allClientPlugins, getClientPlugin, timelineClientPlugins, timelineDetailPath } from '../../plugins/registry';
 import { PluginTimelineCard } from '../../plugins/autoCard';
 import { plugins as pluginApi } from '../../plugins/api';
 import { usePageTitle } from '../../utils/pageTitle';
@@ -65,7 +65,7 @@ const XR_LABEL: Record<XRMode, string> = { 'immersive-vr': 'View in VR', 'immers
 const VIEW_URL_DELAY_MS = 500;
 /** Reload the newest week this often while the page is open. */
 const REFRESH_MS = 5 * 60_000;
-const PLUGIN_IDS = allClientPlugins().map((p) => p.id);
+const PLUGIN_IDS = timelineClientPlugins().map((p) => p.id);
 export type { LegendLane } from './laneColors';
 
 const MODAL_DATE = new Intl.DateTimeFormat(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });

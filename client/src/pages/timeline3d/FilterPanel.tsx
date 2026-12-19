@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { EyeOff, Music, Play, Search, X } from 'lucide-react';
 import Filters, { type PluginFilterSpec } from '../../components/filters/Filters';
-import { allClientPlugins } from '../../plugins/registry';
+import { timelineClientPlugins } from '../../plugins/registry';
 import type { LaneVisibility } from './laneVisibility';
 import type { LegendLane } from './laneColors';
 import { SharedFilterSection } from '../../sharing/SharedFilterSection';
@@ -16,7 +16,7 @@ import { PERIODS, type Period } from './soundtrack';
 
 const PERIOD_LABEL: Record<Period, string> = { day: 'Day', '3days': '3 days', week: 'Week', month: 'Month' };
 
-const PLUGINS = allClientPlugins();
+const PLUGINS = timelineClientPlugins();
 
 export function filterParamNames(): string[] {
   return ['q', 'companion', ...PLUGINS.flatMap((p) => p.filterParams ?? [])];

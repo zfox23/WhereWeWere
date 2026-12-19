@@ -22,6 +22,7 @@ import { client as scubaClient, manifest as scubaManifest } from '../../../plugi
 import { client as musicClient, manifest as musicManifest } from '../../../plugins/music/client';
 import { client as foodClient, manifest as foodManifest } from '../../../plugins/food/client';
 import { client as notesClient, manifest as notesManifest } from '../../../plugins/notes/client';
+import { client as calendarClient, manifest as calendarManifest } from '../../../plugins/calendar/client';
 
 const registrations: CheckinTypeClient[] = [
   { ...moodManifest, client: moodClient },
@@ -34,6 +35,7 @@ const registrations: CheckinTypeClient[] = [
   { ...musicManifest, client: musicClient },
   { ...foodManifest, client: foodClient },
   { ...notesManifest, client: notesClient },
+  { ...calendarManifest, client: calendarClient },
 ];
 
 const byId = new Map<string, CheckinTypeClient>();
@@ -51,6 +53,15 @@ for (const plugin of registrations) {
 /** All registered client plugins, in registration order. */
 export function allClientPlugins(): CheckinTypeClient[] {
   return registrations;
+}
+
+/**
+ * Plugins whose check-ins appear in the unified timeline (Home feed and
+ * filters, the 3D lanes). Types with `timeline: false` (planned calendar
+ * events) are left out.
+ */
+export function timelineClientPlugins(): CheckinTypeClient[] {
+  return registrations.filter((p) => p.timeline !== false);
 }
 
 /** Look up a client plugin by id. */

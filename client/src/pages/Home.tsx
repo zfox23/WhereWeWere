@@ -4,7 +4,7 @@ import { Search, SlidersHorizontal, Plus, Loader2, MapPin, X, AlignJustify, Rows
 import { timeline as timelineApi, settings, immich as immichApi, musicListening, weather as weatherApi, sharing as sharingApi } from '../api/client';
 import { ImmichAsset, ListeningBefore, TimelineItem } from '../types';
 import type { PluginTimelineEntry } from 'wwp-shared';
-import { allClientPlugins, getClientPlugin, hasClientPlugin } from '../plugins/registry';
+import { allClientPlugins, getClientPlugin, hasClientPlugin, timelineClientPlugins } from '../plugins/registry';
 import { PluginTimelineCard } from '../plugins/autoCard';
 import ExpandableFAB, { FAB_PLUGINS } from '../components/ExpandableFAB';
 import { plugins as pluginApi } from '../plugins/api';
@@ -57,13 +57,15 @@ const PLUGIN_HOTKEYS: Record<string, string> = Object.fromEntries(
 );
 /** Hotkey -> plugin id, for Shift+hotkey ("only this type, then search"). */
 const PLUGIN_HOTKEY_IDS: Record<string, string> = Object.fromEntries(
-  allClientPlugins()
+  timelineClientPlugins()
     .filter((p) => p.client.hotkey)
     .map((p) => [(p.client.hotkey as string).toLowerCase(), p.id]),
 );
 
-/** All registered check-in plugins get the generic filter section + include state. */
-const NEW_PLUGINS = allClientPlugins();
+/** Every check-in plugin in the timeline gets the generic filter section + include state. */
+const NEW_PLUGINS = timelineClientPlugins();
+/** Plugins with a section above the feed (e.g. upcoming calendar events). */
+const HOME_TOP_PLUGINS = allClientPlugins().filter((p) => p.client.homeTop);
 
 // ⚡ Bolt Optimization: Memoize Intl.DateTimeFormat instances
 // Creating new Intl.DateTimeFormat instances is expensive (~30x slower).
@@ -1234,6 +1236,15 @@ export default function Home() {
           </div>
         </div>
       )}
+
+      {/* Plugin sections above the feed (upcoming calendar events), unless Home is narrowed by search or date */}
+      {!searchQuery && !fromDate && !toDate && HOME_TOP_PLUGINS.map((plugin) => {
+        const Top = plugin.client.homeTop!;
+        const sharers = checkinShares
+          .filter((s) => s.all_types || s.checkin_types.includes(plugin.id))
+          .map((s) => s.owner);
+        return <Top key={plugin.id} showMine={showMyCheckins} sharers={sharers} />;
+      })}
 
       {openTimelineDotDate && (
         <button

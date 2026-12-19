@@ -50,6 +50,7 @@ export const PLUGIN_SECTION_KEYWORDS: Record<string, string[]> = {
   scuba: ['Dives', 'Dive sites'],
   sleep: [],
   health: ['Health Connect', 'Life Dashboard', 'Samsung Health', 'Galaxy Watch', 'Webhook', 'Signing secret', 'Steps', 'Heart rate'],
+  calendar: ['ICS', 'iCal', 'webcal', 'Google Calendar', 'Outlook', 'iCloud', 'Secret address', 'Upcoming'],
 };
 
 export interface SearchableSection {

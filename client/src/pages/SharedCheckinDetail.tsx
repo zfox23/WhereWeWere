@@ -27,7 +27,12 @@ export default function SharedCheckinDetail() {
   const [photos, setPhotos] = useState<ImmichAsset[] | null>(null);
   usePageTitle(owner ? `${personName(owner)}'s check-in` : 'Shared check-in');
 
+  const plugin = getClientPlugin(type);
+  const SharedPage = plugin?.client.sharedDetailPage ?? null;
+
   useEffect(() => {
+    // Types outside the timeline load their own read-only page.
+    if (SharedPage) return;
     let cancelled = false;
     setItem(null);
     setError(null);
@@ -41,10 +46,10 @@ export default function SharedCheckinDetail() {
     return () => {
       cancelled = true;
     };
-  }, [ownerId, type, id]);
+  }, [ownerId, type, id, SharedPage]);
 
   useEffect(() => {
-    if (!share?.share_immich || !owner) return;
+    if (SharedPage || !share?.share_immich || !owner) return;
     let cancelled = false;
     sharing
       .photosForCheckins(ownerId, [id])
@@ -53,9 +58,7 @@ export default function SharedCheckinDetail() {
     return () => {
       cancelled = true;
     };
-  }, [share?.share_immich, owner, ownerId, id]);
-
-  const plugin = getClientPlugin(type);
+  }, [SharedPage, share?.share_immich, owner, ownerId, id]);
 
   return (
     <div className="max-w-2xl space-y-4">
@@ -71,8 +74,9 @@ export default function SharedCheckinDetail() {
           </span>
         </div>
       )}
+      {SharedPage && <SharedPage ownerId={ownerId} id={id} />}
       {error && <p className="text-sm text-red-600">{error}</p>}
-      {!item && !error && <Loader2 className="animate-spin text-primary-600" size={24} />}
+      {!SharedPage && !item && !error && <Loader2 className="animate-spin text-primary-600" size={24} />}
       {item && plugin && owner && (
         <SharedCard owner={owner} item={item}>
           <PluginTimelineCard

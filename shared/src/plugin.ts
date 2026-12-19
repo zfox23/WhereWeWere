@@ -506,6 +506,54 @@ export interface PluginNotificationSettingsProps {
   enabled: boolean;
 }
 
+/**
+ * A planned event (e.g. from a calendar): something the user means to do,
+ * not something they did. Times are ISO instants; all-day events also carry
+ * their local dates (end exclusive) so no timezone can shift them a day.
+ */
+export interface PlannedEvent {
+  id: string;
+  title: string;
+  starts_at: string;
+  ends_at: string;
+  all_day: boolean;
+  /** YYYY-MM-DD, all-day events only. */
+  start_date: string | null;
+  /** YYYY-MM-DD, exclusive, all-day events only. */
+  end_date: string | null;
+  /** IANA zone the event is set in, when known. */
+  timezone: string | null;
+  location: string | null;
+  /** Name of the calendar (or other source) it comes from. */
+  calendar: string | null;
+  recurring: boolean;
+  /** Groups the instances of one repeating event (or one-off with the same title). */
+  series_key: string;
+  /** For past events: whether the user actually went, when known. */
+  attendance: 'attended' | 'missed' | 'unknown' | null;
+}
+
+/**
+ * Provides the user's planned events (calendars) to core features such as
+ * My Future, so the core never reads a plugin's tables.
+ */
+export interface PluginPlannedHook {
+  /**
+   * Events overlapping [fromIso, toIso), past or future, ordered by start.
+   * `forecast` keeps only sources the user allows in forecasts.
+   */
+  list: (
+    user_id: string,
+    fromIso: string,
+    toIso: string,
+    opts?: { forecast?: boolean },
+  ) => Promise<PlannedEvent[]>;
+  /** True when the user has at least one source (allowed in forecasts, with `forecast`). */
+  hasSources: (user_id: string, opts?: { forecast?: boolean }) => Promise<boolean>;
+  /** Work out attendance for ended events in the range now, rather than waiting for the next sync. */
+  refreshAttendance?: (user_id: string, fromIso: string, toIso: string) => Promise<void>;
+}
+
 export interface CheckinTypeServerPlugin {
   /** Defaults to 'generic'. */
   storage?: 'generic' | 'custom';
@@ -722,6 +770,9 @@ export interface CheckinTypeServerPlugin {
   /** Contribute this type's data to the per-day summary. */
   daySummary?: PluginDaySummaryHook;
 
+  /** Provide planned events (calendars) to core features such as My Future. */
+  planned?: PluginPlannedHook;
+
   /**
    * Consume health records another plugin receives (the health plugin's
    * Health Connect webhook). Plugins never read each other's tables, so the
@@ -869,6 +920,27 @@ export interface PluginReflectionCardProps {
   settings: Record<string, unknown>;
 }
 
+/** A person sharing with the viewer, as passed to Home's top sections. */
+export interface PluginHomeSharer {
+  id: string;
+  username: string;
+  display_name: string | null;
+}
+
+/** Props passed to a plugin-provided section at the top of Home. */
+export interface PluginHomeTopProps {
+  /** False when the viewer has hidden their own check-ins on Home. */
+  showMine: boolean;
+  /** People sharing this type with the viewer whose check-ins Home shows. */
+  sharers: PluginHomeSharer[];
+}
+
+/** Props passed to a plugin-provided read-only page for a shared item. */
+export interface PluginSharedDetailProps {
+  ownerId: string;
+  id: string;
+}
+
 /**
  * Client half of a check-in type plugin.
  */
@@ -962,6 +1034,17 @@ export interface CheckinTypeClientPlugin {
    * toggle is off or this device isn't subscribed.
    */
   notificationSettings?: AnyComponent<PluginNotificationSettingsProps>;
+  /**
+   * A section rendered at the top of Home, above the timeline (e.g. upcoming
+   * calendar events). Hidden while Home is filtered by date or search.
+   */
+  homeTop?: AnyComponent<PluginHomeTopProps>;
+  /**
+   * The read-only page for an item someone shared with the viewer, for types
+   * the generic shared page can't show (types outside the timeline). Rendered
+   * under the owner header.
+   */
+  sharedDetailPage?: AnyComponent<PluginSharedDetailProps>;
 }
 
 /**
@@ -981,6 +1064,12 @@ export interface CheckinTypeManifest {
   fields: PluginField[];
   /** All text strings associated with the check-in type (required). */
   strings: CheckinTypeStrings;
+  /**
+   * False for types that never appear in the unified timeline (Home feed,
+   * filters, 3D lanes), e.g. planned calendar events. Such a custom-storage
+   * type needs no buildTimelineSelect/buildTimelineWhere. Default true.
+   */
+  timeline?: boolean;
   /**
    * URL query params this plugin contributes to Home timeline filters
    * (names only, e.g. ['mood', 'activity']). The server scopes these into
