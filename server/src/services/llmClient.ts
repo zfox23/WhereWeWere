@@ -1,6 +1,6 @@
 /**
- * Shared LLM client for chat-completions calls (vLLM or any
- * OpenAI-compatible endpoint). Extracted from routes/llm.ts so both the
+ * Shared LLM client for chat-completions calls (llama.cpp's llama-server,
+ * vLLM, or any OpenAI-compatible endpoint; see docs/llm.md). Extracted from routes/llm.ts so both the
  * life-summary route and the postcard route share one code path, and so
  * tests can mock a single module.
  */
@@ -14,6 +14,39 @@ import {
   type Chunk,
   type LifeEntry,
 } from './llmCompaction';
+
+/** Default context window: llama-server's default CTX in the LLM machine's start.sh. */
+export const DEFAULT_LLM_CONTEXT_WINDOW = 1048576;
+
+/** Reasoning levels that switch the model's thinking off entirely. */
+const THINKING_OFF_LEVELS = new Set(['none', 'off', 'false', 'no']);
+
+/**
+ * Request fields for the configured reasoning level. `reasoning_effort` is
+ * honoured by vLLM and reasoning-effort models (gpt-oss); Qwen on llama-server
+ * ignores it, but its chat template reads `enable_thinking`, so "none"/"off"
+ * turns thinking off there through `chat_template_kwargs` (llama-server needs
+ * --jinja, which start.sh passes).
+ */
+export function reasoningFields(level: string): Record<string, unknown> {
+  const normalized = level.trim().toLowerCase();
+  if (!normalized) return {};
+  if (THINKING_OFF_LEVELS.has(normalized)) {
+    return { chat_template_kwargs: { enable_thinking: false } };
+  }
+  return { reasoning_effort: normalized };
+}
+
+/**
+ * llama-server returns thinking separately (reasoning_content), but a server
+ * started with --reasoning-format none leaves <think>…</think> in content.
+ */
+export function stripThinking(content: string): string {
+  return content
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/^[\s\S]*?<\/think>/i, '')
+    .trim();
+}
 
 export interface LlmSettings {
   api_url: string;
@@ -45,7 +78,8 @@ export async function getLlmSettings(userId: string): Promise<LlmSettings | null
     api_url: String(row.llm_api_url).replace(/\/+$/, ''),
     model: String(row.llm_model),
     reasoning_level: row.llm_reasoning_level ? String(row.llm_reasoning_level) : 'medium',
-    context_window: row.llm_context_window ? Number(row.llm_context_window) : 262144,
+    // Matches the default context of the LLM machine's llama-server (start.sh CTX).
+    context_window: row.llm_context_window ? Number(row.llm_context_window) : DEFAULT_LLM_CONTEXT_WINDOW,
     image_support: row.llm_image_support !== false,
   };
 }
@@ -101,7 +135,7 @@ async function attemptLlmCall(
         { role: 'user', content: userContent },
       ],
       max_tokens: maxTokens,
-      ...(llm.reasoning_level ? { reasoning_effort: llm.reasoning_level } : {}),
+      ...reasoningFields(llm.reasoning_level ?? ''),
     }),
   });
 
@@ -125,7 +159,7 @@ async function attemptLlmCall(
     usage?: Record<string, number>;
   };
   const choice = llmData.choices?.[0];
-  const content = choice?.message?.content;
+  const content = choice?.message?.content ? stripThinking(choice.message.content) : '';
   if (!content) {
     // Empty content usually means a reasoning model spent its entire output
     // budget on hidden reasoning (finish_reason 'length'), or the response

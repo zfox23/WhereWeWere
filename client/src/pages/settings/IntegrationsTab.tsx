@@ -133,7 +133,8 @@ export function IntegrationsTab({
             Life Summary (LLM)
           </h3>
           <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">
-            Connect to an OpenAI-compatible LLM (e.g. a local vLLM instance) to generate AI summaries of a period of your life.
+            Connect to an OpenAI-compatible LLM (e.g. llama.cpp's llama-server on your LLM machine) for life summaries, day narratives and forecasts.
+            For the LLM machine's start.sh: URL <code>http://&lt;llm-machine&gt;:8000/v1</code>, model <code>qwen4</code>. See docs/llm.md.
           </p>
           <div className="space-y-2">
             <div>
@@ -143,7 +144,7 @@ export function IntegrationsTab({
                 value={llmApiUrl}
                 onChange={(e) => setLlmApiUrl(e.target.value)}
                 className="input"
-                placeholder="http://vllm.example.com:8000/v1"
+                placeholder="http://llm-machine.lan:8000/v1"
               />
             </div>
             <div>
@@ -153,7 +154,7 @@ export function IntegrationsTab({
                 value={llmModel}
                 onChange={(e) => setLlmModel(e.target.value)}
                 className="input"
-                placeholder="meta-llama/Llama-3.1-70B-Instruct"
+                placeholder="qwen4"
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -166,6 +167,7 @@ export function IntegrationsTab({
                   className="input"
                   placeholder="medium"
                 />
+                <p className="text-[11px] text-gray-400 mt-0.5">low / medium / high, or <code>none</code> to turn Qwen's thinking off</p>
               </div>
               <div>
                 <label className="block text-xs text-gray-500 mb-1">Context Window (tokens)</label>
@@ -176,8 +178,9 @@ export function IntegrationsTab({
                   className="input"
                   min={1000}
                   step={1000}
-                  placeholder="262144"
+                  placeholder="1048576"
                 />
+                <p className="text-[11px] text-gray-400 mt-0.5">Match the server's context (start.sh CTX)</p>
               </div>
             </div>
             <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300 cursor-pointer select-none">
@@ -187,7 +190,7 @@ export function IntegrationsTab({
                 onChange={(e) => setLlmImageSupport(e.target.checked)}
                 className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
               />
-              Image support (send Immich photos from the selected period to the LLM)
+              Image support (send Immich photos from the selected period to the LLM; needs a vision-capable server, and the LLM machine's start.sh loads no vision projector, so leave this off for it)
             </label>
           </div>
         </div>

@@ -38,4 +38,4 @@ cp .env.example .env
 
 ## Notes
 
-- Each account's data is private to it. Integrations (Immich, Dawarich, LLM, and the plugins' API keys) are configured per user in the app's **Settings** pages, not via environment variables.
+- Each account's data is private to it. Integrations (Immich, Dawarich, LLM, and the plugins' API keys) are configured per user in the app's **Settings** pages, not via environment variables. For the LLM, see [LLM](llm.md).

@@ -207,7 +207,7 @@ export default function Settings() {
           initialLlmApiUrl={data.llm_api_url || ''}
           initialLlmModel={data.llm_model || ''}
           initialLlmReasoningLevel={data.llm_reasoning_level || 'medium'}
-          initialLlmContextWindow={data.llm_context_window ? String(data.llm_context_window) : '262144'}
+          initialLlmContextWindow={data.llm_context_window ? String(data.llm_context_window) : '1048576'}
           initialLlmImageSupport={data.llm_image_support !== false}
           onSaved={patchSettings}
         />

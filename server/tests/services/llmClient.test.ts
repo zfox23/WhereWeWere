@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { callLlm, type LlmSettings } from '../../src/services/llmClient';
+import { callLlm, reasoningFields, stripThinking, type LlmSettings } from '../../src/services/llmClient';
 
 const llm: LlmSettings = {
   api_url: 'http://llm.test',
@@ -73,5 +73,42 @@ describe('callLlm', () => {
       )
     );
     await expect(callLlm(llm, 'sys', 'user', 1024)).rejects.toThrow(/LLM request failed/);
+  });
+});
+
+describe('reasoningFields', () => {
+  it('sends reasoning_effort for an effort level', () => {
+    expect(reasoningFields('High')).toEqual({ reasoning_effort: 'high' });
+  });
+
+  it('turns thinking off through the chat template for none/off', () => {
+    expect(reasoningFields('none')).toEqual({ chat_template_kwargs: { enable_thinking: false } });
+    expect(reasoningFields('off')).toEqual({ chat_template_kwargs: { enable_thinking: false } });
+  });
+
+  it('sends nothing for a blank level', () => {
+    expect(reasoningFields('  ')).toEqual({});
+  });
+});
+
+describe('stripThinking', () => {
+  it('removes a full think block', () => {
+    expect(stripThinking('<think>hmm</think>\n\nAnswer.')).toBe('Answer.');
+  });
+
+  it('removes thinking whose opening tag was in the prompt template', () => {
+    expect(stripThinking('reasoning here</think>\nAnswer.')).toBe('Answer.');
+  });
+});
+
+describe('callLlm request body', () => {
+  it('disables Qwen thinking when the reasoning level is none', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(mockCompletion('<think></think>Done.'));
+    vi.stubGlobal('fetch', fetchMock);
+    const out = await callLlm({ ...llm, reasoning_level: 'none' }, 'sys', 'user', 1024);
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1].body)) as Record<string, unknown>;
+    expect(body.chat_template_kwargs).toEqual({ enable_thinking: false });
+    expect(body.reasoning_effort).toBeUndefined();
+    expect(out).toBe('Done.');
   });
 });
