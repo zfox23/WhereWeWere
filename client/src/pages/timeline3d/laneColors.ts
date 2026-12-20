@@ -12,7 +12,7 @@ import { usePluginColors } from '../../components/daySummary/usePluginColors';
 import { HEART_LANE, PHOTO_LANE } from './useTrackExtras';
 
 /** The check-in type lanes, left to right (types not listed, added later, go at the far left). */
-export const LANE_ORDER = ['notes', 'food', 'scuba', 'health', 'tracks', 'location', 'music', 'media', 'mood', 'sleep'];
+export const LANE_ORDER = ['notes', 'food', 'scuba', 'health', 'tracks', 'location', 'music', 'media', 'mood', 'sleep', 'google_activity'];
 export const HEART_COLOR = '#ef4444';
 export const PHOTO_COLOR = '#a3e635';
 const FALLBACK = '#9ca3af';

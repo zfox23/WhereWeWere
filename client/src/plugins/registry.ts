@@ -7,7 +7,7 @@
  * Settings, routing) uses to render plugin check-in types.
  */
 
-import type { CheckinTypeClient } from 'wwp-shared';
+import type { CheckinTypeClient, PluginToy } from 'wwp-shared';
 import { isValidPluginId } from 'wwp-shared';
 
 // Register plugins here. Convention:
@@ -23,6 +23,7 @@ import { client as musicClient, manifest as musicManifest } from '../../../plugi
 import { client as foodClient, manifest as foodManifest } from '../../../plugins/food/client';
 import { client as notesClient, manifest as notesManifest } from '../../../plugins/notes/client';
 import { client as calendarClient, manifest as calendarManifest } from '../../../plugins/calendar/client';
+import { client as googleActivityClient, manifest as googleActivityManifest } from '../../../plugins/google_activity/client';
 
 const registrations: CheckinTypeClient[] = [
   { ...moodManifest, client: moodClient },
@@ -36,6 +37,7 @@ const registrations: CheckinTypeClient[] = [
   { ...foodManifest, client: foodClient },
   { ...notesManifest, client: notesClient },
   { ...calendarManifest, client: calendarClient },
+  { ...googleActivityManifest, client: googleActivityClient },
 ];
 
 const byId = new Map<string, CheckinTypeClient>();
@@ -95,4 +97,9 @@ export function timelineDetailPath(item: { type: string; id: string }): string {
   switch (item.type) {
     default: return `/checkins/${item.type}/${item.id}`;
   }
+}
+
+/** Every Data Toy the plugins contribute, in registration order. */
+export function allToys(): (PluginToy & { pluginId: string })[] {
+  return registrations.flatMap((p) => (p.client.toys ?? []).map((toy) => ({ ...toy, pluginId: p.id })));
 }

@@ -1,4 +1,4 @@
-import { Image as ImageIcon } from 'lucide-react';
+import { Image as ImageIcon, Plane } from 'lucide-react';
 import { SKY_MANIFEST } from '../timeline3d/sky/skyManifest';
 
 const SECTION_CLASS =
@@ -44,6 +44,34 @@ export function CreditsTab() {
           ))}
           .
         </p>
+      </section>
+      <section className={SECTION_CLASS}>
+        <h2 className={HEADING_CLASS}>
+          <Plane size={20} /> Data Toys › Flights
+        </h2>
+        <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+          <li>
+            Airports:{' '}
+            <a href="https://ourairports.com/data/" target="_blank" rel="noreferrer" className="text-primary-600 dark:text-primary-400 hover:underline">
+              OurAirports
+            </a>{' '}
+            (public domain)
+          </li>
+          <li>
+            Land, lakes and borders of the globe:{' '}
+            <a href="https://www.naturalearthdata.com" target="_blank" rel="noreferrer" className="text-primary-600 dark:text-primary-400 hover:underline">
+              Natural Earth
+            </a>{' '}
+            (public domain)
+          </li>
+          <li>
+            Inspired by misslivirose's{' '}
+            <a href="https://github.com/misslivirose/flights" target="_blank" rel="noreferrer" className="text-primary-600 dark:text-primary-400 hover:underline">
+              flights
+            </a>
+            ; its code and words aren't used here.
+          </li>
+        </ul>
       </section>
     </div>
   );

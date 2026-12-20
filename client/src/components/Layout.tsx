@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { User, Settings, CircleUser, LogOut, ChevronDown } from 'lucide-react';
+import { User, Settings, CircleUser, LogOut, ChevronDown, Sparkles } from 'lucide-react';
 import { accountLabel, useAuth } from '../contexts/AuthContext';
 import { startBackgroundTasks } from '../plugins/backgroundTasks';
 import { AppBackdrop } from './AppBackdrop';
@@ -92,7 +92,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   const userId = user?.id;
   // The 3D timeline fills the viewport below the header: no page-enter
   // transform (it would pin the fixed canvas to the wrapper).
-  const immersive = pathname === '/timeline-3d';
+  // Data Toys' own pages too: each fills the window below the header.
+  const immersive = pathname === '/timeline-3d' || pathname.startsWith('/toys/');
 
   // Plugin background work for the signed-in account (e.g. uploading audio
   // recordings that were saved on this device but not yet sent).
@@ -107,7 +108,23 @@ export default function Layout({ children }: { children: ReactNode }) {
           <Link to="/" className="font-display text-2xl tracking-wide text-[#ea580c]">
             WhereWeWere
           </Link>
-          <UserMenu />
+          <div className="flex items-center gap-1">
+            {user && (
+              <Link
+                to="/toys"
+                aria-label="Data Toys"
+                className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-sm font-medium transition-all ${
+                  pathname === '/toys' || pathname.startsWith('/toys/')
+                    ? 'text-gray-900 dark:text-gray-100 bg-gray-100/60 dark:bg-gray-800/60'
+                    : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100/60 dark:hover:bg-gray-800/60 hover:text-gray-900 dark:hover:text-gray-200'
+                }`}
+              >
+                <Sparkles size={17} className="shrink-0" />
+                <span className="hidden sm:inline">Data Toys</span>
+              </Link>
+            )}
+            <UserMenu />
+          </div>
         </div>
       </header>
 

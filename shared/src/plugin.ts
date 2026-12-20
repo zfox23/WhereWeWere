@@ -411,6 +411,14 @@ export interface PluginReconciliationHook {
   ) => Promise<boolean>;
 }
 
+/** A place the user was at a moment (see `locationFixes`). */
+export interface PluginLocationFix {
+  /** Epoch milliseconds. */
+  t: number;
+  lat: number;
+  lng: number;
+}
+
 /** One plugin-owned API mount: an Express Router mounted at `/api/v1<mount>`. */
 export interface PluginApiMount {
   mount: string;
@@ -774,6 +782,14 @@ export interface CheckinTypeServerPlugin {
   planned?: PluginPlannedHook;
 
   /**
+   * Where the user was, from this plugin's own data that the core location
+   * sources (check-ins, photos, imported location history) don't cover, e.g.
+   * a track's start and end. Points in [fromMs, toMs), any order. Used by
+   * features that ask "was the user there?" (the Flights toy's trips).
+   */
+  locationFixes?: (user_id: string, fromMs: number, toMs: number) => Promise<PluginLocationFix[]>;
+
+  /**
    * Consume health records another plugin receives (the health plugin's
    * Health Connect webhook). Plugins never read each other's tables, so the
    * receiving plugin hands records of the declared `types` (payload keys such
@@ -1045,6 +1061,28 @@ export interface CheckinTypeClientPlugin {
    * under the owner header.
    */
   sharedDetailPage?: AnyComponent<PluginSharedDetailProps>;
+  /**
+   * Data Toys this plugin contributes: visualizations and interactive pieces
+   * listed in the Data Toys gallery (/toys), each on its own page.
+   */
+  toys?: PluginToy[];
+}
+
+/** A Data Toy: a visualization or interactive piece made from the user's data. */
+export interface PluginToy {
+  /** Unique across all plugins, e.g. 'flights'. */
+  id: string;
+  title: string;
+  /** One or two sentences for the gallery card. */
+  description: string;
+  /** Route of the toy's page, e.g. '/toys/flights'. */
+  path: string;
+  /** The page. It fills the window below the app header (no page padding). */
+  page: AnyComponent<Record<string, never>>;
+  /** CSS background for the gallery card (a gradient or colour). */
+  cardBackground?: string;
+  /** Icon for the gallery card. */
+  icon?: AnyComponent<{ size?: number; className?: string }>;
 }
 
 /**

@@ -42,6 +42,8 @@ import { server as notesServer } from '../../../plugins/notes/server';
 import { manifest as notesManifest } from '../../../plugins/notes/manifest';
 import { server as calendarServer } from '../../../plugins/calendar/server';
 import { manifest as calendarManifest } from '../../../plugins/calendar/manifest';
+import { server as googleActivityServer } from '../../../plugins/google_activity/server';
+import { manifest as googleActivityManifest } from '../../../plugins/google_activity/manifest';
 
 const registrations: CheckinTypeServer[] = [
   { ...moodManifest, server: moodServer },
@@ -55,6 +57,7 @@ const registrations: CheckinTypeServer[] = [
   { ...foodManifest, server: foodServer },
   { ...notesManifest, server: notesServer },
   { ...calendarManifest, server: calendarServer },
+  { ...googleActivityManifest, server: googleActivityServer },
 ];
 
 const byId = new Map<string, CheckinTypeServer>();
@@ -108,6 +111,29 @@ export function getPlugin(id: string): CheckinTypeServer | undefined {
 /** True when a plugin with this id is registered. */
 export function hasPlugin(id: string): boolean {
   return byId.has(id);
+}
+
+/**
+ * Where the user was in [fromMs, toMs) according to every plugin's
+ * `locationFixes` hook (e.g. tracks), each tagged with the plugin id. A
+ * failing plugin is logged and left out.
+ */
+export async function pluginLocationFixes(
+  userId: string,
+  fromMs: number,
+  toMs: number,
+): Promise<{ t: number; lat: number; lng: number; source: string }[]> {
+  const out: { t: number; lat: number; lng: number; source: string }[] = [];
+  for (const plugin of allPlugins()) {
+    const hook = plugin.server.locationFixes;
+    if (!hook) continue;
+    try {
+      for (const f of await hook(userId, fromMs, toMs)) out.push({ ...f, source: plugin.id });
+    } catch (err) {
+      console.error(`locationFixes (${plugin.id}) failed:`, err);
+    }
+  }
+  return out;
 }
 
 /** All plugin ids. */

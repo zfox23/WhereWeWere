@@ -17,5 +17,7 @@ COPY --from=builder /app/shared ./shared
 COPY --from=builder /app/server/dist ./dist
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/server/src/db/migrations ./dist/server/src/db/migrations
+# Plugin data files read at runtime (tsc doesn't copy them).
+COPY --from=builder /app/plugins/google_activity/data ./dist/plugins/google_activity/data
 EXPOSE 3001
 CMD ["node", "dist/server/src/index.js"]

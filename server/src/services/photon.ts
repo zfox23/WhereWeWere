@@ -49,6 +49,8 @@ export async function reverseGeocode(
 export async function searchPlacesByName(
   q: string,
   limit: number = 5,
+  /** Prefer results near here (Photon's location bias). */
+  near?: { lat: number; lng: number },
 ): Promise<PlaceSearchResult[]> {
   const query = q.trim();
   if (!query) return [];
@@ -59,6 +61,10 @@ export async function searchPlacesByName(
       q: query,
       limit: String(safeLimit),
     });
+    if (near && Number.isFinite(near.lat) && Number.isFinite(near.lng)) {
+      params.set('lat', String(near.lat));
+      params.set('lon', String(near.lng));
+    }
     const res = await fetch(`${PHOTON_BASE}/api?${params.toString()}`, {
       signal: AbortSignal.timeout(PHOTON_TIMEOUT_MS),
     });

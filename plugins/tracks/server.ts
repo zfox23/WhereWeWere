@@ -1232,6 +1232,29 @@ export const server: CheckinTypeServerPlugin = {
   // Cross-cutting service hooks
   // ------------------------------------------------------------------
 
+  // Where the user was: each track's start, middle and end.
+  locationFixes: async (user_id, fromMs, toMs) => {
+    const result = await query(
+      `SELECT EXTRACT(EPOCH FROM started_at) * 1000 AS t0, EXTRACT(EPOCH FROM ended_at) * 1000 AS t1,
+              ST_Y(ST_StartPoint(path)) AS lat0, ST_X(ST_StartPoint(path)) AS lng0,
+              ST_Y(ST_LineInterpolatePoint(path, 0.5)) AS latm, ST_X(ST_LineInterpolatePoint(path, 0.5)) AS lngm,
+              ST_Y(ST_EndPoint(path)) AS lat1, ST_X(ST_EndPoint(path)) AS lng1
+         FROM tracks
+        WHERE user_id = $1 AND ended_at >= $2 AND started_at < $3 AND point_count > 0
+        LIMIT 20000`,
+      [user_id, new Date(fromMs).toISOString(), new Date(toMs).toISOString()],
+    );
+    return result.rows.flatMap((r: any) => {
+      const t0 = Number(r.t0);
+      const t1 = Number(r.t1);
+      return [
+        { t: t0, lat: Number(r.lat0), lng: Number(r.lng0) },
+        { t: (t0 + t1) / 2, lat: Number(r.latm), lng: Number(r.lngm) },
+        { t: t1, lat: Number(r.lat1), lng: Number(r.lng1) },
+      ].filter((f) => Number.isFinite(f.t) && Number.isFinite(f.lat) && Number.isFinite(f.lng));
+    });
+  },
+
   // Photo (Immich) / scrobble anchor timestamps: replace the
   // hard-coded tracks UNION branches in those core routes.
   resolveTimestamps: () => ({

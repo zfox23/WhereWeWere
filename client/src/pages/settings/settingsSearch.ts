@@ -40,6 +40,7 @@ export const PLUGIN_SECTION_KEYWORDS: Record<string, string[]> = {
   mood: ['Icon pack', 'Activities', 'Reminder times'],
   music: ['Scrobbler key', 'Maloja', 'Session gap', 'Timeline sessions', 'Play timezones', 'Music metadata', 'Genres'],
   food: ['Mealie', 'Recipes'],
+  google_activity: ['Google Takeout', 'Google Flights', 'My Activity', 'Flight searches', 'Data Toys'],
   notes: [
     'Embedding model', 'Transcription', 'Speaker identification', 'Diarization',
     'Similarity Web', 'Voice notes',

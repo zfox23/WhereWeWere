@@ -5,7 +5,8 @@ import { AuthProvider } from './contexts/AuthContext';
 import { AuthGate } from './components/AuthGate';
 import Layout from './components/Layout';
 import Home from './pages/Home';
-import { allClientPlugins, getClientPlugin } from './plugins/registry';
+import { allClientPlugins, allToys, getClientPlugin } from './plugins/registry';
+import DataToys from './pages/toys/DataToys';
 import { AutoCheckInForm } from './plugins/autoForm';
 import PluginCheckInDetail from './pages/PluginCheckInDetail';
 import { CheckinListening } from './components/CheckinListening';
@@ -145,6 +146,10 @@ export default function App() {
         <Route path="/venues/:id" element={<VenueDetail />} />
         <Route path="/summary/:date" element={<DaySummaryPage />} />
         <Route path="/profile" element={<Profile />} />
+        <Route path="/toys" element={<DataToys />} />
+        {allToys().map((toy) => (
+          <Route key={`toy-${toy.id}`} path={toy.path} element={<toy.page />} />
+        ))}
         <Route path="/settings" element={<Settings />} />
         <Route path="/shared/:ownerId/:type/:id" element={<SharedCheckinDetail />} />
 
