@@ -22,8 +22,21 @@ export interface Seat {
   y: number;
   w: number;
   h: number;
-  /** Top of the label under the desk. */
+  /** Top of the label under the desk (for a standing guest: the bottom of the label over their head). */
   labelY: number;
+  /** A guest performer, standing at the front. */
+  standing?: boolean;
+}
+
+/** Where guests stand: beside the board and under the windows (at most four). */
+const GUEST_SPOTS = [78, 243, 38, 282];
+export const MAX_STANDING_GUESTS = GUEST_SPOTS.length;
+
+export function layoutGuests(ids: string[]): Seat[] {
+  return ids.slice(0, GUEST_SPOTS.length).map((id, i) => {
+    const cx = GUEST_SPOTS[i];
+    return { id, cx, cy: 65, x: cx - 12, y: 50, w: 24, h: 30, labelY: 49, standing: true };
+  });
 }
 
 /** Where `n` students sit: up to three rows, as even as they go. */
@@ -113,11 +126,18 @@ export interface ClassStudent {
 /** One frame of the classroom. */
 export function drawClassroom(title: string, students: ClassStudent[], seats: Seat[], tick: number, hovered: string | null): Px {
   const p = new Px(ROOM_W, ROOM_H);
-  drawRoom(p, title, tick, students.length);
+  drawRoom(p, title, tick, seats.filter((s) => !s.standing).length);
   const byId = new Map(students.map((s) => [s.id, s]));
   seats.forEach((seat, i) => {
     const s = byId.get(seat.id);
     if (!s) return;
+    if (seat.standing) {
+      const sprite = drawSprite(s.character, s.palette, tick + i * 3, i);
+      p.ellipse(seat.cx, 80, 9, 1, [0, 0, 0], 0.25);
+      if (seat.id === hovered) p.blit(sprite.outline([255, 247, 200]), seat.x, seat.y);
+      p.blit(sprite, seat.x, seat.y);
+      return;
+    }
     const top = seat.labelY - 8;
     // Chair back.
     p.rect(seat.cx - 8, top - 16, 16, 3, shade(WOOD, -0.25));

@@ -66,3 +66,9 @@ export interface BandView {
   /** A draft job in progress, if any. */
   draft_job_id: string | null;
 }
+
+/** Songs and artists to make a guest from. */
+export interface PickCandidates {
+  songs: { song_key: string; title: string; artist: string; plays: number }[];
+  artists: { name: string; plays: number }[];
+}

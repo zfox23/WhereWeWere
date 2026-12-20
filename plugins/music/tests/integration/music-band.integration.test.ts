@@ -6,14 +6,15 @@ vi.mock('../../../../server/src/services/publicFetch', async (actual) => ({
   ...(await actual<object>()),
   fetchPublic: vi.fn(async () => ({ contentType: 'application/json', body: Buffer.from('{"results":[]}') })),
 }));
-const llm = vi.hoisted(() => ({ configured: true, replies: [] as string[], prompts: [] as string[] }));
+const llm = vi.hoisted(() => ({ configured: true, replies: [] as string[], prompts: [] as string[], systems: [] as string[] }));
 vi.mock('../../../../server/src/services/llmClient', async (actual) => ({
   ...(await actual<object>()),
   getLlmSettings: vi.fn(async () =>
     llm.configured ? { api_url: 'http://llm.invalid', model: 'm', reasoning_level: 'none', context_window: 32000, image_support: false } : null,
   ),
-  callLlm: vi.fn(async (_l: unknown, _system: string, user: string) => {
+  callLlm: vi.fn(async (_l: unknown, system: string, user: string) => {
     llm.prompts.push(user);
+    llm.systems.push(system);
     return llm.replies.shift() ?? '{}';
   }),
 }));
@@ -74,6 +75,7 @@ describe('music: band class', () => {
     llm.configured = true;
     llm.replies = [];
     llm.prompts = [];
+    llm.systems = [];
     await plays('2020-01', '2020-06', 'Folk Duo', 'River Song');
     await plays('2020-07', '2020-12', 'Synth Club', 'Neon Hour');
   });
@@ -189,5 +191,56 @@ describe('music: band class', () => {
     const view = (await request(app).get('/api/v1/music/band')).body;
     expect(view.state.title).toBe('Room X');
     expect(view.members.find((m: any) => m.id === 'e-2020-07').character.name).toBe('Kept');
+  });
+
+  it('adds a guest from picked songs, with stats of only those plays, and removes them', async () => {
+    const pick = await request(app).get('/api/v1/music/band/pick').query({ from: '2020-01-01', to: '2020-12-31', q: 'neon' });
+    expect(pick.status).toBe(200);
+    expect(pick.body.songs.map((s: any) => s.title)).toEqual(['Neon Hour']);
+    expect(pick.body.artists).toEqual([]);
+    const all = await request(app).get('/api/v1/music/band/pick').query({ from: '2020-07-01', to: '2020-12-31' });
+    expect(all.body.artists).toEqual([{ name: 'Synth Club', plays: 60 }]);
+    expect((await request(app).get('/api/v1/music/band/pick').query({ from: 'x', to: '2020-01-01' })).status).toBe(400);
+
+    const songKey = pick.body.songs[0].song_key;
+    const res = await request(app).post('/api/v1/music/band/guests').send({ from: '2020-08-01', to: '2020-09-30', songs: [songKey], artists: [] });
+    expect(res.status).toBe(201);
+    const guest = res.body.view.members.find((m: any) => m.id === res.body.id);
+    expect(guest).toMatchObject({ kind: 'guest', from: '2020-08-01', to: '2020-09-30' });
+    expect(guest.stats.plays).toBe(20);
+    expect(guest.stats.top_songs.map((s: any) => s.title)).toEqual(['Neon Hour']);
+    expect((await request(app).post('/api/v1/music/band/guests').send({ from: '2020-08-01', to: '2020-09-30' })).status).toBe(400);
+
+    // The LLM writes them like a student.
+    llm.replies = [studentReply('Guest Star')];
+    const job = await request(app).post('/api/v1/music/band/draft').send({ ids: [res.body.id] });
+    await waitForJob(job.body.job.id);
+    expect(llm.prompts[0]).toContain('GUEST PERFORMER');
+    let view = (await request(app).get('/api/v1/music/band')).body;
+    expect(view.members.find((m: any) => m.id === res.body.id).character.name).toBe('Guest Star');
+
+    // Widen them to the artist, all year.
+    view = (await request(app).patch(`/api/v1/music/band/guests/${res.body.id}`).send({ from: '2020-01-01', to: '2020-12-31', songs: [], artists: ['synth club'] })).body;
+    expect(view.members.find((m: any) => m.id === res.body.id).stats.plays).toBe(60);
+    expect((await request(app).patch('/api/v1/music/band/guests/g-nope').send({ from: '2020-01-01' })).status).toBe(404);
+
+    view = (await request(app).delete(`/api/v1/music/band/guests/${res.body.id}`)).body;
+    expect(view.members.some((m: any) => m.kind === 'guest')).toBe(false);
+    expect(view.state.characters[res.body.id]).toBeUndefined();
+  });
+
+  it('keeps the user’s catalog: switched-off choices leave the prompt and the drafts', async () => {
+    const res = await request(app)
+      .put('/api/v1/music/band/catalog')
+      .send({ catalog: { instruments: { cello: { off: true }, flute: { label: 'Recorder', hint: 'school days' } }, kits: { nope: { off: true } } } });
+    expect(res.body.catalog).toEqual({ instruments: { cello: { off: true }, flute: { label: 'Recorder', hint: 'school days' } } });
+    llm.replies = [studentReply('One'), studentReply('Two')];
+    const job = await request(app).post('/api/v1/music/band/draft').send({});
+    await waitForJob(job.body.job.id);
+    expect(llm.systems[0]).not.toContain('cello');
+    expect(llm.systems[0]).toContain('flute: Recorder (school days)');
+    const view = (await request(app).get('/api/v1/music/band')).body;
+    expect(view.members[0].character.instrument).not.toBe('cello');
+    expect(view.state.catalog.instruments.flute.label).toBe('Recorder');
   });
 });

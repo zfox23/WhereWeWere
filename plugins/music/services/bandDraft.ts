@@ -20,6 +20,7 @@ import {
   effectiveItems,
   sanitizeCharacter,
   type BandState,
+  type CatalogOverrides,
   type Character,
   type CharacterField,
 } from '../band/state';
@@ -164,9 +165,30 @@ export function userMessage(args: {
     .join('\n');
 }
 
+/** A drafted choice the user switched off in the catalog doesn't count: the current one stays. */
+export function respectCatalog(drafted: Character, current: Character, catalog: CatalogOverrides): Character {
+  const off = (kind: CatalogKind, id: string) => catalog[kind]?.[id]?.off === true;
+  const pick = (kind: CatalogKind, a: string, b: string) => (off(kind, a) ? b : a);
+  return {
+    ...drafted,
+    instrument: pick('instruments', drafted.instrument, current.instrument),
+    look: {
+      ...drafted.look,
+      outfit: pick('outfits', drafted.look.outfit, current.look.outfit),
+      hair: pick('hair', drafted.look.hair, current.look.hair),
+      hairColor: pick('hairColors', drafted.look.hairColor, current.look.hairColor),
+      accessory: pick('accessories', drafted.look.accessory, current.look.accessory),
+    },
+    scene: {
+      kit: pick('kits', drafted.scene.kit, current.scene.kit),
+      modifiers: drafted.scene.modifiers.filter((m) => !off('modifiers', m)),
+    },
+  };
+}
+
 /** Take the drafted fields into the character, leaving the user's (unless forced) and those not asked for. */
-export function mergeDraft(current: Character, raw: unknown, fields: CharacterField[], force: boolean): Character {
-  const drafted = sanitizeCharacter(raw, current);
+export function mergeDraft(current: Character, raw: unknown, fields: CharacterField[], force: boolean, catalog: CatalogOverrides = {}): Character {
+  const drafted = respectCatalog(sanitizeCharacter(raw, current), current, catalog);
   const take = fields.filter((f) => force || !current.edited.includes(f));
   const next: Character = { ...current, look: { ...current.look }, scene: { ...current.scene }, sections: { ...current.sections } };
   for (const f of take) {
@@ -236,7 +258,7 @@ export async function runBandDraft(ctx: PluginJobContext): Promise<Record<string
       });
       const raw = await askForJson(llm, system, user);
       await updateBandState(userId, (s) => {
-        s.characters[span.id] = mergeDraft(characterOf(s, span.id), raw, take, params.force === true);
+        s.characters[span.id] = mergeDraft(characterOf(s, span.id), raw, take, params.force === true, s.catalog);
       });
       done++;
     } catch (err) {

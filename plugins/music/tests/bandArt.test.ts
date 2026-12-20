@@ -8,7 +8,7 @@ import { defaultCharacter } from '../band/state';
 import { Px, hex } from '../ui/band/pixel';
 import { SPRITE_H, SPRITE_W, drawSprite, poseOf } from '../ui/band/sprite';
 import { SCENE_H, SCENE_W, drawScene } from '../ui/band/scenes';
-import { ROOM_H, ROOM_W, drawClassroom, layoutSeats } from '../ui/band/classroom';
+import { ROOM_H, ROOM_W, drawClassroom, layoutGuests, layoutSeats } from '../ui/band/classroom';
 import { fallbackPalette, paletteFromPixels } from '../ui/band/palette';
 
 const pal = { primary: hex('#3f7fbf'), secondary: hex('#e8c547'), accent: hex('#d94f70') };
@@ -107,5 +107,21 @@ describe('band palette', () => {
   it('falls back to colours from the id', () => {
     expect(paletteFromPixels([], 'abc')).toEqual(fallbackPalette('abc'));
     expect(fallbackPalette('abc')).toEqual(fallbackPalette('abc'));
+  });
+});
+
+describe('band classroom guests', () => {
+  it('stands up to four guests at the front, and the board counts only students', () => {
+    const guests = layoutGuests(['g1', 'g2', 'g3', 'g4', 'g5']);
+    expect(guests).toHaveLength(4);
+    expect(guests.every((g) => g.standing && g.y + g.h <= 82)).toBe(true);
+    const ids = ['a', 'b'];
+    const all = [...ids, 'g1'].map((id) => ({ id, character: defaultCharacter(id), palette: fallbackPalette(id) }));
+    const withGuest = drawClassroom('R', all, [...layoutGuests(['g1']), ...layoutSeats(ids)], 0, null);
+    const without = drawClassroom('R', all, layoutSeats(ids), 0, null);
+    // Same count on the board: the only difference is the guest's own pixels.
+    let diffAboveFloor = 0;
+    for (let y = 10; y < 40; y++) for (let x = 96; x < 224; x++) if (withGuest.get(x, y)?.join() !== without.get(x, y)?.join()) diffAboveFloor++;
+    expect(diffAboveFloor).toBe(0);
   });
 });

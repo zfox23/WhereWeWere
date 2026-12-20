@@ -3,11 +3,13 @@
  */
 
 import { jobs, request } from '../../../../client/src/api/client';
-import type { BandSegment, Character, CharacterField } from '../../band/state';
-import type { BandView } from '../../band/types';
+import type { BandGuest, BandSegment, CatalogOverrides, Character, CharacterField } from '../../band/state';
+import type { BandView, PickCandidates } from '../../band/types';
 
-export type { BandView, BandMember, BandStats, BandSong } from '../../band/types';
-export type { BandSegment, Character, CharacterField } from '../../band/state';
+export type { BandView, BandMember, BandStats, BandSong, PickCandidates } from '../../band/types';
+export type { BandGuest, BandSegment, CatalogOverrides, Character, CharacterField } from '../../band/state';
+
+export type GuestInput = Pick<BandGuest, 'from' | 'to' | 'songs' | 'artists'>;
 
 export interface CharacterPatch {
   name?: string;
@@ -44,6 +46,14 @@ export const bandApi = {
   patchCharacter: (id: string, patch: CharacterPatch) =>
     request<Character>(`/music/band/characters/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   draft: (body: DraftRequest) => request<{ job: { id: string } }>('/music/band/draft', { method: 'POST', body: JSON.stringify(body) }),
+  pick: (from: string, to: string, q = '') =>
+    request<PickCandidates>(`/music/band/pick?${new URLSearchParams({ from, to, ...(q ? { q } : {}) })}`),
+  addGuest: (guest: GuestInput) => request<{ id: string; view: BandView }>('/music/band/guests', { method: 'POST', body: JSON.stringify(guest) }),
+  patchGuest: (id: string, guest: Partial<GuestInput>) =>
+    request<BandView>(`/music/band/guests/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(guest) }),
+  deleteGuest: (id: string) => request<BandView>(`/music/band/guests/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  setCatalog: (catalog: CatalogOverrides) =>
+    request<{ catalog: CatalogOverrides }>('/music/band/catalog', { method: 'PUT', body: JSON.stringify({ catalog }) }),
   job: (id: string) => jobs.get(id) as Promise<JobStatus>,
   cancelJob: (id: string) => jobs.cancel(id),
 };

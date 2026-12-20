@@ -10,6 +10,9 @@ const getMock = vi.fn();
 const patchMock = vi.fn();
 const draftMock = vi.fn();
 const segmentsMock = vi.fn();
+const pickMock = vi.fn();
+const addGuestMock = vi.fn();
+const catalogMock = vi.fn();
 vi.mock('../ui/band/api', () => ({
   bandApi: {
     get: () => getMock(),
@@ -17,6 +20,11 @@ vi.mock('../ui/band/api', () => ({
     draft: (...a: unknown[]) => draftMock(...a),
     setSegments: (...a: unknown[]) => segmentsMock(...a),
     resetSegments: vi.fn(),
+    pick: (...a: unknown[]) => pickMock(...a),
+    addGuest: (...a: unknown[]) => addGuestMock(...a),
+    setCatalog: (...a: unknown[]) => catalogMock(...a),
+    patchGuest: vi.fn(),
+    deleteGuest: vi.fn(),
     setTitle: vi.fn(async (b: object) => ({ title: null, subtitle: null, ...b })),
     job: vi.fn(async () => ({ id: 'j', status: 'completed' })),
     cancelJob: vi.fn(),
@@ -146,5 +154,40 @@ describe('Band Class', () => {
     getMock.mockResolvedValue(view({ members: [], first_month: null, last_month: null }));
     renderAt('/toys/band');
     expect(await screen.findByText('No music yet, so nobody has enrolled.')).toBeInTheDocument();
+  });
+
+  it('adds a guest from songs played in an era, then has the LLM write them', async () => {
+    pickMock.mockResolvedValue({
+      songs: [{ song_key: 'tide|lumen', title: 'Tide', artist: 'Lumen', plays: 9 }],
+      artists: [{ name: 'Lumen', plays: 12 }],
+    });
+    const guest = { ...member('g-abc', '2019-01-01', '2019-04-30', 'guest', ''), guest: { id: 'g-abc', from: '2019-01-01', to: '2019-04-30', songs: ['tide|lumen'], artists: [] } };
+    addGuestMock.mockResolvedValue({ id: 'g-abc', view: view({ members: [...view().members, guest] }) });
+    renderAt('/toys/band');
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a guest performer' }));
+    await waitFor(() => expect(pickMock).toHaveBeenCalledWith('2019-01-01', '2019-04-30', ''));
+    const add = screen.getByRole('button', { name: 'Add guest' });
+    expect(add).toBeDisabled();
+    await userEvent.click(await screen.findByRole('checkbox', { name: /Tide/ }));
+    await userEvent.click(add);
+    expect(addGuestMock).toHaveBeenCalledWith({ from: '2019-01-01', to: '2019-04-30', songs: ['tide|lumen'], artists: [] });
+    await waitFor(() => expect(draftMock).toHaveBeenCalledWith({ ids: ['g-abc'] }));
+    expect(await screen.findByText('Guest performers')).toBeInTheDocument();
+  });
+
+  it('switches a kit off for the LLM and renames another', async () => {
+    catalogMock.mockImplementation(async (catalog: object) => ({ catalog }));
+    renderAt('/toys/band');
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    await userEvent.click(screen.getByRole('button', { name: /Kits/ }));
+    expect(screen.getByText('16 of 16 on for the LLM. You can still pick any of them by hand on a student’s page.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Let the LLM choose Beach' }));
+    expect(catalogMock).toHaveBeenLastCalledWith({ kits: { beach: { off: true } } });
+    await userEvent.click(screen.getByRole('tab', { name: 'Instruments' }));
+    const name = screen.getByRole('textbox', { name: 'Name for Flute' });
+    await userEvent.type(name, 'Recorder');
+    name.blur();
+    await waitFor(() => expect(catalogMock).toHaveBeenLastCalledWith({ kits: { beach: { off: true } }, instruments: { flute: { label: 'Recorder' } } }));
   });
 });

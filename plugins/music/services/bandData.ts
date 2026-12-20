@@ -16,7 +16,7 @@ import { playGenres } from './genreSql';
 import { getPreviewUrl } from './previews';
 import { detectEras, segmentSpan, type MonthFeatures } from '../band/eras';
 import { EMPTY_STATE, nextMonth, sanitizeState, type BandSegment, type BandState } from '../band/state';
-import type { BandStats } from '../band/types';
+import type { BandStats, PickCandidates } from '../band/types';
 
 type Db = { query: (sql: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }> };
 
@@ -398,4 +398,32 @@ export async function lifeContext(userId: string, from: string, to: string): Pro
     notes: notes.rows.map((r) => clip(`${r.title ? `${r.title}: ` : ''}${String(r.body).replace(/\s+/g, ' ')}`, 300)),
     calendar: [...titles.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([t, n]) => (n > 1 ? `${t} ×${n}` : t)),
   };
+}
+
+// --- guests -----------------------------------------------------------------
+
+
+/** Songs and first artists played between two days (inclusive), most played first, optionally matching `q`. */
+export async function pickCandidates(userId: string, from: string, to: string, q: string): Promise<PickCandidates> {
+  const like = q.trim() ? `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+  const v = [userId, from, to, like];
+  const span = `m.user_id = $1 AND (m.played_at AT TIME ZONE m.timezone)::date BETWEEN $2::date AND $3::date
+                AND m.played_at >= ($2::date - 1) AND m.played_at < ($3::date + 2)`;
+  const [songs, artists] = await Promise.all([
+    query(
+      `SELECT m.song_key, ${latestTitleSql('m.')} AS title, (ARRAY_AGG(m.artists[1] ORDER BY m.played_at DESC))[1] AS artist, COUNT(*)::int AS plays
+         FROM music_scrobbles m
+        WHERE ${span} AND ($4::text IS NULL OR m.title ILIKE $4 OR m.artists[1] ILIKE $4)
+        GROUP BY m.song_key ORDER BY plays DESC, MAX(m.played_at) DESC LIMIT 40`,
+      v,
+    ),
+    query(
+      `SELECT (ARRAY_AGG(m.artists[1] ORDER BY m.played_at DESC))[1] AS name, COUNT(*)::int AS plays
+         FROM music_scrobbles m
+        WHERE ${span} AND m.artists[1] IS NOT NULL AND ($4::text IS NULL OR m.artists[1] ILIKE $4)
+        GROUP BY lower(btrim(m.artists[1])) ORDER BY plays DESC LIMIT 30`,
+      v,
+    ),
+  ]);
+  return { songs: songs.rows, artists: artists.rows };
 }

@@ -16,6 +16,9 @@ import { playPreview, stopPreview } from './audio';
 import { displayName, homeLink, hourLabel, longSpan, n } from './format';
 import { JobStatusLine, WriteButton } from './ClassroomPage';
 import { Pickers } from './Pickers';
+import { GuestForm } from './GuestForm';
+import { InlineConfirm } from './InlineConfirm';
+import { bandApi } from './api';
 import { PixelCanvas } from './PixelCanvas';
 import { SCENE_H, SCENE_W, drawScene } from './scenes';
 import { fallbackPalette } from './palette';
@@ -144,8 +147,10 @@ function MoodsEditor({ moods, onSave }: { moods: [string, number][]; onSave: (m:
 export default function StudentPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { view, error, palettes, patchCharacter, draft, job, editing, setEditing } = useBandContext();
+  const { view, error, palettes, patchCharacter, draft, job, editing, setEditing, setView } = useBandContext();
   const [playing, setPlaying] = useState<string | null>(null);
+  const [editingGuest, setEditingGuest] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   useEffect(() => () => stopPreview(), []);
   useEffect(() => {
     stopPreview();
@@ -230,6 +235,46 @@ export default function StudentPage() {
             className="block w-full rounded-lg border border-white/10"
           />
           {editing && <Pickers character={character} catalog={view.state.catalog} onPatch={save} />}
+          {editing && m.kind === 'guest' && m.guest && (
+            <div className="space-y-2 pt-2">
+              {editingGuest ? (
+                <GuestForm
+                  initial={m.guest}
+                  members={members}
+                  submitLabel="Save guest"
+                  onCancel={() => setEditingGuest(false)}
+                  onSubmit={async (g) => {
+                    setView(await bandApi.patchGuest(m.id, g));
+                    setEditingGuest(false);
+                  }}
+                />
+              ) : (
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <span className="text-stone-400">
+                    Stands for {[...m.guest.artists, ...(m.guest.songs.length ? [`${m.guest.songs.length} song${m.guest.songs.length === 1 ? '' : 's'}`] : [])].join(', ')}
+                  </span>
+                  <button type="button" onClick={() => setEditingGuest(true)} className="rounded border border-white/10 px-2 py-0.5 text-stone-200 hover:border-white/30">
+                    Change songs or dates
+                  </button>
+                  {confirmRemove ? (
+                    <InlineConfirm
+                      message="Remove this guest and their story?"
+                      confirmLabel="Remove"
+                      onConfirm={async () => {
+                        setView(await bandApi.deleteGuest(m.id));
+                        navigate('..', { relative: 'path' });
+                      }}
+                      onCancel={() => setConfirmRemove(false)}
+                    />
+                  ) : (
+                    <button type="button" onClick={() => setConfirmRemove(true)} className="text-red-300/80 underline decoration-red-300/30 hover:text-red-200">
+                      Remove guest
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="space-y-4">
