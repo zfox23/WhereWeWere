@@ -85,8 +85,12 @@ export const GlobeView = forwardRef<GlobeHandle, Props>(function GlobeView(
 
   const tip = hover && describe ? describe(hover.place) : null;
 
+  // The overlays need a positioned box. Add `relative` only when the caller
+  // hasn't positioned it: with both classes, `relative` wins in the built CSS
+  // and an `absolute inset-0` globe collapses to no height.
+  const positioned = /(^|\s)(absolute|fixed|sticky)(\s|$)/.test(className ?? '');
   return (
-    <div className={`relative ${className ?? ''}`}>
+    <div className={`${positioned ? '' : 'relative '}${className ?? ''}`}>
       <div ref={hostRef} className="absolute inset-0" role="img" aria-label={ariaLabel} />
       {failed && (
         <div className="absolute inset-0 flex items-center justify-center text-sm text-slate-400 p-6 text-center">
