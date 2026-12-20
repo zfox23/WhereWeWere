@@ -123,7 +123,7 @@ const THREAD_VERTEX = /* glsl */ `
     vRoute = (uRoute >= 0.0 && abs(aRoute - uRoute) < 0.5) ? 1.0 : 0.0;
     vec4 c0 = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     vec4 c1 = projectionMatrix * modelViewMatrix * vec4(aOther, 1.0);
-    // (Not `half`: a reserved word in GLSL.)
+    // (Not 'half': a reserved word in GLSL.)
     vec2 halfRes = uResolution * 0.5;
     vec2 s0 = c0.xy / c0.w * halfRes;
     vec2 s1 = c1.xy / c1.w * halfRes;
