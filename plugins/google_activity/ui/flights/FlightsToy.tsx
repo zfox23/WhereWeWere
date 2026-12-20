@@ -19,6 +19,7 @@ import { BACKGROUND, dayNumber, type GlobePlace, type GlobeThread, type GlobeTri
 import { ProseBlock } from './ProseBlock';
 import { SECTION_BY_ID, pickHomeRoute, placeholderValues, routeChoiceKey } from './prose';
 import { DaysChart, RouteTimeline } from './charts';
+import { RoutePanel } from './RoutePanel';
 
 const SERIF = "'Source Serif 4', Georgia, ui-serif, serif";
 const DISPLAY = "Fraunces, Georgia, ui-serif, serif";
@@ -59,6 +60,7 @@ export default function FlightsToy() {
   const [writing, setWriting] = useState<boolean | null>(null);
   const [reveal, setReveal] = useState(Infinity);
   const [dayIndex, setDayIndex] = useState<number | null>(null);
+  const [selectedRoute, setSelectedRoute] = useState<string | null>(null);
   const globe = useRef<GlobeHandle | null>(null);
   const dayGlobe = useRef<GlobeHandle | null>(null);
   const replayRef = useRef<number | null>(null);
@@ -96,7 +98,7 @@ export default function FlightsToy() {
     () =>
       (model?.threads ?? []).map((t) => {
         const [a, b] = t.route.split('|');
-        return { a, b, day: dayNumber(t.date) };
+        return { a, b, route: t.route, day: dayNumber(t.date) };
       }),
     [model],
   );
@@ -126,6 +128,33 @@ export default function FlightsToy() {
     },
     [placeById, tripsByPlace],
   );
+
+  const routeByKey = useMemo(() => new Map((model?.routes ?? []).map((r) => [r.key, r])), [model]);
+  const describeRoute = useCallback(
+    (key: string) => {
+      const r = routeByKey.get(key);
+      const name = (id: string) => placeById.get(id)?.label ?? id;
+      if (!r) return { title: key, lines: [] };
+      const years = r.first.slice(0, 4) === r.last.slice(0, 4) ? r.first.slice(0, 4) : `${r.first.slice(0, 4)}–${r.last.slice(0, 4)}`;
+      const lines = [`${n(r.searches)} search${r.searches === 1 ? '' : 'es'} on ${n(r.days)} day${r.days === 1 ? '' : 's'}, ${years}`];
+      if (tripsData) {
+        const taken = trips.filter((t) => (t.origin === r.a && t.dest === r.b) || (t.origin === r.b && t.dest === r.a)).length;
+        lines.push(taken ? `${taken} trip${taken === 1 ? '' : 's'} taken` : 'No trips taken found');
+      }
+      return { title: `${name(r.a)} ↔ ${name(r.b)}`, lines };
+    },
+    [routeByKey, placeById, trips, tripsData],
+  );
+  const openRoute = useCallback(
+    (key: string | null) => {
+      setSelectedRoute(key);
+      const r = key ? routeByKey.get(key) : null;
+      const pts = r ? [placeById.get(r.a), placeById.get(r.b)].filter((p): p is ToyPlace => !!p) : [];
+      if (pts.length) globe.current?.frame(pts, 900);
+    },
+    [routeByKey, placeById],
+  );
+  const closeRoute = useCallback(() => setSelectedRoute(null), []);
 
   const home = useMemo(() => (model ? pickHomeRoute(model, trips, settings.home_route) : null), [model, trips, settings.home_route]);
   const values = useMemo(() => (model ? placeholderValues(model, tripsData ? trips : null, home) : {}), [model, trips, tripsData, home]);
@@ -240,6 +269,9 @@ export default function FlightsToy() {
           autoRotate
           reveal={reveal}
           describe={describe}
+          describeRoute={describeRoute}
+          onRouteClick={openRoute}
+          selectedRoute={selectedRoute}
           ariaLabel={`Globe of ${n(s.searches)} flight searches between ${n(s.places)} places`}
         />
         <div className="pointer-events-none absolute inset-x-0 top-0 p-6 sm:p-10">
@@ -249,14 +281,16 @@ export default function FlightsToy() {
           </div>
         </div>
         <div className="absolute left-6 sm:left-10 bottom-6 font-sans text-xs text-slate-400 space-y-1.5">
-          <div className="flex items-center gap-2"><span className="inline-block h-0.5 w-6 rounded bg-[#3d8fe6]" /> A route searched on a day</div>
+          <div className="flex items-center gap-2">
+            <span className="inline-block h-[3px] w-6 rounded bg-[#7cbcf2]" /> A route searched on a day · click one for its dates
+          </div>
           <div className="flex items-center gap-2">
             <span className="inline-block h-1 w-6 rounded bg-[#c8912a]" />
             {tripsData ? `A trip taken (${n(trips.length)})` : tripsError ? 'Trips taken: unavailable' : 'Finding the trips you took…'}
           </div>
           {reveal !== Infinity && <div className="text-slate-200 tabular-nums">{fmtShort(new Date(reveal * 86_400_000).toISOString().slice(0, 10))}</div>}
         </div>
-        <div className="absolute right-4 sm:right-8 bottom-6 flex flex-col gap-2 font-sans">
+        <div className={`absolute right-4 bottom-6 flex flex-col gap-2 font-sans ${selectedRoute ? 'sm:right-[404px]' : 'sm:right-8'}`}>
           {[
             { label: 'Zoom in', icon: Plus, on: () => globe.current?.zoomBy(0.8) },
             { label: 'Zoom out', icon: Minus, on: () => globe.current?.zoomBy(1.25) },
@@ -278,11 +312,21 @@ export default function FlightsToy() {
         <button
           type="button"
           onClick={() => setWriting((w) => !w)}
-          className="absolute right-4 sm:right-8 top-5 flex items-center gap-1.5 rounded-full border border-white/10 bg-slate-900/80 px-3 py-1.5 font-sans text-xs text-slate-300 hover:text-white"
+          className={`absolute right-4 top-5 flex items-center gap-1.5 rounded-full border border-white/10 bg-slate-900/80 px-3 py-1.5 font-sans text-xs text-slate-300 hover:text-white ${selectedRoute ? 'max-sm:hidden sm:right-[404px]' : 'sm:right-8'}`}
         >
           {writing ? <BookOpen size={14} /> : <PenLine size={14} />}
           {writing ? 'Read it' : 'Write'}
         </button>
+        {selectedRoute && (
+          <RoutePanel
+            routeKey={selectedRoute}
+            model={model}
+            tripsData={tripsData}
+            tripsError={tripsError}
+            placeById={placeById}
+            onClose={closeRoute}
+          />
+        )}
       </section>
 
       <article className="mx-auto max-w-2xl px-6 pb-24 text-[17px] leading-[1.75]">

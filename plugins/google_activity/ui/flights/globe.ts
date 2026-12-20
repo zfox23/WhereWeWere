@@ -33,6 +33,8 @@ export interface GlobePlace {
 export interface GlobeThread {
   a: string;
   b: string;
+  /** The route's key ("a|b", ids sorted), shared by every day it was searched. */
+  route: string;
   /** Days since 1970-01-01. */
   day: number;
 }
@@ -44,10 +46,17 @@ export interface GlobeTrip {
   day: number;
 }
 
+/** What the pointer is over: a place, or else a route (its key). */
 export interface GlobeHover {
-  place: GlobePlace;
+  place: GlobePlace | null;
+  route: string | null;
   x: number;
   y: number;
+}
+
+/** A route's key: its two place ids, sorted. */
+export function routeKeyOf(a: string, b: string): string {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
 export function dayNumber(iso: string): number {
@@ -87,20 +96,42 @@ function liftFor(a: THREE.Vector3, b: THREE.Vector3): number {
   return 0.03 + 0.3 * (a.angleTo(b) / Math.PI);
 }
 
+// Threads are ribbons a few pixels wide (WebGL lines are 1 px): each segment
+// is a quad whose corners are pushed sideways in screen space.
 const THREAD_VERTEX = /* glsl */ `
+  attribute vec3 aOther;
+  attribute float aSide;
   attribute float aT;
   attribute float aDay;
   attribute float aA;
   attribute float aB;
+  attribute float aRoute;
   varying float vT;
   varying float vDay;
   varying float vHit;
+  varying float vRoute;
+  varying float vSide;
   uniform float uPlace;
+  uniform float uRoute;
+  uniform vec2 uResolution;
+  uniform float uWidth;
   void main() {
     vT = aT;
     vDay = aDay;
+    vSide = aSide;
     vHit = (uPlace >= 0.0 && (abs(aA - uPlace) < 0.5 || abs(aB - uPlace) < 0.5)) ? 1.0 : 0.0;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vRoute = (uRoute >= 0.0 && abs(aRoute - uRoute) < 0.5) ? 1.0 : 0.0;
+    vec4 c0 = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vec4 c1 = projectionMatrix * modelViewMatrix * vec4(aOther, 1.0);
+    vec2 half = uResolution * 0.5;
+    vec2 s0 = c0.xy / c0.w * half;
+    vec2 s1 = c1.xy / c1.w * half;
+    vec2 d = s1 - s0;
+    vec2 dir = length(d) > 1e-5 ? normalize(d) : vec2(1.0, 0.0);
+    vec2 n = vec2(-dir.y, dir.x);
+    float w = uWidth * (vRoute > 0.5 ? 1.7 : 1.0);
+    c0.xy += n * aSide * (w * 0.5) / half * c0.w;
+    gl_Position = c0;
   }
 `;
 
@@ -110,25 +141,34 @@ const THREAD_FRAGMENT = /* glsl */ `
   uniform float uFocusDay;
   uniform float uFocusOnly;
   uniform float uPlace;
+  uniform float uRoute;
   uniform float uBase;
   varying float vT;
   varying float vDay;
   varying float vHit;
+  varying float vRoute;
+  varying float vSide;
   void main() {
     // Replay: later days are hidden; the current one draws itself along.
     if (vDay > floor(uReveal) + 0.5) discard;
     if (abs(vDay - floor(uReveal)) < 0.5 && vT > fract(uReveal)) discard;
     float a = uBase;
+    vec3 color = uColor;
     if (uFocusDay >= 0.0) {
       bool on = abs(vDay - uFocusDay) < 0.5;
       if (!on && uFocusOnly > 0.5) discard;
       a = on ? 0.95 : 0.03;
+    } else if (uRoute >= 0.0) {
+      a = vRoute > 0.5 ? 0.9 : uBase * 0.12;
+      if (vRoute > 0.5) color = mix(uColor, vec3(1.0), 0.35);
     } else if (uPlace >= 0.0) {
-      a = vHit > 0.5 ? 0.7 : 0.025;
+      a = vHit > 0.5 ? 0.8 : uBase * 0.12;
     }
     // Fade toward the ends a little, so threads lift off the ground.
-    a *= 0.55 + 0.45 * sin(3.14159 * vT);
-    gl_FragColor = vec4(uColor * a, a);
+    a *= 0.7 + 0.3 * sin(3.14159 * vT);
+    // Soft edges.
+    a *= 1.0 - smoothstep(0.55, 1.0, abs(vSide));
+    gl_FragColor = vec4(color * a, a);
   }
 `;
 
@@ -161,6 +201,8 @@ export interface GlobeOptions {
   onHover?: (hover: GlobeHover | null) => void;
   /** Places with permanent labels (ids). */
   labelled?: string[];
+  /** Routes can be hovered and clicked (null: a click on nothing). */
+  onRouteClick?: (route: string | null) => void;
 }
 
 export class FlightGlobe {
@@ -173,7 +215,7 @@ export class FlightGlobe {
   private earth: THREE.Mesh;
   private stars: THREE.Mesh | null = null;
   private atmosphere: THREE.Mesh;
-  private threads: THREE.LineSegments | null = null;
+  private threads: THREE.Mesh | null = null;
   private trips: THREE.Mesh | null = null;
   private dots: THREE.Points | null = null;
   private threadMaterial: THREE.ShaderMaterial;
@@ -189,6 +231,13 @@ export class FlightGlobe {
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private hovered: number = -1;
+  /** Route index -> sample arcs (world points) for picking. */
+  private routeKeys: string[] = [];
+  private routeIndex = new Map<string, number>();
+  private routeArcs: { route: number; pts: THREE.Vector3[] }[] = [];
+  private hoveredRoute = -1;
+  private selectedRoute = -1;
+  private down: { x: number; y: number; t: number } | null = null;
   private disposed = false;
   private textures: THREE.Texture[] = [];
   private homeDistance: number;
@@ -265,40 +314,56 @@ export class FlightGlobe {
       vertexShader: THREAD_VERTEX,
       fragmentShader: THREAD_FRAGMENT,
       uniforms: {
-        uColor: { value: new THREE.Color(THREAD_BLUE).multiplyScalar(1.5) },
+        // Lighter than the charts' blue: thin lines on a dark globe need it.
+        uColor: { value: new THREE.Color(THREAD_BLUE).lerp(new THREE.Color('#ffffff'), 0.25).multiplyScalar(1.25) },
         uReveal: { value: 1e9 },
         uFocusDay: { value: -1 },
         uFocusOnly: { value: 0 },
         uPlace: { value: -1 },
-        uBase: { value: 0.3 },
+        uRoute: { value: -1 },
+        uBase: { value: 0.5 },
+        uResolution: { value: new THREE.Vector2(1, 1) },
+        uWidth: { value: 2.4 },
       },
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
+      // Ribbon quads face either way, depending on which way a segment runs on screen.
+      side: THREE.DoubleSide,
     });
     this.tripMaterial = new THREE.ShaderMaterial({
       vertexShader: /* glsl */ `
         attribute float aDay;
+        attribute float aRoute;
+        uniform float uRoute;
         varying float vDay;
+        varying float vOn;
         varying vec2 vUv;
-        void main() { vDay = aDay; vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+        void main() {
+          vDay = aDay;
+          vUv = uv;
+          vOn = uRoute < 0.0 || abs(aRoute - uRoute) < 0.5 ? 1.0 : 0.2;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
       `,
       fragmentShader: /* glsl */ `
         uniform vec3 uColor;
         uniform float uReveal;
         uniform float uDim;
         varying float vDay;
+        varying float vOn;
         varying vec2 vUv;
         void main() {
           if (vDay > floor(uReveal) + 0.5) discard;
           if (abs(vDay - floor(uReveal)) < 0.5 && vUv.x > fract(uReveal)) discard;
-          gl_FragColor = vec4(uColor * uDim, 1.0);
+          gl_FragColor = vec4(uColor * uDim * vOn, 1.0);
         }
       `,
       uniforms: {
         uColor: { value: new THREE.Color(TRIP_GOLD).multiplyScalar(1.35) },
         uReveal: { value: 1e9 },
         uDim: { value: 1 },
+        uRoute: { value: -1 },
       },
     });
 
@@ -313,6 +378,8 @@ export class FlightGlobe {
     }
     this.renderer.domElement.addEventListener('pointermove', this.onPointerMove);
     this.renderer.domElement.addEventListener('pointerleave', this.onPointerLeave);
+    this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown);
+    this.renderer.domElement.addEventListener('pointerup', this.onPointerUp);
     this.controls.addEventListener('change', () => this.requestFrame());
     this.resize();
     this.requestFrame();
@@ -330,12 +397,24 @@ export class FlightGlobe {
       this.scene.remove(this.threads);
       this.threads.geometry.dispose();
     }
+    // Routes, for highlighting and picking.
+    this.routeKeys = [...new Set(threads.map((t) => t.route))];
+    this.routeIndex = new Map(this.routeKeys.map((k, i) => [k, i]));
+    this.hoveredRoute = -1;
+    this.selectedRoute = -1;
+    this.applyRouteHighlight();
+
     const segments = threads.length * ARC_STEPS;
-    const positions = new Float32Array(segments * 6);
-    const at = new Float32Array(segments * 2);
-    const days = new Float32Array(segments * 2);
-    const aIdx = new Float32Array(segments * 2);
-    const bIdx = new Float32Array(segments * 2);
+    const verts = segments * 4;
+    const positions = new Float32Array(verts * 3);
+    const others = new Float32Array(verts * 3);
+    const sides = new Float32Array(verts);
+    const at = new Float32Array(verts);
+    const days = new Float32Array(verts);
+    const aIdx = new Float32Array(verts);
+    const bIdx = new Float32Array(verts);
+    const rIdx = new Float32Array(verts);
+    const index: number[] = [];
     let v = 0;
     threads.forEach((t, i) => {
       const a = pos.get(t.a);
@@ -343,28 +422,64 @@ export class FlightGlobe {
       if (!a || !b) return;
       const lift = liftFor(a, b) * (0.75 + 0.5 * hash01(i + t.day));
       const pts = arcPoints(a, b, lift);
+      const pa = this.placeIndex.get(t.a) ?? -1;
+      const pb = this.placeIndex.get(t.b) ?? -1;
+      const route = this.routeIndex.get(t.route) ?? -1;
       for (let s = 0; s < ARC_STEPS; s++) {
-        for (const k of [s, s + 1]) {
-          positions.set([pts[k].x, pts[k].y, pts[k].z], v * 3);
+        const p0 = pts[s];
+        const p1 = pts[s + 1];
+        // Corners: p0 on either side, then p1 on either side. p1's "other" is
+        // p0, which flips the direction, so its sides are flipped back.
+        const corners: [THREE.Vector3, THREE.Vector3, number, number][] = [
+          [p0, p1, 1, s],
+          [p0, p1, -1, s],
+          [p1, p0, -1, s + 1],
+          [p1, p0, 1, s + 1],
+        ];
+        for (const [p, o, side, k] of corners) {
+          positions.set([p.x, p.y, p.z], v * 3);
+          others.set([o.x, o.y, o.z], v * 3);
+          sides[v] = side;
           at[v] = k / ARC_STEPS;
           days[v] = t.day;
-          aIdx[v] = this.placeIndex.get(t.a) ?? -1;
-          bIdx[v] = this.placeIndex.get(t.b) ?? -1;
+          aIdx[v] = pa;
+          bIdx[v] = pb;
+          rIdx[v] = route;
           v++;
         }
+        const q = v - 4;
+        index.push(q, q + 1, q + 2, q + 1, q + 3, q + 2);
       }
     });
     const tg = new THREE.BufferGeometry();
     tg.setAttribute('position', new THREE.BufferAttribute(positions.subarray(0, v * 3), 3));
+    tg.setAttribute('aOther', new THREE.BufferAttribute(others.subarray(0, v * 3), 3));
+    tg.setAttribute('aSide', new THREE.BufferAttribute(sides.subarray(0, v), 1));
     tg.setAttribute('aT', new THREE.BufferAttribute(at.subarray(0, v), 1));
     tg.setAttribute('aDay', new THREE.BufferAttribute(days.subarray(0, v), 1));
     tg.setAttribute('aA', new THREE.BufferAttribute(aIdx.subarray(0, v), 1));
     tg.setAttribute('aB', new THREE.BufferAttribute(bIdx.subarray(0, v), 1));
-    this.threads = new THREE.LineSegments(tg, this.threadMaterial);
+    tg.setAttribute('aRoute', new THREE.BufferAttribute(rIdx.subarray(0, v), 1));
+    tg.setIndex(v > 65535 ? new THREE.Uint32BufferAttribute(index, 1) : new THREE.Uint16BufferAttribute(index, 1));
+    this.threads = new THREE.Mesh(tg, this.threadMaterial);
     this.threads.frustumCulled = false;
     this.scene.add(this.threads);
-    // Many threads add up to a glare; fewer can each be brighter.
-    this.threadMaterial.uniforms.uBase.value = Math.min(0.6, Math.max(0.12, 6 / Math.sqrt(Math.max(1, threads.length))));
+    // Many threads add up to a glare; fewer can each be brighter. Never so faint
+    // that one thread on its own can't be seen.
+    this.threadMaterial.uniforms.uBase.value = Math.min(0.85, Math.max(0.38, 12 / Math.sqrt(Math.max(1, threads.length))));
+
+    // Picking: each route's threads fan out between these lifts.
+    this.routeArcs = [];
+    const seen = new Set<string>();
+    for (const t of threads) {
+      if (seen.has(t.route)) continue;
+      seen.add(t.route);
+      const a = pos.get(t.a);
+      const b = pos.get(t.b);
+      if (!a || !b) continue;
+      const route = this.routeIndex.get(t.route)!;
+      for (const k of [0.75, 1, 1.25]) this.routeArcs.push({ route, pts: arcPoints(a, b, liftFor(a, b) * k, 16) });
+    }
 
     this.setTrips(trips, pos);
 
@@ -453,6 +568,8 @@ export class FlightGlobe {
       const curve = new THREE.CatmullRomCurve3(arcPoints(a, b, lift, 32));
       const g = new THREE.TubeGeometry(curve, 64, this.opts.compact ? 0.004 : 0.0032, 6, false);
       g.setAttribute('aDay', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(t.day), 1));
+      const route = this.routeIndex.get(routeKeyOf(t.a, t.b)) ?? -2;
+      g.setAttribute('aRoute', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(route), 1));
       parts.push(g);
     });
     if (!parts.length) return;
@@ -492,6 +609,57 @@ export class FlightGlobe {
   private highlightPlace(index: number): void {
     this.threadMaterial.uniforms.uPlace.value = index;
     this.requestFrame();
+  }
+
+  /** Keep one route lit (null: none). */
+  setSelectedRoute(route: string | null): void {
+    this.selectedRoute = route == null ? -1 : this.routeIndex.get(route) ?? -1;
+    if (this.selectedRoute >= 0) this.controls.autoRotate = false;
+    this.applyRouteHighlight();
+  }
+
+  private applyRouteHighlight(): void {
+    const r = this.hoveredRoute >= 0 ? this.hoveredRoute : this.selectedRoute;
+    this.threadMaterial.uniforms.uRoute.value = r;
+    this.tripMaterial.uniforms.uRoute.value = r;
+    this.requestFrame();
+  }
+
+  /** The route drawn nearest the pointer (within a few pixels), or -1. */
+  private pickRoute(px: number, py: number): number {
+    if (!this.routeArcs.length) return -1;
+    const w = this.host.clientWidth;
+    const h = this.host.clientHeight;
+    const cam = this.camera.position;
+    const toScreen = (p: THREE.Vector3): THREE.Vector2 | null => {
+      // Hidden behind the Earth?
+      const d = p.clone().sub(cam);
+      const t = -cam.dot(d) / d.lengthSq();
+      if (t > 0 && t < 1 && cam.clone().addScaledVector(d, t).length() < 0.995) return null;
+      const q = p.clone().project(this.camera);
+      return new THREE.Vector2((q.x * 0.5 + 0.5) * w, (-q.y * 0.5 + 0.5) * h);
+    };
+    let best = -1;
+    let bestDist = 8; // px
+    const pt = new THREE.Vector2(px, py);
+    for (const arc of this.routeArcs) {
+      let prev: THREE.Vector2 | null = null;
+      for (const p of arc.pts) {
+        const s = toScreen(p);
+        if (s && prev) {
+          const seg = s.clone().sub(prev);
+          const len2 = seg.lengthSq();
+          const k = len2 > 0 ? THREE.MathUtils.clamp(pt.clone().sub(prev).dot(seg) / len2, 0, 1) : 0;
+          const dist = prev.clone().addScaledVector(seg, k).distanceTo(pt);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = arc.route;
+          }
+        }
+        prev = s;
+      }
+    }
+    return best;
   }
 
   /** Turn to face a point (and optionally zoom), smoothly. */
@@ -546,6 +714,9 @@ export class FlightGlobe {
     // Keep the whole globe in view on a tall, narrow screen.
     this.camera.fov = w < h ? 40 * Math.min(1.6, h / w) : 40;
     this.camera.updateProjectionMatrix();
+    const ratio = this.renderer.getPixelRatio();
+    this.threadMaterial.uniforms.uResolution.value.set(w * ratio, h * ratio);
+    this.threadMaterial.uniforms.uWidth.value = (this.opts.compact ? 2.2 : 2.4) * ratio;
     this.requestFrame();
   }
 
@@ -596,28 +767,68 @@ export class FlightGlobe {
   }
 
   private onPointerMove = (e: PointerEvent): void => {
-    if (!this.dots || !this.opts.onHover) return;
+    if (!this.dots || (!this.opts.onHover && !this.opts.onRouteClick)) return;
+    // Dragging the globe: no hover.
+    if (e.buttons) return;
     const rect = this.renderer.domElement.getBoundingClientRect();
-    this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const place = this.pickPlace(x, y, rect);
+    const route = place < 0 && this.opts.onRouteClick ? this.pickRoute(x, y) : -1;
+    if (place !== this.hovered) {
+      this.hovered = place;
+      this.highlightPlace(place);
+    }
+    if (route !== this.hoveredRoute) {
+      this.hoveredRoute = route;
+      this.applyRouteHighlight();
+    }
+    this.renderer.domElement.style.cursor = place >= 0 || route >= 0 ? 'pointer' : '';
+    this.opts.onHover?.(
+      place >= 0 || route >= 0
+        ? { place: place >= 0 ? this.places[place] : null, route: route >= 0 ? this.routeKeys[route] : null, x, y }
+        : null,
+    );
+  };
+
+  private pickPlace(x: number, y: number, rect: DOMRect): number {
+    if (!this.dots) return -1;
+    this.pointer.set((x / rect.width) * 2 - 1, -(y / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
     this.raycaster.params.Points = { threshold: 0.02 * this.camera.position.length() };
     const camDir = this.camera.position.clone().normalize();
     const hit = this.raycaster
       .intersectObject(this.dots)
       .find((h) => h.index != null && latLngToVec3(this.places[h.index].lat, this.places[h.index].lng).dot(camDir) > 0.1);
-    const index = hit?.index ?? -1;
-    if (index !== this.hovered) {
-      this.hovered = index;
-      this.highlightPlace(index);
-      this.renderer.domElement.style.cursor = index >= 0 ? 'pointer' : '';
-    }
-    this.opts.onHover(index >= 0 ? { place: this.places[index], x: e.clientX - rect.left, y: e.clientY - rect.top } : null);
+    return hit?.index ?? -1;
+  }
+
+  private onPointerDown = (e: PointerEvent): void => {
+    this.down = { x: e.clientX, y: e.clientY, t: performance.now() };
+  };
+
+  /** A click (not a drag): pick the route under it, or none. */
+  private onPointerUp = (e: PointerEvent): void => {
+    const down = this.down;
+    this.down = null;
+    if (!down || !this.opts.onRouteClick) return;
+    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || performance.now() - down.t > 600) return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    if (this.pickPlace(x, y, rect) >= 0) return;
+    const route = this.pickRoute(x, y);
+    this.opts.onRouteClick(route >= 0 ? this.routeKeys[route] : null);
   };
 
   private onPointerLeave = (): void => {
     if (this.hovered >= 0) {
       this.hovered = -1;
       this.highlightPlace(-1);
+    }
+    if (this.hoveredRoute >= 0) {
+      this.hoveredRoute = -1;
+      this.applyRouteHighlight();
     }
     this.opts.onHover?.(null);
   };
@@ -629,6 +840,8 @@ export class FlightGlobe {
     this.observer?.disconnect();
     this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove);
     this.renderer.domElement.removeEventListener('pointerleave', this.onPointerLeave);
+    this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
+    this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp);
     this.controls.dispose();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;

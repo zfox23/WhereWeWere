@@ -25,24 +25,42 @@ interface Props {
   focusOnly?: boolean;
   /** Tooltip text for a place. */
   describe?: (place: GlobePlace) => { title: string; lines: string[] };
+  /** Tooltip text for a route (its key). */
+  describeRoute?: (route: string) => { title: string; lines: string[] };
+  /** Makes routes hoverable and clickable (null: a click on nothing). */
+  onRouteClick?: (route: string | null) => void;
+  /** The route kept lit (e.g. while its details are open). */
+  selectedRoute?: string | null;
   className?: string;
   ariaLabel: string;
 }
 
 export const GlobeView = forwardRef<GlobeHandle, Props>(function GlobeView(
-  { places, threads, trips, labelled, compact, autoRotate, reveal = Infinity, focusDay = null, focusOnly = false, describe, className, ariaLabel },
+  {
+    places, threads, trips, labelled, compact, autoRotate, reveal = Infinity, focusDay = null, focusOnly = false,
+    describe, describeRoute, onRouteClick, selectedRoute = null, className, ariaLabel,
+  },
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const globeRef = useRef<FlightGlobe | null>(null);
   const [hover, setHover] = useState<GlobeHover | null>(null);
   const [failed, setFailed] = useState(false);
+  // The globe is made once; it calls the latest handler.
+  const clickRef = useRef(onRouteClick);
+  clickRef.current = onRouteClick;
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     try {
-      globeRef.current = new FlightGlobe(host, { compact, autoRotate, labelled, onHover: setHover });
+      globeRef.current = new FlightGlobe(host, {
+        compact,
+        autoRotate,
+        labelled,
+        onHover: setHover,
+        onRouteClick: onRouteClick ? (route) => clickRef.current?.(route) : undefined,
+      });
     } catch (err) {
       console.error('Flights globe failed to start:', err);
       setFailed(true);
@@ -73,6 +91,11 @@ export const GlobeView = forwardRef<GlobeHandle, Props>(function GlobeView(
     globeRef.current?.setFocusDay(focusDay, focusOnly);
   }, [focusDay, focusOnly]);
 
+  useEffect(() => {
+    globeRef.current?.setSelectedRoute(selectedRoute);
+    // setData clears the selection: re-apply after new data too.
+  }, [selectedRoute, places, threads]);
+
   useImperativeHandle(
     ref,
     () => ({
@@ -83,7 +106,13 @@ export const GlobeView = forwardRef<GlobeHandle, Props>(function GlobeView(
     [],
   );
 
-  const tip = hover && describe ? describe(hover.place) : null;
+  const tip = !hover
+    ? null
+    : hover.place
+      ? describe?.(hover.place) ?? null
+      : hover.route
+        ? describeRoute?.(hover.route) ?? null
+        : null;
 
   // The overlays need a positioned box. Add `relative` only when the caller
   // hasn't positioned it: with both classes, `relative` wins in the built CSS
@@ -106,6 +135,7 @@ export const GlobeView = forwardRef<GlobeHandle, Props>(function GlobeView(
           {tip.lines.map((l) => (
             <div key={l} className="text-slate-400">{l}</div>
           ))}
+          {hover.route && !hover.place && onRouteClick && <div className="mt-1 text-[11px] text-slate-500">Click for dates and trips</div>}
         </div>
       )}
     </div>
