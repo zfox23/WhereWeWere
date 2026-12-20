@@ -1,0 +1,150 @@
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import BandToy from '../ui/band/BandToy';
+import { defaultCharacter } from '../band/state';
+import type { BandMember, BandStats, BandView } from '../band/types';
+
+const getMock = vi.fn();
+const patchMock = vi.fn();
+const draftMock = vi.fn();
+const segmentsMock = vi.fn();
+vi.mock('../ui/band/api', () => ({
+  bandApi: {
+    get: () => getMock(),
+    patchCharacter: (...a: unknown[]) => patchMock(...a),
+    draft: (...a: unknown[]) => draftMock(...a),
+    setSegments: (...a: unknown[]) => segmentsMock(...a),
+    resetSegments: vi.fn(),
+    setTitle: vi.fn(async (b: object) => ({ title: null, subtitle: null, ...b })),
+    job: vi.fn(async () => ({ id: 'j', status: 'completed' })),
+    cancelJob: vi.fn(),
+  },
+}));
+
+const stats = (artist: string, song: string): BandStats => ({
+  plays: 120,
+  hours: 6,
+  songs: 30,
+  artists: 9,
+  days: 40,
+  first_play: null,
+  last_play: null,
+  busiest_day: { date: '2019-03-02', plays: 31 },
+  peak_hour: 22,
+  top_songs: [{ song_key: `${song}|${artist}`, title: song, artists: [artist], album: null, plays: 14, art_id: null, preview: true, looked_up: true }],
+  top_artists: [{ name: artist, plays: 60 }],
+  top_albums: [],
+  genres: [{ name: 'dream pop', plays: 50 }],
+  new_artists: [{ name: artist, plays: 60 }],
+});
+
+const member = (id: string, from: string, to: string, kind: BandMember['kind'], name: string): BandMember => ({
+  id,
+  kind,
+  from,
+  to,
+  stats: stats(`Artist ${id}`, `Song ${id}`),
+  character: { ...defaultCharacter(id), name, ...(name ? { drafted_at: '2026-12-01T00:00:00Z' } : {}), sections: { who: `${name} hums in class.`, life: '', music: '', ending: '' } },
+});
+
+function view(over: Partial<BandView> = {}): BandView {
+  return {
+    state: { title: null, subtitle: null, segments: null, characters: {}, guests: [], catalog: {} },
+    default_title: 'Room 2019',
+    first_month: '2019-01',
+    last_month: '2019-12',
+    detected: [],
+    custom_segments: false,
+    members: [
+      member('e-2019-01', '2019-01-01', '2019-04-30', 'era', 'Wren Hollis'),
+      member('e-2019-05', '2019-05-01', '2019-07-31', 'interlude', ''),
+      member('e-2019-08', '2019-08-01', '2019-12-31', 'era', ''),
+    ],
+    llm_configured: true,
+    draft_job_id: null,
+    ...over,
+  };
+}
+
+const renderAt = (path: string) =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/toys/band/*" element={<BandToy />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+describe('Band Class', () => {
+  beforeEach(() => {
+    getMock.mockResolvedValue(view());
+    // Like the server: nested fields merge into the stored ones.
+    patchMock.mockImplementation(async (_id: string, p: any) => {
+      const c = { ...defaultCharacter('e-2019-01'), name: 'Wren Hollis' };
+      return { ...c, ...p, scene: { ...c.scene, ...p.scene }, look: { ...c.look, ...p.look }, sections: { ...c.sections, ...p.sections } };
+    });
+    draftMock.mockResolvedValue({ job: { id: 'j1' } });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('seats each era with its name and months, and sends quiet stretches to the hallway', async () => {
+    renderAt('/toys/band');
+    expect(await screen.findByRole('heading', { name: 'Room 2019' })).toBeInTheDocument();
+    const wren = screen.getByRole('link', { name: /Wren Hollis/ });
+    expect(wren).toHaveTextContent('Jan ’19 – Apr ’19');
+    expect(screen.getByRole('link', { name: /Student 2/ })).toHaveTextContent('Aug ’19 – Dec ’19');
+    expect(screen.getByText('In the hallway')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Click to listen/ })).toBeInTheDocument();
+    // One student isn't written yet.
+    await userEvent.click(screen.getByRole('button', { name: 'Write 2 new' }));
+    expect(draftMock).toHaveBeenCalledWith({ ids: undefined, onlyNew: true });
+  });
+
+  it('shows the hover card with highlights', async () => {
+    renderAt('/toys/band');
+    const wren = await screen.findByRole('link', { name: /Wren Hollis/ });
+    wren.focus();
+    expect(await screen.findByText('Mostly Artist e-2019-01 (60 plays)')).toBeInTheDocument();
+  });
+
+  it('opens a student page: story, songs with play buttons, and the margin note', async () => {
+    renderAt('/toys/band/e-2019-01');
+    expect(await screen.findByText('Wren Hollis')).toBeInTheDocument();
+    expect(screen.getByText('Wren Hollis hums in class.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Play a preview of Song e-2019-01' })).toBeInTheDocument();
+    const note = screen.getByRole('textbox', { name: 'Margin note' });
+    await userEvent.type(note, 'Our first flat.');
+    note.blur();
+    await waitFor(() => expect(patchMock).toHaveBeenCalledWith('e-2019-01', { note: 'Our first flat.' }));
+  });
+
+  it('edits in place and redrafts one section on request', async () => {
+    renderAt('/toys/band/e-2019-01');
+    await screen.findByText('Wren Hollis');
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const name = screen.getByDisplayValue('Wren Hollis');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Juniper Vale');
+    name.blur();
+    await waitFor(() => expect(patchMock).toHaveBeenCalledWith('e-2019-01', { name: 'Juniper Vale' }));
+    await userEvent.click(screen.getAllByRole('button', { name: /redraft/ })[0]);
+    expect(draftMock).toHaveBeenCalledWith({ ids: ['e-2019-01'], fields: ['who'], force: true });
+    await userEvent.selectOptions(screen.getByLabelText('Room'), 'lighthouse');
+    expect(patchMock).toHaveBeenCalledWith('e-2019-01', { scene: { kit: 'lighthouse' } });
+  });
+
+  it('asks for the LLM when there is none, and says when there is no music', async () => {
+    getMock.mockResolvedValue(view({ llm_configured: false }));
+    renderAt('/toys/band');
+    expect(await screen.findByRole('link', { name: 'Set up the LLM to write the class' })).toHaveAttribute('href', '/settings?tab=integrations');
+    cleanup();
+    getMock.mockResolvedValue(view({ members: [], first_month: null, last_month: null }));
+    renderAt('/toys/band');
+    expect(await screen.findByText('No music yet, so nobody has enrolled.')).toBeInTheDocument();
+  });
+});

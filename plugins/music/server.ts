@@ -91,6 +91,9 @@ import {
   startBackfill,
 } from './services/albums';
 import { mountSpotifyRoutes } from './spotifyRoutes';
+import { BAND_DRAFT_JOB_DEFINITION, mountBandRoutes } from './bandRoutes';
+import { forgetBandStats, loadBandState, saveBandState } from './services/bandData';
+import { sanitizeState } from './band/state';
 import { exportLinks, importLinks } from './services/spotifyLinks';
 import { exportExports, importExports } from './services/spotifyExport';
 import { SPOTIFY_SYNC_JOB, spotifySyncJob, startSpotifyAutoSync } from './services/spotifySync';
@@ -765,6 +768,7 @@ mountRankRoutes(musicRouter, listKit);
 
 // ---- Spotify: open in Spotify, playlists, exporting lists -------------------
 mountSpotifyRoutes(musicRouter);
+mountBandRoutes(musicRouter);
 
 // One list's items with all-time plays of each.
 musicRouter.get('/lists/:id/items', async (req: Request, res: Response) => {
@@ -1116,6 +1120,8 @@ export const server: CheckinTypeServerPlugin = {
   // Spotify playlist sync: "Sync now" starts this job; a daily sync (started
   // below) runs the same sync for every connected user.
   jobs: [
+    // Band Class (a Data Toy): the LLM writes the students.
+    BAND_DRAFT_JOB_DEFINITION,
     {
       jobType: SPOTIFY_SYNC_JOB,
       handler: async (ctx) => {
@@ -1206,6 +1212,8 @@ export const server: CheckinTypeServerPlugin = {
       // Spotify app, sign-in and synced playlists stay out of backups.
       spotify_links: await exportLinks(user_id),
       spotify_exports: await exportExports(user_id),
+      // Band Class: the user's eras, students, guests and catalog changes.
+      band: (await query(`SELECT 1 FROM music_band WHERE user_id = $1`, [user_id])).rowCount ? await loadBandState(user_id) : null,
     };
   },
 
@@ -1221,6 +1229,7 @@ export const server: CheckinTypeServerPlugin = {
       genres?: unknown;
       spotify_links?: unknown;
       spotify_exports?: unknown;
+      band?: unknown;
     };
     const rows = Array.isArray(body.scrobbles) ? body.scrobbles : Array.isArray(payload) ? payload : [];
     const scrobbles = rows.flatMap((r) => {
@@ -1259,6 +1268,10 @@ export const server: CheckinTypeServerPlugin = {
     await importLinks(client ?? { query }, user_id, body.spotify_links);
     // After the lists: exports re-link by list name.
     await importExports(client ?? { query }, user_id, body.spotify_exports);
+    if (body.band && typeof body.band === 'object') {
+      await saveBandState(user_id, sanitizeState(body.band), client ?? { query });
+      forgetBandStats(user_id);
+    }
     return inserted;
   },
 
@@ -1278,6 +1291,9 @@ export const server: CheckinTypeServerPlugin = {
     // and sign-in are settings (see resetSettings). Exports cascade with lists.
     await run('DELETE FROM music_spotify_links WHERE user_id = $1', [user_id]);
     await run('DELETE FROM music_spotify_playlists WHERE user_id = $1', [user_id]);
+    // Band Class is made of the music: it goes with it.
+    await run('DELETE FROM music_band WHERE user_id = $1', [user_id]);
+    forgetBandStats(user_id);
     return result.rowCount ?? 0;
   },
 

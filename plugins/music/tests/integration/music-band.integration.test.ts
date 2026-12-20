@@ -1,0 +1,193 @@
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// No network: song previews find nothing, and the LLM is a stand-in.
+vi.mock('../../../../server/src/services/publicFetch', async (actual) => ({
+  ...(await actual<object>()),
+  fetchPublic: vi.fn(async () => ({ contentType: 'application/json', body: Buffer.from('{"results":[]}') })),
+}));
+const llm = vi.hoisted(() => ({ configured: true, replies: [] as string[], prompts: [] as string[] }));
+vi.mock('../../../../server/src/services/llmClient', async (actual) => ({
+  ...(await actual<object>()),
+  getLlmSettings: vi.fn(async () =>
+    llm.configured ? { api_url: 'http://llm.invalid', model: 'm', reasoning_level: 'none', context_window: 32000, image_support: false } : null,
+  ),
+  callLlm: vi.fn(async (_l: unknown, _system: string, user: string) => {
+    llm.prompts.push(user);
+    return llm.replies.shift() ?? '{}';
+  }),
+}));
+
+import app from '../../../../server/src/index';
+import { query } from '../../../../server/src/db';
+import {
+  DEFAULT_USER_ID,
+  resetIntegrationDatabase,
+  setupIntegrationDatabase,
+  teardownIntegrationDatabase,
+} from '../../../../server/tests/helpers/testDb';
+import { createTestUser } from '../../../../server/tests/helpers/auth';
+import { forgetBandStats } from '../../services/bandData';
+
+/** `n` plays of `title` by `artist` on the 10th of each month from..to. */
+async function plays(from: string, to: string, artist: string, title: string, n = 10, userId = DEFAULT_USER_ID) {
+  const [fy, fm] = from.split('-').map(Number);
+  const [ty, tm] = to.split('-').map(Number);
+  for (let y = fy, m = fm; y < ty || (y === ty && m <= tm); m === 12 ? (y++, (m = 1)) : m++) {
+    for (let i = 0; i < n; i++) {
+      const at = new Date(Date.UTC(y, m - 1, 10, 12, i)).toISOString();
+      await query(`INSERT INTO music_scrobbles (user_id, played_at, title, artists, timezone, listened_for) VALUES ($1, $2, $3, $4, 'UTC', 180)`, [
+        userId,
+        at,
+        title,
+        [artist],
+      ]);
+    }
+  }
+}
+
+async function waitForJob(id: string) {
+  for (let i = 0; i < 100; i++) {
+    const row = (await query(`SELECT status, error FROM jobs WHERE id = $1`, [id])).rows[0];
+    if (row && !['pending', 'running'].includes(row.status)) return row;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error('job did not finish');
+}
+
+const studentReply = (name: string) =>
+  JSON.stringify({
+    name,
+    title: 'the quiet one',
+    instrument: 'cello',
+    look: { outfit: 'cardigan', hair: 'bun', hairColor: 'auburn', accessory: 'glasses' },
+    scene: { kit: 'library', modifiers: ['night', 'rain', 'warm', 'books', 'cat'] },
+    moods: [['wistful', 4]],
+    sections: { who: 'Sits by the window.', life: 'Long walks.', music: 'Strings.', ending: 'Moves on.' },
+  });
+
+describe('music: band class', () => {
+  beforeAll(setupIntegrationDatabase);
+  beforeEach(async () => {
+    await resetIntegrationDatabase();
+    forgetBandStats(DEFAULT_USER_ID);
+    llm.configured = true;
+    llm.replies = [];
+    llm.prompts = [];
+    await plays('2020-01', '2020-06', 'Folk Duo', 'River Song');
+    await plays('2020-07', '2020-12', 'Synth Club', 'Neon Hour');
+  });
+  afterAll(teardownIntegrationDatabase);
+
+  it('detects eras from the plays and describes each', async () => {
+    const res = await request(app).get('/api/v1/music/band');
+    expect(res.status).toBe(200);
+    expect(res.body.default_title).toBe('Room 2020');
+    expect(res.body.custom_segments).toBe(false);
+    const eras = res.body.members.filter((m: any) => m.kind === 'era');
+    expect(eras.map((m: any) => [m.from, m.to])).toEqual([
+      ['2020-01-01', '2020-06-30'],
+      ['2020-07-01', '2020-12-31'],
+    ]);
+    expect(eras[0].stats).toMatchObject({ plays: 60, songs: 1, artists: 1, days: 6, hours: 3 });
+    expect(eras[0].stats.top_artists).toEqual([{ name: 'Folk Duo', plays: 60 }]);
+    expect(eras[1].stats.new_artists).toEqual([{ name: 'Synth Club', plays: 60 }]);
+    expect(eras[0].character.name).toBe('');
+    expect(res.body.llm_configured).toBe(true);
+  });
+
+  it('keeps the user’s eras, edits and title, and resets to detected', async () => {
+    let res = await request(app)
+      .put('/api/v1/music/band/segments')
+      .send({ segments: [{ id: 'e-2020-01', start: '2020-01', kind: 'era' }, { id: 'mine', start: '2020-03', kind: 'interlude' }, { id: 'e-2020-07', start: '2020-07', kind: 'era' }] });
+    expect(res.status).toBe(200);
+    expect(res.body.custom_segments).toBe(true);
+    expect(res.body.members.map((m: any) => [m.id, m.kind, m.stats.plays])).toEqual([
+      ['e-2020-01', 'era', 20],
+      ['mine', 'interlude', 40],
+      ['e-2020-07', 'era', 60],
+    ]);
+    expect((await request(app).put('/api/v1/music/band/segments').send({ segments: 'nope' })).status).toBe(400);
+
+    res = await request(app).patch('/api/v1/music/band/characters/e-2020-01').send({ name: 'Wren Hollis', look: { outfit: 'raincoat' }, note: 'First flat.' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ name: 'Wren Hollis', note: 'First flat.' });
+    expect(res.body.look.outfit).toBe('raincoat');
+    expect(res.body.edited.sort()).toEqual(['look', 'name']);
+    expect((await request(app).patch('/api/v1/music/band/characters/Bad%20Id').send({ name: 'x' })).status).toBe(400);
+
+    res = await request(app).patch('/api/v1/music/band').send({ title: '  Room 101 ' });
+    expect(res.body.title).toBe('Room 101');
+
+    res = await request(app).post('/api/v1/music/band/segments/reset');
+    expect(res.body.custom_segments).toBe(false);
+    // The student keeps their story: same id as the detected era.
+    expect(res.body.members[0].character.name).toBe('Wren Hollis');
+  });
+
+  it('drafts with the LLM, leaving the user’s edits alone unless asked', async () => {
+    await request(app).patch('/api/v1/music/band/characters/e-2020-01').send({ name: 'Mine', note: 'The year I moved.' });
+    llm.replies = [studentReply('Drafted One'), studentReply('Drafted Two')];
+    const res = await request(app).post('/api/v1/music/band/draft').send({});
+    expect(res.status).toBe(202);
+    expect((await waitForJob(res.body.job.id)).status).toBe('completed');
+    // The note steers the draft; people are never asked for.
+    expect(llm.prompts[0]).toContain('The year I moved.');
+    expect(llm.prompts[0]).toContain('Folk Duo');
+    let view = (await request(app).get('/api/v1/music/band')).body;
+    const [a, b] = view.members;
+    expect(a.character.name).toBe('Mine');
+    expect(a.character.instrument).toBe('cello');
+    expect(a.character.scene).toEqual({ kit: 'library', modifiers: ['night', 'rain', 'warm', 'books', 'cat'] });
+    expect(a.character.sections.who).toBe('Sits by the window.');
+    expect(b.character.name).toBe('Drafted Two');
+
+    // Redraft one section, forced: the name the user wrote is replaced only when asked.
+    llm.replies = [studentReply('Forced')];
+    const again = await request(app).post('/api/v1/music/band/draft').send({ ids: ['e-2020-01'], fields: ['name'], force: true });
+    await waitForJob(again.body.job.id);
+    view = (await request(app).get('/api/v1/music/band')).body;
+    expect(view.members[0].character.name).toBe('Forced');
+    expect(view.members[0].character.edited).not.toContain('name');
+  });
+
+  it('records a bad reply on the student and refuses without an LLM', async () => {
+    llm.replies = ['not json', 'still not json', studentReply('Fine')];
+    const res = await request(app).post('/api/v1/music/band/draft').send({});
+    const job = await waitForJob(res.body.job.id);
+    expect(job.status).toBe('completed');
+    const view = (await request(app).get('/api/v1/music/band')).body;
+    expect(view.members[0].character.draft_error).toMatch(/expected format/);
+    expect(view.members[1].character.name).toBe('Fine');
+
+    llm.configured = false;
+    expect((await request(app).post('/api/v1/music/band/draft').send({})).status).toBe(400);
+  });
+
+  it('is only ever the signed-in user’s music', async () => {
+    const other = await createTestUser('band-other');
+    await plays('2015-01', '2015-03', 'Elsewhere', 'Not Mine', 5, other.id);
+    const mine = (await request(app).get('/api/v1/music/band')).body;
+    expect(mine.default_title).toBe('Room 2020');
+    expect(JSON.stringify(mine)).not.toContain('Elsewhere');
+    const theirs = (await request(app).get('/api/v1/music/band').set('Cookie', other.cookie)).body;
+    expect(theirs.members.every((m: any) => !JSON.stringify(m).includes('Folk Duo'))).toBe(true);
+  });
+
+  it('survives backup and goes with Start Over', async () => {
+    const { server } = await import('../../server');
+    await request(app).patch('/api/v1/music/band/characters/e-2020-07').send({ name: 'Kept', note: 'n' });
+    await request(app).patch('/api/v1/music/band').send({ title: 'Room X' });
+    const payload = (await server.backupExport!({ user_id: DEFAULT_USER_ID } as any)) as any;
+    expect(payload.band.characters['e-2020-07'].name).toBe('Kept');
+
+    await server.deleteUserData!({ user_id: DEFAULT_USER_ID } as any);
+    expect((await query(`SELECT 1 FROM music_band`)).rowCount).toBe(0);
+    expect((await request(app).get('/api/v1/music/band')).body.members).toEqual([]);
+
+    await server.backupImport!({ user_id: DEFAULT_USER_ID } as any, payload);
+    const view = (await request(app).get('/api/v1/music/band')).body;
+    expect(view.state.title).toBe('Room X');
+    expect(view.members.find((m: any) => m.id === 'e-2020-07').character.name).toBe('Kept');
+  });
+});

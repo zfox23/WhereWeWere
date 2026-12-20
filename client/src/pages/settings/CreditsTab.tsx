@@ -1,4 +1,4 @@
-import { Image as ImageIcon, Plane } from 'lucide-react';
+import { Image as ImageIcon, Plane, School } from 'lucide-react';
 import { SKY_MANIFEST } from '../timeline3d/sky/skyManifest';
 
 const SECTION_CLASS =
@@ -70,6 +70,26 @@ export function CreditsTab() {
               flights
             </a>
             ; its code and words aren't used here.
+          </li>
+        </ul>
+      </section>
+      <section className={SECTION_CLASS}>
+        <h2 className={HEADING_CLASS}>
+          <School size={20} /> Data Toys › Band Class
+        </h2>
+        <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
+          <li>
+            Inspired by misslivirose's{' '}
+            <a href="https://github.com/misslivirose/band" target="_blank" rel="noreferrer" className="text-primary-600 dark:text-primary-400 hover:underline">
+              band
+            </a>
+            ; its code, characters and words aren't used here. The pixel art is drawn in code.
+          </li>
+          <li>
+            Song previews:{' '}
+            <a href="https://performance-partners.apple.com/search-api" target="_blank" rel="noreferrer" className="text-primary-600 dark:text-primary-400 hover:underline">
+              iTunes Search API
+            </a>
           </li>
         </ul>
       </section>

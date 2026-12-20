@@ -148,7 +148,8 @@ export default function App() {
         <Route path="/profile" element={<Profile />} />
         <Route path="/toys" element={<DataToys />} />
         {allToys().map((toy) => (
-          <Route key={`toy-${toy.id}`} path={toy.path} element={<toy.page />} />
+          // `/*`: a toy may have pages of its own under its path (e.g. /toys/band/<student>).
+          <Route key={`toy-${toy.id}`} path={`${toy.path}/*`} element={<toy.page />} />
         ))}
         <Route path="/settings" element={<Settings />} />
         <Route path="/shared/:ownerId/:type/:id" element={<SharedCheckinDetail />} />

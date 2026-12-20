@@ -1,0 +1,400 @@
+/**
+ * Band Class — one student's page: them in their room, their story (the
+ * LLM's draft, edited in place), the music and numbers that made them, a
+ * margin note only the user writes, and play buttons for their songs.
+ */
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, BookOpen, ExternalLink, Pause, PenLine, Play, RefreshCw } from 'lucide-react';
+import { usePageTitle } from '../../../../client/src/utils/pageTitle';
+import { albumArtUrl } from '../api';
+import { INSTRUMENTS, STORY_SECTIONS, type StorySectionId } from '../../band/catalog';
+import { effectiveItems } from '../../band/state';
+import type { BandMember, BandSong, CharacterField, CharacterPatch } from './api';
+import { playPreview, stopPreview } from './audio';
+import { displayName, homeLink, hourLabel, longSpan, n } from './format';
+import { JobStatusLine, WriteButton } from './ClassroomPage';
+import { Pickers } from './Pickers';
+import { PixelCanvas } from './PixelCanvas';
+import { SCENE_H, SCENE_W, drawScene } from './scenes';
+import { fallbackPalette } from './palette';
+import { AMBER, HAND, STORY } from './theme';
+import { useBandContext } from './useBand';
+
+function SongRow({ song, playing, onToggle }: { song: BandSong; playing: boolean; onToggle: () => void }) {
+  return (
+    <li className="flex items-center gap-3">
+      {song.art_id ? (
+        <img src={albumArtUrl(song.art_id)} alt="" className="h-9 w-9 rounded object-cover" style={{ imageRendering: 'auto' }} />
+      ) : (
+        <div className="h-9 w-9 rounded bg-white/5" />
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-stone-100">{song.title}</div>
+        <div className="truncate text-stone-500">
+          {song.artists.join(', ')} · {n(song.plays)} plays
+        </div>
+      </div>
+      {song.preview ? (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={playing ? `Pause ${song.title}` : `Play a preview of ${song.title}`}
+          className="rounded-full border border-white/15 p-2 text-stone-200 hover:border-amber-300 hover:text-amber-200"
+        >
+          {playing ? <Pause size={14} /> : <Play size={14} />}
+        </button>
+      ) : (
+        <span className="text-[10px] text-stone-600">{song.looked_up ? 'no preview' : 'looking…'}</span>
+      )}
+    </li>
+  );
+}
+
+/** Text that is read normally and edited in place in edit mode (saved on blur). */
+function EditableText({
+  value,
+  editing,
+  multiline,
+  placeholder,
+  onSave,
+  className,
+  style,
+}: {
+  value: string;
+  editing: boolean;
+  multiline?: boolean;
+  placeholder: string;
+  onSave: (v: string) => void;
+  className?: string;
+  style?: React.CSSProperties;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  if (!editing) {
+    return value ? (
+      <div className={className} style={style}>
+        {multiline ? value.split(/\n{2,}/).map((p, i) => <p key={i} className="mb-2 last:mb-0 whitespace-pre-line">{p}</p>) : value}
+      </div>
+    ) : (
+      <div className={`${className ?? ''} italic text-stone-600`} style={style}>
+        {placeholder}
+      </div>
+    );
+  }
+  const common = {
+    value: draft,
+    placeholder,
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(e.target.value),
+    onBlur: () => draft !== value && onSave(draft),
+    className: `w-full rounded border border-white/10 bg-black/30 px-2 py-1 focus:border-amber-300/60 focus:outline-none ${className ?? ''}`,
+    style,
+  };
+  return multiline ? <textarea rows={Math.max(3, Math.ceil(draft.length / 70))} {...common} /> : <input {...common} />;
+}
+
+function Facts({ m }: { m: BandMember }) {
+  const s = m.stats;
+  const rows: [string, string][] = [
+    ['Plays', n(s.plays)],
+    ['Hours', n(Math.round(s.hours))],
+    ['Songs', n(s.songs)],
+    ['Artists', n(s.artists)],
+    ['Days with music', n(s.days)],
+  ];
+  if (s.busiest_day) rows.push(['Busiest day', `${new Date(`${s.busiest_day.date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })} (${n(s.busiest_day.plays)})`]);
+  if (s.peak_hour !== null) rows.push(['Usually around', hourLabel(s.peak_hour)]);
+  return (
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
+      {rows.map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt className="text-stone-500">{k}</dt>
+          <dd className="text-right tabular-nums text-stone-200">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function MoodsEditor({ moods, onSave }: { moods: [string, number][]; onSave: (m: [string, number][]) => void }) {
+  const text = moods.map(([w, k]) => `${w} ${k}`).join(', ');
+  const [draft, setDraft] = useState(text);
+  useEffect(() => setDraft(text), [text]);
+  return (
+    <input
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (draft === text) return;
+        const parsed = draft
+          .split(',')
+          .map((part) => part.trim().match(/^(.+?)\s*([1-5])?$/))
+          .filter((x): x is RegExpMatchArray => !!x && !!x[1])
+          .map((x) => [x[1].trim(), Number(x[2] ?? 3)] as [string, number]);
+        onSave(parsed);
+      }}
+      placeholder="wistful 4, restless 3"
+      aria-label="Moods (word and strength 1–5)"
+      className="w-full rounded border border-white/10 bg-black/30 px-2 py-1 text-xs focus:border-amber-300/60 focus:outline-none"
+    />
+  );
+}
+
+export default function StudentPage() {
+  const { id = '' } = useParams();
+  const navigate = useNavigate();
+  const { view, error, palettes, patchCharacter, draft, job, editing, setEditing } = useBandContext();
+  const [playing, setPlaying] = useState<string | null>(null);
+  useEffect(() => () => stopPreview(), []);
+  useEffect(() => {
+    stopPreview();
+    window.scrollTo?.(0, 0);
+  }, [id]);
+
+  const members = view?.members ?? [];
+  const index = members.findIndex((m) => m.id === id);
+  const m = members[index] as BandMember | undefined;
+  const eras = members.filter((x) => x.kind === 'era');
+  const name = m ? displayName(m, Math.max(0, eras.indexOf(m))) : 'Band Class';
+  usePageTitle(name);
+
+  const palette = (m && palettes.get(m.id)) ?? fallbackPalette(id);
+  const character = m?.character;
+  const draw = useCallback((tick: number) => drawScene(character!, palette, tick, index), [character, palette, index]);
+  const instrument = useMemo(
+    () => (character ? effectiveItems('instruments', view!.state.catalog).find((i) => i.id === character.instrument)?.label ?? INSTRUMENTS[0].label : ''),
+    [character, view],
+  );
+
+  if (error && !view) return <p className="p-10 text-center text-red-300">{error}</p>;
+  if (!view) return <p className="p-10 text-center text-stone-500">Finding them…</p>;
+  if (!m || !character)
+    return (
+      <div className="p-10 text-center space-y-3">
+        <p>Nobody by that name in this class (the eras may have moved).</p>
+        <Link to=".." relative="path" className="underline" style={{ color: AMBER }}>
+          Back to the classroom
+        </Link>
+      </div>
+    );
+
+  const save = (patch: CharacterPatch) => patchCharacter(m.id, patch);
+  const running = !!job && ['pending', 'running'].includes(job.status);
+  const redraft = (fields: CharacterField[]) => draft({ ids: [m.id], fields, force: true });
+  const prev = members[index - 1];
+  const next = members[index + 1];
+  const small = m.kind === 'interlude';
+  const sections = small ? STORY_SECTIONS.filter((s) => s.id === 'who' || s.id === 'ending') : STORY_SECTIONS;
+  const toggleSong = (key: string) => {
+    if (playing === key) return stopPreview();
+    playPreview(key, () => setPlaying((p) => (p === key ? null : p)));
+    setPlaying(key);
+  };
+
+  return (
+    <div className={`mx-auto px-4 sm:px-8 py-6 space-y-6 ${small ? 'max-w-3xl' : 'max-w-6xl'}`}>
+      <nav className="flex flex-wrap items-center gap-3 text-xs">
+        <Link to=".." relative="path" className="flex items-center gap-1 text-stone-400 hover:text-stone-100">
+          <ArrowLeft size={14} /> {view.state.title || view.default_title}
+        </Link>
+        <span className="flex-1" />
+        {prev && (
+          <button type="button" onClick={() => navigate(`../${prev.id}`, { relative: 'path' })} className="flex items-center gap-1 text-stone-400 hover:text-stone-100">
+            <ArrowLeft size={13} /> {displayName(prev, eras.indexOf(prev))}
+          </button>
+        )}
+        {next && (
+          <button type="button" onClick={() => navigate(`../${next.id}`, { relative: 'path' })} className="flex items-center gap-1 text-stone-400 hover:text-stone-100">
+            {displayName(next, eras.indexOf(next))} <ArrowRight size={13} />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setEditing(!editing)}
+          aria-pressed={editing}
+          className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-stone-300 hover:text-white"
+        >
+          {editing ? <BookOpen size={14} /> : <PenLine size={14} />}
+          {editing ? 'Done editing' : 'Edit'}
+        </button>
+      </nav>
+
+      <div className={`grid gap-6 ${small ? '' : 'lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'}`}>
+        <div className="space-y-3">
+          <PixelCanvas
+            width={SCENE_W}
+            height={SCENE_H}
+            draw={draw}
+            label={`${name} in their room`}
+            className="block w-full rounded-lg border border-white/10"
+          />
+          {editing && <Pickers character={character} catalog={view.state.catalog} onPatch={save} />}
+        </div>
+
+        <div className="space-y-4">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.25em] text-stone-500">
+              {m.kind === 'interlude' ? 'In the hallway' : m.kind === 'guest' ? 'Guest performer' : `Student ${eras.indexOf(m) + 1} of ${eras.length}`} ·{' '}
+              {longSpan(m.from, m.to, m.kind === 'guest')}
+            </p>
+            <EditableText
+              value={character.name}
+              editing={editing}
+              placeholder={running ? 'Being written…' : 'No name yet'}
+              onSave={(v) => save({ name: v })}
+              className="mt-1 text-2xl sm:text-3xl font-semibold text-stone-50"
+            />
+            <EditableText
+              value={character.title}
+              editing={editing}
+              placeholder="A title, like “the one with the borrowed headphones”"
+              onSave={(v) => save({ title: v })}
+              className="mt-1 italic text-stone-400"
+              style={{ fontFamily: STORY }}
+            />
+            {!small && <p className="mt-2 text-xs text-stone-400">Plays the {instrument.toLowerCase()}</p>}
+          </div>
+
+          {editing ? (
+            <MoodsEditor moods={character.moods} onSave={(moods) => save({ moods })} />
+          ) : (
+            character.moods.length > 0 && (
+              <ul className="flex flex-wrap gap-1.5 text-xs">
+                {character.moods.map(([w, k]) => (
+                  <li key={w} className="rounded-full border border-white/10 px-2 py-0.5 text-stone-300">
+                    {w} <span className="text-amber-200/80">{'●'.repeat(k)}</span>
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <WriteButton ids={[m.id]} label={character.drafted_at ? 'Redraft this student' : 'Write this student'} />
+            <a href={homeLink(m.from, m.to)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs text-stone-400 underline decoration-stone-600 hover:text-stone-100">
+              These months on Home <ExternalLink size={11} />
+            </a>
+          </div>
+          <JobStatusLine />
+          {character.draft_error && <p className="text-xs text-red-300">The last draft didn’t work: {character.draft_error}</p>}
+
+          {/* The margin note: the user's own words; the LLM only reads it. */}
+          <div className="rotate-[-0.6deg] rounded bg-[#f3e7b9] px-4 py-3 text-[#3b3226] shadow-lg">
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8a7a55]" style={{ fontFamily: 'inherit' }}>
+              Margin note · yours
+            </div>
+            <NoteField value={character.note} onSave={(v) => save({ note: v })} />
+          </div>
+        </div>
+      </div>
+
+      <div className={`grid gap-8 ${small ? '' : 'lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'}`}>
+        <article className="space-y-5" style={{ fontFamily: STORY }}>
+          {sections.map(({ id: sid, label }) => (
+            <section key={sid}>
+              <h2 className="mb-1 flex items-center gap-2 text-[11px] uppercase tracking-[0.2em] text-stone-500" style={{ fontFamily: 'inherit' }}>
+                <span className="font-sans">{label}</span>
+                {editing && view.llm_configured && (
+                  <button
+                    type="button"
+                    disabled={running}
+                    onClick={() => redraft([sid as StorySectionId])}
+                    title="Ask the LLM for this part again (replaces it, even if you wrote it)"
+                    className="flex items-center gap-1 normal-case tracking-normal text-stone-500 hover:text-amber-200 disabled:opacity-40"
+                  >
+                    <RefreshCw size={11} /> redraft
+                  </button>
+                )}
+              </h2>
+              <EditableText
+                value={character.sections[sid as StorySectionId]}
+                editing={editing}
+                multiline
+                placeholder={running ? 'Being written…' : 'Not written yet.'}
+                onSave={(v) => save({ sections: { [sid]: v } })}
+                className="text-[15px] leading-relaxed text-stone-200"
+              />
+            </section>
+          ))}
+        </article>
+
+        <aside className="space-y-6 text-xs">
+          <section>
+            <h2 className="mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500">Top songs</h2>
+            <ul className="space-y-2">
+              {m.stats.top_songs.slice(0, 5).map((song) => (
+                <SongRow key={song.song_key} song={song} playing={playing === song.song_key} onToggle={() => toggleSong(song.song_key)} />
+              ))}
+            </ul>
+          </section>
+          <section>
+            <h2 className="mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500">The numbers</h2>
+            <Facts m={m} />
+          </section>
+          {m.stats.top_artists.length > 0 && (
+            <section>
+              <h2 className="mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500">Artists</h2>
+              <ol className="space-y-0.5">
+                {m.stats.top_artists.map((a) => (
+                  <li key={a.name} className="flex justify-between gap-2">
+                    <span className="truncate text-stone-200">{a.name}</span>
+                    <span className="tabular-nums text-stone-500">{n(a.plays)}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+          {m.stats.top_albums.length > 0 && (
+            <section>
+              <h2 className="mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500">Albums</h2>
+              <ul className="grid grid-cols-3 gap-2">
+                {m.stats.top_albums.map((a) => (
+                  <li key={`${a.title}|${a.artist}`} className="space-y-1">
+                    {a.art_id ? <img src={albumArtUrl(a.art_id, 'large')} alt="" className="aspect-square w-full rounded object-cover" /> : <div className="aspect-square w-full rounded bg-white/5" />}
+                    <div className="truncate text-stone-300" title={a.title}>
+                      {a.title}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {(m.stats.genres.length > 0 || m.stats.new_artists.length > 0) && (
+            <section className="space-y-2">
+              {m.stats.genres.length > 0 && (
+                <p>
+                  <span className="text-stone-500">Sound: </span>
+                  <span className="text-stone-300">{m.stats.genres.map((g) => g.name).join(' · ')}</span>
+                </p>
+              )}
+              {m.stats.new_artists.length > 0 && (
+                <p>
+                  <span className="text-stone-500">First heard here: </span>
+                  <span className="text-stone-300">{m.stats.new_artists.map((a) => a.name).join(', ')}</span>
+                </p>
+              )}
+            </section>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function NoteField({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <textarea
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => draft !== value && onSave(draft)}
+      rows={Math.max(2, Math.ceil(draft.length / 48))}
+      placeholder="What you remember of this time. The LLM reads this when it redrafts; it never writes here."
+      aria-label="Margin note"
+      className="mt-1 w-full resize-none bg-transparent text-xl leading-snug placeholder:text-[#a39470] focus:outline-none"
+      style={{ fontFamily: HAND }}
+    />
+  );
+}
