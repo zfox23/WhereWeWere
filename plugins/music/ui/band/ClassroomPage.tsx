@@ -1,7 +1,7 @@
 /**
  * Band Class — the classroom: every student at a desk, their names and
- * months under them. Hover for highlights (and, with sound on, their song);
- * click for their page. Edit mode adds the title fields and the era bar.
+ * months under them. With sound on, where the cursor (or a finger) is sets
+ * whose songs are heard; click (on a touch screen, tap twice) for a page. Edit mode adds the title fields and the era bar.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,7 +15,7 @@ import { ROOM_H, ROOM_W, drawClassroom, layoutGuests, layoutSeats, type Seat } f
 import { EraBar } from './EraBar';
 import { GuestForm } from './GuestForm';
 import { KitsPanel } from './KitsPanel';
-import { displayName, highlights, n, shortSpan, songOf } from './format';
+import { displayName, n, shortSpan, songOf } from './format';
 import { InlineConfirm } from './InlineConfirm';
 import { PixelCanvas } from './PixelCanvas';
 import { AMBER, STORY } from './theme';
@@ -155,13 +155,16 @@ export default function ClassroomPage() {
   const [ear, setEar] = useState<{ x: number; y: number } | null>(null);
   const touch = useRef<{ before: string | null; x: number; y: number; moved: boolean } | null>(null);
   const coarse = useMemo(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches, []);
+  // Sound starts with the first student alone (not a crowd at once).
   useEffect(() => {
-    if (!listening || !coarse) return;
-    const middle = ear ?? { x: ROOM_W / 2, y: ROOM_H / 2 };
-    setEar(middle);
-    listenAt(middle, null);
+    if (!listening) return;
+    const first = seatById.get(students[0]?.id ?? '') ?? seats[0];
+    if (!first) return;
+    const spot = { x: first.cx, y: first.cy };
+    setEar(spot);
+    listenAt(spot, first.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listening, coarse, points]);
+  }, [listening]);
 
   const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'touch') return;
@@ -183,6 +186,7 @@ export default function ClassroomPage() {
       listenAt(pt, seat?.id ?? null);
       return;
     }
+    setEar(null); // the cursor is the listener now
     setHovered(seat?.id ?? null);
     listenAt(pt, seat?.id ?? null);
   };
@@ -229,9 +233,6 @@ export default function ClassroomPage() {
       </div>
     );
 
-  const hoveredMember = inRoom.find((m) => m.id === hovered) ?? null;
-  const hoveredSeat = hovered ? seatById.get(hovered) : null;
-  const hoveredIndex = hoveredMember ? students.indexOf(hoveredMember) : -1;
   const { draft: startDraft, setView } = band;
 
   return (
@@ -322,7 +323,7 @@ export default function ClassroomPage() {
             </Link>
           );
         })}
-        {listening && coarse && ear && (
+        {listening && ear && (
           <span
             aria-hidden
             className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-200/70 bg-black/60 p-1 text-amber-200 shadow"
@@ -331,35 +332,9 @@ export default function ClassroomPage() {
             <Headphones size={14} />
           </span>
         )}
-        {hoveredMember && hoveredSeat && (
-          <div
-            className="pointer-events-none absolute z-10 w-64 -translate-x-1/2 -translate-y-full rounded-lg border border-white/15 bg-[#16141c]/95 p-3 text-xs shadow-xl"
-            style={{
-              left: `${Math.min(84, Math.max(16, (hoveredSeat.cx / ROOM_W) * 100))}%`,
-              top: `${((hoveredSeat.standing ? hoveredSeat.y + hoveredSeat.h + 34 : hoveredSeat.y - 2) / ROOM_H) * 100}%`,
-            }}
-          >
-            <div className="text-sm font-semibold text-stone-50">
-              {hoveredMember.kind === 'guest' && <span className="mr-1 text-amber-200">★</span>}
-              {displayName(hoveredMember, hoveredIndex)}
-            </div>
-            {hoveredMember.character.title && <div className="italic text-stone-400" style={{ fontFamily: STORY }}>{hoveredMember.character.title}</div>}
-            <div className="mt-1 text-stone-400">
-              {shortSpan(hoveredMember.from, hoveredMember.to)} · {n(hoveredMember.stats.plays)} plays · {n(Math.round(hoveredMember.stats.hours))} h
-            </div>
-            <ul className="mt-2 space-y-0.5 text-stone-300">
-              {highlights(hoveredMember.stats).map((h) => (
-                <li key={h} className="truncate">
-                  {h}
-                </li>
-              ))}
-            </ul>
-            {coarse && <p className="mt-2 text-amber-200/80">Tap again to open</p>}
-          </div>
-        )}
       </div>
       {listening && coarse && (
-        <p className="-mt-3 text-[11px] text-stone-500">Drag across the room to move around it; tap a student to hear only them.</p>
+        <p className="-mt-3 text-[11px] text-stone-500">Drag across the room to move around it; tap a student to hear only them, tap again to open.</p>
       )}
 
       {editing && <EraBar />}

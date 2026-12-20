@@ -113,11 +113,46 @@ describe('Band Class', () => {
     expect(draftMock).toHaveBeenCalledWith({ ids: undefined, onlyNew: true });
   });
 
-  it('shows the hover card with highlights', async () => {
+  it('shows no details card on hover', async () => {
     renderAt('/toys/band');
     const wren = await screen.findByRole('link', { name: /Wren Hollis/ });
     wren.focus();
-    expect(await screen.findByText('Mostly Artist e-2019-01 (60 plays)')).toBeInTheDocument();
+    fireEvent.pointerEnter(wren, { pointerType: 'mouse' });
+    expect(screen.queryByText('Mostly Artist e-2019-01 (60 plays)')).not.toBeInTheDocument();
+  });
+
+  it('starts listening at the first student, alone', async () => {
+    const made: string[] = [];
+    class QuietAudio {
+      volume = 0;
+      paused = true;
+      loop = false;
+      preload = '';
+      constructor(public src: string) {
+        made.push(src);
+      }
+      play() {
+        this.paused = false;
+        return Promise.resolve();
+      }
+      pause() {
+        this.paused = true;
+      }
+      addEventListener() {}
+    }
+    vi.stubGlobal('Audio', QuietAudio);
+    try {
+      renderAt('/toys/band');
+      await userEvent.click(await screen.findByRole('button', { name: /Click to listen/ }));
+      await waitFor(() => expect(made).toHaveLength(1));
+      expect(made[0]).toContain(new URLSearchParams({ song_key: 'Song e-2019-01|Artist e-2019-01' }).toString());
+      await new Promise((r) => setTimeout(r, 300));
+      expect(made).toHaveLength(1);
+      await userEvent.click(screen.getByRole('button', { name: /Listening/ }));
+    } finally {
+      vi.unstubAllGlobals();
+      localStorage.removeItem('wwp.band.sound');
+    }
   });
 
   it('opens a student page: story, songs with play buttons, and the margin note', async () => {
@@ -210,8 +245,9 @@ describe('Band Class', () => {
     const wren = await screen.findByRole('link', { name: /Wren Hollis/ });
     fireEvent.pointerDown(wren, { pointerType: 'touch', clientX: 5, clientY: 5 });
     fireEvent.click(wren);
-    expect(await screen.findByText('Mostly Artist e-2019-01 (60 plays)')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
     expect(screen.getByRole('heading', { name: 'Room 2019' })).toBeInTheDocument();
+    expect(screen.queryByText('Wren Hollis hums in class.')).not.toBeInTheDocument();
     fireEvent.pointerDown(wren, { pointerType: 'touch', clientX: 5, clientY: 5 });
     fireEvent.click(wren);
     expect(await screen.findByText('Wren Hollis hums in class.')).toBeInTheDocument();
