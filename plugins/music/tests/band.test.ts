@@ -49,6 +49,19 @@ describe('detectEras', () => {
     expect(eras.length).toBeLessThanOrEqual(20);
   });
 
+  it('cuts at a broad change in what was played, not at one artist\'s binge', () => {
+    // Half the regulars change in 2019-09; from 2020-05 one newcomer takes half the plays.
+    const before = Array.from({ length: 24 }, (_, i) => `regular${i}`);
+    const after = [...before.slice(0, 12), ...Array.from({ length: 12 }, (_, i) => `later${i}`)];
+    const months = [
+      ...stretch('2019-01', '2019-08', before, 240),
+      ...stretch('2019-09', '2020-04', after, 240),
+      ...stretch('2020-05', '2020-12', after, 240).map((m) => ({ ...m, plays: 480, features: { ...m.features, 'a:newcomer': 240 } })),
+    ];
+    const eras = detectEras(months, { minEras: 2, maxEras: 2 });
+    expect(eras.map((e) => e.start)).toEqual(['2019-01', '2019-09']);
+  });
+
   it('turns a long quiet stretch into an interlude', () => {
     const months = [
       ...stretch('2018-01', '2018-06', ['a'], 150),

@@ -2,7 +2,9 @@
  * Band Class — where one era of listening ends and the next begins.
  *
  * Each month is a direction in "what was played" space: its first artists'
- * shares of the plays, with genres at half weight. A run of months whose
+ * shares of the plays, with genres at half weight, each square-rooted so one
+ * artist's binge can't swing the month on its own (a broad change in what
+ * was played still does). A run of months whose
  * directions agree is an era. An era's cost is how much its months disagree:
  * Σw − |Σ w·v| (w = √plays, v the month's unit vector), which is 0 when every
  * month points the same way. The cheapest cut into eras, paying `lambda` for
@@ -29,13 +31,17 @@ const QUIET_RUN = 3;
 
 type Sparse = Map<string, number>;
 
+/** The month's direction: features square-rooted (binges damped), scaled to length 1. */
 function unit(features: Record<string, number>): Sparse {
+  const damped = Object.entries(features)
+    .filter(([, v]) => v > 0)
+    .map(([k, v]) => [k, Math.sqrt(v)] as const);
   let norm = 0;
-  for (const v of Object.values(features)) norm += v * v;
+  for (const [, v] of damped) norm += v * v;
   norm = Math.sqrt(norm);
   const out: Sparse = new Map();
   if (norm === 0) return out;
-  for (const [k, v] of Object.entries(features)) if (v > 0) out.set(k, v / norm);
+  for (const [k, v] of damped) out.set(k, v / norm);
   return out;
 }
 
