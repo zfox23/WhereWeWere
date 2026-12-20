@@ -12,7 +12,8 @@ import { albumArtUrl } from '../api';
 import { INSTRUMENTS, STORY_SECTIONS, type StorySectionId } from '../../band/catalog';
 import { effectiveItems } from '../../band/state';
 import type { BandMember, BandSong, CharacterField, CharacterPatch } from './api';
-import { playPreview, stopPreview } from './audio';
+import { SongMix, playPreview, stopPreview } from './audio';
+import { SoundControl } from './SoundControl';
 import { displayName, homeLink, hourLabel, longSpan, n } from './format';
 import { JobStatusLine, WriteButton } from './ClassroomPage';
 import { Pickers } from './Pickers';
@@ -151,7 +152,16 @@ export default function StudentPage() {
   const [playing, setPlaying] = useState<string | null>(null);
   const [editingGuest, setEditingGuest] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
-  useEffect(() => () => stopPreview(), []);
+  // With sound on, the student's songs play one into the next; a play button
+  // holds the mix while its song plays on its own.
+  const mix = useMemo(() => new SongMix(), []);
+  useEffect(
+    () => () => {
+      mix.destroy();
+      stopPreview();
+    },
+    [mix],
+  );
   useEffect(() => {
     stopPreview();
     window.scrollTo?.(0, 0);
@@ -160,6 +170,8 @@ export default function StudentPage() {
   const members = view?.members ?? [];
   const index = members.findIndex((m) => m.id === id);
   const m = members[index] as BandMember | undefined;
+  const mixKeys = (m?.stats.top_songs ?? []).filter((s) => s.preview).slice(0, 5).map((s) => s.song_key).join('\n');
+  useEffect(() => mix.setSongs(mixKeys ? mixKeys.split('\n') : []), [mix, mixKeys]);
   const eras = members.filter((x) => x.kind === 'era');
   const name = m ? displayName(m, Math.max(0, eras.indexOf(m))) : 'Band Class';
   usePageTitle(name);
@@ -193,7 +205,12 @@ export default function StudentPage() {
   const sections = small ? STORY_SECTIONS.filter((s) => s.id === 'who' || s.id === 'ending') : STORY_SECTIONS;
   const toggleSong = (key: string) => {
     if (playing === key) return stopPreview();
-    playPreview(key, () => setPlaying((p) => (p === key ? null : p)));
+    stopPreview(); // (its end resumes the mix: hold it after)
+    mix.pause();
+    playPreview(key, () => {
+      setPlaying((p) => (p === key ? null : p));
+      mix.resume();
+    });
     setPlaying(key);
   };
 
@@ -204,6 +221,7 @@ export default function StudentPage() {
           <ArrowLeft size={14} /> {view.state.title || view.default_title}
         </Link>
         <span className="flex-1" />
+        <SoundControl engine={mix} listeningLabel="Their mix · mute" />
         {prev && (
           <button type="button" onClick={() => navigate(`../${prev.id}`, { relative: 'path' })} className="flex items-center gap-1 text-stone-400 hover:text-stone-100">
             <ArrowLeft size={13} /> {displayName(prev, eras.indexOf(prev))}

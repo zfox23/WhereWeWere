@@ -6,10 +6,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Loader2, PenLine, BookOpen, Sparkles, UserPlus, Volume2, VolumeX } from 'lucide-react';
+import { Loader2, PenLine, BookOpen, Headphones, Sparkles, UserPlus } from 'lucide-react';
 import { usePageTitle } from '../../../../client/src/utils/pageTitle';
 import { bandApi } from './api';
-import { ClassAudio, mixWeights, rememberSound, soundWanted } from './audio';
+import { ClassAudio, mixWeights } from './audio';
+import { SoundControl } from './SoundControl';
 import { ROOM_H, ROOM_W, drawClassroom, layoutGuests, layoutSeats, type Seat } from './classroom';
 import { EraBar } from './EraBar';
 import { GuestForm } from './GuestForm';
@@ -33,49 +34,6 @@ export function JobStatusLine() {
         Stop
       </button>
     </p>
-  );
-}
-
-function SoundButton({ audio }: { audio: ClassAudio }) {
-  const [on, setOn] = useState(false);
-  const [armed, setArmed] = useState(soundWanted());
-
-  // Sound was on last time: the first click anywhere starts it again.
-  useEffect(() => {
-    if (!armed) return;
-    const start = () => {
-      audio.start();
-      setOn(true);
-      setArmed(false);
-    };
-    document.addEventListener('pointerdown', start, { once: true });
-    return () => document.removeEventListener('pointerdown', start);
-  }, [armed, audio]);
-
-  const toggle = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (on || armed) {
-      audio.stop();
-      setOn(false);
-      setArmed(false);
-      rememberSound(false);
-    } else {
-      audio.start();
-      setOn(true);
-      rememberSound(true);
-    }
-  };
-  return (
-    <button
-      type="button"
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={toggle}
-      className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white"
-      aria-pressed={on}
-    >
-      {on ? <Volume2 size={14} /> : <VolumeX size={14} />}
-      {on ? 'Listening · mute' : armed ? 'Click anywhere to listen' : 'Click to listen'}
-    </button>
   );
 }
 
@@ -181,19 +139,77 @@ export default function ClassroomPage() {
   const draw = useCallback((tick: number) => drawClassroom(title, classStudents, seats, tick, hoveredRef.current), [title, classStudents, seats]);
 
   const seatAt = (x: number, y: number): Seat | null => seats.find((s) => x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h) ?? null;
-  const toCanvas = (e: React.PointerEvent | React.MouseEvent) => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  const roomRef = useRef<HTMLDivElement | null>(null);
+  const toRoom = (e: { clientX: number; clientY: number }) => {
+    const r = roomRef.current!.getBoundingClientRect();
     return { x: ((e.clientX - r.left) / r.width) * ROOM_W, y: ((e.clientY - r.top) / r.height) * ROOM_H };
   };
-  const onMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const pt = toCanvas(e);
+  const points = useMemo(() => seats.map((s) => ({ id: s.id, x: s.cx, y: s.cy })), [seats]);
+  /** Listen from `pt` (the student there alone, when on one). */
+  const listenAt = (pt: { x: number; y: number }, solo: string | null) => audio.setTargets(mixWeights(points, pt, solo, 55));
+
+  // A touch screen has no hover: a finger moves the listening spot (it stays
+  // where it's lifted), the first tap on a student plays them alone and shows
+  // their card, and a second tap opens their page.
+  const [listening, setListening] = useState(false);
+  const [ear, setEar] = useState<{ x: number; y: number } | null>(null);
+  const touch = useRef<{ before: string | null; x: number; y: number; moved: boolean } | null>(null);
+  const coarse = useMemo(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches, []);
+  useEffect(() => {
+    if (!listening || !coarse) return;
+    const middle = ear ?? { x: ROOM_W / 2, y: ROOM_H / 2 };
+    setEar(middle);
+    listenAt(middle, null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listening, coarse, points]);
+
+  const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'touch') return;
+    touch.current = { before: hoveredRef.current, x: e.clientX, y: e.clientY, moved: false };
+    const pt = toRoom(e);
     const seat = seatAt(pt.x, pt.y);
-    setHovered(seat?.id ?? null);
-    audio.setTargets(mixWeights(seats.map((s) => ({ id: s.id, x: s.cx, y: s.cy })), pt, seat?.id ?? null, 55));
+    setEar(pt);
+    listenAt(pt, seat?.id ?? null);
   };
-  const onLeave = () => {
+  const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pt = toRoom(e);
+    const seat = seatAt(pt.x, pt.y);
+    if (e.pointerType === 'touch') {
+      const t = touch.current;
+      if (!t) return;
+      if (Math.hypot(e.clientX - t.x, e.clientY - t.y) > 10) t.moved = true;
+      setEar(pt);
+      setHovered(seat?.id ?? null);
+      listenAt(pt, seat?.id ?? null);
+      return;
+    }
+    setHovered(seat?.id ?? null);
+    listenAt(pt, seat?.id ?? null);
+  };
+  const onLeave = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return; // the finger's spot stays
     setHovered(null);
     audio.setTargets(new Map());
+  };
+  /** Whether a click on student `id` should open them (on touch: only a second tap, never a drag). */
+  const opens = (id: string) => {
+    const t = touch.current;
+    if (!t) return true;
+    touch.current = null;
+    if (t.moved) return false;
+    if (t.before === id) return true;
+    setHovered(id);
+    return false;
+  };
+  const hoverIfMouse = (id: string) => (e: React.PointerEvent) => e.pointerType !== 'touch' && setHovered(id);
+  const labelClick = (id: string) => (e: React.MouseEvent) => {
+    if (opens(id)) return;
+    e.preventDefault();
+    const seat = seatById.get(id);
+    if (seat) {
+      setEar({ x: seat.cx, y: seat.cy });
+      listenAt({ x: seat.cx, y: seat.cy }, id);
+    }
   };
 
   if (error && !view) return <p className="p-10 text-center text-red-300">{error}</p>;
@@ -227,7 +243,7 @@ export default function ClassroomPage() {
           {view.state.subtitle && <p className="mt-1 text-sm text-stone-400" style={{ fontFamily: STORY }}>{view.state.subtitle}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <SoundButton audio={audio} />
+          <SoundControl engine={audio} onChange={setListening} />
           <WriteButton />
           <button
             type="button"
@@ -243,7 +259,14 @@ export default function ClassroomPage() {
       <JobStatusLine />
       {editing && <TitleFields />}
 
-      <div className="relative select-none">
+      <div
+        ref={roomRef}
+        className="relative select-none"
+        style={{ touchAction: listening ? 'none' : undefined }}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerLeave={onLeave}
+      >
         <PixelCanvas
           width={ROOM_W}
           height={ROOM_H}
@@ -251,11 +274,14 @@ export default function ClassroomPage() {
           label={`A classroom of ${students.length} students, one for each era of your listening${guests.length ? `, with ${guests.length} guest${guests.length === 1 ? '' : 's'} at the front` : ''}`}
           className="block w-full rounded-lg border border-white/10"
           style={{ cursor: hovered ? 'pointer' : 'default' }}
-          onPointerMove={onMove}
-          onPointerLeave={onLeave}
           onClick={(e) => {
-            const seat = seatAt(toCanvas(e).x, toCanvas(e).y);
-            if (seat) navigate(seat.id);
+            const pt = toRoom(e);
+            const seat = seatAt(pt.x, pt.y);
+            if (seat && opens(seat.id)) navigate(seat.id);
+            else if (!seat) {
+              touch.current = null;
+              setHovered(null);
+            }
           }}
         />
         {/* Names and months under the desks; they're the keyboard's way in, too. */}
@@ -268,7 +294,8 @@ export default function ClassroomPage() {
                 to={seat.id}
                 onFocus={() => setHovered(seat.id)}
                 onBlur={() => setHovered(null)}
-                onPointerEnter={() => setHovered(seat.id)}
+                onPointerEnter={hoverIfMouse(seat.id)}
+                onClick={labelClick(seat.id)}
                 className="absolute -translate-x-1/2 -translate-y-full rounded bg-black/60 px-1.5 py-0.5 text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                 style={{ left: `${(seat.cx / ROOM_W) * 100}%`, top: `${(seat.labelY / ROOM_H) * 100}%`, maxWidth: `${(56 / ROOM_W) * 100}%` }}
               >
@@ -283,7 +310,8 @@ export default function ClassroomPage() {
               to={seat.id}
               onFocus={() => setHovered(seat.id)}
               onBlur={() => setHovered(null)}
-              onPointerEnter={() => setHovered(seat.id)}
+              onPointerEnter={hoverIfMouse(seat.id)}
+              onClick={labelClick(seat.id)}
               className="absolute -translate-x-1/2 text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded"
               style={{ left: `${(seat.cx / ROOM_W) * 100}%`, top: `${(seat.labelY / ROOM_H) * 100}%`, width: `${(44 / ROOM_W) * 100}%` }}
             >
@@ -294,6 +322,15 @@ export default function ClassroomPage() {
             </Link>
           );
         })}
+        {listening && coarse && ear && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-200/70 bg-black/60 p-1 text-amber-200 shadow"
+            style={{ left: `${(ear.x / ROOM_W) * 100}%`, top: `${(ear.y / ROOM_H) * 100}%` }}
+          >
+            <Headphones size={14} />
+          </span>
+        )}
         {hoveredMember && hoveredSeat && (
           <div
             className="pointer-events-none absolute z-10 w-64 -translate-x-1/2 -translate-y-full rounded-lg border border-white/15 bg-[#16141c]/95 p-3 text-xs shadow-xl"
@@ -317,9 +354,13 @@ export default function ClassroomPage() {
                 </li>
               ))}
             </ul>
+            {coarse && <p className="mt-2 text-amber-200/80">Tap again to open</p>}
           </div>
         )}
       </div>
+      {listening && coarse && (
+        <p className="-mt-3 text-[11px] text-stone-500">Drag across the room to move around it; tap a student to hear only them.</p>
+      )}
 
       {editing && <EraBar />}
 

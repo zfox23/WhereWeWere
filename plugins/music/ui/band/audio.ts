@@ -1,11 +1,18 @@
 /**
- * Band Class — the classroom's sound. Each student plays their top song's
- * preview; where the cursor is sets the mix: the nearest few students, louder
- * the closer they are, and only one student when the cursor is right on them.
- * Volumes glide, so moving around crossfades.
+ * Band Class — the toy's sound.
+ *
+ * The classroom: each student plays their top song's preview; where the
+ * cursor (or, on a touch screen, the finger) is sets the mix: the nearest few
+ * students, louder the closer they are, and only one student when it's right
+ * on them. Volumes glide, so moving around crossfades.
+ *
+ * A student's page: their previews one after another, each fading into the
+ * next (SongMix).
  *
  * Browsers only play sound after a click, so it starts from a button; whether
- * the user wants sound is remembered.
+ * the user wants sound is remembered, and once it has started, moving between
+ * the classroom and a student's page carries on without another click. One
+ * volume, remembered, sets the loudness of everything here.
  */
 
 import { previewAudioUrl } from '../api';
@@ -26,6 +33,47 @@ export const rememberSound = (on: boolean) => {
     /* private mode */
   }
 };
+
+// --- volume -------------------------------------------------------------------
+
+const VOLUME_KEY = 'wwp.band.volume';
+/** Half of full loudness until the user picks. */
+export const DEFAULT_VOLUME = 0.5;
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+let volume = (() => {
+  try {
+    const v = parseFloat(localStorage.getItem(VOLUME_KEY) ?? '');
+    return Number.isFinite(v) ? clamp01(v) : DEFAULT_VOLUME;
+  } catch {
+    return DEFAULT_VOLUME;
+  }
+})();
+const volumeListeners = new Set<(v: number) => void>();
+
+export const getVolume = () => volume;
+export function setVolume(v: number) {
+  volume = clamp01(v);
+  try {
+    localStorage.setItem(VOLUME_KEY, String(volume));
+  } catch {
+    /* private mode */
+  }
+  for (const f of volumeListeners) f(volume);
+}
+export function onVolume(f: (v: number) => void): () => void {
+  volumeListeners.add(f);
+  return () => volumeListeners.delete(f);
+}
+
+/** Sound was started by a click in this visit, so a new page may start it at once. */
+let live = false;
+export const soundLive = () => live;
+export const setSoundLive = (on: boolean) => {
+  live = on;
+};
+
+// --- the classroom ---------------------------------------------------------------
 
 export interface Point {
   id: string;
@@ -127,7 +175,7 @@ export class ClassAudio {
       const next = now + Math.sign(goal - now) * Math.min(Math.abs(goal - now), 0.06);
       const el = next > 0.001 ? this.element(id) : this.els.get(id);
       if (!el) continue;
-      el.volume = Math.max(0, Math.min(1, next));
+      el.volume = clamp01(next * volume);
       if (next > 0.001) {
         this.level.set(id, next);
         if (el.paused) el.play().catch(() => {});
@@ -139,16 +187,146 @@ export class ClassAudio {
   }
 }
 
+// --- a student's page --------------------------------------------------------------
+
+/** Seconds each song fades in and out over; the next starts as one fades out. */
+export const FADE = 4;
+
+/** How loud a song is `t` seconds in (duration unknown yet: no fade out). */
+export function envelope(t: number, duration: number, fade = FADE): number {
+  const fadeIn = Math.min(1, Math.max(0, t / fade));
+  const fadeOut = Number.isFinite(duration) && duration > 0 ? Math.min(1, Math.max(0, (duration - t) / fade)) : 1;
+  return Math.min(fadeIn, fadeOut);
+}
+
+/** A student's songs, one after another, each crossfading into the next, round and round. */
+export class SongMix {
+  private keys: string[] = [];
+  private voices: { el: HTMLAudioElement; handedOff: boolean }[] = [];
+  private next = 0;
+  private failures = 0;
+  private on = false;
+  private paused = false;
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  /** Song keys with previews; a new list starts again from its first song. */
+  setSongs(keys: string[]) {
+    if (keys.join('\n') === this.keys.join('\n')) return;
+    this.keys = keys;
+    this.clear();
+    this.next = 0;
+    this.failures = 0;
+    if (this.on && !this.paused) this.begin();
+  }
+
+  get playing() {
+    return this.on && !this.paused;
+  }
+
+  start() {
+    this.on = true;
+    this.paused = false;
+    if (this.voices.length === 0) this.begin();
+    else for (const v of this.voices) v.el.play().catch(() => {});
+    if (!this.timer) this.timer = setInterval(() => this.step(), 100);
+  }
+
+  stop() {
+    this.on = false;
+    this.paused = false;
+    this.clear();
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  /** Hold (while one song plays on its own); resume() carries on where it was. */
+  pause() {
+    if (!this.on) return;
+    this.paused = true;
+    for (const v of this.voices) v.el.pause();
+  }
+
+  resume() {
+    if (!this.on || !this.paused) return;
+    this.paused = false;
+    if (this.voices.length === 0) this.begin();
+    for (const v of this.voices) v.el.play().catch(() => {});
+  }
+
+  destroy() {
+    this.stop();
+  }
+
+  private clear() {
+    for (const v of this.voices) {
+      v.el.pause();
+      v.el.src = '';
+    }
+    this.voices = [];
+  }
+
+  private drop(v: { el: HTMLAudioElement }) {
+    v.el.pause();
+    this.voices = this.voices.filter((x) => x !== v);
+  }
+
+  private begin() {
+    if (this.keys.length === 0 || this.failures >= this.keys.length) return;
+    const key = this.keys[this.next % this.keys.length];
+    this.next = (this.next + 1) % this.keys.length;
+    const el = new Audio(previewAudioUrl(key));
+    el.preload = 'auto';
+    el.volume = 0;
+    const voice = { el, handedOff: false };
+    el.addEventListener('playing', () => (this.failures = 0));
+    el.addEventListener('error', () => {
+      this.drop(voice);
+      this.failures++;
+      if (!voice.handedOff && this.on) {
+        voice.handedOff = true;
+        this.begin();
+      }
+    });
+    el.addEventListener('ended', () => {
+      this.drop(voice);
+      if (!voice.handedOff && this.on && !this.paused) {
+        voice.handedOff = true;
+        this.begin();
+      }
+    });
+    this.voices.push(voice);
+    if (!this.paused) el.play().catch(() => {});
+  }
+
+  private step() {
+    if (!this.on || this.paused) return;
+    for (const v of [...this.voices]) {
+      const { currentTime: t, duration: d } = v.el;
+      v.el.volume = clamp01(envelope(t, d) * volume);
+      if (!v.handedOff && Number.isFinite(d) && d > 0 && d - t <= FADE) {
+        v.handedOff = true;
+        this.begin();
+      }
+    }
+  }
+}
+
+// --- play buttons -----------------------------------------------------------------
+
 /** One preview at a time, for play buttons. */
 let single: { el: HTMLAudioElement; key: string; onEnd: () => void } | null = null;
 
 export function playPreview(songKey: string, onEnd: () => void): void {
   stopPreview();
   const el = new Audio(previewAudioUrl(songKey));
+  el.volume = volume;
+  const off = onVolume((v) => (el.volume = v));
   el.addEventListener('ended', () => {
+    off();
     if (single?.el === el) single = null;
     onEnd();
   });
+  el.addEventListener('pause', off);
   single = { el, key: songKey, onEnd };
   el.play().catch(() => {
     if (single?.el === el) single = null;

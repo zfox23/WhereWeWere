@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -189,5 +189,31 @@ describe('Band Class', () => {
     await userEvent.type(name, 'Recorder');
     name.blur();
     await waitFor(() => expect(catalogMock).toHaveBeenLastCalledWith({ kits: { beach: { off: true } }, instruments: { flute: { label: 'Recorder' } } }));
+  });
+
+  it('has a volume slider at half, shared by the classroom and a student’s page', async () => {
+    localStorage.removeItem('wwp.band.volume');
+    renderAt('/toys/band');
+    const slider = await screen.findByRole('slider', { name: 'Volume' });
+    expect(slider).toHaveValue('50');
+    fireEvent.change(slider, { target: { value: '30' } });
+    expect(screen.getByText('30%')).toBeInTheDocument();
+    cleanup();
+    renderAt('/toys/band/e-2019-01');
+    expect(await screen.findByRole('slider', { name: 'Volume' })).toHaveValue('30');
+    expect(screen.getByRole('button', { name: /Click to listen/ })).toBeInTheDocument();
+    localStorage.removeItem('wwp.band.volume');
+  });
+
+  it('on a touch screen, the first tap on a student picks them and the second opens them', async () => {
+    renderAt('/toys/band');
+    const wren = await screen.findByRole('link', { name: /Wren Hollis/ });
+    fireEvent.pointerDown(wren, { pointerType: 'touch', clientX: 5, clientY: 5 });
+    fireEvent.click(wren);
+    expect(await screen.findByText('Mostly Artist e-2019-01 (60 plays)')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Room 2019' })).toBeInTheDocument();
+    fireEvent.pointerDown(wren, { pointerType: 'touch', clientX: 5, clientY: 5 });
+    fireEvent.click(wren);
+    expect(await screen.findByText('Wren Hollis hums in class.')).toBeInTheDocument();
   });
 });
