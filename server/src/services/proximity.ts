@@ -14,7 +14,7 @@
  */
 
 import { query } from '../db';
-import { getImmichSettings, searchMetadata, type ImmichSettings } from './immich';
+import { getImmichSettings, immichOwnUserId, searchMetadata, type ImmichSettings } from './immich';
 import { findShare, sharedTypes } from './sharing';
 import { metInPhotos, metPlans, type Met } from './faces';
 
@@ -360,6 +360,10 @@ async function photoFixesFromImmich(
   // When each photo returned was taken, and those without EXIF, for the counts.
   const seen: number[] = [];
   const noExif: number[] = [];
+  // Immich's search also returns photos its partners share into this
+  // account's timeline: those say where someone else was, so only the
+  // account's own count. (When Immich won't say whose key it is, all do.)
+  const ownId = await immichOwnUserId(immich);
   let page: number | null = 1;
   for (let n = 0; page !== null && n < MAX_PAGES; n++) {
     const { items, nextPage } = await searchMetadata(immich, {
@@ -371,6 +375,7 @@ async function photoFixesFromImmich(
       order: 'asc',
     });
     for (const a of items) {
+      if (ownId && a.ownerId && a.ownerId !== ownId) continue;
       const lat = a.exifInfo?.latitude;
       const lng = a.exifInfo?.longitude;
       const t = Date.parse(a.exifInfo?.dateTimeOriginal ?? a.fileCreatedAt ?? '');

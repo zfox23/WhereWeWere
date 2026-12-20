@@ -43,11 +43,42 @@ export async function getImmichSettings(userId: string): Promise<ImmichSettings 
 
 export interface ImmichAssetItem {
   id: string;
+  /** The Immich user who owns it: partners' photos come back from search too. */
+  ownerId?: string;
   thumbhash: string | null;
   originalFileName: string;
   localDateTime: string;
   fileCreatedAt?: string;
   exifInfo?: { latitude?: number | null; longitude?: number | null; dateTimeOriginal?: string | null } | null;
+}
+
+const ownIdCache = new Map<string, { id: string | null; at: number }>();
+const OWN_ID_TTL_MS = 60 * 60 * 1000;
+
+/**
+ * The Immich user id the API key belongs to (GET /api/users/me), or null when
+ * Immich won't say (e.g. a key without the user.read permission). Cached.
+ */
+export async function immichOwnUserId(immich: ImmichSettings): Promise<string | null> {
+  const key = `${immich.url}\u0000${immich.apiKey}`;
+  const hit = ownIdCache.get(key);
+  if (hit && Date.now() - hit.at < OWN_ID_TTL_MS) return hit.id;
+  let id: string | null = null;
+  try {
+    const response = await fetch(`${immich.url}/api/users/me`, {
+      signal: AbortSignal.timeout(IMMICH_TIMEOUT_MS),
+      headers: { 'x-api-key': immich.apiKey },
+    });
+    if (response.ok) {
+      const me = (await response.json()) as { id?: unknown };
+      id = typeof me.id === 'string' && me.id ? me.id : null;
+    }
+  } catch {
+    // Unreachable: try again next time.
+    return null;
+  }
+  ownIdCache.set(key, { id, at: Date.now() });
+  return id;
 }
 
 /** POST /api/search/metadata; throws on a failed response. */

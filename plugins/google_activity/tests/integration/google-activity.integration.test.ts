@@ -1,10 +1,11 @@
 import fs from 'fs';
 import { ZipArchive } from 'archiver';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../../../server/src/index';
 import { query } from '../../../../server/src/db';
 import { noteFilesDir } from '../../../notes/services/noteFiles';
+import { clearPhotoFixCache } from '../../../../server/src/services/proximity';
 import {
   DEFAULT_USER_ID,
   resetIntegrationDatabase,
@@ -162,6 +163,79 @@ describe('Google Activity: Flights import', () => {
     const trips = await request(app).get('/api/v1/google-activity/flights/trips');
     expect(trips.status).toBe(200);
     expect(trips.body.trips).toEqual([]);
+  });
+
+  describe('trips are worked out from my data only', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    /** Immich with one photo in Lisbon during the searched trip, owned by `owner`. */
+    async function immichWithLisbonPhoto(owner: string) {
+      await query(
+        `INSERT INTO user_settings (user_id, immich_url, immich_api_key) VALUES ($1, 'http://my-immich', 'k')
+         ON CONFLICT (user_id) DO UPDATE SET immich_url = EXCLUDED.immich_url, immich_api_key = EXCLUDED.immich_api_key`,
+        [DEFAULT_USER_ID],
+      );
+      clearPhotoFixCache();
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        if (String(url).endsWith('/api/users/me')) return new Response(JSON.stringify({ id: 'me' }), { status: 200 });
+        const items = [
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            ownerId: owner,
+            thumbhash: null,
+            originalFileName: 'x.jpg',
+            localDateTime: '2020-06-12T12:00:00.000Z',
+            fileCreatedAt: '2020-06-12T12:00:00.000Z',
+            exifInfo: { latitude: 38.72, longitude: -9.14, dateTimeOriginal: '2020-06-12T12:00:00.000Z' },
+          },
+        ];
+        return new Response(JSON.stringify({ assets: { items, nextPage: null } }), { status: 200 });
+      }));
+    }
+
+    async function lisbonTrips(): Promise<number> {
+      const res = await request(app).get('/api/v1/google-activity/flights/trips?refresh=1');
+      expect(res.status).toBe(200);
+      const model = (await request(app).get('/api/v1/google-activity/flights')).body.model;
+      const lisbon = model.places.find((p: { label: string }) => p.label === 'Lisbon').id;
+      return res.body.trips.filter((t: { dest: string }) => t.dest === lisbon).length;
+    }
+
+    beforeEach(async () => {
+      await request(app).post('/api/v1/google-activity/import').attach('file', Buffer.from(HTML), 'MyActivity.html');
+    });
+
+    it('counts my own photos', async () => {
+      await immichWithLisbonPhoto('me');
+      expect(await lisbonTrips()).toBe(1);
+    });
+
+    it("ignores an Immich partner's photos", async () => {
+      await immichWithLisbonPhoto('partner');
+      expect(await lisbonTrips()).toBe(0);
+    });
+
+    it("ignores a sharer's check-ins and calendar", async () => {
+      const sharer = await createTestUser('sharer');
+      createdUserIds.add(sharer.id);
+      // The sharer shares everything with me, and was in Lisbon during my searched trip.
+      await query(
+        `INSERT INTO shares (owner_id, grantee_id, all_types, checkin_types, share_immich, show_checkins, show_photos, share_location_history)
+         VALUES ($1, $2, true, '{}', true, true, true, true)`,
+        [sharer.id, DEFAULT_USER_ID],
+      );
+      const inLisbon = (userId: string) =>
+        query(
+          `INSERT INTO location_history (user_id, kind, recorded_at, latitude, longitude, source)
+           VALUES ($1, 'point', '2020-06-12T12:00:00Z', 38.72, -9.14, 'test')`,
+          [userId],
+        );
+      await inLisbon(sharer.id);
+      expect(await lisbonTrips()).toBe(0);
+      // The same row, mine, does count.
+      await inLisbon(DEFAULT_USER_ID);
+      expect(await lisbonTrips()).toBe(1);
+    });
   });
 
   it('turns bad uploads into 400s and writes nothing', async () => {
