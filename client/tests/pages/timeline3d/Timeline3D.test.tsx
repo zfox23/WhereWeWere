@@ -183,7 +183,7 @@ describe('Timeline3D', () => {
     expect(screen.getByTestId('path').textContent).toBe('/summary/2026-11-20');
   });
 
-  it('orders lanes left to right: notes, food, scuba, health, tracks, location, music, media, mood, sleep, heart rate', () => {
+  it('orders lanes left to right: notes, food, scuba, health, tracks, location, music, media, mood, sleep, google activity, heart rate', () => {
     renderPage();
     const lanes = sceneInstances[0].lanes as { id: string; bare?: boolean }[];
     expect(lanes.map((l) => l.id)).toEqual([
@@ -197,6 +197,7 @@ describe('Timeline3D', () => {
       'media',
       'mood',
       'sleep',
+      'google_activity',
       'heart_rate',
     ]);
     expect(lanes.at(-1)!.bare).toBe(true);

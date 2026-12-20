@@ -77,27 +77,27 @@ type Preset = Exclude<LaneTheme, 'default' | 'custom'>;
 export const LANE_PALETTES: Record<Preset, Record<string, string>> = {
   pastel: {
     photos: '#c5e8a4', notes: '#f6e7a1', food: '#f9c79c', scuba: '#a8e6e2', health: '#f4b6c2', tracks: '#b5e3b0',
-    location: '#a9c8f5', music: '#c9b6f2', media: '#efb6e6', mood: '#e3cfae', sleep: '#c3cde6', heart_rate: '#f59c9c',
+    location: '#a9c8f5', music: '#c9b6f2', media: '#efb6e6', mood: '#e3cfae', sleep: '#c3cde6', google_activity: '#b8d6f5', heart_rate: '#f59c9c',
   },
   vivid: {
     photos: '#a3ff12', notes: '#ffe600', food: '#ff7a00', scuba: '#00e5ff', health: '#ff2e88', tracks: '#39ff14',
-    location: '#2f7bff', music: '#b026ff', media: '#ff00d4', mood: '#ffb800', sleep: '#5b5bff', heart_rate: '#ff1f3d',
+    location: '#2f7bff', music: '#b026ff', media: '#ff00d4', mood: '#ffb800', sleep: '#5b5bff', google_activity: '#00a2ff', heart_rate: '#ff1f3d',
   },
   colorblind: {
     photos: '#f0e442', notes: '#999999', food: '#e69f00', scuba: '#56b4e9', health: '#cc79a7', tracks: '#009e73',
-    location: '#0072b2', music: '#d55e00', media: '#f0e442', mood: '#cc79a7', sleep: '#56b4e9', heart_rate: '#d55e00',
+    location: '#0072b2', music: '#d55e00', media: '#f0e442', mood: '#cc79a7', sleep: '#56b4e9', google_activity: '#0072b2', heart_rate: '#d55e00',
   },
   earth: {
     photos: '#9caf88', notes: '#d8c8a8', food: '#c8763c', scuba: '#5f8f8a', health: '#b5654a', tracks: '#6b8e4e',
-    location: '#a9845a', music: '#c9a04b', media: '#8f6f8a', mood: '#d4a373', sleep: '#7c8aa0', heart_rate: '#a8473a',
+    location: '#a9845a', music: '#c9a04b', media: '#8f6f8a', mood: '#d4a373', sleep: '#7c8aa0', google_activity: '#6f8fa8', heart_rate: '#a8473a',
   },
   ocean: {
     photos: '#9be7c4', notes: '#e0f2f1', food: '#ff9f80', scuba: '#00b4d8', health: '#f4a3b6', tracks: '#2ec4b6',
-    location: '#0096c7', music: '#90e0ef', media: '#5e60ce', mood: '#caf0f8', sleep: '#3a6ea5', heart_rate: '#ff6f61',
+    location: '#0096c7', music: '#90e0ef', media: '#5e60ce', mood: '#caf0f8', sleep: '#3a6ea5', google_activity: '#48cae4', heart_rate: '#ff6f61',
   },
   sunset: {
     photos: '#ffd166', notes: '#fff1c1', food: '#ff8c42', scuba: '#f9a1bc', health: '#ef476f', tracks: '#f8961e',
-    location: '#ff5d73', music: '#c77dff', media: '#9d4edd', mood: '#ffb4a2', sleep: '#6a4c93', heart_rate: '#d62828',
+    location: '#ff5d73', music: '#c77dff', media: '#9d4edd', mood: '#ffb4a2', sleep: '#6a4c93', google_activity: '#f4a261', heart_rate: '#d62828',
   },
 };
 
