@@ -15,3 +15,6 @@ Logbook.sql
 # Python bytecode (the diarization service)
 __pycache__/
 *.pyc
+
+# Shipped plugin data (built by scripts/build-flights-data.mjs), unlike the app's own data/
+!plugins/google_activity/data/
