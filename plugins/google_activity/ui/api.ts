@@ -6,12 +6,10 @@
 import { apiFetch, request } from '../../../client/src/api/client';
 import { plugins } from '../../../client/src/plugins/api';
 import { readFlightsToySettings, type FlightsToySettings } from '../services/toySettings';
-import type { FlightsModel } from '../services/flights';
-import type { TakenTrip, TripVerdict } from '../services/trips';
-import type { FlightLeg } from '../services/flightLink';
+// Types only from ../types: the client build can't see server code.
+import type { FlightLeg, FlightsModel, TakenTrip, TripVerdict } from '../types';
 
-export type { FlightsModel, ToyDay, ToyPlace, ToyRoute, ToyThread, TripCandidate } from '../services/flights';
-export type { TakenTrip, TripVerdict } from '../services/trips';
+export type { FlightsModel, ToyDay, ToyPlace, ToyRoute, ToyThread, TripCandidate, TakenTrip, TripVerdict } from '../types';
 export type { FlightsToySettings } from '../services/toySettings';
 
 export interface ImportPreviewRow {

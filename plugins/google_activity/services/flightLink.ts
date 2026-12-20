@@ -19,28 +19,9 @@
  * A leg with no destination is an "anywhere" search ("SFO to ?").
  */
 
-export type PlaceType = 'airport' | 'city' | 'region';
+import type { PlaceType, FlightPlace, FlightSegment, FlightLeg, FlightTripType } from '../types';
 
-export interface FlightPlace {
-  type: PlaceType;
-  /** IATA code for airports, a /m/ id for cities and regions. */
-  id: string;
-}
-
-export interface FlightSegment {
-  from: string;
-  to: string;
-  date: string | null;
-  airline: string | null;
-  number: string | null;
-}
-
-export interface FlightLeg {
-  date: string | null;
-  from: FlightPlace | null;
-  to: FlightPlace | null;
-  segments: FlightSegment[];
-}
+export type { PlaceType, FlightPlace, FlightSegment, FlightLeg, FlightTripType } from '../types';
 
 export interface FlightLink {
   legs: FlightLeg[];
@@ -185,8 +166,6 @@ export function decodeFlightLink(url: string | null): FlightLink | null {
 // ---------------------------------------------------------------------------
 // The entry's text
 // ---------------------------------------------------------------------------
-
-export type FlightTripType = 'round_trip' | 'one_way' | 'multi_city';
 
 export interface FlightTitle {
   kind: 'search' | 'view';

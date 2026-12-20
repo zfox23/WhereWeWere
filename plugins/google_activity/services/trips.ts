@@ -14,6 +14,9 @@
 
 import { distanceKm } from './airports';
 import { METRO_KM, tripWindow, type ToyPlace, type TripCandidate } from './flights';
+import type { TakenTrip, TripVerdict } from '../types';
+
+export type { TakenTrip, TripVerdict } from '../types';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -33,29 +36,6 @@ export interface CalendarItem {
   starts_at: string;
   ends_at: string;
   attendance: 'attended' | 'missed' | 'unknown' | null;
-}
-
-export interface TakenTrip {
-  id: string;
-  origin: string;
-  dest: string;
-  depart: string;
-  return: string | null;
-  /** Candidate searches this trip stands for. */
-  candidates: number;
-  evidence: {
-    sightings: number;
-    kinds: string[];
-    first_seen: string | null;
-    last_seen: string | null;
-    calendar: string[];
-  };
-}
-
-export interface TripVerdict {
-  key: string;
-  taken: boolean;
-  trip: string | null;
 }
 
 function windowMs(c: TripCandidate): { from: number; to: number } {

@@ -15,6 +15,9 @@
 import { distanceKm } from './airports';
 import type { FlightLeg, FlightPlace } from './flightLink';
 import type { FlightDetails } from './plan';
+import type { ToyPlace, ToyRoute, ToyThread, ToyDay, TripCandidate, ToyStats, FlightsModel } from '../types';
+
+export type { ToyPlace, ToyRoute, ToyThread, ToyDay, TripCandidate, ToyStats, FlightsModel } from '../types';
 
 export const METRO_KM = 80;
 
@@ -39,79 +42,6 @@ export interface ResolvedPlace {
   city: string | null;
   /** The airport code, when it is (or was placed at) an airport. */
   code: string | null;
-}
-
-export interface ToyPlace {
-  id: string;
-  label: string;
-  code: string | null;
-  lat: number;
-  lng: number;
-  searches: number;
-  days: number;
-  routes: number;
-  /** Every code and name that fell in this place (for calendar matching). */
-  aliases: string[];
-}
-
-export interface ToyRoute {
-  key: string;
-  a: string;
-  b: string;
-  searches: number;
-  days: number;
-  first: string;
-  last: string;
-}
-
-export interface ToyThread {
-  route: string;
-  date: string;
-  searches: number;
-}
-
-export interface ToyDay {
-  date: string;
-  searches: number;
-  routes: string[];
-}
-
-export interface TripCandidate {
-  key: string;
-  origin: string;
-  dest: string;
-  depart: string;
-  /** null for one-way searches. */
-  return: string | null;
-  searches: number;
-  first_searched: string;
-}
-
-export interface ToyStats {
-  searches: number;
-  days: number;
-  routes: number;
-  places: number;
-  /** Searches whose route couldn't be placed (e.g. "SFO to ?"). */
-  unplaced: number;
-  first: string | null;
-  last: string | null;
-  busiest_day: string | null;
-  busiest_count: number;
-  gap_days: number;
-  gap_from: string | null;
-  gap_to: string | null;
-  peak_hour: number | null;
-  late_share: number;
-}
-
-export interface FlightsModel {
-  places: ToyPlace[];
-  routes: ToyRoute[];
-  threads: ToyThread[];
-  days: ToyDay[];
-  candidates: TripCandidate[];
-  stats: ToyStats;
 }
 
 export function routeKey(a: string, b: string): string {

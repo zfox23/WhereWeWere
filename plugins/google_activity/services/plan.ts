@@ -15,22 +15,11 @@ import { localDateInZone } from 'wwp-shared';
 import { timezoneAt, type TimezoneAnchor } from '../../../server/src/services/timezoneAnchors';
 import { decodeFlightLink, learnPlaceNames, parseFlightTitle, tripTypeOf, type FlightLeg, type FlightTripType } from './flightLink';
 import { parseActivityTime, type RawActivityEntry } from './takeout';
+import type { FlightDetails } from '../types';
+
+export type { FlightDetails } from '../types';
 
 export const PRODUCT_FLIGHTS = 'flights';
-
-/** What's stored in `details` for a Flights entry. */
-export interface FlightDetails {
-  trip: FlightTripType | null;
-  /** Names as the entry wrote them for the first leg ("San Francisco", "LIS"). */
-  from_name: string | null;
-  to_name: string | null;
-  /** Viewed flights: the airline as written. */
-  airline: string | null;
-  legs: FlightLeg[];
-  passengers: number;
-  cabin: string | null;
-  currency: string | null;
-}
 
 export interface PlannedEntry {
   index: number;
