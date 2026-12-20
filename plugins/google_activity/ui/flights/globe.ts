@@ -123,14 +123,15 @@ const THREAD_VERTEX = /* glsl */ `
     vRoute = (uRoute >= 0.0 && abs(aRoute - uRoute) < 0.5) ? 1.0 : 0.0;
     vec4 c0 = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     vec4 c1 = projectionMatrix * modelViewMatrix * vec4(aOther, 1.0);
-    vec2 half = uResolution * 0.5;
-    vec2 s0 = c0.xy / c0.w * half;
-    vec2 s1 = c1.xy / c1.w * half;
+    // (Not `half`: a reserved word in GLSL.)
+    vec2 halfRes = uResolution * 0.5;
+    vec2 s0 = c0.xy / c0.w * halfRes;
+    vec2 s1 = c1.xy / c1.w * halfRes;
     vec2 d = s1 - s0;
     vec2 dir = length(d) > 1e-5 ? normalize(d) : vec2(1.0, 0.0);
     vec2 n = vec2(-dir.y, dir.x);
     float w = uWidth * (vRoute > 0.5 ? 1.7 : 1.0);
-    c0.xy += n * aSide * (w * 0.5) / half * c0.w;
+    c0.xy += n * aSide * (w * 0.5) / halfRes * c0.w;
     gl_Position = c0;
   }
 `;
@@ -168,7 +169,8 @@ const THREAD_FRAGMENT = /* glsl */ `
     a *= 0.7 + 0.3 * sin(3.14159 * vT);
     // Soft edges.
     a *= 1.0 - smoothstep(0.55, 1.0, abs(vSide));
-    gl_FragColor = vec4(color * a, a);
+    // Additive blending multiplies by alpha itself: don't premultiply too.
+    gl_FragColor = vec4(color, a);
   }
 `;
 
