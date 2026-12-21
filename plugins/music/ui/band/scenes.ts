@@ -1,8 +1,14 @@
 /**
- * Band Class — a student's room (160×100): a scene kit, then its modifiers
- * (time of day, weather, lighting, props), coloured from their album art,
- * with a prop for their instrument and the student standing in it.
- * Weather and a few kit details move with `tick`.
+ * Band Class — a student's room: a scene kit, then its modifiers (time of
+ * day, weather, lighting, props), coloured from their album art, with a prop
+ * for their instrument and the student standing in it. Weather and a few kit
+ * details move with `tick`.
+ *
+ * The room is composed in a 160×100 core (SCENE_W×SCENE_H), but can be drawn
+ * at any larger size (a SceneFrame) to fill a window: the core sits at an
+ * offset, and walls, floors, skies, seas and the like run on to the edges,
+ * with more windows, trees, booths... out in the extra space. Kits draw in
+ * core coordinates; Ctx's L/R/T/B are the frame's edges in those coordinates.
  */
 
 import type { Character } from '../../band/state';
@@ -28,7 +34,39 @@ interface Ctx {
   seed: number;
   /** Where weather shows: the whole scene outdoors, windows indoors. */
   windows: Rect[];
+  /** The frame's edges, in core coordinates (L, T ≤ 0; R ≥ SCENE_W; B ≥ SCENE_H). */
+  L: number;
+  R: number;
+  T: number;
+  B: number;
+  /** Frame width and height (R − L, B − T). */
+  W: number;
+  H: number;
 }
+
+/** A room drawn larger than its core: `w`×`h`, with the core's top-left at (`ox`, `oy`). */
+export interface SceneFrame {
+  w: number;
+  h: number;
+  ox: number;
+  oy: number;
+}
+
+/** The first multiple of `step` (plus `phase`) at or before `x`. */
+const alignDown = (x: number, step: number, phase = 0) => Math.floor((x - phase) / step) * step + phase;
+
+/**
+ * Call `f(x)` at spots out in the frame's extra width, `step` apart, beyond
+ * the core (`[from, to)` is what the core already fills): for repeating a
+ * kit's windows, booths, trees... `w` is the thing's width.
+ */
+function alongMargins(c: Ctx, step: number, w: number, f: (x: number) => void, from = 0, to = SCENE_W) {
+  for (let x = from - step; x >= c.L + 2; x -= step) f(x);
+  for (let x = to + step - w; x + w <= c.R - 2; x += step) f(x);
+}
+
+/** The whole frame is sky-lit (outdoors): weather everywhere. */
+const open = (c: Ctx) => c.windows.push([c.L, c.T, c.W, c.H]);
 
 const SKIES: Record<string, [RGB, RGB]> = {
   dawn: [hex('#e98f9a'), hex('#fcd9a4')],
@@ -40,7 +78,8 @@ const SKIES: Record<string, [RGB, RGB]> = {
 const WOOD = hex('#9a6234');
 const INK: RGB = [30, 26, 36];
 
-function drawSky(c: Ctx, x: number, y: number, w: number, h: number) {
+/** A sky over x, y, w, h; the sun or moon sits in `sun` (default: the same box). */
+function drawSky(c: Ctx, x: number, y: number, w: number, h: number, sun: Rect = [x, y, w, h]) {
   const { p, sky, night, time, seed, tick } = c;
   p.vgrad(x, y, w, h, sky[0], sky[1], 6);
   if (night || time === 'dusk') {
@@ -53,10 +92,11 @@ function drawSky(c: Ctx, x: number, y: number, w: number, h: number) {
     }
   }
   // Sun or moon.
-  const big = w > 60;
+  const [sx0, sy0, sw, sh] = sun;
+  const big = sw > 60;
   if (big) {
-    const cx = x + Math.floor(w * 0.78);
-    const cy = y + Math.floor(h * (time === 'day' ? 0.22 : time === 'night' ? 0.25 : 0.62));
+    const cx = sx0 + Math.floor(sw * 0.78);
+    const cy = sy0 + Math.floor(sh * (time === 'day' ? 0.22 : time === 'night' ? 0.25 : 0.62));
     if (night) {
       p.circle(cx, cy, 4, [244, 240, 214]);
       p.circle(cx + 2, cy - 1, 3, sky[0]);
@@ -77,19 +117,20 @@ function windowAt(c: Ctx, x: number, y: number, w: number, h: number, frame: RGB
   c.windows.push([x, y, w, h]);
 }
 
-function planks(p: Px, y: number, color: RGB) {
-  p.rect(0, y, SCENE_W, SCENE_H - y, color);
-  for (let j = y + 3; j < SCENE_H; j += 4) p.rect(0, j, SCENE_W, 1, shade(color, -0.12));
-  for (let j = y; j < SCENE_H; j += 4) for (let i = ((j / 4) % 2) * 13; i < SCENE_W; i += 26) p.rect(i, j, 1, 3, shade(color, -0.12));
+function planks({ p, L, R, B, W }: Ctx, y: number, color: RGB) {
+  p.rect(L, y, W, B - y, color);
+  for (let j = y + 3; j < B; j += 4) p.rect(L, j, W, 1, shade(color, -0.12));
+  for (let j = y; j < B; j += 4) for (let i = alignDown(L, 26, ((j / 4) % 2) * 13); i < R; i += 26) p.rect(i, j, 1, 3, shade(color, -0.12));
 }
 
-function checker(p: Px, y: number, a: RGB, b: RGB) {
-  for (let j = y; j < SCENE_H; j++) for (let i = 0; i < SCENE_W; i++) p.set(i, j, (Math.floor(i / 6) + Math.floor((j - y) / 4)) % 2 ? a : b);
+function checker({ p, L, R, B }: Ctx, y: number, a: RGB, b: RGB) {
+  for (let j = y; j < B; j++) for (let i = L; i < R; i++) p.set(i, j, (Math.floor(i / 6) + Math.floor((j - y) / 4)) % 2 ? a : b);
 }
 
-function ground(p: Px, y: number, color: RGB, r: () => number) {
-  p.rect(0, y, SCENE_W, SCENE_H - y, color);
-  for (let k = 0; k < 120; k++) p.set(Math.floor(r() * SCENE_W), y + 1 + Math.floor(r() * (SCENE_H - y)), shade(color, r() > 0.5 ? 0.12 : -0.12));
+function ground({ p, L, B, W }: Ctx, y: number, color: RGB, r: () => number) {
+  p.rect(L, y, W, B - y, color);
+  const dots = Math.round((120 * W * (B - y)) / (SCENE_W * (SCENE_H - y)));
+  for (let k = 0; k < dots; k++) p.set(L + Math.floor(r() * W), y + 1 + Math.floor(r() * (B - y)), shade(color, r() > 0.5 ? 0.12 : -0.12));
 }
 
 function pine(p: Px, x: number, base: number, h: number, color: RGB) {
@@ -104,10 +145,11 @@ const KITS: Record<string, (c: Ctx) => void> = {
   bedroom(c) {
     const { p, pal } = c;
     const wall = mix(pal.secondary, hex('#efe3d0'), 0.65);
-    p.rect(0, 0, SCENE_W, 72, wall);
-    p.rect(0, 70, SCENE_W, 2, shade(wall, -0.2));
+    p.rect(c.L, c.T, c.W, 72 - c.T, wall);
+    p.rect(c.L, 70, c.W, 2, shade(wall, -0.2));
     windowAt(c, 16, 14, 34, 28);
-    planks(p, 72, hex('#b98552'));
+    alongMargins(c, 64, 34, (x) => windowAt(c, x, 14, 34, 28));
+    planks(c, 72, hex('#b98552'));
     // Bed.
     p.rect(108, 66, 48, 16, shade(pal.primary, -0.1));
     p.rect(108, 62, 12, 7, [245, 244, 240]);
@@ -119,10 +161,10 @@ const KITS: Record<string, (c: Ctx) => void> = {
   },
   rooftop(c) {
     const { p, pal, night, seed } = c;
-    drawSky(c, 0, 0, SCENE_W, 80);
-    c.windows.push([0, 0, SCENE_W, 100]);
+    drawSky(c, c.L, c.T, c.W, 80 - c.T, [0, 0, SCENE_W, 80]);
+    open(c);
     const r = rng(seed + 3);
-    for (let x = 0; x < SCENE_W; ) {
+    for (let x = c.L; x < c.R; ) {
       const w = 10 + Math.floor(r() * 16);
       const h = 18 + Math.floor(r() * 40);
       const col = shade(mix(pal.primary, [40, 44, 70], 0.7), -0.2 - r() * 0.2);
@@ -130,8 +172,8 @@ const KITS: Record<string, (c: Ctx) => void> = {
       for (let j = 80 - h + 3; j < 78; j += 4) for (let i = x + 2; i < x + w - 3; i += 3) if (r() > (night ? 0.55 : 0.85)) p.set(i, j, night ? [255, 214, 120] : [190, 215, 235]);
       x += w;
     }
-    p.rect(0, 80, SCENE_W, 20, hex('#5a5d68'));
-    p.rect(0, 80, SCENE_W, 2, hex('#7a7d88'));
+    p.rect(c.L, 80, c.W, c.B - 80, hex('#5a5d68'));
+    p.rect(c.L, 80, c.W, 2, hex('#7a7d88'));
     // Water tower.
     p.rect(128, 56, 18, 14, WOOD);
     p.rect(126, 54, 22, 3, shade(WOOD, -0.3));
@@ -140,13 +182,13 @@ const KITS: Record<string, (c: Ctx) => void> = {
   },
   beach(c) {
     const { p, tick } = c;
-    drawSky(c, 0, 0, SCENE_W, 58);
-    c.windows.push([0, 0, SCENE_W, 100]);
+    drawSky(c, c.L, c.T, c.W, 58 - c.T, [0, 0, SCENE_W, 58]);
+    open(c);
     const sea = mix(hex('#2f7fb5'), c.sky[1], 0.25);
-    p.rect(0, 58, SCENE_W, 16, sea);
-    for (let k = 0; k < 14; k++) p.rect((k * 23 + tick * 2) % SCENE_W, 60 + (k % 4) * 3, 4, 1, shade(sea, 0.35));
-    p.rect(0, 74, SCENE_W, 26, hex('#e8cf98'));
-    for (let i = 0; i < SCENE_W; i++) p.set(i, 74 + ((i + tick) % 9 === 0 ? 1 : 0), [250, 250, 245]);
+    p.rect(c.L, 58, c.W, 16, sea);
+    for (let k = 0; k < Math.round((14 * c.W) / SCENE_W); k++) p.rect(c.L + ((k * 23 + tick * 2) % c.W), 60 + (k % 4) * 3, 4, 1, shade(sea, 0.35));
+    p.rect(c.L, 74, c.W, c.B - 74, hex('#e8cf98'));
+    for (let i = c.L; i < c.R; i++) p.set(i, 74 + ((((i + tick) % 9) + 9) % 9 === 0 ? 1 : 0), [250, 250, 245]);
     // Umbrella.
     p.line(30, 60, 30, 92, INK);
     p.ellipse(30, 60, 14, 4, c.pal.primary);
@@ -154,26 +196,33 @@ const KITS: Record<string, (c: Ctx) => void> = {
   },
   forest(c) {
     const { p, pal, seed } = c;
-    drawSky(c, 0, 0, SCENE_W, 84);
-    c.windows.push([0, 0, SCENE_W, 100]);
+    drawSky(c, c.L, c.T, c.W, 84 - c.T, [0, 0, SCENE_W, 84]);
+    open(c);
     const r = rng(seed + 11);
     const green = mix(hex('#2f6b3f'), pal.primary, 0.15);
-    for (let k = 0; k < 14; k++) pine(p, Math.floor(r() * SCENE_W), 76, 26 + Math.floor(r() * 20), shade(green, -0.25));
-    for (let k = 0; k < 10; k++) pine(p, Math.floor(r() * SCENE_W), 84, 34 + Math.floor(r() * 24), green);
-    ground(p, 84, hex('#4f7a3a'), r);
+    // The core's trees as they were; more of the same out to the edges.
+    const more = (n: number, base: number, h0: number, dh: number, col: RGB) => {
+      for (let k = 0; k < n; k++) pine(p, Math.floor(r() * SCENE_W), base, h0 + Math.floor(r() * dh), col);
+      const r2 = rng(seed + base);
+      alongMargins(c, Math.round(SCENE_W / n), 1, (x) => pine(p, x + Math.floor(r2() * 8), base, h0 + Math.floor(r2() * dh), col));
+    };
+    more(14, 76, 26, 20, shade(green, -0.25));
+    more(10, 84, 34, 24, green);
+    ground(c, 84, hex('#4f7a3a'), r);
     p.ellipse(130, 88, 6, 2, hex('#7a7266'));
   },
   cafe(c) {
     const { p, pal } = c;
-    p.rect(0, 0, SCENE_W, 74, hex('#f0e2cc'));
-    for (let j = 0; j < 30; j += 5) for (let i = ((j / 5) % 2) * 6; i < SCENE_W; i += 12) p.rect(i, 44 + j, 11, 4, hex('#b5603f'));
+    p.rect(c.L, c.T, c.W, 74 - c.T, hex('#f0e2cc'));
+    for (let j = 0; j < 30; j += 5) for (let i = alignDown(c.L, 12, ((j / 5) % 2) * 6); i < c.R; i += 12) p.rect(i, 44 + j, 11, 4, hex('#b5603f'));
     windowAt(c, 12, 10, 40, 26, hex('#3b3a40'));
+    alongMargins(c, 60, 40, (x) => windowAt(c, x, 10, 40, 26, hex('#3b3a40')));
     // Menu board.
     p.rect(64, 8, 30, 20, hex('#2d3a33'));
     p.text(67, 11, 'MENU', [240, 240, 230]);
     p.rect(67, 18, 22, 1, [200, 200, 190]);
     p.rect(67, 22, 16, 1, [200, 200, 190]);
-    checker(p, 74, hex('#2f2f36'), hex('#e9e4da'));
+    checker(c, 74, hex('#2f2f36'), hex('#e9e4da'));
     // Counter + machine.
     p.rect(110, 58, 50, 30, shade(pal.primary, -0.2));
     p.rect(110, 56, 50, 3, WOOD);
@@ -183,8 +232,13 @@ const KITS: Record<string, (c: Ctx) => void> = {
   train(c) {
     const { p, pal, tick } = c;
     const wall = mix(pal.secondary, hex('#d9dbe0'), 0.6);
-    p.rect(0, 0, SCENE_W, 76, wall);
-    for (const x of [14, 62, 110]) {
+    p.rect(c.L, c.T, c.W, 76 - c.T, wall);
+    const along = (phase: number) => {
+      const out: number[] = [];
+      for (let x = alignDown(c.L, 48, phase); x < c.R; x += 48) out.push(x);
+      return out;
+    };
+    for (const x of along(14)) {
       c.p.rect(x - 2, 14, 40, 30, shade(wall, -0.3));
       drawSky(c, x, 16, 36, 26);
       c.windows.push([x, 16, 36, 26]);
@@ -195,27 +249,30 @@ const KITS: Record<string, (c: Ctx) => void> = {
       }
       p.rect(x, 16, 36, 1, shade(wall, -0.3));
     }
-    p.rect(0, 76, SCENE_W, 24, hex('#4a4d57'));
-    for (const x of [6, 56, 104]) {
+    p.rect(c.L, 76, c.W, c.B - 76, hex('#4a4d57'));
+    for (const x of along(6)) {
       p.rect(x, 56, 48, 20, shade(pal.primary, -0.15));
       p.rect(x, 54, 48, 4, shade(pal.primary, 0.1));
     }
-    p.rect(0, 8, SCENE_W, 2, [170, 172, 180]);
+    p.rect(c.L, 8, c.W, 2, [170, 172, 180]);
   },
   stage(c) {
     const { p, pal, tick } = c;
-    p.rect(0, 0, SCENE_W, 78, hex('#15131c'));
-    for (let x = 0; x < 26; x++) p.rect(x, 0, 1, 78, shade(hex('#8c1c2c'), x % 4 === 0 ? -0.3 : 0));
-    for (let x = 134; x < SCENE_W; x++) p.rect(x, 0, 1, 78, shade(hex('#8c1c2c'), x % 4 === 0 ? -0.3 : 0));
-    p.rect(0, 0, SCENE_W, 6, hex('#6a1522'));
-    planks(p, 78, hex('#5a3a22'));
+    p.rect(c.L, c.T, c.W, 78 - c.T, hex('#15131c'));
+    // The curtains are drawn back to the frame's edges.
+    for (let x = c.L; x < c.L + 26; x++) p.rect(x, c.T, 1, 78 - c.T, shade(hex('#8c1c2c'), x % 4 === 0 ? -0.3 : 0));
+    for (let x = c.R - 26; x < c.R; x++) p.rect(x, c.T, 1, 78 - c.T, shade(hex('#8c1c2c'), x % 4 === 0 ? -0.3 : 0));
+    p.rect(c.L, c.T, c.W, 6 - c.T, hex('#6a1522'));
+    planks(c, 78, hex('#5a3a22'));
     // Spotlight.
-    for (let j = 0; j < 90; j++) {
-      const half = 6 + j * 0.28;
-      p.rect(Math.round(80 - half), j, Math.round(half * 2), 1, mix(pal.accent, [255, 240, 200], 0.6), 0.1 + (j / 90) * 0.08);
+    for (let j = c.T; j < 90; j++) {
+      const half = 6 + Math.max(0, j) * 0.28;
+      p.rect(Math.round(80 - half), j, Math.round(half * 2), 1, mix(pal.accent, [255, 240, 200], 0.6), 0.1 + (Math.max(0, j) / 90) * 0.08);
     }
     // Amps.
-    for (const x of [30, 112]) {
+    const amps = [30, 112];
+    alongMargins(c, 52, 18, (x) => amps.push(x), 30, 130);
+    for (const x of amps) {
       p.rect(x, 62, 18, 18, INK);
       p.circle(x + 9, 71, 5, hex('#3a3a44'));
       p.circle(x + 9, 71, 2 + (tick % 2), hex('#55555f'));
@@ -224,16 +281,17 @@ const KITS: Record<string, (c: Ctx) => void> = {
   observatory(c) {
     const { p, pal } = c;
     const sky: [RGB, RGB] = c.night || c.time === 'dusk' ? c.sky : [shade(c.sky[0], -0.3), c.sky[1]];
-    drawSky({ ...c, sky, night: true }, 0, 0, SCENE_W, 82);
-    c.windows.push([0, 0, SCENE_W, 100]);
+    drawSky({ ...c, sky, night: true }, c.L, c.T, c.W, 82 - c.T, [0, 0, SCENE_W, 82]);
+    open(c);
     // A band of the Milky Way.
     const r = rng(c.seed + 5);
-    for (let k = 0; k < 160; k++) {
+    for (let k = 0; k < Math.round((160 * c.W) / SCENE_W); k++) {
       const t = r();
-      p.set(Math.floor(t * SCENE_W), Math.floor(10 + t * 40 + (r() - 0.5) * 14), [230, 220, 255], 0.35 + r() * 0.4);
+      const x = c.L + t * c.W;
+      p.set(Math.floor(x), Math.floor(10 + (x / SCENE_W) * 40 + (r() - 0.5) * 14), [230, 220, 255], 0.35 + r() * 0.4);
     }
     const hill = shade(mix(hex('#25344a'), pal.primary, 0.2), -0.2);
-    p.rect(0, 82, SCENE_W, SCENE_H - 82, shade(hill, -0.15));
+    p.rect(c.L, 82, c.W, c.B - 82, shade(hill, -0.15));
     p.ellipse(80, 108, 110, 24, hill);
     // Telescope.
     p.line(120, 86, 126, 72, INK);
@@ -243,11 +301,12 @@ const KITS: Record<string, (c: Ctx) => void> = {
   },
   cabin(c) {
     const { p, tick } = c;
-    for (let j = 0; j < 76; j += 5) {
-      p.rect(0, j, SCENE_W, 5, shade(hex('#8a5a33'), (j / 5) % 2 ? -0.08 : 0));
-      p.rect(0, j + 4, SCENE_W, 1, shade(hex('#8a5a33'), -0.3));
+    for (let j = alignDown(c.T, 5); j < 76; j += 5) {
+      p.rect(c.L, j, c.W, 5, shade(hex('#8a5a33'), (((j / 5) % 2) + 2) % 2 ? -0.08 : 0));
+      p.rect(c.L, j + 4, c.W, 1, shade(hex('#8a5a33'), -0.3));
     }
     windowAt(c, 20, 16, 28, 24, hex('#5a3a22'));
+    alongMargins(c, 60, 28, (x) => windowAt(c, x, 16, 28, 24, hex('#5a3a22')));
     // Fireplace.
     p.rect(108, 36, 40, 42, hex('#7d7a78'));
     for (let j = 36; j < 78; j += 4) for (let i = 108 + ((j / 4) % 2) * 4; i < 148; i += 8) p.rect(i, j, 7, 3, hex('#8f8b88'));
@@ -257,21 +316,22 @@ const KITS: Record<string, (c: Ctx) => void> = {
       p.rect(119 + k * 3, 76 - h, 2, h, k % 2 ? hex('#ffb347') : hex('#ff6a2c'));
     }
     p.rect(104, 34, 48, 3, hex('#5a3a22'));
-    planks(p, 78, hex('#6e4527'));
+    planks(c, 78, hex('#6e4527'));
     p.ellipse(80, 92, 34, 5, mix(c.pal.primary, hex('#7a2f2f'), 0.4));
   },
   desert(c) {
     const { p, pal, seed } = c;
-    drawSky(c, 0, 0, SCENE_W, 70);
-    c.windows.push([0, 0, SCENE_W, 100]);
+    drawSky(c, c.L, c.T, c.W, 70 - c.T, [0, 0, SCENE_W, 70]);
+    open(c);
     const mesa = mix(hex('#b8613b'), pal.primary, 0.15);
+    alongMargins(c, 70, 40, (x) => p.rect(x, 50 + (Math.abs(x) % 3) * 4, 40, 20 - (Math.abs(x) % 3) * 4, shade(mesa, -0.15)));
     p.rect(8, 46, 34, 24, mesa);
     p.rect(14, 42, 22, 4, mesa);
     p.rect(108, 52, 44, 18, shade(mesa, -0.1));
     const r = rng(seed + 9);
-    ground(p, 70, hex('#d9a066'), r);
+    ground(c, 70, hex('#d9a066'), r);
     // Road.
-    for (let j = 70; j < SCENE_H; j++) {
+    for (let j = 70; j < c.B; j++) {
       const half = 2 + (j - 70) * 1.6;
       p.rect(Math.round(80 - half), j, Math.round(half * 2), 1, hex('#4b4750'));
       if ((j - 70) % 6 < 3) p.rect(79, j, 2, 1, [240, 220, 120]);
@@ -283,12 +343,12 @@ const KITS: Record<string, (c: Ctx) => void> = {
   },
   library(c) {
     const { p, pal, seed } = c;
-    p.rect(0, 0, SCENE_W, 78, hex('#4a3426'));
+    p.rect(c.L, c.T, c.W, 78 - c.T, hex('#4a3426'));
     const r = rng(seed + 13);
-    for (let shelf = 0; shelf < 4; shelf++) {
+    for (let shelf = -Math.ceil(-c.T / 18); shelf < 4; shelf++) {
       const y = 6 + shelf * 18;
-      p.rect(0, y + 14, SCENE_W, 2, hex('#2e2018'));
-      for (let x = 2; x < SCENE_W - 2; ) {
+      p.rect(c.L, y + 14, c.W, 2, hex('#2e2018'));
+      for (let x = c.L + 2; x < c.R - 2; ) {
         const w = 2 + Math.floor(r() * 3);
         const h = 9 + Math.floor(r() * 5);
         const col = [pal.primary, pal.secondary, pal.accent, hex('#7a4a3a'), hex('#2f4a6a'), hex('#5f6a3a')][Math.floor(r() * 6)];
@@ -296,50 +356,52 @@ const KITS: Record<string, (c: Ctx) => void> = {
         x += w + (r() > 0.85 ? 3 : 0);
       }
     }
-    planks(p, 78, hex('#7a4f2e'));
+    planks(c, 78, hex('#7a4f2e'));
     p.rect(118, 66, 30, 4, WOOD);
     p.rect(120, 70, 2, 14, WOOD);
     p.rect(144, 70, 2, 14, WOOD);
   },
   garden(c) {
     const { p, pal, seed } = c;
-    drawSky(c, 0, 0, SCENE_W, 76);
-    c.windows.push([0, 0, SCENE_W, 100]);
+    drawSky(c, c.L, c.T, c.W, 76 - c.T, [0, 0, SCENE_W, 76]);
+    open(c);
     const r = rng(seed + 17);
-    ground(p, 76, hex('#6a9a4a'), r);
-    for (let x = 0; x < SCENE_W; x += 8) {
+    ground(c, 76, hex('#6a9a4a'), r);
+    for (let x = alignDown(c.L, 8); x < c.R; x += 8) {
       p.rect(x, 56, 5, 22, [244, 240, 232]);
       p.rect(x + 1, 54, 3, 2, [244, 240, 232]);
     }
-    p.rect(0, 62, SCENE_W, 2, [224, 220, 212]);
-    p.rect(0, 72, SCENE_W, 2, [224, 220, 212]);
-    for (let k = 0; k < 26; k++) {
-      const x = Math.floor(r() * SCENE_W);
-      const y = 78 + Math.floor(r() * 18);
+    p.rect(c.L, 62, c.W, 2, [224, 220, 212]);
+    p.rect(c.L, 72, c.W, 2, [224, 220, 212]);
+    for (let k = 0; k < Math.round((26 * c.W * (c.B - 78)) / (SCENE_W * 22)); k++) {
+      const x = c.L + Math.floor(r() * c.W);
+      const y = 78 + Math.floor(r() * (c.B - 82));
       p.line(x, y, x, y + 3, hex('#3f7a3a'));
       p.set(x, y - 1, [pal.accent, pal.secondary, hex('#f2a7c3'), hex('#fff1a8')][k % 4]);
     }
   },
   subway(c) {
     const { p, pal } = c;
-    p.rect(0, 0, SCENE_W, 76, hex('#e9ece9'));
-    for (let j = 0; j < 76; j += 5) p.rect(0, j, SCENE_W, 1, hex('#cfd3d0'));
-    for (let i = 0; i < SCENE_W; i += 8) p.rect(i, 0, 1, 76, hex('#cfd3d0'));
-    p.rect(0, 30, SCENE_W, 6, pal.primary);
+    p.rect(c.L, c.T, c.W, 76 - c.T, hex('#e9ece9'));
+    for (let j = alignDown(c.T, 5); j < 76; j += 5) p.rect(c.L, j, c.W, 1, hex('#cfd3d0'));
+    for (let i = alignDown(c.L, 8); i < c.R; i += 8) p.rect(i, c.T, 1, 76 - c.T, hex('#cfd3d0'));
+    p.rect(c.L, 30, c.W, 6, pal.primary);
     p.rect(56, 12, 48, 12, INK);
     p.text(60, 15, 'TO TOWN', [245, 245, 245]);
-    p.rect(0, 76, SCENE_W, 14, hex('#8d8f95'));
-    p.rect(0, 76, SCENE_W, 2, hex('#f2c94c'));
-    p.rect(0, 90, SCENE_W, 10, hex('#2b2a30'));
-    p.rect(0, 94, SCENE_W, 1, hex('#77767e'));
+    p.rect(c.L, 76, c.W, 14, hex('#8d8f95'));
+    p.rect(c.L, 76, c.W, 2, hex('#f2c94c'));
+    p.rect(c.L, 90, c.W, c.B - 90, hex('#2b2a30'));
+    p.rect(c.L, 94, c.W, 1, hex('#77767e'));
+    if (c.B > 104) p.rect(c.L, 99, c.W, 1, hex('#77767e'));
     c.windows.push([0, 0, 0, 0]);
   },
   lighthouse(c) {
     const { p, night, tick } = c;
-    drawSky(c, 0, 0, SCENE_W, 64);
-    c.windows.push([0, 0, SCENE_W, 100]);
-    p.rect(0, 64, SCENE_W, 36, mix(hex('#24577f'), c.sky[1], 0.2));
-    for (let k = 0; k < 12; k++) p.rect((k * 29 + tick * 2) % SCENE_W, 68 + (k % 5) * 6, 5, 1, [200, 225, 240], 0.7);
+    drawSky(c, c.L, c.T, c.W, 64 - c.T, [0, 0, SCENE_W, 64]);
+    open(c);
+    p.rect(c.L, 64, c.W, c.B - 64, mix(hex('#24577f'), c.sky[1], 0.2));
+    const waves = Math.round((12 * c.W * (c.B - 64)) / (SCENE_W * 36));
+    for (let k = 0; k < waves; k++) p.rect(c.L + ((k * 29 + tick * 2) % c.W), 68 + (k % Math.max(5, Math.floor((c.B - 68) / 6))) * 6, 5, 1, [200, 225, 240], 0.7);
     p.ellipse(132, 86, 30, 10, hex('#5d5a58'));
     p.ellipse(40, 96, 40, 8, hex('#6b6764'));
     // Tower.
@@ -357,15 +419,17 @@ const KITS: Record<string, (c: Ctx) => void> = {
   },
   diner(c) {
     const { p, pal, tick } = c;
-    p.rect(0, 0, SCENE_W, 76, mix(pal.secondary, hex('#f4ecd8'), 0.7));
-    p.rect(0, 40, SCENE_W, 36, hex('#d6eae4'));
-    p.rect(0, 40, SCENE_W, 2, hex('#a8c8c0'));
+    p.rect(c.L, c.T, c.W, 76 - c.T, mix(pal.secondary, hex('#f4ecd8'), 0.7));
+    p.rect(c.L, 40, c.W, 36, hex('#d6eae4'));
+    p.rect(c.L, 40, c.W, 2, hex('#a8c8c0'));
     windowAt(c, 92, 8, 56, 26, hex('#b0b4ba'));
     const neon = tick % 12 < 11 ? hex('#ff5fa2') : hex('#7a3a55');
     p.text(18, 14, 'DINER', neon);
     p.rect(14, 10, 26, 13, neon, 0.15);
-    checker(p, 76, hex('#e74c3c'), [245, 245, 245]);
-    for (const x of [14, 50]) {
+    checker(c, 76, hex('#e74c3c'), [245, 245, 245]);
+    const booths = [14, 50];
+    alongMargins(c, 36, 28, (x) => booths.push(x), 14, 160);
+    for (const x of booths) {
       p.rect(x, 50, 28, 26, shade(pal.primary, -0.1));
       p.rect(x, 46, 28, 6, shade(pal.primary, 0.2));
     }
@@ -373,10 +437,10 @@ const KITS: Record<string, (c: Ctx) => void> = {
   },
   harbor(c) {
     const { p, pal, tick } = c;
-    drawSky(c, 0, 0, SCENE_W, 60);
-    c.windows.push([0, 0, SCENE_W, 100]);
-    p.rect(0, 60, SCENE_W, 20, mix(hex('#2f6c86'), c.sky[1], 0.2));
-    for (let k = 0; k < 10; k++) p.rect((k * 31 + tick) % SCENE_W, 63 + (k % 4) * 4, 6, 1, [210, 230, 240], 0.6);
+    drawSky(c, c.L, c.T, c.W, 60 - c.T, [0, 0, SCENE_W, 60]);
+    open(c);
+    p.rect(c.L, 60, c.W, 20, mix(hex('#2f6c86'), c.sky[1], 0.2));
+    for (let k = 0; k < Math.round((10 * c.W) / SCENE_W); k++) p.rect(c.L + ((k * 31 + tick) % c.W), 63 + (k % 4) * 4, 6, 1, [210, 230, 240], 0.6);
     const bob = tick % 4 < 2 ? 0 : 1;
     // Boats.
     p.rect(14, 64 + bob, 30, 6, pal.primary);
@@ -386,8 +450,8 @@ const KITS: Record<string, (c: Ctx) => void> = {
     p.line(122, 50 - bob, 122, 66 - bob, INK);
     for (let j = 0; j < 14; j++) p.rect(123, 51 - bob + j, Math.floor(j * 0.7), 1, [240, 236, 226]);
     // Quay.
-    p.rect(0, 80, SCENE_W, 20, hex('#8a8580'));
-    for (let i = 0; i < SCENE_W; i += 10) p.rect(i, 80, 1, 20, hex('#6e6a66'));
+    p.rect(c.L, 80, c.W, c.B - 80, hex('#8a8580'));
+    for (let i = alignDown(c.L, 10); i < c.R; i += 10) p.rect(i, 80, 1, c.B - 80, hex('#6e6a66'));
     p.rect(140, 74, 6, 7, INK);
   },
 };
@@ -541,10 +605,10 @@ function drawProp(c: Ctx, id: string, x: number, y: number) {
       break;
     }
     case 'string-lights':
-      for (let i = 0; i < SCENE_W; i++) {
+      for (let i = c.L; i < c.R; i++) {
         const yy = y + Math.round(3 * Math.sin((i / SCENE_W) * Math.PI * 3) ** 2);
         p.set(i, yy, [60, 60, 60]);
-        if (i % 8 === 4) p.set(i, yy + 1, (i / 8 + tick) % 3 ? [255, 222, 140] : [255, 160, 120]);
+        if (((i % 8) + 8) % 8 === 4) p.set(i, yy + 1, (((Math.floor(i / 8) + tick) % 3) + 3) % 3 ? [255, 222, 140] : [255, 160, 120]);
       }
       break;
     case 'map':
@@ -584,45 +648,48 @@ function instrumentProp(c: Ctx, instrument: string) {
 // --- weather & light ---------------------------------------------------------
 
 function weather(c: Ctx, id: string) {
-  const { p, tick, seed } = c;
+  const { p, tick, seed, L, T, W, H } = c;
   const r = rng(seed + 101);
+  // Wrapped into the frame, so what falls off the bottom comes back at the top.
   const put = (x: number, y: number, col: RGB, a = 1) => {
-    const xx = ((Math.round(x) % SCENE_W) + SCENE_W) % SCENE_W;
-    const yy = ((Math.round(y) % SCENE_H) + SCENE_H) % SCENE_H;
+    const xx = L + ((((Math.round(x) - L) % W) + W) % W);
+    const yy = T + ((((Math.round(y) - T) % H) + H) % H);
     if (inWindows(c, xx, yy)) p.set(xx, yy, col, a);
   };
+  /** As many as in the core, for the frame's area. */
+  const many = (n: number) => Math.round((n * W * H) / (SCENE_W * SCENE_H));
   switch (id) {
     case 'rain':
-      for (let k = 0; k < 90; k++) {
-        const x = r() * SCENE_W - tick * 2;
-        const y = r() * SCENE_H + tick * 7;
+      for (let k = 0; k < many(90); k++) {
+        const x = L + r() * W - tick * 2;
+        const y = T + r() * H + tick * 7;
         for (let j = 0; j < 3; j++) put(x - j * 0.5, y - j, [170, 195, 230], 0.7);
       }
       break;
     case 'snow':
-      for (let k = 0; k < 70; k++) {
-        const y = r() * SCENE_H + tick * (1 + (k % 2));
-        put(r() * SCENE_W + Math.sin((tick + k) / 3) * 2, y, [250, 250, 255], 0.9);
+      for (let k = 0; k < many(70); k++) {
+        const y = T + r() * H + tick * (1 + (k % 2));
+        put(L + r() * W + Math.sin((tick + k) / 3) * 2, y, [250, 250, 255], 0.9);
       }
       break;
     case 'fog':
       for (let k = 0; k < 6; k++) {
         const y = 30 + k * 10;
-        for (let i = 0; i < SCENE_W; i++) if (inWindows(c, i, y)) p.rect(i, y, 1, 4, [230, 232, 238], 0.12 + 0.05 * Math.sin((i + tick * 2 + k * 30) / 18));
+        for (let i = L; i < c.R; i++) if (inWindows(c, i, y)) p.rect(i, y, 1, 4, [230, 232, 238], 0.12 + 0.05 * Math.sin((i + tick * 2 + k * 30) / 18));
       }
       break;
     case 'fireflies':
-      for (let k = 0; k < 18; k++) {
+      for (let k = 0; k < Math.round((18 * W) / SCENE_W); k++) {
         if ((tick + k * 3) % 7 < 2) continue;
-        put(r() * SCENE_W + Math.sin((tick + k) / 2) * 2, 30 + r() * 60 + Math.cos((tick + k) / 3) * 2, [230, 255, 140]);
+        put(L + r() * W + Math.sin((tick + k) / 2) * 2, 30 + r() * 60 + Math.cos((tick + k) / 3) * 2, [230, 255, 140]);
       }
       break;
     case 'petals':
     case 'leaves': {
       const cols: RGB[] = id === 'petals' ? [hex('#f7b6cf'), hex('#fbd3e2')] : [hex('#d9822b'), hex('#b5452a'), hex('#e3b23c')];
-      for (let k = 0; k < 26; k++) {
-        const y = r() * SCENE_H + tick * 1.5;
-        const x = r() * SCENE_W + tick + Math.sin((tick + k) / 2) * 3;
+      for (let k = 0; k < many(26); k++) {
+        const y = T + r() * H + tick * 1.5;
+        const x = L + r() * W + tick + Math.sin((tick + k) / 2) * 3;
         put(x, y, cols[k % cols.length]);
         put(x + 1, y, cols[k % cols.length], 0.6);
       }
@@ -639,13 +706,13 @@ function weather(c: Ctx, id: string) {
 }
 
 function light(c: Ctx, id: string) {
-  const { p } = c;
+  const { p, L, R, T, B } = c;
   const tint = (col: RGB, a: number) => {
-    for (let y = 0; y < SCENE_H; y++) for (let x = 0; x < SCENE_W; x++) p.set(x, y, col, a);
+    for (let y = T; y < B; y++) for (let x = L; x < R; x++) p.set(x, y, col, a);
   };
   const vignette = (col: RGB, a: number) => {
-    for (let y = 0; y < SCENE_H; y++) {
-      for (let x = 0; x < SCENE_W; x++) {
+    for (let y = T; y < B; y++) {
+      for (let x = L; x < R; x++) {
         const d = Math.hypot((x - 80) / 80, (y - 60) / 60);
         if (d > 0.55) p.set(x, y, col, Math.min(a, (d - 0.55) * a * 1.6));
       }
@@ -657,7 +724,7 @@ function light(c: Ctx, id: string) {
       tint([255, 170, 80], 0.1);
       break;
     case 'neon':
-      for (let y = 0; y < SCENE_H; y++) for (let x = 0; x < SCENE_W; x++) p.set(x, y, mix([255, 60, 180], [60, 220, 255], x / SCENE_W), 0.08);
+      for (let y = T; y < B; y++) for (let x = L; x < R; x++) p.set(x, y, mix([255, 60, 180], [60, 220, 255], Math.min(1, Math.max(0, (x - L) / (R - L)))), 0.08);
       break;
     case 'candle':
       tint([255, 140, 40], 0.08);
@@ -669,13 +736,20 @@ function light(c: Ctx, id: string) {
   }
 }
 
-/** The whole room with the student in it (dancing to `groove` while their song plays). */
-export function drawScene(character: Character, pal: Palette, tick = 0, seed = 0, groove?: Groove | null): Px {
-  const p = new Px(SCENE_W, SCENE_H);
+/**
+ * The whole room with the student in it (dancing to `groove` while their
+ * song plays): the core alone, or grown to `frame`.
+ */
+export function drawScene(character: Character, pal: Palette, tick = 0, seed = 0, groove?: Groove | null, frame?: SceneFrame): Px {
+  const f = frame ?? { w: SCENE_W, h: SCENE_H, ox: 0, oy: 0 };
+  const p = new Px(f.w, f.h);
+  p.ox = f.ox;
+  p.oy = f.oy;
+  const edges = { L: -f.ox, R: f.w - f.ox, T: -f.oy, B: f.h - f.oy, W: f.w, H: f.h };
   const mods = character.scene.modifiers;
   const pickGroup = (g: string, fallback: string) => mods.find((m) => modifierGroupOf(m) === g) ?? fallback;
   const time = pickGroup('time', 'day');
-  const c: Ctx = { p, pal, time, sky: SKIES[time] ?? SKIES.day, night: time === 'night', tick, seed, windows: [] };
+  const c: Ctx = { p, pal, time, sky: SKIES[time] ?? SKIES.day, night: time === 'night', tick, seed, windows: [], ...edges };
   (KITS[character.scene.kit] ?? KITS.bedroom)(c);
   const props = mods.filter((m) => modifierGroupOf(m) === 'props');
   const indoor = KIT_LIST.find((k) => k.id === character.scene.kit)?.indoor ?? true;
@@ -686,7 +760,7 @@ export function drawScene(character: Character, pal: Palette, tick = 0, seed = 0
     if (WALL_PROPS.has(id)) {
       // Outdoors there are no walls: only the string lights hang.
       if (!indoor && id !== 'string-lights') continue;
-      const [x, y] = id === 'string-lights' ? [0, 2] : spots[wall++ % spots.length];
+      const [x, y] = id === 'string-lights' ? [c.L, 2] : spots[wall++ % spots.length];
       drawProp(c, id, x, y);
     } else {
       const [x, y] = FLOOR_SPOTS[floor++ % FLOOR_SPOTS.length];

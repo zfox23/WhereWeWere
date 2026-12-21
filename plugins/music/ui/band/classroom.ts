@@ -1,8 +1,15 @@
 /**
- * Band Class — the classroom (320×180): a chalkboard with the room's name,
- * windows, a clock, and every student at a desk in time order (back row
- * first, left to right), idling, or all dancing to the loudest song heard. Returns where each seat is, so the page can
- * put names under them and know what the cursor is over.
+ * Band Class — the classroom: a chalkboard with the room's name and the song
+ * the class is dancing to, windows, a clock, and every student at a desk in
+ * time order (back row first, left to right), idling, or all dancing to the
+ * loudest song heard. Guests stand at the front.
+ *
+ * It's composed for 320×224 (ROOM_W×ROOM_H) but drawn at any larger size (a
+ * ClassFrame) to fill the window: the wall and floor run on, the board
+ * widens, more windows go up, and the desks spread out over the floor. A
+ * ceiling band (`top`) sits above the wall, under the page's floating header.
+ * Seats come back in canvas coordinates, so the page can put names under
+ * them and know what the cursor is over.
  */
 
 import type { Character } from '../../band/state';
@@ -12,6 +19,14 @@ import type { Groove } from './tempo';
 
 export const ROOM_W = 320;
 export const ROOM_H = 224;
+
+/** The canvas: `w`×`h` art px, the room's wall starting `top` px down (a ceiling above it). */
+export interface ClassFrame {
+  w: number;
+  h: number;
+  top: number;
+}
+export const CORE_FRAME: ClassFrame = { w: ROOM_W, h: ROOM_H, top: 0 };
 
 export interface Seat {
   id: string;
@@ -29,84 +44,174 @@ export interface Seat {
   standing?: boolean;
 }
 
-/** Where guests stand: beside the board and under the windows (at most four). */
-const GUEST_SPOTS = [78, 243, 38, 282];
-export const MAX_STANDING_GUESTS = GUEST_SPOTS.length;
+/** Where the wall meets the floor (room px, from the top of the wall). */
+const WALL_H = 78;
 
-export function layoutGuests(ids: string[]): Seat[] {
-  return ids.slice(0, GUEST_SPOTS.length).map((id, i) => {
-    const cx = GUEST_SPOTS[i];
-    return { id, cx, cy: 65, x: cx - 12, y: 50, w: 24, h: 30, labelY: 49, standing: true };
+/** Where things go on the wall, for a frame. */
+function wallPlan(f: ClassFrame) {
+  const mid = Math.round(f.w / 2);
+  // The board grows with the room, to fit longer song names.
+  const bw = Math.max(128, Math.min(232, Math.round((f.w * 0.42) / 4) * 4));
+  const bx = mid - bw / 2;
+  const clockX = bx + bw + 16;
+  // Windows: one at each end, and more out toward the board where there's room.
+  const windows = [14, f.w - 60];
+  for (let x = 14 + 64; x + 50 <= bx - 26; x += 64) windows.push(x);
+  for (let x = f.w - 60 - 64; x >= clockX + 12; x -= 64) windows.push(x);
+  return { bx, bw, clockX, windows };
+}
+
+/** Where guests stand: beside the board and under the end windows (at most four). */
+export const MAX_STANDING_GUESTS = 4;
+
+export function layoutGuests(ids: string[], f: ClassFrame = CORE_FRAME): Seat[] {
+  const { bx, bw } = wallPlan(f);
+  const spots = [bx - 18, bx + bw + 19, 37, f.w - 37];
+  return ids.slice(0, MAX_STANDING_GUESTS).map((id, i) => {
+    const cx = spots[i];
+    return { id, cx, cy: 65 + f.top, x: cx - 12, y: 50 + f.top, w: 24, h: 30, labelY: 49 + f.top, standing: true };
   });
 }
 
-/** Where `n` students sit: up to three rows, as even as they go. */
-export function layoutSeats(ids: string[]): Seat[] {
+/** Rows apart, at the least and most; desks apart, at the most. */
+const ROW_MIN = 48;
+const ROW_MAX = 80;
+const COL_MAX = 80;
+
+/**
+ * Where `n` students sit: in as many rows as suit the room's shape (a tall
+ * room gets more, shorter rows), rows about as far apart as desks, using the
+ * floor; each row as even as it goes.
+ */
+export function layoutSeats(ids: string[], f: ClassFrame = CORE_FRAME): Seat[] {
   const n = ids.length;
   if (n === 0) return [];
-  const rows = n <= 6 ? 1 : n <= 12 ? 2 : 3;
-  const perRow = Math.ceil(n / rows);
-  const rowY = rows === 1 ? [150] : rows === 2 ? [122, 178] : [104, 152, 200];
+  // Desk tops between the front of the floor and the bottom of the room.
+  const first = 104;
+  const last = Math.max(first, f.h - f.top - 24);
+  const avail = last - first;
+  const maxRows = Math.max(1, Math.floor(avail / ROW_MIN) + 1);
+  const colGapOf = (perRow: number) => Math.min(COL_MAX, (f.w - 24) / perRow);
+  const rowGapOf = (rows: number) => (rows === 1 ? 0 : Math.min(ROW_MAX, avail / (rows - 1)));
+  let best: { perRow: number; score: number } | null = null;
+  for (let perRow = n; perRow >= 1; perRow--) {
+    const rows = Math.ceil(n / perRow);
+    if (rows > maxRows) break;
+    if (perRow < Math.min(n, 3)) break; // never a column of students
+    const colGap = colGapOf(perRow);
+    if (colGap < 34 && rows < maxRows) continue;
+    const rowGap = rows === 1 ? avail + ROW_MIN : rowGapOf(rows);
+    const unused = 1 - (rowGapOf(rows) * (rows - 1) + ROW_MIN) / (avail + ROW_MIN);
+    const score = Math.abs(Math.log(rowGap / colGap)) + 0.8 * unused;
+    if (!best || score < best.score) best = { perRow, score };
+  }
+  const rows = Math.ceil(n / (best?.perRow ?? Math.ceil(n / maxRows)));
+  // As even as they go: the front rows take any extra.
+  const base = Math.floor(n / rows);
+  const extra = n % rows;
+  const sizes = Array.from({ length: rows }, (_, r) => base + (r < extra ? 1 : 0));
+  const gap = colGapOf(sizes[0]);
+  const rowGap = rowGapOf(rows);
+  // One row sits where a single row always did; more sit a little toward the front.
+  const block = rowGap * (rows - 1);
+  const start = rows === 1 ? Math.min(last, Math.max(first, Math.round(first + avail * 0.48))) : first + Math.round((avail - block) * 0.35);
   const seats: Seat[] = [];
-  ids.forEach((id, i) => {
-    const r = Math.floor(i / perRow);
-    const inRow = Math.min(perRow, n - r * perRow);
-    const k = i - r * perRow;
-    const gap = Math.min(46, (ROOM_W - 24) / inRow);
-    const cx = Math.round(ROOM_W / 2 - (gap * (inRow - 1)) / 2 + k * gap);
-    const deskTop = rowY[r];
+  let r = 0;
+  let k = 0;
+  ids.forEach((id) => {
+    if (k === sizes[r]) {
+      r++;
+      k = 0;
+    }
+    const inRow = sizes[r];
+    const cx = Math.round(f.w / 2 - (gap * (inRow - 1)) / 2 + k * gap);
+    const deskTop = Math.round(start + r * rowGap) + f.top;
     seats.push({ id, cx, cy: deskTop - 10, x: cx - 15, y: deskTop - 22, w: 30, h: 30, labelY: deskTop + 8 });
+    k++;
   });
   return seats;
 }
 
 const WALL = hex('#e9dcc3');
 const WOOD = hex('#a46d3e');
+const FLOOR = hex('#b98552');
 
-function drawRoom(p: Px, title: string, tick: number, students: number) {
-  p.rect(0, 0, ROOM_W, 78, WALL);
-  p.rect(0, 64, ROOM_W, 14, shade(WALL, -0.1));
-  p.rect(0, 64, ROOM_W, 1, shade(WALL, -0.25));
+/** What's on the board under the room's name: the song the class is dancing to. */
+export interface BoardSong {
+  title: string;
+  artist: string;
+}
+
+/** `s` in the chalk font's letters, cut to `max` characters. */
+export function chalkLine(s: string, max: number): string {
+  const t = s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[“”"]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+  return t.length <= max ? t : `${t.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
+}
+
+function drawRoom(p: Px, f: ClassFrame, title: string, song: BoardSong | null, tick: number) {
+  const { bx, bw, clockX, windows } = wallPlan(f);
+  const W = f.w;
+  const bottom = f.h - f.top;
+  // The wall, up through the ceiling band.
+  p.rect(0, -f.top, W, WALL_H + f.top, WALL);
+  if (f.top > 0) {
+    p.rect(0, -f.top, W, Math.min(f.top, 5), shade(WALL, 0.08));
+    p.rect(0, -f.top + Math.min(f.top, 5), W, 1, shade(WALL, -0.18));
+    // Lamps hanging from the ceiling, if there's room for them.
+    if (f.top >= 14) {
+      for (let x = (W % 80) / 2 + 40; x < W; x += 80) {
+        const y = -f.top + 6;
+        const drop = Math.min(f.top - 10, 10);
+        p.rect(x, y, 1, drop, shade(WALL, -0.45));
+        p.rect(x - 4, y + drop, 9, 3, shade(WOOD, -0.25));
+        p.rect(x - 2, y + drop + 3, 5, 1, [255, 240, 190]);
+        p.ellipse(x, y + drop + 6, 10, 4, [255, 240, 190], 0.1);
+      }
+    }
+  }
+  p.rect(0, 64, W, 14, shade(WALL, -0.1));
+  p.rect(0, 64, W, 1, shade(WALL, -0.25));
   // Floor.
-  p.rect(0, 78, ROOM_W, ROOM_H - 78, hex('#b98552'));
-  for (let j = 81; j < ROOM_H; j += 5) p.rect(0, j, ROOM_W, 1, shade(hex('#b98552'), -0.12));
-  for (let j = 78; j < ROOM_H; j += 5) for (let i = ((j / 5) % 2) * 17; i < ROOM_W; i += 34) p.rect(i, j, 1, 4, shade(hex('#b98552'), -0.12));
-  // Chalkboard.
-  const bx = 96;
-  const bw = 128;
+  p.rect(0, WALL_H, W, bottom - WALL_H, FLOOR);
+  for (let j = WALL_H + 3; j < bottom; j += 5) p.rect(0, j, W, 1, shade(FLOOR, -0.12));
+  for (let j = WALL_H; j < bottom; j += 5) for (let i = ((j / 5) % 2) * 17; i < W; i += 34) p.rect(i, j, 1, 4, shade(FLOOR, -0.12));
+  // Chalkboard: the room's name, and under it what the class is dancing to.
   p.rect(bx - 3, 7, bw + 6, 46, WOOD);
   p.rect(bx, 10, bw, 40, hex('#2e4a3d'));
-  for (let k = 0; k < 40; k++) p.set(bx + ((k * 37) % bw), 12 + ((k * 13) % 36), [255, 255, 255], 0.06);
+  for (let k = 0; k < bw / 3; k++) p.set(bx + ((k * 37) % bw), 12 + ((k * 13) % 36), [255, 255, 255], 0.06);
   const chalk: RGB = [236, 238, 228];
-  const t = title.toUpperCase().slice(0, 30);
-  p.text(bx + Math.max(2, Math.floor((bw - textWidth(t)) / 2)), 18, t, chalk);
-  const sub = `${students} STUDENT${students === 1 ? '' : 'S'}`;
-  p.text(bx + Math.floor((bw - textWidth(sub)) / 2), 28, sub, chalk, 0.7);
-  // A treble clef-ish squiggle and notes.
-  p.line(bx + 20, 42, bx + 108, 42, chalk, 0.35);
-  for (let k = 0; k < 5; k++) {
-    const x = bx + 30 + k * 16;
-    const y = 38 - ((k * 3) % 5);
-    p.circle(x, y + 2, 1, chalk, 0.8);
-    p.line(x + 1, y + 2, x + 1, y - 3, chalk, 0.8);
-  }
+  const max = Math.floor((bw - 4 + 1) / 4);
+  const centred = (s: string, y: number, a = 1) => p.text(bx + Math.max(2, Math.floor((bw - textWidth(s)) / 2)), y, s, chalk, a);
+  const name = chalkLine(title, max);
+  if (song) {
+    centred(name, 15, 0.75);
+    p.line(bx + bw / 2 - 12, 23, bx + bw / 2 + 12, 23, chalk, 0.25);
+    centred(chalkLine(song.title, max), 28);
+    centred(chalkLine(song.artist, max), 37, 0.7);
+  } else centred(name, 27);
   p.rect(bx, 50, bw, 2, shade(WOOD, -0.2));
   p.rect(bx + 10, 49, 6, 1, [250, 250, 250]);
   // Windows.
-  for (const x of [14, 260]) {
+  for (const x of windows) {
     p.rect(x - 2, 10, 50, 40, WOOD);
     p.vgrad(x, 12, 46, 36, hex('#6fb6ea'), hex('#d4ecf8'), 5);
-    p.ellipse(x + 12 + ((tick >> 3) % 30), 20, 6, 2, [255, 255, 255], 0.9);
+    p.ellipse(x + 12 + (((tick >> 3) + x) % 30), 20, 6, 2, [255, 255, 255], 0.9);
     p.rect(x + 22, 12, 2, 36, WOOD);
     p.rect(x, 29, 46, 2, WOOD);
     p.rect(x - 4, 50, 54, 3, shade(WOOD, 0.1));
   }
   // Clock.
-  p.circle(240, 18, 6, [250, 248, 240]);
-  p.circle(240, 18, 6, [40, 40, 40], 0.15);
-  p.line(240, 18, 240, 14, [40, 40, 40]);
+  p.circle(clockX, 18, 6, [250, 248, 240]);
+  p.circle(clockX, 18, 6, [40, 40, 40], 0.15);
+  p.line(clockX, 18, clockX, 14, [40, 40, 40]);
   const a = (tick / 40) % (Math.PI * 2);
-  p.line(240, 18, 240 + Math.round(Math.cos(a) * 4), 18 + Math.round(Math.sin(a) * 4), [190, 50, 50]);
+  p.line(clockX, 18, clockX + Math.round(Math.cos(a) * 4), 18 + Math.round(Math.sin(a) * 4), [190, 50, 50]);
 }
 
 function drawDesk(p: Px, cx: number, top: number, highlight: boolean) {
@@ -124,10 +229,26 @@ export interface ClassStudent {
   palette: Palette;
 }
 
-/** One frame of the classroom; with a `groove`, everyone dances to it together. */
-export function drawClassroom(title: string, students: ClassStudent[], seats: Seat[], tick: number, hovered: string | null, groove?: Groove | null): Px {
-  const p = new Px(ROOM_W, ROOM_H);
-  drawRoom(p, title, tick, seats.filter((s) => !s.standing).length);
+/**
+ * One frame of the classroom, at `frame`'s size; with a `groove`, everyone
+ * dances to it together, and the board shows `song`.
+ */
+export function drawClassroom(
+  title: string,
+  song: BoardSong | null,
+  students: ClassStudent[],
+  seats: Seat[],
+  tick: number,
+  hovered: string | null,
+  groove?: Groove | null,
+  frame: ClassFrame = CORE_FRAME,
+): Px {
+  const p = new Px(frame.w, frame.h);
+  p.oy = frame.top;
+  drawRoom(p, frame, title, song, tick);
+  // Seats are in canvas coordinates.
+  p.oy = 0;
+  const floorY = WALL_H + frame.top;
   const byId = new Map(students.map((s) => [s.id, s]));
   seats.forEach((seat, i) => {
     const s = byId.get(seat.id);
@@ -135,7 +256,7 @@ export function drawClassroom(title: string, students: ClassStudent[], seats: Se
     const hop = hopOf(groove);
     if (seat.standing) {
       const sprite = drawSprite(s.character, s.palette, tick + i * 3, i, groove);
-      p.ellipse(seat.cx, 80, 9 - hop, 1, [0, 0, 0], 0.25);
+      p.ellipse(seat.cx, floorY + 2, 9 - hop, 1, [0, 0, 0], 0.25);
       if (seat.id === hovered) p.blit(sprite.outline([255, 247, 200]), seat.x, seat.y - hop);
       p.blit(sprite, seat.x, seat.y - hop);
       return;

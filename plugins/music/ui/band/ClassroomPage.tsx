@@ -6,12 +6,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Loader2, PenLine, BookOpen, Headphones, Sparkles, UserPlus } from 'lucide-react';
+import { Loader2, PenLine, BookOpen, Headphones, Sparkles, UserPlus, ChevronDown } from 'lucide-react';
 import { usePageTitle } from '../../../../client/src/utils/pageTitle';
 import { bandApi } from './api';
 import { ClassAudio, mixWeights } from './audio';
 import { SoundControl } from './SoundControl';
-import { ROOM_H, ROOM_W, drawClassroom, layoutGuests, layoutSeats, type Seat } from './classroom';
+import { CORE_FRAME, ROOM_H, ROOM_W, drawClassroom, layoutGuests, layoutSeats, type BoardSong, type ClassFrame, type Seat } from './classroom';
+import { devicePixelRatio, fitArt, useBoxSize } from './fit';
 import { EraBar } from './EraBar';
 import { GuestForm } from './GuestForm';
 import { KitsPanel } from './KitsPanel';
@@ -119,8 +120,21 @@ export default function ClassroomPage() {
   const students = useMemo(() => (view?.members ?? []).filter((m) => m.kind === 'era'), [view]);
   const guests = useMemo(() => (view?.members ?? []).filter((m) => m.kind === 'guest'), [view]);
   const hallway = useMemo(() => (view?.members ?? []).filter((m) => m.kind === 'interlude'), [view]);
+  // The room fills the window under the app's header; the page's own header
+  // floats over a ceiling band at the top.
+  const [boxRef, box] = useBoxSize();
+  const [headRef, head] = useBoxSize();
+  const fit = useMemo(() => {
+    if (!box) return null;
+    const headH = head?.h ?? 0;
+    return fitArt(ROOM_W, ROOM_H, box.w, box.h, { x: 0, y: headH, w: box.w, h: Math.max(ROOM_H, box.h - headH) }, devicePixelRatio(), 0);
+  }, [box, head]);
+  const frame: ClassFrame = useMemo(() => (fit ? { w: fit.w, h: fit.h, top: fit.oy } : CORE_FRAME), [fit]);
   // Guests stand at the front (drawn first, behind the desks).
-  const seats = useMemo(() => [...layoutGuests(guests.map((g) => g.id)), ...layoutSeats(students.map((s) => s.id))], [students, guests]);
+  const seats = useMemo(
+    () => [...layoutGuests(guests.map((g) => g.id), frame), ...layoutSeats(students.map((s) => s.id), frame)],
+    [students, guests, frame],
+  );
   const seatById = useMemo(() => new Map(seats.map((s) => [s.id, s])), [seats]);
   const inRoom = useMemo(() => [...guests, ...students], [guests, students]);
   const [addingGuest, setAddingGuest] = useState(false);
@@ -140,21 +154,34 @@ export default function ClassroomPage() {
     () => inRoom.map((m) => ({ id: m.id, character: m.character, palette: palettes.get(m.id)! })).filter((s) => s.palette),
     [inRoom, palettes],
   );
-  // The whole class dances to the loudest song heard.
+  // Every song in the room, for the chalkboard.
+  const songInfo = useMemo(() => {
+    const out = new Map<string, BoardSong>();
+    for (const m of inRoom) for (const t of m.stats.top_songs) out.set(t.song_key, { title: t.title, artist: t.artists.join(', ') });
+    return out;
+  }, [inRoom]);
+  // The whole class dances to the loudest song heard, and the board says what it is.
   const draw = useCallback(
-    (tick: number, still: boolean) => drawClassroom(title, classStudents, seats, tick, hoveredRef.current, still ? null : audio.groove()),
-    [title, classStudents, seats, audio],
+    (tick: number, still: boolean) => {
+      const groove = still ? null : audio.groove();
+      const now = audio.nowPlaying();
+      return drawClassroom(title, now ? (songInfo.get(now.key) ?? null) : null, classStudents, seats, tick, hoveredRef.current, groove, frame);
+    },
+    [title, classStudents, seats, audio, songInfo, frame],
   );
 
   const seatAt = (x: number, y: number): Seat | null => seats.find((s) => x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h) ?? null;
   const roomRef = useRef<HTMLDivElement | null>(null);
   const toRoom = (e: { clientX: number; clientY: number }) => {
     const r = roomRef.current!.getBoundingClientRect();
-    return { x: ((e.clientX - r.left) / r.width) * ROOM_W, y: ((e.clientY - r.top) / r.height) * ROOM_H };
+    return { x: ((e.clientX - r.left) / r.width) * frame.w, y: ((e.clientY - r.top) / r.height) * frame.h };
   };
   const points = useMemo(() => seats.map((s) => ({ id: s.id, x: s.cx, y: s.cy })), [seats]);
+  // A bigger room spreads the desks out: a student carries further.
+  const reach = 55 * Math.min(1.6, Math.max(1, Math.max(frame.w / ROOM_W, (frame.h - frame.top) / ROOM_H)));
   /** Listen from `pt` (the student there alone, when on one). */
-  const listenAt = (pt: { x: number; y: number }, solo: string | null) => audio.setTargets(mixWeights(points, pt, solo, 55));
+  const listenAt = (pt: { x: number; y: number }, solo: string | null) => audio.setTargets(mixWeights(points, pt, solo, reach));
+  const belowRef = useRef<HTMLDivElement | null>(null);
 
   // A touch screen has no hover: a finger moves the listening spot (it stays
   // where it's lifted), the first tap on a student plays them alone and shows
@@ -243,66 +270,63 @@ export default function ClassroomPage() {
 
   const { draft: startDraft, setView } = band;
 
+  const pct = (v: number, of: number) => `${(v / of) * 100}%`;
   return (
-    <div className="mx-auto max-w-6xl px-4 sm:px-8 py-6 space-y-5">
-      <header className="flex flex-wrap items-end gap-4">
-        <div className="min-w-0 flex-1">
-          <p className="text-[11px] uppercase tracking-[0.25em] text-stone-500">Data Toys · Band Class</p>
-          <h1 className="text-2xl sm:text-3xl font-semibold text-stone-50">{title}</h1>
-          {view.state.subtitle && <p className="mt-1 text-sm text-stone-400" style={{ fontFamily: STORY }}>{view.state.subtitle}</p>}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <SoundControl engine={audio} onChange={setListening} />
-          {!isToyExport() && (
-            <>
-              <WriteButton />
-              <button
-                type="button"
-                onClick={() => setEditing(!editing)}
-                className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white"
-                aria-pressed={editing}
-              >
-                {editing ? <BookOpen size={14} /> : <PenLine size={14} />}
-                {editing ? 'Done editing' : 'Edit'}
-              </button>
-              <ToyExportButton className="rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white disabled:opacity-70" />
-            </>
-          )}
-        </div>
-      </header>
-      <JobStatusLine />
-      {editing && <TitleFields />}
-
-      <div
-        ref={roomRef}
-        className="relative select-none"
-        style={{ touchAction: listening ? 'none' : undefined }}
-        onPointerDown={onDown}
-        onPointerMove={onMove}
-        onPointerLeave={onLeave}
-      >
-        <PixelCanvas
-          width={ROOM_W}
-          height={ROOM_H}
-          draw={draw}
-          fps={listening ? 24 : 8}
-          label={`A classroom of ${students.length} students, one for each era of your listening${guests.length ? `, with ${guests.length} guest${guests.length === 1 ? '' : 's'} at the front` : ''}`}
-          className="block w-full rounded-lg border border-white/10"
-          style={{ cursor: hovered ? 'pointer' : 'default' }}
-          onClick={(e) => {
-            const pt = toRoom(e);
-            const seat = seatAt(pt.x, pt.y);
-            if (seat && opens(seat.id)) navigate(seat.id);
-            else if (!seat) {
-              touch.current = null;
-              setHovered(null);
-            }
+    <div>
+      {/* The room fills the window; the header floats over its ceiling. */}
+      <div ref={boxRef} className="relative overflow-hidden" style={{ height: 'calc(100dvh - var(--toy-top))', background: '#e9dcc3' }}>
+        <div
+          ref={roomRef}
+          className="absolute top-0 select-none"
+          style={{
+            width: fit ? fit.w * fit.scale : '100%',
+            height: fit ? fit.h * fit.scale : '100%',
+            // Centred, so the art's spare part-pixel is split between the edges.
+            left: box && fit ? Math.round((box.w - fit.w * fit.scale) / 2) : 0,
+            touchAction: listening ? 'none' : undefined,
           }}
-        />
-        {/* Names and months under the desks; they're the keyboard's way in, too. */}
-        {seats.map((seat) => {
-          const m = inRoom.find((s) => s.id === seat.id)!;
-          if (seat.standing) {
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerLeave={onLeave}
+        >
+          <PixelCanvas
+            width={frame.w}
+            height={frame.h}
+            draw={draw}
+            fps={listening ? 24 : 8}
+            label={`A classroom of ${students.length} students, one for each era of your listening${guests.length ? `, with ${guests.length} guest${guests.length === 1 ? '' : 's'} at the front` : ''}`}
+            className="block h-full w-full"
+            style={{ cursor: hovered ? 'pointer' : 'default' }}
+            onClick={(e) => {
+              const pt = toRoom(e);
+              const seat = seatAt(pt.x, pt.y);
+              if (seat && opens(seat.id)) navigate(seat.id);
+              else if (!seat) {
+                touch.current = null;
+                setHovered(null);
+              }
+            }}
+          />
+          {/* Names and months under the desks; they're the keyboard's way in, too. */}
+          {seats.map((seat) => {
+            const m = inRoom.find((s) => s.id === seat.id)!;
+            if (seat.standing) {
+              return (
+                <Link
+                  key={seat.id}
+                  to={seat.id}
+                  onFocus={() => setHovered(seat.id)}
+                  onBlur={() => setHovered(null)}
+                  onPointerEnter={hoverIfMouse(seat.id)}
+                  onClick={labelClick(seat.id)}
+                  className="absolute -translate-x-1/2 -translate-y-full rounded bg-black/60 px-1.5 py-0.5 text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                  style={{ left: pct(seat.cx, frame.w), top: pct(seat.labelY, frame.h), maxWidth: pct(56, frame.w) }}
+                >
+                  <span className="block truncate text-[10px] sm:text-xs font-semibold text-amber-100">★ {displayName(m, 0)}</span>
+                  <span className="block truncate text-[9px] sm:text-[10px] text-stone-300">guest · {shortSpan(m.from, m.to)}</span>
+                </Link>
+              );
+            }
             return (
               <Link
                 key={seat.id}
@@ -311,117 +335,149 @@ export default function ClassroomPage() {
                 onBlur={() => setHovered(null)}
                 onPointerEnter={hoverIfMouse(seat.id)}
                 onClick={labelClick(seat.id)}
-                className="absolute -translate-x-1/2 -translate-y-full rounded bg-black/60 px-1.5 py-0.5 text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
-                style={{ left: `${(seat.cx / ROOM_W) * 100}%`, top: `${(seat.labelY / ROOM_H) * 100}%`, maxWidth: `${(56 / ROOM_W) * 100}%` }}
+                className="absolute -translate-x-1/2 text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded"
+                style={{ left: pct(seat.cx, frame.w), top: pct(seat.labelY, frame.h), width: pct(44, frame.w) }}
               >
-                <span className="block truncate text-[10px] sm:text-xs font-semibold text-amber-100">★ {displayName(m, 0)}</span>
-                <span className="block truncate text-[9px] sm:text-[10px] text-stone-300">guest · {shortSpan(m.from, m.to)}</span>
+                <span className="block truncate text-[10px] sm:text-xs font-semibold text-stone-900 [text-shadow:0_1px_0_rgba(255,255,255,0.35)]">
+                  {displayName(m, students.indexOf(m))}
+                </span>
+                <span className="block truncate text-[9px] sm:text-[10px] text-stone-800/80">{shortSpan(m.from, m.to)}</span>
               </Link>
             );
-          }
-          return (
-            <Link
-              key={seat.id}
-              to={seat.id}
-              onFocus={() => setHovered(seat.id)}
-              onBlur={() => setHovered(null)}
-              onPointerEnter={hoverIfMouse(seat.id)}
-              onClick={labelClick(seat.id)}
-              className="absolute -translate-x-1/2 text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded"
-              style={{ left: `${(seat.cx / ROOM_W) * 100}%`, top: `${(seat.labelY / ROOM_H) * 100}%`, width: `${(44 / ROOM_W) * 100}%` }}
+          })}
+          {listening && ear && (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-200/70 bg-black/60 p-1 text-amber-200 shadow"
+              style={{ left: pct(ear.x, frame.w), top: pct(ear.y, frame.h) }}
             >
-              <span className="block truncate text-[10px] sm:text-xs font-semibold text-stone-900 [text-shadow:0_1px_0_rgba(255,255,255,0.35)]">
-                {displayName(m, students.indexOf(m))}
-              </span>
-              <span className="block truncate text-[9px] sm:text-[10px] text-stone-800/80">{shortSpan(m.from, m.to)}</span>
-            </Link>
-          );
-        })}
-        {listening && ear && (
-          <span
-            aria-hidden
-            className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-200/70 bg-black/60 p-1 text-amber-200 shadow"
-            style={{ left: `${(ear.x / ROOM_W) * 100}%`, top: `${(ear.y / ROOM_H) * 100}%` }}
-          >
-            <Headphones size={14} />
-          </span>
-        )}
-      </div>
-      {listening && coarse && (
-        <p className="-mt-3 text-[11px] text-stone-500">Drag across the room to move around it; tap a student to hear only them, tap again to open.</p>
-      )}
+              <Headphones size={14} />
+            </span>
+          )}
+        </div>
 
-      {editing && <EraBar />}
+        <header ref={headRef} className="absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 bg-black/55 px-4 py-2.5 backdrop-blur-sm sm:px-8">
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] uppercase tracking-[0.25em] text-stone-400">Data Toys · Band Class</p>
+            <h1 className="truncate text-lg sm:text-2xl font-semibold text-stone-50">{title}</h1>
+            {view.state.subtitle && <p className="truncate text-xs sm:text-sm text-stone-300" style={{ fontFamily: STORY }}>{view.state.subtitle}</p>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <SoundControl engine={audio} onChange={setListening} />
+            {!isToyExport() && (
+              <>
+                <WriteButton />
+                <button
+                  type="button"
+                  onClick={() => setEditing(!editing)}
+                  className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white"
+                  aria-pressed={editing}
+                >
+                  {editing ? <BookOpen size={14} /> : <PenLine size={14} />}
+                  {editing ? 'Done editing' : 'Edit'}
+                </button>
+                <ToyExportButton className="rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white disabled:opacity-70" />
+              </>
+            )}
+          </div>
+          <div className="basis-full empty:hidden">
+            <JobStatusLine />
+          </div>
+        </header>
 
-      {editing &&
-        (addingGuest ? (
-          <section className="space-y-2" aria-label="Add a guest performer">
-            <h2 className="text-[11px] uppercase tracking-[0.25em] text-stone-500">A guest performer</h2>
-            <p className="text-xs text-stone-500" style={{ fontFamily: STORY }}>
-              Pick the songs or artists they stand for, and when. They get a page, a look and a room of their own
-              {view.llm_configured ? ', and the LLM writes them' : ''}.
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-1 pb-2">
+          {listening && coarse && (
+            <p className="rounded bg-black/55 px-2 py-1 text-center text-[11px] text-stone-200">
+              Drag across the room to move around it; tap a student to hear only them, tap again to open.
             </p>
-            <GuestForm
-              members={view.members}
-              submitLabel="Add guest"
-              onCancel={() => setAddingGuest(false)}
-              onSubmit={async (g) => {
-                const r = await bandApi.addGuest(g);
-                setView(r.view);
-                setAddingGuest(false);
-                if (view.llm_configured) await startDraft({ ids: [r.id] });
-              }}
-            />
+          )}
+          {(editing || guests.length > 0 || hallway.length > 0) && (
+            <button
+              type="button"
+              onClick={() => belowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              className="pointer-events-auto flex items-center gap-1 rounded-full bg-black/55 px-3 py-1 text-[11px] text-stone-200 hover:text-white"
+            >
+              {editing ? 'Eras, guests & kits' : hallway.length ? 'Guests & the hallway' : 'Guest performers'} <ChevronDown size={13} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div ref={belowRef} className="mx-auto max-w-6xl px-4 sm:px-8 py-6 space-y-5">
+        {editing && <TitleFields />}
+
+        {editing && <EraBar />}
+
+        {editing &&
+          (addingGuest ? (
+            <section className="space-y-2" aria-label="Add a guest performer">
+              <h2 className="text-[11px] uppercase tracking-[0.25em] text-stone-500">A guest performer</h2>
+              <p className="text-xs text-stone-500" style={{ fontFamily: STORY }}>
+                Pick the songs or artists they stand for, and when. They get a page, a look and a room of their own
+                {view.llm_configured ? ', and the LLM writes them' : ''}.
+              </p>
+              <GuestForm
+                members={view.members}
+                submitLabel="Add guest"
+                onCancel={() => setAddingGuest(false)}
+                onSubmit={async (g) => {
+                  const r = await bandApi.addGuest(g);
+                  setView(r.view);
+                  setAddingGuest(false);
+                  if (view.llm_configured) await startDraft({ ids: [r.id] });
+                }}
+              />
+            </section>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAddingGuest(true)}
+              className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white"
+            >
+              <UserPlus size={14} /> Add a guest performer
+            </button>
+          ))}
+
+        {editing && <KitsPanel />}
+
+        {guests.length > 0 && (
+          <section className="space-y-2">
+            <h2 className="text-[11px] uppercase tracking-[0.25em] text-stone-500">Guest performers</h2>
+            <ul className="flex flex-wrap gap-2">
+              {guests.map((m) => (
+                <li key={m.id}>
+                  <Link to={m.id} className="block rounded border border-amber-300/20 bg-black/20 px-3 py-2 text-xs hover:border-amber-300/50">
+                    <span className="text-amber-100">★ {displayName(m, 0)}</span>
+                    <span className="ml-2 text-stone-500">
+                      {shortSpan(m.from, m.to)} · {n(m.stats.plays)} plays
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </section>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setAddingGuest(true)}
-            className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white"
-          >
-            <UserPlus size={14} /> Add a guest performer
-          </button>
-        ))}
+        )}
 
-      {editing && <KitsPanel />}
+        {hallway.length > 0 && (
+          <section className="space-y-2">
+            <h2 className="text-[11px] uppercase tracking-[0.25em] text-stone-500">In the hallway</h2>
+            <ul className="flex flex-wrap gap-2">
+              {hallway.map((m) => (
+                <li key={m.id}>
+                  <Link to={m.id} className="block rounded border border-white/10 bg-black/20 px-3 py-2 text-xs hover:border-white/30">
+                    <span className="text-stone-200">{displayName(m, 0)}</span>
+                    <span className="ml-2 text-stone-500">
+                      {shortSpan(m.from, m.to)} · {n(m.stats.plays)} plays
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
-      {guests.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="text-[11px] uppercase tracking-[0.25em] text-stone-500">Guest performers</h2>
-          <ul className="flex flex-wrap gap-2">
-            {guests.map((m) => (
-              <li key={m.id}>
-                <Link to={m.id} className="block rounded border border-amber-300/20 bg-black/20 px-3 py-2 text-xs hover:border-amber-300/50">
-                  <span className="text-amber-100">★ {displayName(m, 0)}</span>
-                  <span className="ml-2 text-stone-500">
-                    {shortSpan(m.from, m.to)} · {n(m.stats.plays)} plays
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {hallway.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="text-[11px] uppercase tracking-[0.25em] text-stone-500">In the hallway</h2>
-          <ul className="flex flex-wrap gap-2">
-            {hallway.map((m) => (
-              <li key={m.id}>
-                <Link to={m.id} className="block rounded border border-white/10 bg-black/20 px-3 py-2 text-xs hover:border-white/30">
-                  <span className="text-stone-200">{displayName(m, 0)}</span>
-                  <span className="ml-2 text-stone-500">
-                    {shortSpan(m.from, m.to)} · {n(m.stats.plays)} plays
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {error && <p className="pt-6 text-[11px] text-red-300">{error}</p>}
+        {error && <p className="pt-6 text-[11px] text-red-300">{error}</p>}
+      </div>
     </div>
   );
 }

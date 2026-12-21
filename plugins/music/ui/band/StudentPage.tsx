@@ -1,10 +1,13 @@
 /**
- * Band Class — one student's page: them in their room, their story (the
- * LLM's draft, edited in place), the music and numbers that made them, a
- * margin note only the user writes, and play buttons for their songs.
+ * Band Class — one student's page: them in their room, filling the window,
+ * and over it their story (the LLM's draft, edited in place), the music and
+ * numbers that made them, a margin note only the user writes, and play
+ * buttons for their songs. On a wide screen that's a panel on the right, the
+ * student standing in the room to its left; on a narrow one it's a sheet
+ * that slides up from the bottom, the student kept in view above it.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, BookOpen, ExternalLink, Pause, PenLine, Play, RefreshCw } from 'lucide-react';
 import { usePageTitle } from '../../../../client/src/utils/pageTitle';
@@ -21,11 +24,19 @@ import { GuestForm } from './GuestForm';
 import { InlineConfirm } from './InlineConfirm';
 import { bandApi } from './api';
 import { PixelCanvas } from './PixelCanvas';
-import { SCENE_H, SCENE_W, drawScene } from './scenes';
+import { SCENE_H, SCENE_W, drawScene, type SceneFrame } from './scenes';
+import { devicePixelRatio, fitArt, useBoxSize } from './fit';
 import { fallbackPalette } from './palette';
 import { AMBER, HAND, STORY } from './theme';
 import { useBandContext } from './useBand';
 import { isToyExport } from '../../../../client/src/toyExport/mode';
+
+/** Wide enough for the side panel (CSS px), and the panel's width. */
+const WIDE = 900;
+const PANEL_W = 420;
+/** On a narrow screen: the share of the height kept for the room above the sheet, and how much of the sheet peeks up at first (CSS px). */
+const ROOM_SHARE = 0.42;
+const PEEK = 148;
 
 function SongRow({ song, playing, onToggle }: { song: BandSong; playing: boolean; onToggle: () => void }) {
   return (
@@ -183,11 +194,25 @@ export default function StudentPage() {
 
   const palette = (m && palettes.get(m.id)) ?? fallbackPalette(id);
   const character = m?.character;
+  // The room fills the box; the student stands in the part the panel (or sheet) and the nav leave free.
+  const [boxRef, box] = useBoxSize();
+  const [navRef, nav] = useBoxSize();
+  const wide = !!box && box.w >= WIDE;
+  const roomH = box ? (wide ? box.h : Math.round(box.h * ROOM_SHARE)) : 0;
+  const fit = useMemo(() => {
+    if (!box) return null;
+    const top = nav?.h ?? 0;
+    const free = wide ? { x: 0, y: top, w: box.w - PANEL_W, h: box.h - top } : { x: 0, y: top, w: box.w, h: Math.max(40, roomH - top) };
+    return fitArt(SCENE_W, SCENE_H, box.w, box.h, free, devicePixelRatio());
+  }, [box, nav, wide, roomH]);
+  const frame: SceneFrame | undefined = useMemo(() => (fit ? { w: fit.w, h: fit.h, ox: fit.ox, oy: fit.oy } : undefined), [fit]);
   // They dance to whatever of theirs is playing (a play button's song, else their mix).
   const draw = useCallback(
-    (tick: number, still: boolean) => drawScene(character!, palette, tick, index, still ? null : (previewGroove() ?? mix.groove())),
-    [character, palette, index, mix],
+    (tick: number, still: boolean) => drawScene(character!, palette, tick, index, still ? null : (previewGroove() ?? mix.groove()), frame),
+    [character, palette, index, mix, frame],
   );
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const sheetGap = box ? Math.max(0, box.h - roomH - PEEK) : 0;
   const [listening, setListening] = useState(false);
   const instrument = useMemo(
     () => (character ? effectiveItems('instruments', view!.state.catalog).find((i) => i.id === character.instrument)?.label ?? INSTRUMENTS[0].label : ''),
@@ -224,21 +249,240 @@ export default function StudentPage() {
     setPlaying(key);
   };
 
+  const panel = (
+    <div className="space-y-6 px-5 py-5 sm:px-6">
+      <div>
+        <p className="text-[11px] uppercase tracking-[0.25em] text-stone-500">
+          {m.kind === 'interlude' ? 'In the hallway' : m.kind === 'guest' ? 'Guest performer' : `Student ${eras.indexOf(m) + 1} of ${eras.length}`} ·{' '}
+          {longSpan(m.from, m.to, m.kind === 'guest')}
+        </p>
+        <EditableText
+          value={character.name}
+          editing={editing}
+          placeholder={running ? 'Being written…' : 'No name yet'}
+          onSave={(v) => save({ name: v })}
+          className="mt-1 text-2xl sm:text-3xl font-semibold text-stone-50"
+        />
+        <EditableText
+          value={character.title}
+          editing={editing}
+          placeholder="A title, like “the one with the borrowed headphones”"
+          onSave={(v) => save({ title: v })}
+          className="mt-1 italic text-stone-400"
+          style={{ fontFamily: STORY }}
+        />
+        {!small && <p className="mt-2 text-xs text-stone-400">Plays the {instrument.toLowerCase()}</p>}
+      </div>
+
+      {editing ? (
+        <MoodsEditor moods={character.moods} onSave={(moods) => save({ moods })} />
+      ) : (
+        character.moods.length > 0 && (
+          <ul className="flex flex-wrap gap-1.5 text-xs">
+            {character.moods.map(([w, k]) => (
+              <li key={w} className="rounded-full border border-white/10 px-2 py-0.5 text-stone-300">
+                {w} <span className="text-amber-200/80">{'●'.repeat(k)}</span>
+              </li>
+            ))}
+          </ul>
+        )
+      )}
+
+      {!exported && (
+        <div className="flex flex-wrap items-center gap-2">
+          <WriteButton ids={[m.id]} label={character.drafted_at ? 'Redraft this student' : 'Write this student'} />
+          <a href={homeLink(m.from, m.to)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs text-stone-400 underline decoration-stone-600 hover:text-stone-100">
+            These months on Home <ExternalLink size={11} />
+          </a>
+        </div>
+      )}
+      <JobStatusLine />
+      {character.draft_error && <p className="text-xs text-red-300">The last draft didn’t work: {character.draft_error}</p>}
+
+      {/* The margin note: the user's own words; the LLM only reads it. (Exported: read-only, and only when written.) */}
+      {exported ? (
+        character.note.trim() && (
+          <div className="rotate-[-0.6deg] rounded bg-[#f3e7b9] px-4 py-3 text-[#3b3226] shadow-lg">
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8a7a55]">Margin note</div>
+            <p className="mt-1 whitespace-pre-line text-xl leading-snug" style={{ fontFamily: HAND }}>
+              {character.note}
+            </p>
+          </div>
+        )
+      ) : (
+        <div className="rotate-[-0.6deg] rounded bg-[#f3e7b9] px-4 py-3 text-[#3b3226] shadow-lg">
+          <div className="text-[10px] uppercase tracking-[0.2em] text-[#8a7a55]" style={{ fontFamily: 'inherit' }}>
+            Margin note · yours
+          </div>
+          <NoteField value={character.note} onSave={(v) => save({ note: v })} />
+        </div>
+      )}
+      {editing && <Pickers character={character} catalog={view.state.catalog} onPatch={save} />}
+      {editing && m.kind === 'guest' && m.guest && (
+        <div className="space-y-2 pt-2">
+          {editingGuest ? (
+            <GuestForm
+              initial={m.guest}
+              members={members}
+              submitLabel="Save guest"
+              onCancel={() => setEditingGuest(false)}
+              onSubmit={async (g) => {
+                setView(await bandApi.patchGuest(m.id, g));
+                setEditingGuest(false);
+              }}
+            />
+          ) : (
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="text-stone-400">
+                Stands for {[...m.guest.artists, ...(m.guest.songs.length ? [`${m.guest.songs.length} song${m.guest.songs.length === 1 ? '' : 's'}`] : [])].join(', ')}
+              </span>
+              <button type="button" onClick={() => setEditingGuest(true)} className="rounded border border-white/10 px-2 py-0.5 text-stone-200 hover:border-white/30">
+                Change songs or dates
+              </button>
+              {confirmRemove ? (
+                <InlineConfirm
+                  message="Remove this guest and their story?"
+                  confirmLabel="Remove"
+                  onConfirm={async () => {
+                    setView(await bandApi.deleteGuest(m.id));
+                    navigate('..', { relative: 'path' });
+                  }}
+                  onCancel={() => setConfirmRemove(false)}
+                />
+              ) : (
+                <button type="button" onClick={() => setConfirmRemove(true)} className="text-red-300/80 underline decoration-red-300/30 hover:text-red-200">
+                  Remove guest
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      <article className="space-y-5" style={{ fontFamily: STORY }}>
+        {sections.map(({ id: sid, label }) => (
+          <section key={sid}>
+            <h2 className="mb-1 flex items-center gap-2 text-[11px] uppercase tracking-[0.2em] text-stone-500" style={{ fontFamily: 'inherit' }}>
+              <span className="font-sans">{label}</span>
+              {editing && view.llm_configured && (
+                <button
+                  type="button"
+                  disabled={running}
+                  onClick={() => redraft([sid as StorySectionId])}
+                  title="Ask the LLM for this part again (replaces it, even if you wrote it)"
+                  className="flex items-center gap-1 normal-case tracking-normal text-stone-500 hover:text-amber-200 disabled:opacity-40"
+                >
+                  <RefreshCw size={11} /> redraft
+                </button>
+              )}
+            </h2>
+            <EditableText
+              value={character.sections[sid as StorySectionId]}
+              editing={editing}
+              multiline
+              placeholder={running ? 'Being written…' : 'Not written yet.'}
+              onSave={(v) => save({ sections: { [sid]: v } })}
+              className="text-[15px] leading-relaxed text-stone-200"
+            />
+          </section>
+        ))}
+      </article>
+      <aside className="space-y-6 text-xs">
+        <section>
+          <h2 className="mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500">Top songs</h2>
+          <ul className="space-y-2">
+            {m.stats.top_songs.map((song) => (
+              <SongRow key={song.song_key} song={song} playing={playing === song.song_key} onToggle={() => toggleSong(song.song_key)} />
+            ))}
+          </ul>
+        </section>
+        <section>
+          <h2 className="mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500">The numbers</h2>
+          <Facts m={m} />
+        </section>
+        {m.stats.top_artists.length > 0 && (
+          <section>
+            <h2 className="mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500">Artists</h2>
+            <ol className="space-y-0.5">
+              {m.stats.top_artists.map((a) => (
+                <li key={a.name} className="flex justify-between gap-2">
+                  <span className="truncate text-stone-200">{a.name}</span>
+                  <span className="tabular-nums text-stone-500">{n(a.plays)}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+        {m.stats.top_albums.length > 0 && (
+          <section>
+            <h2 className="mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500">Albums</h2>
+            <ul className="grid grid-cols-3 gap-2">
+              {m.stats.top_albums.map((a) => (
+                <li key={`${a.title}|${a.artist}`} className="space-y-1">
+                  {a.art_id ? <img src={albumArtUrl(a.art_id, 'large')} alt="" className="aspect-square w-full rounded object-cover" /> : <div className="aspect-square w-full rounded bg-white/5" />}
+                  <div className="truncate text-stone-300" title={a.title}>
+                    {a.title}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {(m.stats.genres.length > 0 || m.stats.new_artists.length > 0) && (
+          <section className="space-y-2">
+            {m.stats.genres.length > 0 && (
+              <p>
+                <span className="text-stone-500">Sound: </span>
+                <span className="text-stone-300">{m.stats.genres.map((g) => g.name).join(' · ')}</span>
+              </p>
+            )}
+            {m.stats.new_artists.length > 0 && (
+              <p>
+                <span className="text-stone-500">First heard here: </span>
+                <span className="text-stone-300">{m.stats.new_artists.map((a) => a.name).join(', ')}</span>
+              </p>
+            )}
+          </section>
+        )}
+      </aside>
+    </div>
+  );
+
+  /** On a narrow screen: the sheet up (to just under the student), or back down. */
+  const toggleSheet = () => {
+    const el = sheetRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollTop < sheetGap - 4 ? sheetGap : 0, behavior: 'smooth' });
+  };
+
   return (
-    <div className={`mx-auto px-4 sm:px-8 py-6 space-y-6 ${small ? 'max-w-3xl' : 'max-w-6xl'}`}>
-      <nav className="flex flex-wrap items-center gap-3 text-xs">
-        <Link to=".." relative="path" className="flex items-center gap-1 text-stone-400 hover:text-stone-100">
+    <div ref={boxRef} className="relative overflow-hidden" style={{ height: 'calc(100dvh - var(--toy-top))', background: '#1b1822' }}>
+      <PixelCanvas
+        width={frame?.w ?? SCENE_W}
+        height={frame?.h ?? SCENE_H}
+        draw={draw}
+        fps={listening || playing ? 24 : 8}
+        label={`${name} in their room`}
+        className="absolute left-0 top-0"
+        style={fit ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : { width: '100%', height: '100%' }}
+      />
+
+      <nav
+        ref={navRef}
+        className="absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6"
+        style={{ right: wide ? PANEL_W : 0 }}
+      >
+        <Link to=".." relative="path" className="flex items-center gap-1 text-stone-200 hover:text-white">
           <ArrowLeft size={14} /> {view.state.title || view.default_title}
         </Link>
         <span className="flex-1" />
         <SoundControl engine={mix} onChange={setListening} listeningLabel="Their mix · mute" />
         {prev && (
-          <button type="button" onClick={() => navigate(`../${prev.id}`, { relative: 'path' })} className="flex items-center gap-1 text-stone-400 hover:text-stone-100">
+          <button type="button" onClick={() => navigate(`../${prev.id}`, { relative: 'path' })} className="flex items-center gap-1 text-stone-200 hover:text-white">
             <ArrowLeft size={13} /> {displayName(prev, eras.indexOf(prev))}
           </button>
         )}
         {next && (
-          <button type="button" onClick={() => navigate(`../${next.id}`, { relative: 'path' })} className="flex items-center gap-1 text-stone-400 hover:text-stone-100">
+          <button type="button" onClick={() => navigate(`../${next.id}`, { relative: 'path' })} className="flex items-center gap-1 text-stone-200 hover:text-white">
             {displayName(next, eras.indexOf(next))} <ArrowRight size={13} />
           </button>
         )}
@@ -255,218 +499,25 @@ export default function StudentPage() {
         )}
       </nav>
 
-      <div className={`grid gap-6 ${small ? '' : 'lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'}`}>
-        <div className="space-y-3">
-          <PixelCanvas
-            width={SCENE_W}
-            height={SCENE_H}
-            draw={draw}
-            fps={listening || playing ? 24 : 8}
-            label={`${name} in their room`}
-            className="block w-full rounded-lg border border-white/10"
-          />
-          {editing && <Pickers character={character} catalog={view.state.catalog} onPatch={save} />}
-          {editing && m.kind === 'guest' && m.guest && (
-            <div className="space-y-2 pt-2">
-              {editingGuest ? (
-                <GuestForm
-                  initial={m.guest}
-                  members={members}
-                  submitLabel="Save guest"
-                  onCancel={() => setEditingGuest(false)}
-                  onSubmit={async (g) => {
-                    setView(await bandApi.patchGuest(m.id, g));
-                    setEditingGuest(false);
-                  }}
-                />
-              ) : (
-                <div className="flex flex-wrap items-center gap-3 text-xs">
-                  <span className="text-stone-400">
-                    Stands for {[...m.guest.artists, ...(m.guest.songs.length ? [`${m.guest.songs.length} song${m.guest.songs.length === 1 ? '' : 's'}`] : [])].join(', ')}
-                  </span>
-                  <button type="button" onClick={() => setEditingGuest(true)} className="rounded border border-white/10 px-2 py-0.5 text-stone-200 hover:border-white/30">
-                    Change songs or dates
-                  </button>
-                  {confirmRemove ? (
-                    <InlineConfirm
-                      message="Remove this guest and their story?"
-                      confirmLabel="Remove"
-                      onConfirm={async () => {
-                        setView(await bandApi.deleteGuest(m.id));
-                        navigate('..', { relative: 'path' });
-                      }}
-                      onCancel={() => setConfirmRemove(false)}
-                    />
-                  ) : (
-                    <button type="button" onClick={() => setConfirmRemove(true)} className="text-red-300/80 underline decoration-red-300/30 hover:text-red-200">
-                      Remove guest
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="space-y-4">
-          <div>
-            <p className="text-[11px] uppercase tracking-[0.25em] text-stone-500">
-              {m.kind === 'interlude' ? 'In the hallway' : m.kind === 'guest' ? 'Guest performer' : `Student ${eras.indexOf(m) + 1} of ${eras.length}`} ·{' '}
-              {longSpan(m.from, m.to, m.kind === 'guest')}
-            </p>
-            <EditableText
-              value={character.name}
-              editing={editing}
-              placeholder={running ? 'Being written…' : 'No name yet'}
-              onSave={(v) => save({ name: v })}
-              className="mt-1 text-2xl sm:text-3xl font-semibold text-stone-50"
-            />
-            <EditableText
-              value={character.title}
-              editing={editing}
-              placeholder="A title, like “the one with the borrowed headphones”"
-              onSave={(v) => save({ title: v })}
-              className="mt-1 italic text-stone-400"
-              style={{ fontFamily: STORY }}
-            />
-            {!small && <p className="mt-2 text-xs text-stone-400">Plays the {instrument.toLowerCase()}</p>}
-          </div>
-
-          {editing ? (
-            <MoodsEditor moods={character.moods} onSave={(moods) => save({ moods })} />
-          ) : (
-            character.moods.length > 0 && (
-              <ul className="flex flex-wrap gap-1.5 text-xs">
-                {character.moods.map(([w, k]) => (
-                  <li key={w} className="rounded-full border border-white/10 px-2 py-0.5 text-stone-300">
-                    {w} <span className="text-amber-200/80">{'●'.repeat(k)}</span>
-                  </li>
-                ))}
-              </ul>
-            )
-          )}
-
-          {!exported && (
-            <div className="flex flex-wrap items-center gap-2">
-              <WriteButton ids={[m.id]} label={character.drafted_at ? 'Redraft this student' : 'Write this student'} />
-              <a href={homeLink(m.from, m.to)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs text-stone-400 underline decoration-stone-600 hover:text-stone-100">
-                These months on Home <ExternalLink size={11} />
-              </a>
-            </div>
-          )}
-          <JobStatusLine />
-          {character.draft_error && <p className="text-xs text-red-300">The last draft didn’t work: {character.draft_error}</p>}
-
-          {/* The margin note: the user's own words; the LLM only reads it. (Exported: read-only, and only when written.) */}
-          {exported ? (
-            character.note.trim() && (
-              <div className="rotate-[-0.6deg] rounded bg-[#f3e7b9] px-4 py-3 text-[#3b3226] shadow-lg">
-                <div className="text-[10px] uppercase tracking-[0.2em] text-[#8a7a55]">Margin note</div>
-                <p className="mt-1 whitespace-pre-line text-xl leading-snug" style={{ fontFamily: HAND }}>
-                  {character.note}
-                </p>
-              </div>
-            )
-          ) : (
-            <div className="rotate-[-0.6deg] rounded bg-[#f3e7b9] px-4 py-3 text-[#3b3226] shadow-lg">
-              <div className="text-[10px] uppercase tracking-[0.2em] text-[#8a7a55]" style={{ fontFamily: 'inherit' }}>
-                Margin note · yours
-              </div>
-              <NoteField value={character.note} onSave={(v) => save({ note: v })} />
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className={`grid gap-8 ${small ? '' : 'lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'}`}>
-        <article className="space-y-5" style={{ fontFamily: STORY }}>
-          {sections.map(({ id: sid, label }) => (
-            <section key={sid}>
-              <h2 className="mb-1 flex items-center gap-2 text-[11px] uppercase tracking-[0.2em] text-stone-500" style={{ fontFamily: 'inherit' }}>
-                <span className="font-sans">{label}</span>
-                {editing && view.llm_configured && (
-                  <button
-                    type="button"
-                    disabled={running}
-                    onClick={() => redraft([sid as StorySectionId])}
-                    title="Ask the LLM for this part again (replaces it, even if you wrote it)"
-                    className="flex items-center gap-1 normal-case tracking-normal text-stone-500 hover:text-amber-200 disabled:opacity-40"
-                  >
-                    <RefreshCw size={11} /> redraft
-                  </button>
-                )}
-              </h2>
-              <EditableText
-                value={character.sections[sid as StorySectionId]}
-                editing={editing}
-                multiline
-                placeholder={running ? 'Being written…' : 'Not written yet.'}
-                onSave={(v) => save({ sections: { [sid]: v } })}
-                className="text-[15px] leading-relaxed text-stone-200"
-              />
-            </section>
-          ))}
-        </article>
-
-        <aside className="space-y-6 text-xs">
-          <section>
-            <h2 className="mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500">Top songs</h2>
-            <ul className="space-y-2">
-              {m.stats.top_songs.map((song) => (
-                <SongRow key={song.song_key} song={song} playing={playing === song.song_key} onToggle={() => toggleSong(song.song_key)} />
-              ))}
-            </ul>
-          </section>
-          <section>
-            <h2 className="mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500">The numbers</h2>
-            <Facts m={m} />
-          </section>
-          {m.stats.top_artists.length > 0 && (
-            <section>
-              <h2 className="mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500">Artists</h2>
-              <ol className="space-y-0.5">
-                {m.stats.top_artists.map((a) => (
-                  <li key={a.name} className="flex justify-between gap-2">
-                    <span className="truncate text-stone-200">{a.name}</span>
-                    <span className="tabular-nums text-stone-500">{n(a.plays)}</span>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          )}
-          {m.stats.top_albums.length > 0 && (
-            <section>
-              <h2 className="mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500">Albums</h2>
-              <ul className="grid grid-cols-3 gap-2">
-                {m.stats.top_albums.map((a) => (
-                  <li key={`${a.title}|${a.artist}`} className="space-y-1">
-                    {a.art_id ? <img src={albumArtUrl(a.art_id, 'large')} alt="" className="aspect-square w-full rounded object-cover" /> : <div className="aspect-square w-full rounded bg-white/5" />}
-                    <div className="truncate text-stone-300" title={a.title}>
-                      {a.title}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {(m.stats.genres.length > 0 || m.stats.new_artists.length > 0) && (
-            <section className="space-y-2">
-              {m.stats.genres.length > 0 && (
-                <p>
-                  <span className="text-stone-500">Sound: </span>
-                  <span className="text-stone-300">{m.stats.genres.map((g) => g.name).join(' · ')}</span>
-                </p>
-              )}
-              {m.stats.new_artists.length > 0 && (
-                <p>
-                  <span className="text-stone-500">First heard here: </span>
-                  <span className="text-stone-300">{m.stats.new_artists.map((a) => a.name).join(', ')}</span>
-                </p>
-              )}
-            </section>
-          )}
+      {wide ? (
+        <aside key={m.id} className="absolute bottom-0 right-0 top-0 z-10 overflow-y-auto border-l border-white/10 bg-[#15131b]/80 backdrop-blur-md" style={{ width: PANEL_W }}>
+          {panel}
         </aside>
-      </div>
+      ) : (
+        // The sheet scrolls up from the bottom until it meets the room, then scrolls its own text.
+        <div key={m.id} ref={sheetRef} className="absolute inset-x-0 bottom-0 z-10 overflow-y-auto overscroll-contain" style={{ top: roomH }}>
+          <div aria-hidden style={{ height: sheetGap }} />
+          <div
+            className="rounded-t-2xl border-t border-white/10 bg-[#15131b]/90 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md"
+            style={{ minHeight: box ? box.h - roomH : undefined }}
+          >
+            <button type="button" onClick={toggleSheet} aria-label="Slide the page up or down" className="flex w-full justify-center pb-1 pt-2.5">
+              <span className="h-1 w-10 rounded-full bg-white/30" />
+            </button>
+            {panel}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

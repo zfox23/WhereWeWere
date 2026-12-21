@@ -187,18 +187,31 @@ export class ClassAudio {
    * still being found).
    */
   groove(): Groove | null {
-    if (!this.on) return null;
-    const heard = (id: string | null) => {
-      const el = id ? this.els.get(id) : undefined;
-      return el && !el.paused ? (this.level.get(id!) ?? 0) : 0;
-    };
-    let loudest: string | null = null;
-    for (const id of this.level.keys()) if (heard(id) > heard(loudest)) loudest = id;
-    const held = heard(this.leader);
-    if (held <= 0.001 || (loudest && heard(loudest) > held + LEAD_MARGIN)) this.leader = loudest;
-    const id = this.leader;
+    const id = this.lead();
     const key = id ? this.current.get(id) : undefined;
-    return id && key ? grooveOf(this.els.get(id)!, key, heard(id)) : null;
+    return id && key ? grooveOf(this.els.get(id)!, key, this.heard(id)) : null;
+  }
+
+  /** The song the class is following (the loudest heard; the chalkboard shows it), or null when nothing is heard. */
+  nowPlaying(): { id: string; key: string } | null {
+    const id = this.lead();
+    const key = id ? this.current.get(id) : undefined;
+    return id && key && this.heard(id) > 0.001 ? { id, key } : null;
+  }
+
+  private heard(id: string | null): number {
+    const el = id ? this.els.get(id) : undefined;
+    return el && !el.paused ? (this.level.get(id!) ?? 0) : 0;
+  }
+
+  /** Who leads: the loudest heard, changing only when another is clearly louder. */
+  private lead(): string | null {
+    if (!this.on) return null;
+    let loudest: string | null = null;
+    for (const id of this.level.keys()) if (this.heard(id) > this.heard(loudest)) loudest = id;
+    const held = this.heard(this.leader);
+    if (held <= 0.001 || (loudest && this.heard(loudest) > held + LEAD_MARGIN)) this.leader = loudest;
+    return this.leader;
   }
 
   destroy() {

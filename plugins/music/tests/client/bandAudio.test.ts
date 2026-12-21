@@ -223,8 +223,12 @@ describe('a student’s mix', () => {
     expect(g.phase).toBeCloseTo(3);
     expect(g.amount).toBeCloseTo(0.8);
 
+    // The board shows the song the class follows.
+    expect(room.nowPlaying()).toEqual({ id: 'bo', key: 'b|y' });
+
     room.stop();
     expect(room.groove()).toBeNull();
+    expect(room.nowPlaying()).toBeNull();
     room.destroy();
     localStorage.removeItem('wwp.band.beats.v2');
   });
