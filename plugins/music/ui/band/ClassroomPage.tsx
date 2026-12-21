@@ -19,8 +19,7 @@ import {
   STRIP_H,
   drawClassroom,
   drawSongStrip,
-  layoutGuests,
-  layoutSeats,
+  layoutClass,
   boardRect,
   type BoardSong,
   type ClassFrame,
@@ -30,7 +29,7 @@ import { devicePixelRatio, fitArt, useBoxSize } from './fit';
 import { EraBar } from './EraBar';
 import { GuestForm } from './GuestForm';
 import { KitsPanel } from './KitsPanel';
-import { displayName, n, playlistOf, shortSpan } from './format';
+import { displayName, firstName, n, numSpan, playlistOf, shortSpan } from './format';
 import { InlineConfirm } from './InlineConfirm';
 import { PixelCanvas } from './PixelCanvas';
 import { AMBER, STORY } from './theme';
@@ -121,8 +120,8 @@ export function WriteButton({ ids, label }: { ids?: string[]; label?: string }) 
 
 /** Narrower than this (CSS px) is a phone: a compact header. */
 const NARROW_PX = 640;
-/** Names show (with the months) when desks are at least this far apart on screen; closer, only the months. */
-const NAME_GAP = 84;
+/** The room each name label needs under a character (CSS px): a first name over "01/26 - 08/26". */
+const LABEL = { w: 80, h: 27 };
 
 export default function ClassroomPage() {
   const band = useBandContext();
@@ -152,7 +151,10 @@ export default function ClassroomPage() {
     const fit = box ? fitArt(ROOM_W, ROOM_H, box.w, box.h, { x: 0, y: headH, w: box.w, h: Math.max(ROOM_H, box.h - headH) }, devicePixelRatio(), 0) : null;
     const frame: ClassFrame = fit ? { w: fit.w, h: fit.h, top: fit.oy } : CORE_FRAME;
     // Guests stand at the front (drawn first, behind the desks).
-    return { fit, frame, seats: [...layoutGuests(guestIds, frame), ...layoutSeats(studentIds, frame)] };
+    const scale = fit?.scale ?? 1;
+    // Everyone whole and playing, as big as fits with their names under them; guests at the front.
+    const seats = layoutClass(studentIds, guestIds, frame, { w: Math.ceil(LABEL.w / scale), h: Math.ceil(LABEL.h / scale) });
+    return { fit, frame, seats };
   }, [students, guests, box, headH]);
   // Keyed on the sizes alone, so new class data (a write job finishing) doesn't reset the view.
   const [stageW, stageH, boxW, boxH] = fit && box ? [fit.w * fit.scale, fit.h * fit.scale, box.w, box.h] : [0, 0, 0, 0];
@@ -175,8 +177,7 @@ export default function ClassroomPage() {
     return Number.isFinite(gap) ? gap : 80;
   }, [seats]);
   const deskGap = deskGapArt * (fit?.scale ?? 1) * zoom.z;
-  const showNames = deskGap >= NAME_GAP;
-  const labelW = Math.max(36, Math.min(168, deskGap - 6));
+  const labelW = Math.max(LABEL.w, Math.min(168, deskGap - 6));
   // Once the board is out of view, a strip under the header says what's playing.
   const boardGone = !!stage && !!fit && shownFraction(boardRect(frame), fit.scale, zoom, stage, headH) < 0.5;
   const seatById = useMemo(() => new Map(seats.map((s) => [s.id, s])), [seats]);
@@ -231,8 +232,8 @@ export default function ClassroomPage() {
     return { x: ((e.clientX - r.left) / r.width) * frame.w, y: ((e.clientY - r.top) / r.height) * frame.h };
   };
   const points = useMemo(() => seats.map((s) => ({ id: s.id, x: s.cx, y: s.cy })), [seats]);
-  // A bigger room spreads the desks out: a student carries further.
-  const reach = 55 * Math.min(1.6, Math.max(1, Math.max(frame.w / ROOM_W, (frame.h - frame.top) / ROOM_H)));
+  // Bigger characters stand further apart: each carries further.
+  const reach = 54 * (seats[0]?.k ?? 1);
   /** Listen from `pt` (the student there alone, when on one). */
   const listenAt = (pt: { x: number; y: number }, solo: string | null) => audio.setTargets(mixWeights(points, pt, solo, reach));
   const belowRef = useRef<HTMLDivElement | null>(null);
@@ -557,29 +558,10 @@ export default function ClassroomPage() {
               }
             }}
           />
-          {/* Names and months under the desks; they're the keyboard's way in, too. */}
+          {/* First names and months under everyone; they're the keyboard's way in, too. */}
           {seats.map((seat) => {
             const m = inRoom.find((s) => s.id === seat.id)!;
-            if (seat.standing) {
-              return (
-                <Link
-                  key={seat.id}
-                  to={seat.id}
-                  onFocus={() => setHovered(seat.id)}
-                  onBlur={() => setHovered(null)}
-                  onPointerEnter={hoverIfMouse(seat.id)}
-                  onClick={labelClick(seat.id)}
-                  className="absolute -translate-x-1/2 -translate-y-full rounded bg-black/60 px-1.5 py-0.5 text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
-                  style={{ left: pct(seat.cx, frame.w), top: pct(seat.labelY, frame.h), maxWidth: labelW + 12 }}
-                >
-                  {showNames && <span className="block truncate text-[11px] font-semibold text-amber-100">★ {displayName(m, 0)}</span>}
-                  <span className="block truncate text-[10px] text-stone-300">
-                    {showNames ? 'guest · ' : '★ '}
-                    {shortSpan(m.from, m.to)}
-                  </span>
-                </Link>
-              );
-            }
+            const full = displayName(m, seat.guest ? 0 : students.indexOf(m));
             return (
               <Link
                 key={seat.id}
@@ -588,28 +570,17 @@ export default function ClassroomPage() {
                 onBlur={() => setHovered(null)}
                 onPointerEnter={hoverIfMouse(seat.id)}
                 onClick={labelClick(seat.id)}
-                className="absolute -translate-x-1/2 text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded"
-                style={{ left: pct(seat.cx, frame.w), top: pct(seat.labelY, frame.h), width: labelW }}
-                // With the names hidden (desks too close on screen), the name stays the link's name.
-                aria-label={showNames ? undefined : `${displayName(m, students.indexOf(m))}, ${shortSpan(m.from, m.to)}`}
+                aria-label={`${full}${seat.guest ? ' (guest)' : ''}, ${shortSpan(m.from, m.to)}`}
+                className={`absolute -translate-x-1/2 rounded text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${seat.guest ? 'bg-black/60 px-1.5 py-0.5' : ''}`}
+                style={{ left: pct(seat.cx, frame.w), top: pct(seat.labelY, frame.h), width: seat.guest ? undefined : labelW, maxWidth: labelW }}
               >
-                {showNames && (
-                  <span className="block truncate text-[11px] font-semibold text-stone-900 [text-shadow:0_1px_0_rgba(255,255,255,0.35)]">{displayName(m, students.indexOf(m))}</span>
-                )}
-                {showNames || labelW >= 84 ? (
-                  <span className={`block truncate text-[10px] ${showNames ? 'text-stone-800/80' : 'font-semibold text-stone-900'}`}>{shortSpan(m.from, m.to)}</span>
-                ) : (
-                  // Too close for one line: the months stacked, start over end.
-                  <span className="block text-[10px] font-semibold text-stone-900">
-                    {shortSpan(m.from, m.to)
-                      .split(' – ')
-                      .map((part, i) => (
-                        <span key={i} className="block truncate">
-                          {i ? ` – ${part}` : part}
-                        </span>
-                      ))}
-                  </span>
-                )}
+                <span
+                  className={`block truncate text-[11px] font-semibold ${seat.guest ? 'text-amber-100' : 'text-stone-900 [text-shadow:0_1px_0_rgba(255,255,255,0.35)]'}`}
+                >
+                  {seat.guest && '★ '}
+                  {firstName(full)}
+                </span>
+                <span className={`block truncate text-[10px] tabular-nums ${seat.guest ? 'text-stone-300' : 'text-stone-800/80'}`}>{numSpan(m.from, m.to)}</span>
               </Link>
             );
           })}

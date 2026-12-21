@@ -38,10 +38,12 @@ export interface Seat {
   y: number;
   w: number;
   h: number;
-  /** Top of the label under the desk (for a standing guest: the bottom of the label over their head). */
+  /** Top of the label under their feet. */
   labelY: number;
-  /** A guest performer, standing at the front. */
-  standing?: boolean;
+  /** Each of their art pixels is `k`×`k` room pixels. */
+  k: number;
+  /** A guest performer (at the front). */
+  guest?: boolean;
 }
 
 /** Where the wall meets the floor (room px, from the top of the wall). */
@@ -72,74 +74,62 @@ export function boardRect(f: ClassFrame): { x: number; y: number; w: number; h: 
   return { x: bx - 3, y: f.top + 7, w: bw + 6, h: 46 };
 }
 
-/** Where guests stand: beside the board and under the end windows (at most four). */
-export const MAX_STANDING_GUESTS = 4;
-
-export function layoutGuests(ids: string[], f: ClassFrame = CORE_FRAME): Seat[] {
-  const { bx, bw } = wallPlan(f);
-  const spots = [bx - 18, bx + bw + 19, 37, f.w - 37];
-  return ids.slice(0, MAX_STANDING_GUESTS).map((id, i) => {
-    const cx = spots[i];
-    return { id, cx, cy: 65 + f.top, x: cx - 12, y: 50 + f.top, w: 24, h: 30, labelY: 49 + f.top, standing: true };
-  });
-}
-
-/** Rows apart, at the least and most; desks apart, at the most. */
-const ROW_MIN = 48;
-const ROW_MAX = 80;
-const COL_MAX = 80;
+/** The most pixels a character's art pixel can grow to in the room. */
+const MAX_K = 8;
 
 /**
- * Where `n` students sit: in as many rows as suit the room's shape (a tall
- * room gets more, shorter rows), rows about as far apart as desks, using the
- * floor; each row as even as it goes.
+ * Where everyone stands: guests at the front, then the students in order,
+ * in a grid packed onto the floor. Each character is drawn whole, playing,
+ * as big (whole times their pixels, `k`) as lets everyone fit with `label`
+ * (art px) of room under each for their name.
  */
-export function layoutSeats(ids: string[], f: ClassFrame = CORE_FRAME): Seat[] {
+export function layoutClass(studentIds: string[], guestIds: string[] = [], f: ClassFrame = CORE_FRAME, label: { w: number; h: number } = { w: 0, h: 10 }): Seat[] {
+  const ids = [...guestIds.map((id) => ({ id, guest: true })), ...studentIds.map((id) => ({ id, guest: false }))];
   const n = ids.length;
   if (n === 0) return [];
-  // Desk tops between the front of the floor and the bottom of the room.
-  const first = 104;
-  const last = Math.max(first, f.h - f.top - 24);
-  const avail = last - first;
-  const maxRows = Math.max(1, Math.floor(avail / ROW_MIN) + 1);
-  const colGapOf = (perRow: number) => Math.min(COL_MAX, (f.w - 24) / perRow);
-  const rowGapOf = (rows: number) => (rows === 1 ? 0 : Math.min(ROW_MAX, avail / (rows - 1)));
-  let best: { perRow: number; score: number } | null = null;
-  for (let perRow = n; perRow >= 1; perRow--) {
+  // Heads may come up over the skirting; nobody covers the board.
+  const top = f.top + WALL_H - 10;
+  const W = f.w - 8;
+  const H = Math.max(SPRITE_H + label.h, f.h - 2 - top);
+  const needW = (k: number) => Math.max((SPRITE_W + 2) * k, label.w);
+  const needH = (k: number) => (SPRITE_H + 2) * k + label.h;
+  let best: { perRow: number; k: number; slack: number } | null = null;
+  for (let perRow = 1; perRow <= n; perRow++) {
     const rows = Math.ceil(n / perRow);
-    if (rows > maxRows) break;
-    if (perRow < Math.min(n, 3)) break; // never a column of students
-    const colGap = colGapOf(perRow);
-    if (colGap < 34 && rows < maxRows) continue;
-    const rowGap = rows === 1 ? avail + ROW_MIN : rowGapOf(rows);
-    const unused = 1 - (rowGapOf(rows) * (rows - 1) + ROW_MIN) / (avail + ROW_MIN);
-    const score = Math.abs(Math.log(rowGap / colGap)) + 0.8 * unused;
-    if (!best || score < best.score) best = { perRow, score };
+    const cellW = W / perRow;
+    const cellH = H / rows;
+    let k = 0;
+    while (k < MAX_K && needW(k + 1) <= cellW && needH(k + 1) <= cellH) k++;
+    // How well it fits: the room left in the looser direction (less is tighter); for k = 0, how far it overflows.
+    const slack = k > 0 ? Math.max(cellW / needW(k), cellH / needH(k)) : 1 / Math.min(cellW / needW(1), cellH / needH(1));
+    if (!best || k > best.k || (k === best.k && slack < best.slack)) best = { perRow, k, slack };
   }
-  const rows = Math.ceil(n / (best?.perRow ?? Math.ceil(n / maxRows)));
+  const { perRow } = best!;
+  const k = Math.max(1, best!.k);
+  const rows = Math.ceil(n / perRow);
   // As even as they go: the front rows take any extra.
   const base = Math.floor(n / rows);
   const extra = n % rows;
   const sizes = Array.from({ length: rows }, (_, r) => base + (r < extra ? 1 : 0));
-  const gap = colGapOf(sizes[0]);
-  const rowGap = rowGapOf(rows);
-  // One row sits where a single row always did; more sit a little toward the front.
-  const block = rowGap * (rows - 1);
-  const start = rows === 1 ? Math.min(last, Math.max(first, Math.round(first + avail * 0.48))) : first + Math.round((avail - block) * 0.35);
+  // Close together, the block a little toward the front.
+  const sx = Math.min(W / sizes[0], needW(k) * 1.3);
+  const sy = Math.min(H / rows, needH(k) * 1.15);
+  const start = top + Math.max(0, Math.round((H - sy * rows) * 0.35));
   const seats: Seat[] = [];
   let r = 0;
-  let k = 0;
-  ids.forEach((id) => {
-    if (k === sizes[r]) {
+  let c = 0;
+  for (const { id, guest } of ids) {
+    if (c === sizes[r]) {
       r++;
-      k = 0;
+      c = 0;
     }
-    const inRow = sizes[r];
-    const cx = Math.round(f.w / 2 - (gap * (inRow - 1)) / 2 + k * gap);
-    const deskTop = Math.round(start + r * rowGap) + f.top;
-    seats.push({ id, cx, cy: deskTop - 10, x: cx - 15, y: deskTop - 22, w: 30, h: 30, labelY: deskTop + 8 });
-    k++;
-  });
+    const cx = Math.round(f.w / 2 - (sx * (sizes[r] - 1)) / 2 + c * sx);
+    const y = Math.round(start + r * sy) + 2 * k; // room for a hop
+    const w = SPRITE_W * k;
+    const h = SPRITE_H * k;
+    seats.push({ id, cx, cy: y + Math.round(h / 2), x: cx - w / 2, y, w, h, k, labelY: y + h + 1, ...(guest ? { guest: true } : {}) });
+    c++;
+  }
   return seats;
 }
 
@@ -266,15 +256,6 @@ function drawRoom(p: Px, f: ClassFrame, title: string, song: BoardSong | null, t
   }
 }
 
-function drawDesk(p: Px, cx: number, top: number, highlight: boolean) {
-  const col = highlight ? shade(WOOD, 0.2) : WOOD;
-  p.rect(cx - 14, top, 28, 5, col);
-  p.rect(cx - 14, top, 28, 1, shade(col, 0.2));
-  p.rect(cx - 13, top + 5, 2, 6, shade(col, -0.35));
-  p.rect(cx + 11, top + 5, 2, 6, shade(col, -0.35));
-  p.rect(cx - 6, top + 2, 6, 2, [245, 242, 232]);
-}
-
 export interface ClassStudent {
   id: string;
   character: Character;
@@ -304,33 +285,18 @@ export function drawClassroom(
   seats.forEach((seat, i) => {
     const s = byId.get(seat.id);
     if (!s) return;
-    const hop = hopOf(groove);
-    if (seat.standing) {
-      const sprite = drawSprite(s.character, s.palette, tick + i * 3, i, groove);
-      p.ellipse(seat.cx, seat.y + 30, 9 - hop, 1, [0, 0, 0], 0.25);
-      if (seat.id === hovered) p.blit(sprite.outline([255, 247, 200]), seat.x, seat.y - hop);
-      p.blit(sprite, seat.x, seat.y - hop);
-      return;
-    }
-    const top = seat.labelY - 8;
-    // Chair back.
-    p.rect(seat.cx - 8, top - 16, 16, 3, shade(WOOD, -0.25));
-    const sprite = drawSprite(s.character, s.palette, tick + i * 3, i, groove);
-    const x = seat.cx - SPRITE_W / 2;
-    const y = top - 19 - hop;
+    const { k } = seat;
+    const hop = hopOf(groove) * k;
+    const sprite = drawSprite(s.character, s.palette, tick + i * 3, i, groove).scaled(k);
+    p.ellipse(seat.cx, seat.y + seat.h - k, 9 * k - hop, k + 1, [0, 0, 0], 0.25);
     if (seat.id === hovered) {
-      p.blit(sprite.outline([255, 247, 200]), x, y);
-      p.ellipse(seat.cx, top - 4, 16, 14, [255, 240, 160], 0.12);
+      p.ellipse(seat.cx, seat.cy, seat.w / 2 + 2 * k, seat.h / 2 + 2 * k, [255, 240, 160], 0.12);
+      p.blit(sprite.outline([255, 247, 200]), seat.x, seat.y - hop);
     }
-    // Only the top of the student shows over the desk (more of them mid-hop).
-    const upper = new Px(SPRITE_W, 21 + hop);
-    upper.blit(sprite, 0, 0);
-    p.blit(upper, x, y);
-    drawDesk(p, seat.cx, top, seat.id === hovered);
+    p.blit(sprite, seat.x, seat.y - hop);
   });
   return p;
 }
 
 /** Fade the room toward the board's dark green (for a dimmed backdrop). */
 export const dim = (c: RGB, t: number) => mix(c, hex('#18161f'), t);
-void SPRITE_H;

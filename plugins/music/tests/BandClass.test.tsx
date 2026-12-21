@@ -107,8 +107,10 @@ describe('Band Class', () => {
     renderAt('/toys/band');
     expect(await screen.findByRole('heading', { name: 'Room 2019' })).toBeInTheDocument();
     const wren = screen.getByRole('link', { name: /Wren Hollis/ });
-    expect(wren).toHaveTextContent('Jan ’19 – Apr ’19');
-    expect(screen.getByRole('link', { name: /Student 2/ })).toHaveTextContent('Aug ’19 – Dec ’19');
+    // On the floor: the first name and the months, short; the link keeps the whole name.
+    expect(wren).toHaveTextContent(/^Wren01\/19 - 04\/19$/);
+    expect(wren).toHaveAccessibleName('Wren Hollis, Jan ’19 – Apr ’19');
+    expect(screen.getByRole('link', { name: /Student 2/ })).toHaveTextContent('08/19 - 12/19');
     expect(screen.getByText('In the hallway')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Click to listen/ })).toBeInTheDocument();
     // One student isn't written yet.

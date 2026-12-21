@@ -8,7 +8,7 @@ import { defaultCharacter } from '../band/state';
 import { Px, hex } from '../ui/band/pixel';
 import { SPRITE_H, SPRITE_W, drawSprite, poseOf } from '../ui/band/sprite';
 import { SCENE_H, SCENE_W, drawScene } from '../ui/band/scenes';
-import { ROOM_H, ROOM_W, STRIP_H, chalkLine, boardRect, chalkMarquee, drawClassroom, drawSongStrip, layoutGuests, layoutSeats, type ClassFrame } from '../ui/band/classroom';
+import { ROOM_H, ROOM_W, STRIP_H, chalkLine, boardRect, chalkMarquee, drawClassroom, drawSongStrip, layoutClass, type Seat, type ClassFrame } from '../ui/band/classroom';
 import { fitArt } from '../ui/band/fit';
 import { fallbackPalette, paletteFromPixels } from '../ui/band/palette';
 
@@ -88,27 +88,42 @@ describe('band scenes', () => {
   });
 });
 
+/** No two characters' boxes (and the labels under them) overlap. */
+function apart(seats: Seat[], labelH = 10) {
+  for (const a of seats)
+    for (const b of seats) {
+      if (a === b) continue;
+      const overlapX = a.x < b.x + b.w && b.x < a.x + a.w;
+      const overlapY = a.y < b.y + b.h + labelH && b.y < a.y + a.h + labelH;
+      expect(overlapX && overlapY).toBe(false);
+    }
+}
+
 describe('band classroom', () => {
-  it('seats up to twenty in at most three rows, inside the room', () => {
+  it('stands everyone whole in the room, apart', () => {
     for (const n of [1, 5, 9, 14, 20]) {
-      const seats = layoutSeats(Array.from({ length: n }, (_, i) => `s${i}`));
+      const seats = layoutClass(Array.from({ length: n }, (_, i) => `s${i}`));
       expect(seats).toHaveLength(n);
-      expect(new Set(seats.map((s) => s.labelY)).size).toBeLessThanOrEqual(3);
       for (const s of seats) {
         expect(s.x).toBeGreaterThanOrEqual(0);
         expect(s.x + s.w).toBeLessThanOrEqual(ROOM_W);
         expect(s.labelY).toBeLessThan(ROOM_H);
+        expect([s.w, s.h]).toEqual([24 * s.k, 30 * s.k]);
       }
-      // Seats in a row don't overlap.
-      const row = seats.filter((s) => s.labelY === seats[0].labelY);
-      for (let i = 1; i < row.length; i++) expect(row[i].x).toBeGreaterThanOrEqual(row[i - 1].x + 28);
+      apart(seats);
     }
+  });
+
+  it('grows the characters to fill the floor: fewer students, bigger', () => {
+    const k = (n: number) => layoutClass(Array.from({ length: n }, (_, i) => `s${i}`), [], { w: 320, h: 640, top: 20 })[0].k;
+    expect(k(3)).toBeGreaterThan(k(17));
+    expect(k(17)).toBeGreaterThanOrEqual(2); // a phone-shaped room: double size at least
   });
 
   it('draws a frame with a highlighted student', () => {
     const ids = ['a', 'b', 'c'];
     const students = ids.map((id) => ({ id, character: defaultCharacter(id), palette: fallbackPalette(id) }));
-    const seats = layoutSeats(ids);
+    const seats = layoutClass(ids);
     const plain = drawClassroom('Room 2014', null, students, seats, 0, null);
     const lit = drawClassroom('Room 2014', null, students, seats, 0, 'b');
     expect([plain.w, plain.h]).toEqual([ROOM_W, ROOM_H]);
@@ -135,18 +150,14 @@ describe('band palette', () => {
 });
 
 describe('band classroom guests', () => {
-  it('stands up to four guests at the front, clear of the board', () => {
-    const guests = layoutGuests(['g1', 'g2', 'g3', 'g4', 'g5']);
-    expect(guests).toHaveLength(4);
-    expect(guests.every((g) => g.standing && g.y + g.h <= 82)).toBe(true);
-    const ids = ['a', 'b'];
-    const all = [...ids, 'g1'].map((id) => ({ id, character: defaultCharacter(id), palette: fallbackPalette(id) }));
-    const withGuest = drawClassroom('R', null, all, [...layoutGuests(['g1']), ...layoutSeats(ids)], 0, null);
-    const without = drawClassroom('R', null, all, layoutSeats(ids), 0, null);
-    // The board is the same: the only difference is the guest's own pixels.
-    let diffAboveFloor = 0;
-    for (let y = 10; y < 40; y++) for (let x = 96; x < 224; x++) if (withGuest.get(x, y)?.join() !== without.get(x, y)?.join()) diffAboveFloor++;
-    expect(diffAboveFloor).toBe(0);
+  it('puts guests at the front, the same size as everyone', () => {
+    const seats = layoutClass(['a', 'b', 'c', 'd'], ['g1', 'g2']);
+    expect(seats.slice(0, 2).map((s) => [s.id, s.guest])).toEqual([
+      ['g1', true],
+      ['g2', true],
+    ]);
+    expect(new Set(seats.map((s) => s.k)).size).toBe(1);
+    expect(Math.max(seats[0].y, seats[1].y)).toBeLessThanOrEqual(Math.min(...seats.slice(2).map((s) => s.y)));
   });
 });
 
@@ -158,29 +169,25 @@ describe('band classroom at any size', () => {
   ];
   const students = (n: number) => Array.from({ length: n }, (_, i) => `s${i}`);
 
-  it('seats everyone on the floor, inside the room, rows apart and desks apart', () => {
+  it('stands everyone on the floor, inside the room, apart, with room for their names', () => {
     for (const f of frames) {
       for (const n of [1, 5, 9, 16, 20]) {
-        const seats = layoutSeats(students(n), f);
+        const seats = layoutClass(students(n), [], f, { w: 20, h: 8 });
         expect(seats).toHaveLength(n);
         for (const s of seats) {
           expect(s.x).toBeGreaterThanOrEqual(0);
           expect(s.x + s.w).toBeLessThanOrEqual(f.w);
-          expect(s.y).toBeGreaterThan(f.top + 78); // below the wall
-          expect(s.labelY + 16).toBeLessThanOrEqual(f.h);
+          expect(s.y).toBeGreaterThan(f.top + 53); // clear of the board
+          expect(s.y + s.h).toBeGreaterThan(f.top + 78); // feet on the floor
+          expect(s.labelY + 8).toBeLessThanOrEqual(f.h);
         }
-        const rows = [...new Set(seats.map((s) => s.labelY))].sort((a, b) => a - b);
-        for (let i = 1; i < rows.length; i++) expect(rows[i] - rows[i - 1]).toBeGreaterThanOrEqual(48);
-        for (const y of rows) {
-          const row = seats.filter((s) => s.labelY === y);
-          for (let i = 1; i < row.length; i++) expect(row[i].x).toBeGreaterThanOrEqual(row[i - 1].x + 28);
-        }
+        apart(seats, 8);
       }
     }
   });
 
   it('gives a tall room more rows than a wide one', () => {
-    const rows = (f: ClassFrame) => new Set(layoutSeats(students(16), f).map((s) => s.labelY)).size;
+    const rows = (f: ClassFrame) => new Set(layoutClass(students(16), [], f).map((s) => s.y)).size;
     expect(rows(frames[1])).toBeGreaterThan(rows(frames[0]));
   });
 
@@ -188,7 +195,7 @@ describe('band classroom at any size', () => {
     for (const f of frames) {
       const ids = students(6);
       const cls = ids.map((id) => ({ id, character: defaultCharacter(id), palette: fallbackPalette(id) }));
-      const p = drawClassroom('Room 2014', { title: 'A Song', artist: 'Someone' }, cls, [...layoutGuests(['s0'], f), ...layoutSeats(ids.slice(1), f)], 3, null, null, f);
+      const p = drawClassroom('Room 2014', { title: 'A Song', artist: 'Someone' }, cls, layoutClass(ids.slice(1), ['s0'], f), 3, null, null, f);
       expect([p.w, p.h]).toEqual([f.w, f.h]);
       expect(opaque(p)).toBe(f.w * f.h);
     }
@@ -250,7 +257,7 @@ describe('band classroom board and strip', () => {
     expect(b.y).toBeGreaterThan(f.top);
     expect(b.x).toBeGreaterThanOrEqual(0);
     expect(b.x + b.w).toBeLessThanOrEqual(f.w);
-    const seats = layoutSeats(['a', 'b', 'c'], f);
+    const seats = layoutClass(['a', 'b', 'c'], [], f);
     for (const s of seats) expect(s.y).toBeGreaterThan(b.y + b.h);
   });
 

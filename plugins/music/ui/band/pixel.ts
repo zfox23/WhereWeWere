@@ -202,6 +202,19 @@ export class Px {
     }
   }
 
+  /** The same pixels, each `k`×`k` (chunkier, never blurred). */
+  scaled(k: number): Px {
+    if (k === 1) return this;
+    const out = new Px(this.w * k, this.h * k);
+    for (let y = 0; y < out.h; y++) {
+      for (let x = 0; x < out.w; x++) {
+        const i = (Math.floor(y / k) * this.w + Math.floor(x / k)) * 4;
+        out.data.set(this.data.subarray(i, i + 4), (y * out.w + x) * 4);
+      }
+    }
+    return out;
+  }
+
   /** A 1-px outline around everything drawn (for hover highlights). */
   outline(c: RGB): Px {
     const out = new Px(this.w, this.h);

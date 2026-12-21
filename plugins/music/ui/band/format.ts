@@ -16,6 +16,15 @@ export function shortSpan(from: string, to: string): string {
   return from.slice(0, 7) === to.slice(0, 7) ? shortMonth(from) : `${shortMonth(from)} – ${shortMonth(to)}`;
 }
 
+/** "01/14 - 03/15" (month/year); one month alone when it starts and ends in it. */
+export function numSpan(from: string, to: string): string {
+  const one = (d: string) => `${d.slice(5, 7)}/${d.slice(2, 4)}`;
+  return from.slice(0, 7) === to.slice(0, 7) ? one(from) : `${one(from)} - ${one(to)}`;
+}
+
+/** A student's first name ("Wren" for "Wren Hollis"). */
+export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
+
 /** "March 2014 – June 2015" (or a day span for a guest). */
 export function longSpan(from: string, to: string, days = false): string {
   const fmt = (d: string) =>
