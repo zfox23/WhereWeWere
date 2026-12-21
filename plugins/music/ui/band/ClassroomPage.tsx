@@ -15,7 +15,7 @@ import { ROOM_H, ROOM_W, drawClassroom, layoutGuests, layoutSeats, type Seat } f
 import { EraBar } from './EraBar';
 import { GuestForm } from './GuestForm';
 import { KitsPanel } from './KitsPanel';
-import { displayName, n, shortSpan, songOf } from './format';
+import { displayName, n, newVisitSeed, playlistOf, shortSpan } from './format';
 import { InlineConfirm } from './InlineConfirm';
 import { PixelCanvas } from './PixelCanvas';
 import { AMBER, STORY } from './theme';
@@ -125,14 +125,16 @@ export default function ClassroomPage() {
   const inRoom = useMemo(() => [...guests, ...students], [guests, students]);
   const [addingGuest, setAddingGuest] = useState(false);
 
+  // Every visit shuffles each student's songs afresh, so the room sounds different each time.
+  const seed = useMemo(() => newVisitSeed(), []);
   useEffect(() => {
-    const songs = new Map<string, string>();
+    const songs = new Map<string, string[]>();
     for (const m of inRoom) {
-      const key = songOf(m);
-      if (key) songs.set(m.id, key);
+      const list = playlistOf(m, seed);
+      if (list.length) songs.set(m.id, list);
     }
     audio.setSongs(songs);
-  }, [inRoom, audio]);
+  }, [inRoom, audio, seed]);
 
   const classStudents = useMemo(
     () => inRoom.map((m) => ({ id: m.id, character: m.character, palette: palettes.get(m.id)! })).filter((s) => s.palette),

@@ -58,6 +58,8 @@ export async function updateBandState(userId: string, change: (s: BandState) => 
 
 // --- months -----------------------------------------------------------------
 
+/** How many of their most-played songs each student (and guest) has: their playlist. */
+export const TOP_SONGS = 15;
 const MAX_FEATURES_PER_MONTH = 40;
 const localMonth = `to_char(m.played_at AT TIME ZONE m.timezone, 'YYYY-MM')`;
 
@@ -198,7 +200,7 @@ export async function rangeStats(userId: string, ranges: StatsRange[]): Promise<
               pv.preview_url IS NOT NULL AS preview, pv.user_id IS NOT NULL AS looked_up
          FROM x ${ART_JOIN('x.album_key')}
          LEFT JOIN music_previews pv ON pv.user_id = $1 AND pv.song_key = x.song_key
-        WHERE x.rn <= 8 ORDER BY x.rid, x.rn`,
+        WHERE x.rn <= ${TOP_SONGS} ORDER BY x.rid, x.rn`,
       v,
     ),
     query(
@@ -288,8 +290,11 @@ export async function rangeStats(userId: string, ranges: StatsRange[]): Promise<
  * background (searches are rationed; the rest queue). The next visit plays them.
  */
 export function warmPreviews(userId: string, stats: Iterable<BandStats>): void {
+  // Rank by rank across the class (everyone's #1, then everyone's #2...),
+  // so every student gets more of their playlist before anyone gets all of it.
+  const lists = [...stats].map((s) => s.top_songs);
   const wanted: BandStats['top_songs'] = [];
-  for (const s of stats) wanted.push(...s.top_songs.slice(0, 3).filter((t) => !t.looked_up));
+  for (let rank = 0; rank < TOP_SONGS; rank++) for (const l of lists) if (l[rank] && !l[rank].looked_up) wanted.push(l[rank]);
   if (wanted.length === 0) return;
   void (async () => {
     for (const t of wanted.slice(0, 60)) {

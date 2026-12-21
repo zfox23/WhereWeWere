@@ -14,7 +14,7 @@ import { effectiveItems } from '../../band/state';
 import type { BandMember, BandSong, CharacterField, CharacterPatch } from './api';
 import { SongMix, playPreview, previewGroove, stopPreview } from './audio';
 import { SoundControl } from './SoundControl';
-import { displayName, homeLink, hourLabel, longSpan, n } from './format';
+import { displayName, homeLink, hourLabel, longSpan, n, newVisitSeed, playlistOf } from './format';
 import { JobStatusLine, WriteButton } from './ClassroomPage';
 import { Pickers } from './Pickers';
 import { GuestForm } from './GuestForm';
@@ -173,7 +173,9 @@ export default function StudentPage() {
   const members = view?.members ?? [];
   const index = members.findIndex((m) => m.id === id);
   const m = members[index] as BandMember | undefined;
-  const mixKeys = (m?.stats.top_songs ?? []).filter((s) => s.preview).slice(0, 5).map((s) => s.song_key).join('\n');
+  // A new running order on every visit.
+  const seed = useMemo(() => newVisitSeed(), [id]);
+  const mixKeys = m ? playlistOf(m, seed).join('\n') : '';
   useEffect(() => mix.setSongs(mixKeys ? mixKeys.split('\n') : []), [mix, mixKeys]);
   const eras = members.filter((x) => x.kind === 'era');
   const name = m ? displayName(m, Math.max(0, eras.indexOf(m))) : 'Band Class';
@@ -410,7 +412,7 @@ export default function StudentPage() {
           <section>
             <h2 className="mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500">Top songs</h2>
             <ul className="space-y-2">
-              {m.stats.top_songs.slice(0, 5).map((song) => (
+              {m.stats.top_songs.map((song) => (
                 <SongRow key={song.song_key} song={song} playing={playing === song.song_key} onToggle={() => toggleSong(song.song_key)} />
               ))}
             </ul>

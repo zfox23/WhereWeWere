@@ -1,7 +1,8 @@
 /**
  * Band Class — the toy's sound.
  *
- * The classroom: each student plays their top song's preview; where the
+ * The classroom: each student plays through their songs' previews, in an
+ * order shuffled afresh on every visit; where the
  * cursor (or, on a touch screen, the finger) is sets the mix: the nearest few
  * students, louder the closer they are, and only one student when it's right
  * on them. Volumes glide, so moving around crossfades.
@@ -125,20 +126,35 @@ export class ClassAudio {
   private els = new Map<string, HTMLAudioElement>();
   private target = new Map<string, number>();
   private level = new Map<string, number>();
-  private songs = new Map<string, string>();
+  /** Each student's playlist (song_keys; students without one stay silent). */
+  private songs = new Map<string, string[]>();
+  /** The song each student's element is on now. */
+  private current = new Map<string, string>();
+  /** Previews in a row that wouldn't load, per student (all of them: that student goes quiet). */
+  private failures = new Map<string, number>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private on = false;
   private leader: string | null = null;
 
-  /** Which song each student plays (song_key; students without one stay silent). */
-  setSongs(songs: Map<string, string>) {
+  /**
+   * Each student's playlist, played in this order, each song once through
+   * and then the next, round and round. A student whose song is still in
+   * the new list carries on with it.
+   */
+  setSongs(songs: Map<string, string[]>) {
     this.songs = songs;
     for (const [id, el] of this.els) {
-      const key = songs.get(id);
-      if (!key || !el.src.endsWith(previewAudioUrl(key))) {
+      const list = songs.get(id) ?? [];
+      const key = this.current.get(id);
+      if (!key || !list.includes(key)) {
         el.pause();
+        el.src = '';
         this.els.delete(id);
         this.level.delete(id);
+        this.current.delete(id);
+        this.failures.delete(id);
+      } else {
+        el.loop = list.length === 1;
       }
     }
   }
@@ -181,7 +197,7 @@ export class ClassAudio {
     const held = heard(this.leader);
     if (held <= 0.001 || (loudest && heard(loudest) > held + LEAD_MARGIN)) this.leader = loudest;
     const id = this.leader;
-    const key = id ? this.songs.get(id) : undefined;
+    const key = id ? this.current.get(id) : undefined;
     return id && key ? grooveOf(this.els.get(id)!, key, heard(id)) : null;
   }
 
@@ -189,19 +205,46 @@ export class ClassAudio {
     this.stop();
     for (const el of this.els.values()) el.src = '';
     this.els.clear();
+    this.current.clear();
   }
 
   private element(id: string): HTMLAudioElement | null {
     let el = this.els.get(id);
     if (el) return el;
-    const key = this.songs.get(id);
-    if (!key) return null;
-    el = new Audio(previewAudioUrl(key));
-    el.loop = true;
+    const list = this.songs.get(id);
+    if (!list?.length || (this.failures.get(id) ?? 0) >= list.length) return null;
+    const key = list[0];
+    const made = new Audio(previewAudioUrl(key));
+    el = made;
+    el.loop = list.length === 1;
     el.preload = 'auto';
     el.volume = 0;
+    el.addEventListener('playing', () => this.failures.delete(id));
+    el.addEventListener('ended', () => this.advance(id, made));
+    el.addEventListener('error', () => {
+      if (this.els.get(id) !== made) return;
+      this.failures.set(id, (this.failures.get(id) ?? 0) + 1);
+      this.advance(id, made);
+    });
     this.els.set(id, el);
+    this.current.set(id, key);
     return el;
+  }
+
+  /** On to the student's next song (on the same element, so its volume carries on). */
+  private advance(id: string, el: HTMLAudioElement) {
+    if (this.els.get(id) !== el) return;
+    const list = this.songs.get(id) ?? [];
+    if (list.length === 0 || (this.failures.get(id) ?? 0) >= list.length) {
+      el.pause();
+      return;
+    }
+    const at = list.indexOf(this.current.get(id) ?? '');
+    const key = list[(at + 1) % list.length];
+    this.current.set(id, key);
+    el.loop = list.length === 1;
+    el.src = previewAudioUrl(key);
+    if (this.on && (this.level.get(id) ?? 0) > 0.001) el.play().catch(() => {});
   }
 
   private step() {
@@ -253,9 +296,20 @@ export class SongMix {
   private paused = false;
   private timer: ReturnType<typeof setInterval> | null = null;
 
-  /** Song keys with previews; a new list starts again from its first song. */
+  /**
+   * Song keys with previews, in playing order. If the song playing now is
+   * still in the new list (say a preview turned up mid-visit), it plays on
+   * and the list carries on after it; otherwise the new list starts afresh.
+   */
   setSongs(keys: string[]) {
     if (keys.join('\n') === this.keys.join('\n')) return;
+    const now = this.voices.at(-1)?.key;
+    if (now && keys.includes(now)) {
+      this.keys = keys;
+      this.next = (keys.indexOf(now) + 1) % keys.length;
+      this.failures = 0;
+      return;
+    }
     this.keys = keys;
     this.clear();
     this.next = 0;

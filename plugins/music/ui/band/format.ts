@@ -50,5 +50,31 @@ export const homeLink = (from: string, to: string) => `/?from=${from}&to=${to}`;
 /** The art the student's colours come from. */
 export const artIdOf = (m: BandMember): string | null => m.stats.top_albums.find((a) => a.art_id)?.art_id ?? m.stats.top_songs.find((t) => t.art_id)?.art_id ?? null;
 
-/** The song a student plays in the classroom. */
+/** A student's top song with a preview: the one an exported page carries for them. */
 export const songOf = (m: BandMember): string | null => m.stats.top_songs.find((t) => t.preview)?.song_key ?? null;
+
+/** A fresh shuffle for this visit: pass it to playlistOf. */
+export const newVisitSeed = (): number => (Math.random() * 2 ** 32) >>> 0;
+
+/** A 32-bit hash of `s`, mixed with `seed` (FNV-1a, then a final avalanche). */
+function seededHash(s: string, seed: number): number {
+  let h = (0x811c9dc5 ^ seed) >>> 0;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/**
+ * The student's songs with previews, in this visit's shuffled order (every
+ * song equally likely anywhere). A song whose preview turns up mid-visit
+ * slots into its place without reshuffling the rest.
+ */
+export const playlistOf = (m: BandMember, seed: number): string[] =>
+  m.stats.top_songs
+    .filter((t) => t.preview)
+    .map((t) => ({ key: t.song_key, h: seededHash(t.song_key, seed) }))
+    .sort((a, b) => a.h - b.h || (a.key < b.key ? -1 : 1))
+    .map((t) => t.key);

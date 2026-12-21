@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SongMix, envelope, mixWeights, setVolume } from '../../ui/band/audio';
+import { newVisitSeed, playlistOf } from '../../ui/band/format';
+import type { BandMember } from '../../band/types';
 
 const pts = [
   { id: 'a', x: 0, y: 0 },
@@ -139,6 +141,56 @@ describe('a student’s mix', () => {
     mix.stop();
   });
 
+  it('keeps a song playing when the list changes around it', () => {
+    const mix = new SongMix();
+    mix.setSongs(['a|x', 'b|y']);
+    mix.start();
+    expect(FakeAudio.made).toHaveLength(1);
+    // A preview turns up mid-visit: no restart, and it comes after the current song.
+    mix.setSongs(['c|z', 'a|x', 'b|y']);
+    expect(FakeAudio.made).toHaveLength(1);
+    expect(FakeAudio.made[0].paused).toBe(false);
+    FakeAudio.made[0].duration = 30;
+    FakeAudio.made[0].currentTime = 27;
+    vi.advanceTimersByTime(100);
+    expect(FakeAudio.made[1].src).toContain('song_key=b%7Cy');
+    // A list without it starts afresh.
+    mix.setSongs(['d|w']);
+    expect(FakeAudio.made.at(-1)!.src).toContain('song_key=d%7Cw');
+    mix.stop();
+  });
+
+  it('plays each student’s playlist in the classroom, one song after another', async () => {
+    vi.resetModules();
+    const { ClassAudio } = await import('../../ui/band/audio');
+    const room = new ClassAudio();
+    room.setSongs(new Map([['ann', ['a|x', 'b|y']], ['bo', ['c|z']]]));
+    room.start();
+    room.setTargets(new Map([['ann', 1], ['bo', 1]]));
+    vi.advanceTimersByTime(1000);
+    const [ann, bo] = FakeAudio.made as (FakeAudio & { loop?: boolean })[];
+    expect(ann.src).toContain('song_key=a%7Cx');
+    expect(ann.loop).toBe(false);
+    expect(bo.loop).toBe(true); // only one song: it loops
+    ann.fire('ended');
+    expect(ann.src).toContain('song_key=b%7Cy');
+    expect(ann.paused).toBe(false);
+    ann.fire('ended');
+    expect(ann.src).toContain('song_key=a%7Cx'); // round again
+    // A preview that won't load is skipped; when none will, the student goes quiet.
+    ann.fire('error');
+    expect(ann.src).toContain('song_key=b%7Cy');
+    ann.fire('error');
+    expect(ann.paused).toBe(true);
+    // A new list that still has Ann's song keeps her going on the same element.
+    room.setSongs(new Map([['ann', ['b|y', 'd|w']], ['bo', ['e|v']]]));
+    expect(FakeAudio.made).toHaveLength(2);
+    vi.advanceTimersByTime(100);
+    expect(FakeAudio.made).toHaveLength(3); // Bo's song changed: a new element
+    expect(FakeAudio.made[2].src).toContain('song_key=e%7Cv');
+    room.destroy();
+  });
+
   it('has the whole class dance to the loudest song, changing lead only when another is clearly louder', async () => {
     // Two songs whose beats are already known: 120 and 90 BPM, from 0 s.
     const grid = (bpm: number) => [bpm, Array.from({ length: 40 }, (_, i) => Math.round((i * 60000) / bpm))];
@@ -146,7 +198,7 @@ describe('a student’s mix', () => {
     vi.resetModules();
     const { ClassAudio } = await import('../../ui/band/audio');
     const room = new ClassAudio();
-    room.setSongs(new Map([['ann', 'a|x'], ['bo', 'b|y']]));
+    room.setSongs(new Map([['ann', ['a|x']], ['bo', ['b|y']]]));
     expect(room.groove()).toBeNull(); // not listening
     room.start();
     room.setTargets(new Map([['ann', 1]]));
@@ -175,5 +227,37 @@ describe('a student’s mix', () => {
     expect(room.groove()).toBeNull();
     room.destroy();
     localStorage.removeItem('wwp.band.beats.v2');
+  });
+});
+
+describe('a visit’s running order', () => {
+  const member = (keys: string[], preview = (_k: string) => true) =>
+    ({ stats: { top_songs: keys.map((k) => ({ song_key: k, preview: preview(k) })) } }) as unknown as BandMember;
+  const keys = Array.from({ length: 15 }, (_, i) => `song ${i}|artist`);
+
+  it('shuffles only songs with previews, the same way all visit long', () => {
+    const m = member(keys, (k) => k !== 'song 3|artist');
+    const a = playlistOf(m, 1234);
+    expect(a).toHaveLength(14);
+    expect(new Set(a)).toEqual(new Set(keys.filter((k) => k !== 'song 3|artist')));
+    expect(playlistOf(m, 1234)).toEqual(a);
+    // The preview turns up: it slots in, and the rest keep their order.
+    const b = playlistOf(member(keys), 1234);
+    expect(b.filter((k) => k !== 'song 3|artist')).toEqual(a);
+  });
+
+  it('gives each visit a different order, any song as likely to lead', () => {
+    const m = member(keys);
+    const firsts = new Map<string, number>();
+    const orders = new Set<string>();
+    for (let seed = 0; seed < 3000; seed++) {
+      const order = playlistOf(m, seed);
+      orders.add(order.join());
+      firsts.set(order[0], (firsts.get(order[0]) ?? 0) + 1);
+    }
+    expect(orders.size).toBe(3000);
+    expect(firsts.size).toBe(15);
+    for (const n of firsts.values()) expect(n).toBeGreaterThan(120); // 200 each, on average
+    expect(newVisitSeed()).not.toBe(newVisitSeed());
   });
 });
