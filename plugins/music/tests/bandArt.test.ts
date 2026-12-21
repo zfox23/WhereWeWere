@@ -8,7 +8,7 @@ import { defaultCharacter } from '../band/state';
 import { Px, hex } from '../ui/band/pixel';
 import { SPRITE_H, SPRITE_W, drawSprite, poseOf } from '../ui/band/sprite';
 import { SCENE_H, SCENE_W, drawScene } from '../ui/band/scenes';
-import { ROOM_H, ROOM_W, STRIP_H, chalkLine, chalkMarquee, drawClassroom, drawSongStrip, layoutGuests, layoutNarrow, layoutSeats, seatNearestY, type ClassFrame } from '../ui/band/classroom';
+import { ROOM_H, ROOM_W, STRIP_H, chalkLine, boardRect, chalkMarquee, drawClassroom, drawSongStrip, layoutGuests, layoutSeats, type ClassFrame } from '../ui/band/classroom';
 import { fitArt } from '../ui/band/fit';
 import { fallbackPalette, paletteFromPixels } from '../ui/band/palette';
 
@@ -243,37 +243,15 @@ describe('fitting art to a window', () => {
   });
 });
 
-describe('band classroom on a phone', () => {
-  const ids = (n: number, p = 's') => Array.from({ length: n }, (_, i) => `${p}${i}`);
-
-  it('seats one student at a time down the room, alternating sides, the guests at the back', () => {
-    const { seats, h } = layoutNarrow(ids(7), ids(3, 'g'), 98, 14);
-    const desks = seats.filter((s) => !s.standing);
-    const guests = seats.filter((s) => s.standing);
-    // Every student at a height of their own, so scrolling meets them one by one.
-    expect(new Set(desks.map((s) => s.cy)).size).toBe(7);
-    for (let i = 1; i < seats.length; i++) {
-      expect(seats[i].cy).toBeGreaterThan(seats[i - 1].cy + 30);
-      expect(Math.sign(seats[i].cx - 49)).toBe(-Math.sign(seats[i - 1].cx - 49)); // left, right, left...
-    }
-    expect(guests).toHaveLength(3);
-    const lastDesk = Math.max(...desks.map((s) => s.labelY));
-    for (const g of guests) expect(g.labelY).toBeGreaterThan(lastDesk + 10);
-    for (const s of seats) {
-      expect(s.x).toBeGreaterThanOrEqual(0);
-      expect(s.x + s.w).toBeLessThanOrEqual(98);
-      expect(s.y + s.h).toBeLessThan(h);
-    }
-    expect(seatNearestY(seats, desks[3].cy + 5)?.id).toBe('s3');
-  });
-
-  it('draws the tall room whole, the board fitting the narrow wall', () => {
-    const { seats, h } = layoutNarrow(ids(5), ['g0'], 98, 14);
-    const frame = { w: 98, h, top: 14 };
-    const cls = [...ids(5), 'g0'].map((id) => ({ id, character: defaultCharacter(id), palette: fallbackPalette(id) }));
-    const p = drawClassroom('Room 2014', { title: 'A very long song title indeed', artist: 'Someone' }, cls, seats, 3, null, null, frame);
-    expect([p.w, p.h]).toEqual([98, h]);
-    expect(opaque(p)).toBe(98 * h);
+describe('band classroom board and strip', () => {
+  it('puts the board on the wall, under the ceiling', () => {
+    const f: ClassFrame = { w: 320, h: 300, top: 20 };
+    const b = boardRect(f);
+    expect(b.y).toBeGreaterThan(f.top);
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.w).toBeLessThanOrEqual(f.w);
+    const seats = layoutSeats(['a', 'b', 'c'], f);
+    for (const s of seats) expect(s.y).toBeGreaterThan(b.y + b.h);
   });
 
   it('slides a long line past like a marquee, and centres a short one', () => {

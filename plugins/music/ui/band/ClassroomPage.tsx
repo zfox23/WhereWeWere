@@ -6,7 +6,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Loader2, PenLine, BookOpen, Headphones, Sparkles, UserPlus, ChevronDown, MoreHorizontal } from 'lucide-react';
+import { Loader2, PenLine, BookOpen, Headphones, Sparkles, UserPlus, ChevronDown, MoreHorizontal, Plus, Minus, Maximize } from 'lucide-react';
+import { clampView, homeView, pinch, shownFraction, zoomAt, MAX_ZOOM, type Stage, type View } from './zoom';
 import { usePageTitle } from '../../../../client/src/utils/pageTitle';
 import { bandApi } from './api';
 import { ClassAudio, mixWeights } from './audio';
@@ -19,9 +20,8 @@ import {
   drawClassroom,
   drawSongStrip,
   layoutGuests,
-  layoutNarrow,
   layoutSeats,
-  seatNearestY,
+  boardRect,
   type BoardSong,
   type ClassFrame,
   type Seat,
@@ -119,10 +119,10 @@ export function WriteButton({ ids, label }: { ids?: string[]; label?: string }) 
   );
 }
 
-/** Narrower than this (CSS px) is a phone: the tall room, drawn big. */
+/** Narrower than this (CSS px) is a phone: a compact header. */
 const NARROW_PX = 640;
-/** CSS px per art pixel in the tall room (a student about 96 px wide). */
-const NARROW_SCALE = 4;
+/** Names show (with the months) when desks are at least this far apart on screen; closer, only the months. */
+const NAME_GAP = 84;
 
 export default function ClassroomPage() {
   const band = useBandContext();
@@ -140,8 +140,8 @@ export default function ClassroomPage() {
   const guests = useMemo(() => (view?.members ?? []).filter((m) => m.kind === 'guest'), [view]);
   const hallway = useMemo(() => (view?.members ?? []).filter((m) => m.kind === 'interlude'), [view]);
   // The room fills the window under the app's header; the page's own header
-  // floats over a ceiling band at the top. On a phone the room is drawn big
-  // and tall instead, a few desks across, and the page scrolls down it.
+  // floats over a ceiling band at the top. It zooms and pans (pinch and two
+  // fingers; ctrl/⌘ + wheel, space- or right-drag, or the corner buttons).
   const [boxRef, box] = useBoxSize();
   const [headRef, head] = useBoxSize();
   const narrow = !!box && box.w > 0 && box.w < NARROW_PX;
@@ -149,20 +149,36 @@ export default function ClassroomPage() {
   const { fit, frame, seats } = useMemo(() => {
     const studentIds = students.map((s) => s.id);
     const guestIds = guests.map((g) => g.id);
-    if (box && narrow) {
-      const dpr = devicePixelRatio();
-      const scale = Math.floor(NARROW_SCALE * dpr) / dpr;
-      const w = Math.ceil(box.w / scale);
-      const top = Math.ceil(headH / scale);
-      const laid = layoutNarrow(studentIds, guestIds, w, top);
-      const frame: ClassFrame = { w, h: Math.max(laid.h, Math.ceil(box.h / scale)), top };
-      return { fit: { w: frame.w, h: frame.h, scale, ox: 0, oy: top }, frame, seats: laid.seats };
-    }
     const fit = box ? fitArt(ROOM_W, ROOM_H, box.w, box.h, { x: 0, y: headH, w: box.w, h: Math.max(ROOM_H, box.h - headH) }, devicePixelRatio(), 0) : null;
     const frame: ClassFrame = fit ? { w: fit.w, h: fit.h, top: fit.oy } : CORE_FRAME;
     // Guests stand at the front (drawn first, behind the desks).
     return { fit, frame, seats: [...layoutGuests(guestIds, frame), ...layoutSeats(studentIds, frame)] };
-  }, [students, guests, box, narrow, headH]);
+  }, [students, guests, box, headH]);
+  // Keyed on the sizes alone, so new class data (a write job finishing) doesn't reset the view.
+  const [stageW, stageH, boxW, boxH] = fit && box ? [fit.w * fit.scale, fit.h * fit.scale, box.w, box.h] : [0, 0, 0, 0];
+  const stage: Stage | null = useMemo(() => (stageW ? { w: stageW, h: stageH, boxW, boxH } : null), [stageW, stageH, boxW, boxH]);
+  const [zoom, setZoomState] = useState<View>({ z: 1, x: 0, y: 0 });
+  const zoomRef = useRef(zoom);
+  const setZoom = (v: View) => {
+    zoomRef.current = v;
+    setZoomState(v);
+  };
+  // The whole room to begin with (and again whenever the window changes shape).
+  useEffect(() => {
+    if (stage) setZoom(homeView(stage));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage]);
+  // How far apart neighbouring desks are on screen, for what the labels can hold.
+  const deskGapArt = useMemo(() => {
+    let gap = Infinity;
+    for (const a of seats) for (const b of seats) if (a !== b && Math.abs(a.labelY - b.labelY) < 12) gap = Math.min(gap, Math.abs(a.cx - b.cx));
+    return Number.isFinite(gap) ? gap : 80;
+  }, [seats]);
+  const deskGap = deskGapArt * (fit?.scale ?? 1) * zoom.z;
+  const showNames = deskGap >= NAME_GAP;
+  const labelW = Math.max(36, Math.min(168, deskGap - 6));
+  // Once the board is out of view, a strip under the header says what's playing.
+  const boardGone = !!stage && !!fit && shownFraction(boardRect(frame), fit.scale, zoom, stage, headH) < 0.5;
   const seatById = useMemo(() => new Map(seats.map((s) => [s.id, s])), [seats]);
   const inRoom = useMemo(() => [...guests, ...students], [guests, students]);
   const [addingGuest, setAddingGuest] = useState(false);
@@ -198,13 +214,14 @@ export default function ClassroomPage() {
     },
     [title, classStudents, seats, audio, songInfo, frame],
   );
-  // On a phone, once the board has scrolled away, a strip under the header says what's playing.
+  // The strip is drawn at three CSS px per art pixel, whatever the room's zoom.
+  const stripW = Math.max(40, Math.ceil((box?.w ?? 300) / 3));
   const drawStrip = useCallback(
     (tick: number) => {
       const now = audio.nowPlaying();
-      return drawSongStrip(now ? (songInfo.get(now.key) ?? null) : null, frame.w, tick);
+      return drawSongStrip(now ? (songInfo.get(now.key) ?? null) : null, stripW, tick);
     },
-    [audio, songInfo, frame.w],
+    [audio, songInfo, stripW],
   );
 
   const seatAt = (x: number, y: number): Seat | null => seats.find((s) => x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h) ?? null;
@@ -215,7 +232,7 @@ export default function ClassroomPage() {
   };
   const points = useMemo(() => seats.map((s) => ({ id: s.id, x: s.cx, y: s.cy })), [seats]);
   // A bigger room spreads the desks out: a student carries further.
-  const reach = narrow ? 22 : 55 * Math.min(1.6, Math.max(1, Math.max(frame.w / ROOM_W, (frame.h - frame.top) / ROOM_H)));
+  const reach = 55 * Math.min(1.6, Math.max(1, Math.max(frame.w / ROOM_W, (frame.h - frame.top) / ROOM_H)));
   /** Listen from `pt` (the student there alone, when on one). */
   const listenAt = (pt: { x: number; y: number }, solo: string | null) => audio.setTargets(mixWeights(points, pt, solo, reach));
   const belowRef = useRef<HTMLDivElement | null>(null);
@@ -227,63 +244,14 @@ export default function ClassroomPage() {
   const [ear, setEar] = useState<{ x: number; y: number } | null>(null);
   const touch = useRef<{ before: string | null; x: number; y: number; moved: boolean } | null>(null);
   const coarse = useMemo(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches, []);
-  // On a phone, scrolling is the ear: whoever is nearest the middle of the
-  // screen is heard loudest. A tap plays one student alone until the page
-  // scrolls on a little.
-  const solo = useRef<{ id: string; at: number } | null>(null);
-  const [boardGone, setBoardGone] = useState(false);
-  const [hint, setHint] = useState(false);
-  const scroller = useRef<HTMLElement | null>(null);
-  const followScroll = useCallback(() => {
-    const room = roomRef.current;
-    const sc = scroller.current;
-    if (!room || !sc || !fit) return;
-    const r = room.getBoundingClientRect();
-    const view = sc.getBoundingClientRect();
-    const headBottom = view.top + headH;
-    setBoardGone(r.top + (frame.top + 53) * fit.scale < headBottom);
-    if (!listening) return;
-    if (solo.current && Math.abs(sc.scrollTop - solo.current.at) <= 40) return;
-    solo.current = null;
-    // The student nearest the middle of the screen leads; the next one up or down only just carries.
-    const mid = ((headBottom + view.bottom) / 2 - r.top) / fit.scale;
-    const near = seatNearestY(seats, mid);
-    if (!near) return;
-    const spot = { x: near.cx, y: mid };
-    setEar(spot);
-    setHovered(near.id);
-    audio.setTargets(mixWeights(points, spot, null, reach));
-  }, [fit, frame, headH, listening, audio, points, reach, seats]);
-  useEffect(() => {
-    if (!narrow) {
-      setBoardGone(false);
-      return;
-    }
-    let el: HTMLElement | null = roomRef.current?.parentElement ?? null;
-    while (el && !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
-    scroller.current = el;
-    const target: HTMLElement | Window = el ?? window;
-    target.addEventListener('scroll', followScroll, { passive: true });
-    followScroll();
-    return () => target.removeEventListener('scroll', followScroll);
-  }, [narrow, followScroll]);
   const soloOn = (seat: Seat) => {
-    solo.current = { id: seat.id, at: scroller.current?.scrollTop ?? 0 };
     setEar({ x: seat.cx, y: seat.cy });
     listenAt({ x: seat.cx, y: seat.cy }, seat.id);
   };
-  // The phone's how-to, for a few seconds after sound starts.
-  useEffect(() => {
-    if (!listening || !narrow || !coarse) return;
-    setHint(true);
-    const t = setTimeout(() => setHint(false), 6000);
-    return () => clearTimeout(t);
-  }, [listening, narrow, coarse]);
 
-  // Sound starts with the first student alone (not a crowd at once); on a phone, with whoever's in view.
+  // Sound starts with the first student alone (not a crowd at once).
   useEffect(() => {
     if (!listening) return;
-    if (narrow) return followScroll();
     const first = seatById.get(students[0]?.id ?? '') ?? seats[0];
     if (!first) return;
     const spot = { x: first.cx, y: first.cy };
@@ -292,33 +260,140 @@ export default function ClassroomPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listening]);
 
+  // Zooming and panning. Fingers: one moves the listening spot, two pinch
+  // and pan. Mouse: ctrl/⌘ + wheel zooms at the cursor, the wheel pans once
+  // zoomed in, and space- or right-drag pans.
+  const outerRef = useRef<HTMLDivElement | null>(null);
+  const hoveringRoom = useRef(false);
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const pinching = useRef<{ view: View; mid: { x: number; y: number }; spread: number } | null>(null);
+  /** Fingers stay off the listening spot after a pinch until they've all lifted. */
+  const afterPinch = useRef(false);
+  const panning = useRef<{ x: number; y: number; view: View } | null>(null);
+  const spaceHeld = useRef(false);
+  const [grab, setGrab] = useState(false);
+  const inBox = (e: { clientX: number; clientY: number }) => {
+    const r = outerRef.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const twoFingers = () => {
+    const [a, b] = [...fingers.current.values()];
+    return { mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, spread: Math.hypot(a.x - b.x, a.y - b.y) };
+  };
+  const zoomBy = (factor: number, at?: { x: number; y: number }) => {
+    if (!stage) return;
+    const v = zoomRef.current;
+    setZoom(zoomAt(v, v.z * factor, at?.x ?? stage.boxW / 2, at?.y ?? stage.boxH / 2, stage));
+  };
+  useEffect(() => {
+    const el = outerRef.current;
+    if (!el || !stage) return;
+    const onWheel = (e: WheelEvent) => {
+      const v = zoomRef.current;
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const r = el.getBoundingClientRect();
+        setZoom(zoomAt(v, v.z * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.002)), e.clientX - r.left, e.clientY - r.top, stage));
+      } else if (v.z > 1.001) {
+        // Zoomed in, the wheel pans; at the room's edge it scrolls the page again.
+        const next = clampView({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }, stage);
+        if (next.x === v.x && next.y === v.y) return;
+        e.preventDefault();
+        setZoom(next);
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [stage]);
+  useEffect(() => {
+    const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t.tagName));
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || typing(e.target) || !hoveringRoom.current) return;
+      e.preventDefault();
+      spaceHeld.current = true;
+      setGrab(true);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      spaceHeld.current = false;
+      setGrab(false);
+    };
+    document.addEventListener('keydown', down);
+    document.addEventListener('keyup', up);
+    return () => {
+      document.removeEventListener('keydown', down);
+      document.removeEventListener('keyup', up);
+    };
+  }, []);
+
   const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType !== 'touch') return;
-    touch.current = { before: hoveredRef.current, x: e.clientX, y: e.clientY, moved: false };
-    if (narrow) return; // a finger scrolls; taps are handled on click
-    const pt = toRoom(e);
-    const seat = seatAt(pt.x, pt.y);
-    setEar(pt);
-    listenAt(pt, seat?.id ?? null);
+    if (e.pointerType === 'touch') {
+      fingers.current.set(e.pointerId, inBox(e));
+      if (fingers.current.size >= 2) {
+        // A second finger: pinch and pan; no tap, and the listening spot stays put.
+        if (touch.current) touch.current.moved = true;
+        afterPinch.current = true;
+        pinching.current = { view: zoomRef.current, ...twoFingers() };
+        return;
+      }
+      afterPinch.current = false;
+      touch.current = { before: hoveredRef.current, x: e.clientX, y: e.clientY, moved: false };
+      const pt = toRoom(e);
+      const seat = seatAt(pt.x, pt.y);
+      setEar(pt);
+      listenAt(pt, seat?.id ?? null);
+      return;
+    }
+    if (e.button === 2 || (e.button === 0 && spaceHeld.current)) {
+      e.preventDefault();
+      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+      panning.current = { x: e.clientX, y: e.clientY, view: zoomRef.current };
+      setGrab(true);
+    }
+  };
+  const onUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') {
+      fingers.current.delete(e.pointerId);
+      if (fingers.current.size < 2) pinching.current = null;
+      if (fingers.current.size === 0) afterPinch.current = false;
+      return;
+    }
+    if (panning.current) {
+      panning.current = null;
+      setGrab(spaceHeld.current);
+    }
   };
   const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    hoveringRoom.current = true;
+    if (e.pointerType === 'touch' && fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, inBox(e));
+    if (pinching.current && fingers.current.size >= 2 && stage) {
+      const { mid, spread } = twoFingers();
+      setZoom(pinch(pinching.current, mid, spread, stage));
+      return;
+    }
+    if (panning.current && stage) {
+      const p = panning.current;
+      setZoom(clampView({ ...p.view, x: p.view.x + e.clientX - p.x, y: p.view.y + e.clientY - p.y }, stage));
+      return;
+    }
     const pt = toRoom(e);
     const seat = seatAt(pt.x, pt.y);
     if (e.pointerType === 'touch') {
       const t = touch.current;
-      if (!t) return;
+      if (!t || afterPinch.current) return;
       if (Math.hypot(e.clientX - t.x, e.clientY - t.y) > 10) t.moved = true;
-      if (narrow) return;
       setEar(pt);
       setHovered(seat?.id ?? null);
       listenAt(pt, seat?.id ?? null);
       return;
     }
+    if (spaceHeld.current) return;
     setEar(null); // the cursor is the listener now
     setHovered(seat?.id ?? null);
     listenAt(pt, seat?.id ?? null);
   };
   const onLeave = (e: React.PointerEvent<HTMLDivElement>) => {
+    hoveringRoom.current = false;
     if (e.pointerType === 'touch') return; // the finger's spot stays
     setHovered(null);
     audio.setTargets(new Map());
@@ -379,7 +454,7 @@ export default function ClassroomPage() {
   const header = (
     <header
       ref={headRef}
-      className={`${narrow ? 'sticky' : 'absolute inset-x-0'} top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 bg-black/55 px-4 backdrop-blur-sm sm:px-8 ${narrow ? 'py-2' : 'py-2.5'}`}
+      className={`absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 bg-black/55 px-4 backdrop-blur-sm sm:px-8 ${narrow ? 'py-2' : 'py-2.5'}`}
     >
       <div className="min-w-0 flex-1">
         {!narrow && <p className="text-[10px] uppercase tracking-[0.25em] text-stone-400">Data Toys · Band Class</p>}
@@ -430,44 +505,34 @@ export default function ClassroomPage() {
   );
   return (
     <div>
-      {/* The room fills the window, the header floating over its ceiling; on a phone it's a tall room the page scrolls down. */}
-      <div
-        className="relative"
-        style={narrow ? { overflowX: 'clip', background: '#e9dcc3' } : { height: 'calc(100dvh - var(--toy-top))', overflow: 'hidden', background: '#e9dcc3' }}
-      >
+      {/* The room fills the window, the header floating over its ceiling; it zooms and pans inside. */}
+      <div ref={outerRef} className="relative" style={{ height: 'calc(100dvh - var(--toy-top))', overflow: 'hidden', background: '#e9dcc3' }}>
         {/* Measures the window's share for the room. */}
-        <div ref={boxRef} aria-hidden className="pointer-events-none invisible absolute inset-x-0 top-0" style={{ height: 'calc(100dvh - var(--toy-top))' }} />
+        <div ref={boxRef} aria-hidden className="pointer-events-none invisible absolute inset-0" />
         {header}
-        {narrow && fit && (
-          <div className="sticky z-20 h-0" style={{ top: headH }}>
-            {listening && boardGone && (
-              <PixelCanvas
-                width={frame.w}
-                height={STRIP_H}
-                draw={drawStrip}
-                fps={24}
-                label="The song playing"
-                className="block"
-                style={{ width: frame.w * fit.scale, height: STRIP_H * fit.scale }}
-              />
-            )}
+        {listening && boardGone && (
+          <div className="pointer-events-none absolute inset-x-0 z-20" style={{ top: headH }}>
+            <PixelCanvas width={stripW} height={STRIP_H} draw={drawStrip} fps={24} label="The song playing" className="block w-full" style={{ height: STRIP_H * ((box?.w ?? stripW * 3) / stripW) }} />
           </div>
         )}
         <div
           ref={roomRef}
-          className={`${narrow ? 'relative' : 'absolute top-0'} select-none`}
+          className="absolute select-none"
           style={{
-            width: fit ? fit.w * fit.scale : '100%',
-            height: fit ? fit.h * fit.scale : '100%',
-            // Centred, so the art's spare part-pixel is split between the edges.
-            left: box && fit && !narrow ? Math.round((box.w - fit.w * fit.scale) / 2) : 0,
-            // On a phone it starts under the (sticky) header, which covers its ceiling.
-            marginTop: narrow ? -headH : undefined,
-            touchAction: listening && !narrow ? 'none' : undefined,
+            width: stage ? stage.w * zoom.z : '100%',
+            height: stage ? stage.h * zoom.z : '100%',
+            left: stage ? zoom.x : 0,
+            top: stage ? zoom.y : 0,
+            // Fingers are ours here: one listens, two zoom and pan.
+            touchAction: 'none',
+            cursor: grab ? 'grab' : undefined,
           }}
           onPointerDown={onDown}
           onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
           onPointerLeave={onLeave}
+          onContextMenu={(e) => e.preventDefault()}
         >
           <PixelCanvas
             width={frame.w}
@@ -476,13 +541,13 @@ export default function ClassroomPage() {
             fps={listening ? 24 : 8}
             label={`A classroom of ${students.length} students, one for each era of your listening${guests.length ? `, with ${guests.length} guest${guests.length === 1 ? '' : 's'} at the front` : ''}`}
             className="block h-full w-full"
-            style={{ cursor: hovered ? 'pointer' : 'default' }}
+            style={{ cursor: grab ? 'grab' : hovered ? 'pointer' : 'default' }}
             onClick={(e) => {
               const pt = toRoom(e);
               const seat = seatAt(pt.x, pt.y);
               const tap = touch.current;
               if (seat && opens(seat.id)) navigate(seat.id);
-              else if (seat && narrow && tap && !tap.moved) soloOn(seat); // first tap: hear them alone
+              else if (seat && tap && !tap.moved) soloOn(seat); // first tap: hear them alone
               else if (!seat) {
                 touch.current = null;
                 setHovered(null);
@@ -502,10 +567,13 @@ export default function ClassroomPage() {
                   onPointerEnter={hoverIfMouse(seat.id)}
                   onClick={labelClick(seat.id)}
                   className="absolute -translate-x-1/2 -translate-y-full rounded bg-black/60 px-1.5 py-0.5 text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
-                  style={{ left: pct(seat.cx, frame.w), top: pct(seat.labelY, frame.h), maxWidth: pct(56, frame.w) }}
+                  style={{ left: pct(seat.cx, frame.w), top: pct(seat.labelY, frame.h), maxWidth: labelW + 12 }}
                 >
-                  <span className={`block truncate font-semibold text-amber-100 ${narrow ? 'text-sm' : 'text-[10px] sm:text-xs'}`}>★ {displayName(m, 0)}</span>
-                  <span className={`block truncate text-stone-300 ${narrow ? 'text-xs' : 'text-[9px] sm:text-[10px]'}`}>guest · {shortSpan(m.from, m.to)}</span>
+                  {showNames && <span className="block truncate text-[11px] font-semibold text-amber-100">★ {displayName(m, 0)}</span>}
+                  <span className="block truncate text-[10px] text-stone-300">
+                    {showNames ? 'guest · ' : '★ '}
+                    {shortSpan(m.from, m.to)}
+                  </span>
                 </Link>
               );
             }
@@ -518,12 +586,27 @@ export default function ClassroomPage() {
                 onPointerEnter={hoverIfMouse(seat.id)}
                 onClick={labelClick(seat.id)}
                 className="absolute -translate-x-1/2 text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded"
-                style={{ left: pct(seat.cx, frame.w), top: pct(seat.labelY, frame.h), width: pct(44, frame.w) }}
+                style={{ left: pct(seat.cx, frame.w), top: pct(seat.labelY, frame.h), width: labelW }}
+                // With the names hidden (desks too close on screen), the name stays the link's name.
+                aria-label={showNames ? undefined : `${displayName(m, students.indexOf(m))}, ${shortSpan(m.from, m.to)}`}
               >
-                <span className={`block truncate font-semibold text-stone-900 [text-shadow:0_1px_0_rgba(255,255,255,0.35)] ${narrow ? 'text-sm' : 'text-[10px] sm:text-xs'}`}>
-                  {displayName(m, students.indexOf(m))}
-                </span>
-                <span className={`block truncate text-stone-800/80 ${narrow ? 'text-xs' : 'text-[9px] sm:text-[10px]'}`}>{shortSpan(m.from, m.to)}</span>
+                {showNames && (
+                  <span className="block truncate text-[11px] font-semibold text-stone-900 [text-shadow:0_1px_0_rgba(255,255,255,0.35)]">{displayName(m, students.indexOf(m))}</span>
+                )}
+                {showNames || labelW >= 84 ? (
+                  <span className={`block truncate text-[10px] ${showNames ? 'text-stone-800/80' : 'font-semibold text-stone-900'}`}>{shortSpan(m.from, m.to)}</span>
+                ) : (
+                  // Too close for one line: the months stacked, start over end.
+                  <span className="block text-[10px] font-semibold text-stone-900">
+                    {shortSpan(m.from, m.to)
+                      .split(' – ')
+                      .map((part, i) => (
+                        <span key={i} className="block truncate">
+                          {i ? ` – ${part}` : part}
+                        </span>
+                      ))}
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -537,19 +620,10 @@ export default function ClassroomPage() {
             </span>
           )}
         </div>
-
-
-        {narrow && hint && (
-          <div className="pointer-events-none sticky bottom-3 z-20 -mt-10 flex justify-center px-4">
-            <p className="rounded bg-black/65 px-2 py-1 text-center text-[11px] text-stone-200">
-              Scroll to move through the class; tap a student to hear only them, tap again to open.
-            </p>
-          </div>
-        )}
-        <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 flex-col items-center gap-1 pb-2 ${narrow ? 'hidden' : 'flex'}`}>
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-1 pb-2">
           {listening && coarse && (
-            <p className="rounded bg-black/55 px-2 py-1 text-center text-[11px] text-stone-200">
-              Drag across the room to move around it; tap a student to hear only them, tap again to open.
+            <p className="mx-14 rounded bg-black/55 px-2 py-1 text-center text-[11px] text-stone-200">
+              Drag to move where you listen · pinch to zoom, two fingers to pan · tap a student to hear only them, again to open.
             </p>
           )}
           {(editing || guests.length > 0 || hallway.length > 0) && (
@@ -561,6 +635,17 @@ export default function ClassroomPage() {
               {editing ? 'Eras, guests & kits' : hallway.length ? 'Guests & the hallway' : 'Guest performers'} <ChevronDown size={13} />
             </button>
           )}
+        </div>
+        <div className="absolute bottom-2 right-2 z-20 flex flex-col overflow-hidden rounded-xl border border-white/10 bg-black/55 text-stone-200">
+          {[
+            { label: 'Zoom in', icon: <Plus size={15} />, on: () => zoomBy(1.5), off: zoom.z >= MAX_ZOOM - 0.01 },
+            { label: 'Zoom out', icon: <Minus size={15} />, on: () => zoomBy(1 / 1.5), off: zoom.z <= 1.001 },
+            { label: 'The whole room', icon: <Maximize size={14} />, on: () => stage && setZoom(homeView(stage)), off: zoom.z <= 1.001 },
+          ].map((b) => (
+            <button key={b.label} type="button" onClick={b.on} disabled={b.off} aria-label={b.label} title={b.label} className="flex h-8 w-8 items-center justify-center hover:bg-white/10 hover:text-white disabled:opacity-35">
+              {b.icon}
+            </button>
+          ))}
         </div>
       </div>
 
