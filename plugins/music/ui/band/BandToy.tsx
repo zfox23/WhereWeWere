@@ -24,7 +24,18 @@ export default function BandToy() {
   const band = useBandState();
   return (
     <BandContext.Provider value={band}>
-      <ToyShell className="text-stone-300" style={{ background: BAND_BG, fontFamily: MONO }}>
+      <ToyShell
+        className="text-stone-300"
+        style={{ background: BAND_BG, fontFamily: MONO }}
+        credit={
+          <>
+            inspired by misslivirose’s{' '}
+            <a href="https://github.com/misslivirose/band" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+              band
+            </a>
+          </>
+        }
+      >
         <Routes>
           <Route index element={<ClassroomPage />} />
           <Route path=":id" element={<StudentPage />} />

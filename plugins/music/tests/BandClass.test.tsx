@@ -299,7 +299,11 @@ describe('Band Class, exported', () => {
     expect(await screen.findByRole('heading', { name: 'Room 2019' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Click to listen/ })).toBeInTheDocument();
     for (const name of [/Edit/, /Write/, /Export/]) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
-    expect(screen.getByText('Made with WhereWeWere · exported Dec 21, 2026')).toBeInTheDocument();
+    const line = screen.getByText(/^made with/);
+    expect(line).toHaveTextContent('made with WhereWeWere · exported Dec 21, 2026 · inspired by misslivirose’s band');
+    expect(screen.getByRole('link', { name: 'WhereWeWere' })).toHaveAttribute('href', 'https://github.com/zfox23/WhereWeWere');
+    expect(screen.getByRole('link', { name: 'band' })).toHaveAttribute('href', 'https://github.com/misslivirose/band');
+    expect(screen.queryByText(/Each student is an era/)).not.toBeInTheDocument();
   });
 
   it('shows a student’s margin note as text, and no links into the app', async () => {

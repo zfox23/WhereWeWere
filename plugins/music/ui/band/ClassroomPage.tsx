@@ -254,7 +254,6 @@ export default function ClassroomPage() {
           {!isToyExport() && (
             <>
               <WriteButton />
-              <ToyExportButton className="rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white disabled:opacity-70" />
               <button
                 type="button"
                 onClick={() => setEditing(!editing)}
@@ -264,6 +263,7 @@ export default function ClassroomPage() {
                 {editing ? <BookOpen size={14} /> : <PenLine size={14} />}
                 {editing ? 'Done editing' : 'Edit'}
               </button>
+              <ToyExportButton className="rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white disabled:opacity-70" />
             </>
           )}
         </div>
@@ -419,14 +419,7 @@ export default function ClassroomPage() {
         </section>
       )}
 
-      <footer className="pt-6 text-[11px] text-stone-600" style={{ fontFamily: STORY }}>
-        Each student is an era of your listening, found where your top artists and genres shifted; quiet stretches wait in the hallway.
-        Inspired by misslivirose’s{' '}
-        <a href="https://github.com/misslivirose/band" target="_blank" rel="noopener noreferrer" className="underline decoration-stone-700 hover:text-stone-400">
-          band
-        </a>
-        . {error && <span className="text-red-300">{error}</span>}
-      </footer>
+      {error && <p className="pt-6 text-[11px] text-red-300">{error}</p>}
     </div>
   );
 }
