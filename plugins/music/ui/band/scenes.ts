@@ -8,7 +8,8 @@
 import type { Character } from '../../band/state';
 import { KITS as KIT_LIST, modifierGroupOf } from '../../band/catalog';
 import { Px, hex, luminance, mix, rng, shade, type RGB } from './pixel';
-import { SPRITE_H, SPRITE_W, drawSprite, type Palette } from './sprite';
+import { SPRITE_H, SPRITE_W, drawSprite, hopOf, type Palette } from './sprite';
+import type { Groove } from './tempo';
 
 export const SCENE_W = 160;
 export const SCENE_H = 100;
@@ -668,8 +669,8 @@ function light(c: Ctx, id: string) {
   }
 }
 
-/** The whole room with the student in it. */
-export function drawScene(character: Character, pal: Palette, tick = 0, seed = 0): Px {
+/** The whole room with the student in it (dancing to `groove` while their song plays). */
+export function drawScene(character: Character, pal: Palette, tick = 0, seed = 0, groove?: Groove | null): Px {
   const p = new Px(SCENE_W, SCENE_H);
   const mods = character.scene.modifiers;
   const pickGroup = (g: string, fallback: string) => mods.find((m) => modifierGroupOf(m) === g) ?? fallback;
@@ -694,8 +695,9 @@ export function drawScene(character: Character, pal: Palette, tick = 0, seed = 0
   }
   instrumentProp(c, character.instrument);
   // The student, with a shadow.
-  p.ellipse(80, FLOOR + 1, 9, 1, [0, 0, 0], 0.25);
-  p.blit(drawSprite(character, pal, tick, seed), 80 - SPRITE_W / 2, FLOOR + 1 - SPRITE_H);
+  const hop = hopOf(groove);
+  p.ellipse(80, FLOOR + 1, 9 - hop, 1, [0, 0, 0], 0.25);
+  p.blit(drawSprite(character, pal, tick, seed, groove), 80 - SPRITE_W / 2, FLOOR + 1 - SPRITE_H - hop);
   weather(c, pickGroup('weather', 'clear'));
   light(c, pickGroup('light', 'natural'));
   return p;

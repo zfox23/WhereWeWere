@@ -12,7 +12,7 @@ import { albumArtUrl } from '../api';
 import { INSTRUMENTS, STORY_SECTIONS, type StorySectionId } from '../../band/catalog';
 import { effectiveItems } from '../../band/state';
 import type { BandMember, BandSong, CharacterField, CharacterPatch } from './api';
-import { SongMix, playPreview, stopPreview } from './audio';
+import { SongMix, playPreview, previewGroove, stopPreview } from './audio';
 import { SoundControl } from './SoundControl';
 import { displayName, homeLink, hourLabel, longSpan, n } from './format';
 import { JobStatusLine, WriteButton } from './ClassroomPage';
@@ -178,7 +178,12 @@ export default function StudentPage() {
 
   const palette = (m && palettes.get(m.id)) ?? fallbackPalette(id);
   const character = m?.character;
-  const draw = useCallback((tick: number) => drawScene(character!, palette, tick, index), [character, palette, index]);
+  // They dance to whatever of theirs is playing (a play button's song, else their mix).
+  const draw = useCallback(
+    (tick: number, still: boolean) => drawScene(character!, palette, tick, index, still ? null : (previewGroove() ?? mix.groove())),
+    [character, palette, index, mix],
+  );
+  const [listening, setListening] = useState(false);
   const instrument = useMemo(
     () => (character ? effectiveItems('instruments', view!.state.catalog).find((i) => i.id === character.instrument)?.label ?? INSTRUMENTS[0].label : ''),
     [character, view],
@@ -221,7 +226,7 @@ export default function StudentPage() {
           <ArrowLeft size={14} /> {view.state.title || view.default_title}
         </Link>
         <span className="flex-1" />
-        <SoundControl engine={mix} listeningLabel="Their mix · mute" />
+        <SoundControl engine={mix} onChange={setListening} listeningLabel="Their mix · mute" />
         {prev && (
           <button type="button" onClick={() => navigate(`../${prev.id}`, { relative: 'path' })} className="flex items-center gap-1 text-stone-400 hover:text-stone-100">
             <ArrowLeft size={13} /> {displayName(prev, eras.indexOf(prev))}
@@ -249,6 +254,7 @@ export default function StudentPage() {
             width={SCENE_W}
             height={SCENE_H}
             draw={draw}
+            fps={listening || playing ? 24 : 8}
             label={`${name} in their room`}
             className="block w-full rounded-lg border border-white/10"
           />

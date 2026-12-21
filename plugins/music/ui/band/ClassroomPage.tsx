@@ -136,7 +136,11 @@ export default function ClassroomPage() {
     () => inRoom.map((m) => ({ id: m.id, character: m.character, palette: palettes.get(m.id)! })).filter((s) => s.palette),
     [inRoom, palettes],
   );
-  const draw = useCallback((tick: number) => drawClassroom(title, classStudents, seats, tick, hoveredRef.current), [title, classStudents, seats]);
+  // Whoever is heard dances to their song.
+  const draw = useCallback(
+    (tick: number, still: boolean) => drawClassroom(title, classStudents, seats, tick, hoveredRef.current, still ? undefined : audio.grooves()),
+    [title, classStudents, seats, audio],
+  );
 
   const seatAt = (x: number, y: number): Seat | null => seats.find((s) => x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h) ?? null;
   const roomRef = useRef<HTMLDivElement | null>(null);
@@ -272,6 +276,7 @@ export default function ClassroomPage() {
           width={ROOM_W}
           height={ROOM_H}
           draw={draw}
+          fps={listening ? 24 : 8}
           label={`A classroom of ${students.length} students, one for each era of your listening${guests.length ? `, with ${guests.length} guest${guests.length === 1 ? '' : 's'} at the front` : ''}`}
           className="block w-full rounded-lg border border-white/10"
           style={{ cursor: hovered ? 'pointer' : 'default' }}

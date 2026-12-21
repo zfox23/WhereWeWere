@@ -13,9 +13,20 @@
  * the user wants sound is remembered, and once it has started, moving between
  * the classroom and a student's page carries on without another click. One
  * volume, remembered, sets the loudness of everything here.
+ *
+ * Whoever is heard dances: each engine says where in its song's beat it is
+ * (from the audio's own clock, so the bounce stays on the music).
  */
 
 import { previewAudioUrl } from '../api';
+import { beatOf, beatPhase, type Groove } from './tempo';
+
+/** Where `el`, playing song `key` at `level`, is in the beat (null: not playing, or no beat known yet). */
+function grooveOf(el: HTMLAudioElement, key: string, level: number): Groove | null {
+  if (el.paused || level <= 0) return null;
+  const beat = beatOf(key);
+  return beat ? { phase: beatPhase(beat, el.currentTime), amount: level } : null;
+}
 
 const SOUND_KEY = 'wwp.band.sound';
 
@@ -147,6 +158,19 @@ export class ClassAudio {
     this.target = weights;
   }
 
+  /** The students heard now, each dancing as loud as they're heard. */
+  grooves(): Map<string, Groove> {
+    const out = new Map<string, Groove>();
+    if (!this.on) return out;
+    for (const [id, level] of this.level) {
+      const el = this.els.get(id);
+      const key = this.songs.get(id);
+      const g = el && key ? grooveOf(el, key, level) : null;
+      if (g) out.set(id, g);
+    }
+    return out;
+  }
+
   destroy() {
     this.stop();
     for (const el of this.els.values()) el.src = '';
@@ -199,10 +223,16 @@ export function envelope(t: number, duration: number, fade = FADE): number {
   return Math.min(fadeIn, fadeOut);
 }
 
+interface Voice {
+  el: HTMLAudioElement;
+  key: string;
+  handedOff: boolean;
+}
+
 /** A student's songs, one after another, each crossfading into the next, round and round. */
 export class SongMix {
   private keys: string[] = [];
-  private voices: { el: HTMLAudioElement; handedOff: boolean }[] = [];
+  private voices: Voice[] = [];
   private next = 0;
   private failures = 0;
   private on = false;
@@ -257,6 +287,17 @@ export class SongMix {
     this.stop();
   }
 
+  /** The beat of whichever song is loudest now (while two crossfade, the one fading in takes over). */
+  groove(): Groove | null {
+    if (!this.on || this.paused) return null;
+    let best: { v: Voice; level: number } | null = null;
+    for (const v of this.voices) {
+      const level = envelope(v.el.currentTime, v.el.duration);
+      if (!best || level > best.level) best = { v, level };
+    }
+    return best ? grooveOf(best.v.el, best.v.key, Math.max(0.5, best.level)) : null;
+  }
+
   private clear() {
     for (const v of this.voices) {
       v.el.pause();
@@ -277,7 +318,7 @@ export class SongMix {
     const el = new Audio(previewAudioUrl(key));
     el.preload = 'auto';
     el.volume = 0;
-    const voice = { el, handedOff: false };
+    const voice: Voice = { el, key, handedOff: false };
     el.addEventListener('playing', () => (this.failures = 0));
     el.addEventListener('error', () => {
       this.drop(voice);
@@ -344,3 +385,6 @@ export function stopPreview(): void {
 }
 
 export const previewPlaying = () => single?.key ?? null;
+
+/** The beat of the song a play button is playing. */
+export const previewGroove = (): Groove | null => (single ? grooveOf(single.el, single.key, 1) : null);

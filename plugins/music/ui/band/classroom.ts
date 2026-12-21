@@ -1,13 +1,14 @@
 /**
  * Band Class — the classroom (320×180): a chalkboard with the room's name,
  * windows, a clock, and every student at a desk in time order (back row
- * first, left to right), idling. Returns where each seat is, so the page can
+ * first, left to right), idling, or dancing while their song is heard. Returns where each seat is, so the page can
  * put names under them and know what the cursor is over.
  */
 
 import type { Character } from '../../band/state';
 import { Px, hex, mix, shade, textWidth, type RGB } from './pixel';
-import { SPRITE_H, SPRITE_W, drawSprite, type Palette } from './sprite';
+import { SPRITE_H, SPRITE_W, drawSprite, hopOf, type Palette } from './sprite';
+import type { Groove } from './tempo';
 
 export const ROOM_W = 320;
 export const ROOM_H = 224;
@@ -123,33 +124,35 @@ export interface ClassStudent {
   palette: Palette;
 }
 
-/** One frame of the classroom. */
-export function drawClassroom(title: string, students: ClassStudent[], seats: Seat[], tick: number, hovered: string | null): Px {
+/** One frame of the classroom; `grooves`: the students whose songs are heard, dancing to them. */
+export function drawClassroom(title: string, students: ClassStudent[], seats: Seat[], tick: number, hovered: string | null, grooves?: Map<string, Groove>): Px {
   const p = new Px(ROOM_W, ROOM_H);
   drawRoom(p, title, tick, seats.filter((s) => !s.standing).length);
   const byId = new Map(students.map((s) => [s.id, s]));
   seats.forEach((seat, i) => {
     const s = byId.get(seat.id);
     if (!s) return;
+    const groove = grooves?.get(seat.id);
+    const hop = hopOf(groove);
     if (seat.standing) {
-      const sprite = drawSprite(s.character, s.palette, tick + i * 3, i);
-      p.ellipse(seat.cx, 80, 9, 1, [0, 0, 0], 0.25);
-      if (seat.id === hovered) p.blit(sprite.outline([255, 247, 200]), seat.x, seat.y);
-      p.blit(sprite, seat.x, seat.y);
+      const sprite = drawSprite(s.character, s.palette, tick + i * 3, i, groove);
+      p.ellipse(seat.cx, 80, 9 - hop, 1, [0, 0, 0], 0.25);
+      if (seat.id === hovered) p.blit(sprite.outline([255, 247, 200]), seat.x, seat.y - hop);
+      p.blit(sprite, seat.x, seat.y - hop);
       return;
     }
     const top = seat.labelY - 8;
     // Chair back.
     p.rect(seat.cx - 8, top - 16, 16, 3, shade(WOOD, -0.25));
-    const sprite = drawSprite(s.character, s.palette, tick + i * 3, i);
+    const sprite = drawSprite(s.character, s.palette, tick + i * 3, i, groove);
     const x = seat.cx - SPRITE_W / 2;
-    const y = top - 19;
+    const y = top - 19 - hop;
     if (seat.id === hovered) {
       p.blit(sprite.outline([255, 247, 200]), x, y);
       p.ellipse(seat.cx, top - 4, 16, 14, [255, 240, 160], 0.12);
     }
-    // Only the top of the student shows over the desk.
-    const upper = new Px(SPRITE_W, 21);
+    // Only the top of the student shows over the desk (more of them mid-hop).
+    const upper = new Px(SPRITE_W, 21 + hop);
     upper.blit(sprite, 0, 0);
     p.blit(upper, x, y);
     drawDesk(p, seat.cx, top, seat.id === hovered);

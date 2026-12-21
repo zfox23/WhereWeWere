@@ -3,11 +3,13 @@
  * look, instrument and moods, in colours taken from their top album's art.
  * Four-step idle animation; the pose follows the moods (bright ones bounce
  * and smile, low ones droop, calm ones sway with their eyes shut now and then).
+ * While their song is heard they dance to its beat instead (see hopOf).
  */
 
 import { HAIR_COLORS, SKIN_TONES } from '../../band/catalog';
 import type { Character } from '../../band/state';
 import { Px, hex, luminance, mix, shade, type RGB } from './pixel';
+import type { Groove } from './tempo';
 
 export const SPRITE_W = 24;
 export const SPRITE_H = 30;
@@ -59,19 +61,35 @@ interface Frame {
   beat: number;
 }
 
-function frameOf(pose: Pose, tick: number, seed: number): Frame {
+const frac = (x: number) => x - Math.floor(x);
+const dancing = (g?: Groove | null): g is Groove => !!g && g.amount > 0.03 && Number.isFinite(g.phase);
+
+/**
+ * How many pixels a dancing student is off the ground: a hop each beat,
+ * landing on it, higher the louder they're heard. The caller lifts the
+ * sprite by this (so nothing on its top edge is cut off).
+ */
+export function hopOf(g?: Groove | null): number {
+  if (!dancing(g)) return 0;
+  const height = g.amount >= 0.45 ? 2 : 1;
+  return Math.round(Math.sin(Math.PI * frac(g.phase)) * height);
+}
+
+function frameOf(pose: Pose, tick: number, seed: number, groove?: Groove | null): Frame {
   const beat = tick % 4;
   const blink = (tick + seed) % 23 === 0 || (pose === 'calm' && (tick + seed) % 31 < 3);
+  // Dancing: a squash as they land on the beat, and strums in eighth notes.
+  if (dancing(groove)) return { body: frac(groove.phase) < 0.15 ? 1 : 0, all: 0, blink, beat: Math.floor(groove.phase * 2) & 3 };
   if (pose === 'bright') return { body: 0, all: beat === 1 || beat === 3 ? -1 : 0, blink, beat };
   if (pose === 'low') return { body: Math.floor(tick / 3) % 2, all: 0, blink, beat: Math.floor(tick / 2) % 4 };
   return { body: beat >= 2 ? 1 : 0, all: 0, blink, beat };
 }
 
-/** Draw a student. `tick` advances the idle animation. */
-export function drawSprite(c: Character, pal: Palette, tick = 0, seed = 0): Px {
+/** Draw a student. `tick` advances the idle animation; `groove`, while their song plays, makes them dance to it. */
+export function drawSprite(c: Character, pal: Palette, tick = 0, seed = 0, groove?: Groove | null): Px {
   const p = new Px(SPRITE_W, SPRITE_H);
   const pose = poseOf(c.moods);
-  const f = frameOf(pose, tick, seed);
+  const f = frameOf(pose, tick, seed, groove);
   const skin = hex(SKIN_TONES[c.look.skin] ?? SKIN_TONES[2]);
   const hair = hex(HAIR_COLORS.find((h) => h.id === c.look.hairColor)?.hex ?? '#4a2f22');
   const headDrop = pose === 'low' ? 1 : 0;
