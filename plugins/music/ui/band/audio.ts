@@ -8,7 +8,10 @@
  * on them. Volumes glide, so moving around crossfades.
  *
  * A student's page: their previews one after another, each fading into the
- * next (SongMix).
+ * next (SongMix). A play button crossfades to its song, and the list carries
+ * on from there in the same shuffled order. Opening a student from the
+ * classroom hands over the song heard from them (the same <audio>, so it
+ * plays on from where it was).
  *
  * Browsers only play sound after a click, so it starts from a button; whether
  * the user wants sound is remembered, and once it has started, moving between
@@ -89,6 +92,54 @@ export const soundLive = () => live;
 export const setSoundLive = (on: boolean) => {
   live = on;
 };
+
+/** A page asking for sound to go on (say, a play button pressed with it off); the sound control answers. */
+const soundRequests = new Set<() => void>();
+export function onSoundRequest(f: () => void): () => void {
+  soundRequests.add(f);
+  return () => soundRequests.delete(f);
+}
+export const requestSound = () => {
+  for (const f of soundRequests) f();
+};
+
+// --- handing a song from the classroom to a student's page ------------------------
+
+export interface Handoff {
+  id: string;
+  el: HTMLAudioElement;
+  key: string;
+  /** How loud it was heard (0–1, before the volume). */
+  level: number;
+  /** The student's playlist, in the order it was playing. */
+  list: string[];
+}
+
+let handoff: (Handoff & { claimed: boolean }) | null = null;
+let handoffTimer: ReturnType<typeof setTimeout> | null = null;
+
+function dropHandoff() {
+  if (handoff && !handoff.claimed) {
+    handoff.el.pause();
+    handoff.el.src = '';
+  }
+  handoff = null;
+}
+
+function setHandoff(h: Handoff) {
+  dropHandoff();
+  if (handoffTimer) clearTimeout(handoffTimer);
+  handoff = { ...h, claimed: false };
+  // Nobody took it (the page never opened): quiet.
+  handoffTimer = setTimeout(dropHandoff, 3000);
+}
+
+/** The song handed over for student `id`, if there is one. */
+export function takeHandoff(id: string): Handoff | null {
+  if (!handoff || handoff.id !== id) return null;
+  handoff.claimed = true;
+  return handoff;
+}
 
 // --- the classroom ---------------------------------------------------------------
 
@@ -199,6 +250,23 @@ export class ClassAudio {
     return id && key && this.heard(id) > 0.001 ? { id, key } : null;
   }
 
+  /**
+   * Give up student `id`'s song, still playing, for their page to carry on
+   * (see takeHandoff). Nothing to give when they aren't being heard.
+   */
+  handOff(id: string) {
+    const el = this.els.get(id);
+    const key = this.current.get(id);
+    const level = this.heard(id);
+    if (!el || !key || level <= 0.001) return;
+    this.els.delete(id);
+    this.level.delete(id);
+    this.current.delete(id);
+    this.target = new Map([...this.target].filter(([k]) => k !== id));
+    el.loop = false;
+    setHandoff({ id, el, key, level, list: this.songs.get(id) ?? [key] });
+  }
+
   private heard(id: string | null): number {
     const el = id ? this.els.get(id) : undefined;
     return el && !el.paused ? (this.level.get(id!) ?? 0) : 0;
@@ -293,11 +361,36 @@ export function envelope(t: number, duration: number, fade = FADE): number {
   return Math.min(fadeIn, fadeOut);
 }
 
+/** Seconds a play button's song takes to crossfade in (and the one before it out). */
+export const SWITCH = 1.2;
+
 interface Voice {
   el: HTMLAudioElement;
   key: string;
+  /** The next song has been started (as this one ends, or a play button moved on). */
   handedOff: boolean;
+  /** Seconds it fades in over from its start. */
+  fadeIn: number;
+  /** A gain on top of its fades, gliding to `goal` (0: fading out, then gone). */
+  gain: number;
+  goal: number;
 }
+
+/** What a student's mix is playing: its song, how far in (seconds), how long it is (NaN until known), and whether it's held. */
+export interface MixNow {
+  key: string;
+  t: number;
+  duration: number;
+  paused: boolean;
+}
+
+/** How loud a voice is now (0–1, before the volume). */
+function voiceLevel(v: Voice): number {
+  const { currentTime: t, duration: d } = v.el;
+  const fadeIn = v.fadeIn > 0 ? Math.min(1, Math.max(0, t / v.fadeIn)) : 1;
+  return Math.min(fadeIn, fadeOutOf(t, d)) * v.gain;
+}
+const fadeOutOf = (t: number, d: number) => (Number.isFinite(d) && d > 0 ? Math.min(1, Math.max(0, (d - t) / FADE)) : 1);
 
 /** A student's songs, one after another, each crossfading into the next, round and round. */
 export class SongMix {
@@ -330,6 +423,23 @@ export class SongMix {
     if (this.on && !this.paused) this.begin();
   }
 
+  /**
+   * Carry on with a song handed over from the classroom: it plays on from
+   * where it is, rising from how loud it was to full, and the playlist goes
+   * on after it.
+   */
+  adopt(h: Handoff) {
+    this.clear();
+    this.keys = h.list;
+    const at = h.list.indexOf(h.key);
+    this.next = at < 0 ? 0 : (at + 1) % h.list.length;
+    this.failures = 0;
+    h.el.loop = false;
+    const voice: Voice = { el: h.el, key: h.key, handedOff: false, fadeIn: 0, gain: h.level, goal: 1 };
+    this.listen(voice);
+    this.voices.push(voice);
+  }
+
   get playing() {
     return this.on && !this.paused;
   }
@@ -350,7 +460,7 @@ export class SongMix {
     this.timer = null;
   }
 
-  /** Hold (while one song plays on its own); resume() carries on where it was. */
+  /** Hold the song playing; resume() carries on where it was. */
   pause() {
     if (!this.on) return;
     this.paused = true;
@@ -364,6 +474,36 @@ export class SongMix {
     for (const v of this.voices) v.el.play().catch(() => {});
   }
 
+  /**
+   * Crossfade to song `key` (from its start), the songs after it following
+   * in the list's order. With the mix off, it's where the mix will start.
+   */
+  playNow(key: string) {
+    const at = this.keys.indexOf(key);
+    if (at < 0) return;
+    this.next = at;
+    this.failures = 0;
+    if (!this.on || this.paused) {
+      // Nothing heard to fade from.
+      this.clear();
+      this.paused = false;
+      if (this.on) this.begin(SWITCH);
+      return;
+    }
+    for (const v of this.voices) {
+      v.handedOff = true;
+      v.goal = 0;
+    }
+    this.begin(SWITCH);
+  }
+
+  /** The song the mix is on (the newest one not fading out), or null with the sound off. */
+  now(): MixNow | null {
+    if (!this.on) return null;
+    const v = this.voices.filter((x) => x.goal > 0).at(-1);
+    return v ? { key: v.key, t: v.el.currentTime, duration: v.el.duration, paused: this.paused } : null;
+  }
+
   destroy() {
     this.stop();
   }
@@ -373,7 +513,7 @@ export class SongMix {
     if (!this.on || this.paused) return null;
     let best: { v: Voice; level: number } | null = null;
     for (const v of this.voices) {
-      const level = envelope(v.el.currentTime, v.el.duration);
+      const level = voiceLevel(v);
       if (!best || level > best.level) best = { v, level };
     }
     return best ? grooveOf(best.v.el, best.v.key, Math.max(0.5, best.level)) : null;
@@ -392,16 +532,11 @@ export class SongMix {
     this.voices = this.voices.filter((x) => x !== v);
   }
 
-  private begin() {
-    if (this.keys.length === 0 || this.failures >= this.keys.length) return;
-    const key = this.keys[this.next % this.keys.length];
-    this.next = (this.next + 1) % this.keys.length;
-    const el = new Audio(previewAudioUrl(key));
-    el.preload = 'auto';
-    el.volume = 0;
-    const voice: Voice = { el, key, handedOff: false };
+  private listen(voice: Voice) {
+    const { el } = voice;
     el.addEventListener('playing', () => (this.failures = 0));
     el.addEventListener('error', () => {
+      if (!this.voices.includes(voice)) return;
       this.drop(voice);
       this.failures++;
       if (!voice.handedOff && this.on) {
@@ -410,12 +545,24 @@ export class SongMix {
       }
     });
     el.addEventListener('ended', () => {
+      if (!this.voices.includes(voice)) return;
       this.drop(voice);
       if (!voice.handedOff && this.on && !this.paused) {
         voice.handedOff = true;
         this.begin();
       }
     });
+  }
+
+  private begin(fadeIn = FADE) {
+    if (this.keys.length === 0 || this.failures >= this.keys.length) return;
+    const key = this.keys[this.next % this.keys.length];
+    this.next = (this.next + 1) % this.keys.length;
+    const el = new Audio(previewAudioUrl(key));
+    el.preload = 'auto';
+    el.volume = 0;
+    const voice: Voice = { el, key, handedOff: false, fadeIn, gain: 1, goal: 1 };
+    this.listen(voice);
     this.voices.push(voice);
     if (!this.paused) el.play().catch(() => {});
   }
@@ -423,8 +570,15 @@ export class SongMix {
   private step() {
     if (!this.on || this.paused) return;
     for (const v of [...this.voices]) {
+      v.gain += Math.sign(v.goal - v.gain) * Math.min(Math.abs(v.goal - v.gain), 0.1 / SWITCH);
+      if (v.goal === 0 && v.gain <= 0.001) {
+        // Faded out after a play button moved on.
+        this.drop(v);
+        v.el.src = '';
+        continue;
+      }
       const { currentTime: t, duration: d } = v.el;
-      v.el.volume = clamp01(envelope(t, d) * volume);
+      v.el.volume = clamp01(voiceLevel(v) * volume);
       if (!v.handedOff && Number.isFinite(d) && d > 0 && d - t <= FADE) {
         v.handedOff = true;
         this.begin();
@@ -432,40 +586,3 @@ export class SongMix {
     }
   }
 }
-
-// --- play buttons -----------------------------------------------------------------
-
-/** One preview at a time, for play buttons. */
-let single: { el: HTMLAudioElement; key: string; onEnd: () => void } | null = null;
-
-export function playPreview(songKey: string, onEnd: () => void): void {
-  stopPreview();
-  const el = new Audio(previewAudioUrl(songKey));
-  el.volume = volume;
-  const off = onVolume((v) => (el.volume = v));
-  el.addEventListener('ended', () => {
-    off();
-    if (single?.el === el) single = null;
-    onEnd();
-  });
-  el.addEventListener('pause', off);
-  single = { el, key: songKey, onEnd };
-  el.play().catch(() => {
-    if (single?.el === el) single = null;
-    onEnd();
-  });
-}
-
-export function stopPreview(): void {
-  if (!single) return;
-  const { el, onEnd } = single;
-  single = null;
-  el.pause();
-  el.src = '';
-  onEnd();
-}
-
-export const previewPlaying = () => single?.key ?? null;
-
-/** The beat of the song a play button is playing. */
-export const previewGroove = (): Groove | null => (single ? grooveOf(single.el, single.key, 1) : null);

@@ -2,7 +2,8 @@
  * Band Class — one student's page: them in their room, filling the window,
  * and over it their story (the LLM's draft, edited in place), the music and
  * numbers that made them, a margin note only the user writes, and play
- * buttons for their songs. On a wide screen that's a panel on the right, the
+ * buttons for their songs (the one their mix is on shows how far it's got,
+ * and pauses it; another crossfades to that song). On a wide screen that's a panel on the right, the
  * student standing in the room to its left; on a narrow one it's a sheet
  * that slides up from the bottom, the student kept in view above it.
  */
@@ -15,9 +16,9 @@ import { albumArtUrl } from '../api';
 import { INSTRUMENTS, STORY_SECTIONS, type StorySectionId } from '../../band/catalog';
 import { effectiveItems } from '../../band/state';
 import type { BandMember, BandSong, CharacterField, CharacterPatch } from './api';
-import { SongMix, playPreview, previewGroove, stopPreview } from './audio';
+import { SongMix, requestSound, takeHandoff, type MixNow } from './audio';
 import { SoundControl } from './SoundControl';
-import { displayName, homeLink, hourLabel, longSpan, n, newVisitSeed, playlistOf } from './format';
+import { displayName, homeLink, hourLabel, longSpan, n, playlistOf } from './format';
 import { JobStatusLine, WriteButton } from './ClassroomPage';
 import { Pickers } from './Pickers';
 import { GuestForm } from './GuestForm';
@@ -39,7 +40,31 @@ const PANEL_W = 420;
 const ROOM_SHARE = 0.42;
 const PEEK = 148;
 
-function SongRow({ song, playing, onToggle }: { song: BandSong; playing: boolean; onToggle: () => void }) {
+/** A ring round a play button, filling as the song plays (drawn straight to the SVG, not through React). */
+function ProgressRing({ mix, songKey }: { mix: SongMix; songKey: string }) {
+  const arc = useRef<SVGCircleElement | null>(null);
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      const now = mix.now();
+      const frac = now && now.key === songKey && Number.isFinite(now.duration) && now.duration > 0 ? Math.min(1, now.t / now.duration) : 0;
+      arc.current?.setAttribute('stroke-dashoffset', String(RING_C * (1 - frac)));
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [mix, songKey]);
+  return (
+    <svg aria-hidden viewBox="0 0 36 36" className="pointer-events-none absolute inset-0 h-full w-full -rotate-90">
+      <circle cx="18" cy="18" r={RING_R} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="2" />
+      <circle ref={arc} cx="18" cy="18" r={RING_R} fill="none" stroke={AMBER} strokeWidth="2" strokeLinecap="round" strokeDasharray={RING_C} strokeDashoffset={RING_C} />
+    </svg>
+  );
+}
+const RING_R = 16;
+const RING_C = 2 * Math.PI * RING_R;
+
+function SongRow({ song, state, mix, onToggle }: { song: BandSong; state: 'playing' | 'paused' | null; mix: SongMix; onToggle: () => void }) {
   return (
     <li className="flex items-center gap-3">
       <AppLink to={albumTo(song.album_ref, song.art_id)} title={song.album ? `Open ${song.album}` : undefined} className="shrink-0">
@@ -61,10 +86,12 @@ function SongRow({ song, playing, onToggle }: { song: BandSong; playing: boolean
         <button
           type="button"
           onClick={onToggle}
-          aria-label={playing ? `Pause ${song.title}` : `Play a preview of ${song.title}`}
-          className="rounded-full border border-white/15 p-2 text-stone-200 hover:border-amber-300 hover:text-amber-200"
+          aria-label={state === 'playing' ? `Pause ${song.title}` : state === 'paused' ? `Carry on with ${song.title}` : `Play a preview of ${song.title}`}
+          aria-pressed={state ? state === 'playing' : undefined}
+          className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-stone-200 hover:text-amber-200 ${state ? '' : 'border border-white/15 hover:border-amber-300'}`}
         >
-          {playing ? <Pause size={14} /> : <Play size={14} />}
+          {state && <ProgressRing mix={mix} songKey={song.song_key} />}
+          {state === 'playing' ? <Pause size={14} /> : <Play size={14} />}
         </button>
       ) : isToyExport() ? null : (
         <span className="text-[10px] text-stone-600">{song.looked_up ? 'no preview' : 'looking…'}</span>
@@ -172,32 +199,40 @@ function MoodsEditor({ moods, onSave }: { moods: [string, number][]; onSave: (m:
 export default function StudentPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { view, error, palettes, patchCharacter, draft, job, editing, setEditing, setView } = useBandContext();
+  const { view, error, palettes, patchCharacter, draft, job, editing, setEditing, setView, seed } = useBandContext();
   // An exported copy is for reading: no editing, writing or links into the app.
   const exported = isToyExport();
-  const [playing, setPlaying] = useState<string | null>(null);
   const [editingGuest, setEditingGuest] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   // With sound on, the student's songs play one into the next; a play button
-  // holds the mix while its song plays on its own.
-  const mix = useMemo(() => new SongMix(), []);
-  useEffect(
-    () => () => {
-      mix.destroy();
-      stopPreview();
-    },
-    [mix],
-  );
+  // crossfades to its song. Come from the classroom, the song heard from
+  // them there plays on.
+  const mix = useMemo(() => {
+    const mx = new SongMix();
+    const h = takeHandoff(id);
+    if (h) mx.adopt(h);
+    return mx;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => () => mix.destroy(), [mix]);
   useEffect(() => {
-    stopPreview();
     window.scrollTo?.(0, 0);
   }, [id]);
+  // Which song the mix is on, for its play button (the ring follows it on its own).
+  const [now, setNow] = useState<Pick<MixNow, 'key' | 'paused'> | null>(null);
+  const readNow = useCallback(() => {
+    const cur = mix.now();
+    setNow((p) => (cur ? (p && p.key === cur.key && p.paused === cur.paused ? p : { key: cur.key, paused: cur.paused }) : null));
+  }, [mix]);
+  useEffect(() => {
+    const t = setInterval(readNow, 250);
+    return () => clearInterval(t);
+  }, [readNow]);
 
   const members = view?.members ?? [];
   const index = members.findIndex((m) => m.id === id);
   const m = members[index] as BandMember | undefined;
-  // A new running order on every visit.
-  const seed = useMemo(() => newVisitSeed(), [id]);
+  // This visit's running order (the classroom's, so a song carried over goes on to the same next one).
   const mixKeys = m ? playlistOf(m, seed).join('\n') : '';
   useEffect(() => mix.setSongs(mixKeys ? mixKeys.split('\n') : []), [mix, mixKeys]);
   const eras = members.filter((x) => x.kind === 'era');
@@ -220,7 +255,7 @@ export default function StudentPage() {
   const frame: SceneFrame | undefined = useMemo(() => (fit ? { w: fit.w, h: fit.h, ox: fit.ox, oy: fit.oy } : undefined), [fit]);
   // They dance to whatever of theirs is playing (a play button's song, else their mix).
   const draw = useCallback(
-    (tick: number, still: boolean) => drawScene(character!, palette, tick, index, still ? null : (previewGroove() ?? mix.groove()), frame),
+    (tick: number, still: boolean) => drawScene(character!, palette, tick, index, still ? null : mix.groove(), frame),
     [character, palette, index, mix, frame],
   );
   const sheetRef = useRef<HTMLDivElement | null>(null);
@@ -250,15 +285,17 @@ export default function StudentPage() {
   const next = members[index + 1];
   const small = m.kind === 'interlude';
   const sections = small ? STORY_SECTIONS.filter((s) => s.id === 'who' || s.id === 'ending') : STORY_SECTIONS;
+  /** The mix's song: pause or carry on. Another: crossfade to it (turning the sound on, if it's off). */
   const toggleSong = (key: string) => {
-    if (playing === key) return stopPreview();
-    stopPreview(); // (its end resumes the mix: hold it after)
-    mix.pause();
-    playPreview(key, () => {
-      setPlaying((p) => (p === key ? null : p));
-      mix.resume();
-    });
-    setPlaying(key);
+    const cur = mix.now();
+    if (cur?.key === key) {
+      if (cur.paused) mix.resume();
+      else mix.pause();
+    } else {
+      mix.playNow(key);
+      if (!mix.playing) requestSound();
+    }
+    readNow();
   };
 
   const panel = (
@@ -404,7 +441,13 @@ export default function StudentPage() {
           <h2 className="mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500">Top songs</h2>
           <ul className="space-y-2">
             {m.stats.top_songs.map((song) => (
-              <SongRow key={song.song_key} song={song} playing={playing === song.song_key} onToggle={() => toggleSong(song.song_key)} />
+              <SongRow
+                key={song.song_key}
+                song={song}
+                mix={mix}
+                state={now?.key === song.song_key ? (now.paused ? 'paused' : 'playing') : null}
+                onToggle={() => toggleSong(song.song_key)}
+              />
             ))}
           </ul>
         </section>
@@ -484,7 +527,7 @@ export default function StudentPage() {
         width={frame?.w ?? SCENE_W}
         height={frame?.h ?? SCENE_H}
         draw={draw}
-        fps={listening || playing ? 24 : 8}
+        fps={listening ? 24 : 8}
         label={`${name} in their room`}
         className="absolute left-0 top-0"
         style={fit ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : { width: '100%', height: '100%' }}
@@ -499,7 +542,14 @@ export default function StudentPage() {
           <ArrowLeft size={14} /> {view.state.title || view.default_title}
         </Link>
         <span className="flex-1" />
-        <SoundControl engine={mix} onChange={setListening} listeningLabel="Their mix · mute" />
+        <SoundControl
+          engine={mix}
+          onChange={(on) => {
+            setListening(on);
+            readNow();
+          }}
+          listeningLabel="Their mix · mute"
+        />
         {prev && (
           <button type="button" onClick={() => navigate(`../${prev.id}`, { relative: 'path' })} className="flex items-center gap-1 text-stone-200 hover:text-white">
             <ArrowLeft size={13} /> {displayName(prev, eras.indexOf(prev))}

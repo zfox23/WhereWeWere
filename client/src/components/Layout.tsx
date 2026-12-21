@@ -94,6 +94,9 @@ export default function Layout({ children }: { children: ReactNode }) {
   // transform (it would pin the fixed canvas to the wrapper).
   // Data Toys' own pages too: each fills the window below the header.
   const immersive = pathname === '/timeline-3d' || pathname.startsWith('/toys/');
+  // A new page starts fresh, but a toy's own pages (/toys/band/<student>) are
+  // one page to it: it keeps its data and its sound playing between them.
+  const pageKey = pathname.startsWith('/toys/') ? pathname.split('/').slice(0, 3).join('/') : pathname;
 
   // Plugin background work for the signed-in account (e.g. uploading audio
   // recordings that were saved on this device but not yet sent).
@@ -130,7 +133,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       {/* Main */}
       <main className="max-w-5xl mx-auto px-2 md:px-4 py-6 flex-1 w-full">
-        <div key={pathname} className={immersive ? undefined : 'page-enter'}>
+        <div key={pageKey} className={immersive ? undefined : 'page-enter'}>
           {children}
         </div>
       </main>

@@ -160,6 +160,110 @@ describe('a student’s mix', () => {
     mix.stop();
   });
 
+  it('crossfades to a song a play button picks, then carries on in the same order', () => {
+    setVolume(1);
+    const mix = new SongMix();
+    mix.setSongs(['a|x', 'b|y', 'c|z', 'd|w']);
+    mix.start();
+    const [first] = FakeAudio.made;
+    first.duration = 30;
+    first.currentTime = 10;
+    vi.advanceTimersByTime(100);
+    expect(mix.now()).toMatchObject({ key: 'a|x', t: 10, paused: false });
+    mix.playNow('c|z');
+    const picked = FakeAudio.made[1];
+    expect(picked.src).toContain('song_key=c%7Cz');
+    expect(mix.now()?.key).toBe('c|z');
+    picked.duration = 30;
+    // Both heard for a moment, then only the new one.
+    picked.currentTime = 0.6;
+    first.currentTime = 10.6;
+    vi.advanceTimersByTime(600);
+    expect(first.volume).toBeGreaterThan(0.2);
+    expect(picked.volume).toBeGreaterThan(0.2);
+    picked.currentTime = 1.5;
+    vi.advanceTimersByTime(1000);
+    expect(picked.volume).toBe(1);
+    expect(first.paused).toBe(true);
+    // As it ends, the next in the list follows it.
+    picked.currentTime = 27;
+    vi.advanceTimersByTime(100);
+    expect(FakeAudio.made[2].src).toContain('song_key=d%7Cw');
+    // Paused, the song holds and says so; picking another starts it at once.
+    mix.pause();
+    expect(mix.now()?.paused).toBe(true);
+    mix.playNow('b|y');
+    expect(FakeAudio.made.at(-1)!.src).toContain('song_key=b%7Cy');
+    expect(FakeAudio.made.at(-1)!.paused).toBe(false);
+    expect(mix.playing).toBe(true);
+    mix.stop();
+    expect(mix.now()).toBeNull();
+  });
+
+  it('with the sound off, a picked song is where the mix starts', () => {
+    const mix = new SongMix();
+    mix.setSongs(['a|x', 'b|y', 'c|z']);
+    mix.playNow('b|y');
+    expect(FakeAudio.made).toHaveLength(0);
+    mix.start();
+    expect(FakeAudio.made[0].src).toContain('song_key=b%7Cy');
+    mix.stop();
+  });
+
+  it('carries a student’s song from the classroom to their page, where it was', async () => {
+    vi.resetModules();
+    const { ClassAudio, SongMix: Mix, takeHandoff, setVolume: vol } = await import('../../ui/band/audio');
+    vol(1);
+    const room = new ClassAudio();
+    room.setSongs(new Map([['ann', ['a|x', 'b|y', 'c|z']], ['bo', ['d|w']]]));
+    room.start();
+    room.setTargets(new Map([['ann', 0.5]]));
+    vi.advanceTimersByTime(1000);
+    const [ann] = FakeAudio.made;
+    ann.currentTime = 12;
+    ann.duration = 30;
+    expect(takeHandoff('ann')).toBeNull();
+    room.handOff('bo'); // not heard: nothing to give
+    room.handOff('ann');
+    room.destroy();
+    expect(ann.paused).toBe(false); // the classroom going doesn't stop it
+    expect(takeHandoff('bo')).toBeNull();
+    const h = takeHandoff('ann')!;
+    expect(h).toMatchObject({ key: 'a|x', list: ['a|x', 'b|y', 'c|z'] });
+    expect(h.level).toBeCloseTo(0.5);
+    const mix = new Mix();
+    mix.adopt(h);
+    mix.setSongs(['a|x', 'b|y', 'c|z']); // the page's list, the same order: nothing restarts
+    mix.start();
+    expect(FakeAudio.made).toHaveLength(1);
+    expect(mix.now()).toMatchObject({ key: 'a|x', t: 12 });
+    // From how loud it was, up to full.
+    vi.advanceTimersByTime(100);
+    expect(ann.volume).toBeGreaterThan(0.5);
+    expect(ann.volume).toBeLessThan(1);
+    vi.advanceTimersByTime(1500);
+    expect(ann.volume).toBe(1);
+    ann.currentTime = 27;
+    vi.advanceTimersByTime(100);
+    expect(FakeAudio.made[1].src).toContain('song_key=b%7Cy');
+    mix.stop();
+  });
+
+  it('quiets a handed-over song nobody takes', async () => {
+    vi.resetModules();
+    const { ClassAudio, takeHandoff } = await import('../../ui/band/audio');
+    const room = new ClassAudio();
+    room.setSongs(new Map([['ann', ['a|x']]]));
+    room.start();
+    room.setTargets(new Map([['ann', 1]]));
+    vi.advanceTimersByTime(1000);
+    room.handOff('ann');
+    room.destroy();
+    vi.advanceTimersByTime(3500);
+    expect(FakeAudio.made[0].paused).toBe(true);
+    expect(takeHandoff('ann')).toBeNull();
+  });
+
   it('plays each student’s playlist in the classroom, one song after another', async () => {
     vi.resetModules();
     const { ClassAudio } = await import('../../ui/band/audio');

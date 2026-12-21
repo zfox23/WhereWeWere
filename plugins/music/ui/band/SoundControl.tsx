@@ -9,7 +9,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Volume1, Volume2, VolumeX } from 'lucide-react';
-import { getVolume, onVolume, rememberSound, setSoundLive, setVolume, soundLive, soundWanted } from './audio';
+import { getVolume, onSoundRequest, onVolume, rememberSound, setSoundLive, setVolume, soundLive, soundWanted } from './audio';
 
 export interface SoundEngine {
   start(): void;
@@ -58,17 +58,32 @@ export function SoundControl({ engine, onChange, listeningLabel = 'Listening · 
       setSoundLive(false);
       rememberSound(false);
       turn(false);
-    } else {
-      engine.start();
-      setSoundLive(true);
-      rememberSound(true);
-      turn(true);
-    }
+    } else startSound();
   };
+  const startSound = () => {
+    engine.start();
+    setSoundLive(true);
+    rememberSound(true);
+    setArmed(false);
+    turn(true);
+  };
+
+  // A play button pressed with the sound off turns it on (the engine already knows where to start).
+  const onRef = useRef(on);
+  onRef.current = on;
+  useEffect(
+    () =>
+      onSoundRequest(() => {
+        if (!onRef.current) startRef.current();
+      }),
+    [],
+  );
 
   // "m" mutes and unmutes (not while typing, nor with a modifier held).
   const toggleRef = useRef(toggle);
   toggleRef.current = toggle;
+  const startRef = useRef(startSound);
+  startRef.current = startSound;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'm' && e.key !== 'M') return;

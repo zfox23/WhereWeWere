@@ -30,7 +30,7 @@ import { devicePixelRatio, fitArt, useBoxSize } from './fit';
 import { EraBar } from './EraBar';
 import { GuestForm } from './GuestForm';
 import { KitsPanel } from './KitsPanel';
-import { displayName, n, newVisitSeed, playlistOf, shortSpan } from './format';
+import { displayName, n, playlistOf, shortSpan } from './format';
 import { InlineConfirm } from './InlineConfirm';
 import { PixelCanvas } from './PixelCanvas';
 import { AMBER, STORY } from './theme';
@@ -185,7 +185,7 @@ export default function ClassroomPage() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   // Every visit shuffles each student's songs afresh, so the room sounds different each time.
-  const seed = useMemo(() => newVisitSeed(), []);
+  const { seed } = band;
   useEffect(() => {
     const songs = new Map<string, string[]>();
     for (const m of inRoom) {
@@ -410,7 +410,7 @@ export default function ClassroomPage() {
   };
   const hoverIfMouse = (id: string) => (e: React.PointerEvent) => e.pointerType !== 'touch' && setHovered(id);
   const labelClick = (id: string) => (e: React.MouseEvent) => {
-    if (opens(id)) return;
+    if (opens(id)) return audio.handOff(id);
     e.preventDefault();
     const seat = seatById.get(id);
     if (seat) soloOn(seat);
@@ -546,7 +546,10 @@ export default function ClassroomPage() {
               const pt = toRoom(e);
               const seat = seatAt(pt.x, pt.y);
               const tap = touch.current;
-              if (seat && opens(seat.id)) navigate(seat.id);
+              if (seat && opens(seat.id)) {
+                audio.handOff(seat.id); // their song plays on, on their page
+                navigate(seat.id);
+              }
               else if (seat && tap && !tap.moved) soloOn(seat); // first tap: hear them alone
               else if (!seat) {
                 touch.current = null;

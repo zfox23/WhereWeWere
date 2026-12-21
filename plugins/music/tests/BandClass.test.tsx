@@ -175,6 +175,80 @@ describe('Band Class', () => {
     }
   });
 
+  /** A stand-in <audio> that only records what it's asked to play. */
+  const quietAudio = (made: { src: string; paused: boolean }[]) =>
+    class QuietAudio {
+      volume = 0;
+      paused = true;
+      loop = false;
+      preload = '';
+      currentTime = 5;
+      duration = 30;
+      constructor(public src: string) {
+        made.push(this);
+      }
+      play() {
+        this.paused = false;
+        return Promise.resolve();
+      }
+      pause() {
+        this.paused = true;
+      }
+      addEventListener() {}
+    };
+
+  it('on a student page, a song’s button pauses it when it’s playing, and another crossfades to its song', async () => {
+    const two = view();
+    const wren = two.members[0];
+    wren.stats.top_songs = [
+      wren.stats.top_songs[0],
+      { ...wren.stats.top_songs[0], song_key: 'Other|Artist e-2019-01', title: 'Other' },
+    ];
+    getMock.mockResolvedValue(two);
+    const made: { src: string; paused: boolean }[] = [];
+    vi.stubGlobal('Audio', quietAudio(made));
+    try {
+      renderAt('/toys/band/e-2019-01');
+      // Sound off: a play button turns it on, starting at that song.
+      await userEvent.click(await screen.findByRole('button', { name: 'Play a preview of Other' }));
+      expect(screen.getByRole('button', { name: /Their mix/ })).toBeInTheDocument();
+      expect(made.at(-1)!.src).toContain('song_key=Other');
+      expect(await screen.findByRole('button', { name: 'Pause Other' })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Pause Other' }));
+      expect(made.at(-1)!.paused).toBe(true);
+      await userEvent.click(await screen.findByRole('button', { name: 'Carry on with Other' }));
+      expect(made.at(-1)!.paused).toBe(false);
+      // Another song: it starts, and its button becomes the pause.
+      await userEvent.click(screen.getByRole('button', { name: 'Play a preview of Song e-2019-01' }));
+      expect(made.at(-1)!.src).toContain('song_key=Song+e-2019-01');
+      expect(await screen.findByRole('button', { name: 'Pause Song e-2019-01' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Play a preview of Other' })).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+      localStorage.removeItem('wwp.band.sound');
+    }
+  });
+
+  it('opening a student from the classroom keeps their song playing, where it was', async () => {
+    const made: { src: string; paused: boolean }[] = [];
+    vi.stubGlobal('Audio', quietAudio(made));
+    try {
+      renderAt('/toys/band');
+      await userEvent.click(await screen.findByRole('button', { name: /Click to listen/ }));
+      await waitFor(() => expect(made).toHaveLength(1));
+      await new Promise((r) => setTimeout(r, 200)); // heard
+      await userEvent.click(screen.getByRole('link', { name: /Wren Hollis/ }));
+      expect(await screen.findByText('Wren Hollis hums in class.')).toBeInTheDocument();
+      // No new song, the same one still going, and its button is the pause.
+      expect(await screen.findByRole('button', { name: 'Pause Song e-2019-01' })).toBeInTheDocument();
+      expect(made).toHaveLength(1);
+      expect(made[0].paused).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      localStorage.removeItem('wwp.band.sound');
+    }
+  });
+
   it('opens a student page: story, songs with play buttons, and the margin note', async () => {
     renderAt('/toys/band/e-2019-01');
     expect(await screen.findByText('Wren Hollis')).toBeInTheDocument();

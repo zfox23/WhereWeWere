@@ -6,7 +6,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { albumArtUrl } from '../api';
 import { bandApi, type BandMember, type BandView, type Character, type CharacterPatch, type DraftRequest, type JobStatus } from './api';
-import { artIdOf } from './format';
+import { artIdOf, newVisitSeed } from './format';
 import { fallbackPalette, paletteFromArt } from './palette';
 import type { Palette } from './sprite';
 
@@ -23,6 +23,8 @@ export interface BandContextValue {
   palettes: Map<string, Palette>;
   editing: boolean;
   setEditing: (v: boolean) => void;
+  /** This visit's shuffle: the same order on the classroom and a student's page, a new one next visit. */
+  seed: number;
 }
 
 export const BandContext = createContext<BandContextValue | null>(null);
@@ -61,6 +63,7 @@ export function useBandState(): BandContextValue {
   const [job, setJob] = useState<JobStatus | null>(null);
   const [jobError, setJobError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [seed] = useState(newVisitSeed);
   const jobId = useRef<string | null>(null);
   const lastDone = useRef<number | undefined>(undefined);
 
@@ -134,5 +137,5 @@ export function useBandState(): BandContextValue {
   }, [job?.id]);
 
   const palettes = usePalettes(view?.members);
-  return { view, error, setView, reload, patchCharacter, draft, job, jobError, cancelJob, palettes, editing, setEditing };
+  return { view, error, setView, reload, patchCharacter, draft, job, jobError, cancelJob, palettes, editing, setEditing, seed };
 }
