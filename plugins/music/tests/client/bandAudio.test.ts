@@ -138,4 +138,42 @@ describe('a student’s mix', () => {
     expect(FakeAudio.made).toHaveLength(2);
     mix.stop();
   });
+
+  it('has the whole class dance to the loudest song, changing lead only when another is clearly louder', async () => {
+    // Two songs whose beats are already known: 120 and 90 BPM, from 0 s.
+    const grid = (bpm: number) => [bpm, Array.from({ length: 40 }, (_, i) => Math.round((i * 60000) / bpm))];
+    localStorage.setItem('wwp.band.beats.v2', JSON.stringify({ 'a|x': grid(120), 'b|y': grid(90) }));
+    vi.resetModules();
+    const { ClassAudio } = await import('../../ui/band/audio');
+    const room = new ClassAudio();
+    room.setSongs(new Map([['ann', 'a|x'], ['bo', 'b|y']]));
+    expect(room.groove()).toBeNull(); // not listening
+    room.start();
+    room.setTargets(new Map([['ann', 1]]));
+    vi.advanceTimersByTime(1000);
+    const [ann, bo] = [FakeAudio.made[0], () => FakeAudio.made[1]];
+    ann.currentTime = 1.25; // two and a half beats in, at 120
+    let g = room.groove()!;
+    expect(g.phase).toBeCloseTo(2.5);
+    expect(g.amount).toBeCloseTo(1);
+
+    // Bo comes in a little louder than Ann: Ann keeps the lead.
+    room.setTargets(new Map([['ann', 0.5], ['bo', 0.55]]));
+    vi.advanceTimersByTime(1000);
+    ann.currentTime = 1.75; // three and a half beats in
+    bo().currentTime = 2; // three beats in, at 90
+    expect(room.groove()!.phase).toBeCloseTo(3.5);
+    // Clearly louder: the class follows Bo.
+    room.setTargets(new Map([['ann', 0.2], ['bo', 0.8]]));
+    vi.advanceTimersByTime(1000);
+    bo().currentTime = 2;
+    g = room.groove()!;
+    expect(g.phase).toBeCloseTo(3);
+    expect(g.amount).toBeCloseTo(0.8);
+
+    room.stop();
+    expect(room.groove()).toBeNull();
+    room.destroy();
+    localStorage.removeItem('wwp.band.beats.v2');
+  });
 });

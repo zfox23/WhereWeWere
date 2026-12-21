@@ -1,125 +1,37 @@
 /**
- * Band Class — each preview's tempo, so the students bounce in time.
+ * Band Class — each preview's beats, so the students bounce in time.
  *
- * No source we use gives a song's BPM, so it is heard from the 30-second
- * preview itself: an onset envelope (rises in loudness, overall and in the
- * low end where the kick is), its autocorrelation for the beat period (leaning
- * toward ~120 BPM, as people tap), then the period and offset whose beats
- * land on the most onsets. Fast songs come out half-time (a bounce, not a
- * blur). Results are kept in memory and in localStorage; songs are analysed
- * one at a time, only once someone is listening to them.
+ * No source we use gives a song's tempo, so it's heard from the 30-second
+ * preview itself (beat.ts), in a worker so the animation doesn't stutter.
+ * Results are kept in memory and in localStorage; songs are analysed one at
+ * a time, only once someone is listening to them.
  */
 
 import { previewAudioUrl } from '../api';
+import { analyseBeats, beatPhase, type BeatGrid } from './beat';
 
-export interface Beat {
-  bpm: number;
-  /** Seconds from the start of the preview to a beat. */
-  offset: number;
+export { beatPhase, type BeatGrid };
+
+/** What a sprite needs to dance: whole beats so far, and how strongly (0..1, from how loud it's heard). */
+export interface Groove {
+  phase: number;
+  amount: number;
 }
-
-/** Onset envelope frames per second. */
-const RATE = 100;
-
-/** Tempo and beat offset of mono `samples` at `sampleRate` (null: no steady beat to find). */
-export function estimateBeat(samples: Float32Array, sampleRate: number, minBpm = 60, maxBpm = 170): Beat | null {
-  const hop = Math.max(1, Math.round(sampleRate / RATE));
-  const rate = sampleRate / hop; // frames per second, exactly
-  const frames = Math.floor(samples.length / hop);
-  if (frames < rate * 4) return null;
-  // A one-pole low-pass (~150 Hz) for the kick, beside the full band.
-  const a = Math.exp((-2 * Math.PI * 150) / sampleRate);
-  let lp = 0;
-  const full = new Float32Array(frames);
-  const low = new Float32Array(frames);
-  for (let f = 0; f < frames; f++) {
-    let e = 0;
-    let el = 0;
-    for (let i = f * hop, end = i + hop; i < end; i++) {
-      const s = samples[i];
-      lp = a * lp + (1 - a) * s;
-      e += s * s;
-      el += lp * lp;
-    }
-    full[f] = Math.log1p(1000 * (e / hop));
-    low[f] = Math.log1p(1000 * (el / hop));
-  }
-  const onset = new Float32Array(frames);
-  for (let f = 1; f < frames; f++) onset[f] = Math.max(0, full[f] - full[f - 1]) + Math.max(0, low[f] - low[f - 1]);
-  // Remove the local mean so steady loudness doesn't look like a beat.
-  const win = 16;
-  const env = new Float32Array(frames);
-  let run = 0;
-  for (let f = 0; f < frames; f++) {
-    run += onset[f];
-    if (f >= win) run -= onset[f - win];
-    env[f] = Math.max(0, onset[f] - run / Math.min(f + 1, win));
-  }
-  let energy = 0;
-  for (let f = 0; f < frames; f++) energy += env[f] * env[f];
-  if (energy <= 1e-9) return null;
-
-  const minLag = Math.floor((60 * rate) / maxBpm);
-  const maxLag = Math.ceil((60 * rate) / minBpm);
-  const ac = new Float32Array(maxLag * 2 + 2);
-  for (let lag = 1; lag < ac.length && lag < frames; lag++) {
-    let s = 0;
-    for (let f = lag; f < frames; f++) s += env[f] * env[f - lag];
-    ac[lag] = s / (frames - lag);
-  }
-  let best = -1;
-  let bestScore = -Infinity;
-  for (let lag = minLag; lag <= maxLag; lag++) {
-    const bpm = (60 * rate) / lag;
-    // Twice the period should also line up; a gentle lean toward 120 BPM.
-    const prior = Math.exp(-0.5 * (Math.log2(bpm / 120) / 0.9) ** 2);
-    const score = (ac[lag] + 0.5 * (ac[lag * 2] ?? 0)) * prior;
-    if (score > bestScore) {
-      bestScore = score;
-      best = lag;
-    }
-  }
-  if (best < 0 || ac[best] <= 0) return null;
-  // Then the period (to a fiftieth of a frame) and offset whose beats land
-  // on the most onsets: a period a little off drifts across 30 seconds.
-  const comb = (period: number, o: number) => {
-    let s = 0;
-    for (let t = o; t < frames; t += period) {
-      const i = Math.round(t);
-      s += (env[i] ?? 0) + 0.5 * ((env[i - 1] ?? 0) + (env[i + 1] ?? 0));
-    }
-    return s;
-  };
-  let period = best;
-  let bestOffset = 0;
-  let bestSum = -Infinity;
-  for (let k = -50; k <= 50; k++) {
-    const per = best + k / 50;
-    for (let o = 0; o < Math.ceil(per); o++) {
-      const s = comb(per, o);
-      if (s > bestSum) {
-        bestSum = s;
-        period = per;
-        bestOffset = o;
-      }
-    }
-  }
-  return { bpm: Math.round(((60 * rate) / period) * 100) / 100, offset: bestOffset / rate };
-}
-
-/** Where in the beat a song is: whole beats since its first, at `seconds` into the preview. */
-export const beatPhase = (beat: Beat, seconds: number) => ((seconds - beat.offset) * beat.bpm) / 60;
 
 // --- the cache -----------------------------------------------------------------
 
-const STORE_KEY = 'wwp.band.tempo';
-const KEEP = 400;
-type Stored = Record<string, Beat | null>;
+// v2: beat times (v1 kept one tempo and offset, from an earlier analysis).
+const STORE_KEY = 'wwp.band.beats.v2';
+const KEEP = 300;
+/** Stored compactly: BPM, then beat times in milliseconds. */
+type Stored = Record<string, [number, number[]] | null>;
 
-const known = new Map<string, Beat | null>(
+const known = new Map<string, BeatGrid | null>(
   (() => {
     try {
-      return Object.entries(JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}') as Stored);
+      localStorage.removeItem('wwp.band.tempo');
+      const stored = JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}') as Stored;
+      return Object.entries(stored).map(([k, v]) => [k, v ? { bpm: v[0], beats: v[1].map((ms) => ms / 1000) } : null] as const);
     } catch {
       return [];
     }
@@ -128,18 +40,48 @@ const known = new Map<string, Beat | null>(
 
 function save() {
   try {
-    const entries = [...known].slice(-KEEP);
+    const entries = [...known].slice(-KEEP).map(([k, g]) => [k, g ? [g.bpm, g.beats.map((s) => Math.round(s * 1000))] : null]);
     localStorage.setItem(STORE_KEY, JSON.stringify(Object.fromEntries(entries)));
   } catch {
     /* private mode or full */
   }
 }
 
-const queue: string[] = [];
-const waiting = new Set<string>();
-let busy = false;
+// --- analysis -----------------------------------------------------------------
 
-async function analyse(songKey: string): Promise<Beat | null> {
+let worker: Worker | null | undefined;
+const replies = new Map<string, (g: BeatGrid | null) => void>();
+
+function getWorker(): Worker | null {
+  if (worker !== undefined) return worker;
+  try {
+    worker = new Worker(new URL('./beat.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (e: MessageEvent<{ key: string; grid: BeatGrid | null }>) => {
+      replies.get(e.data.key)?.(e.data.grid);
+      replies.delete(e.data.key);
+    };
+    worker.onerror = () => {
+      // Can't load it: answer what's waiting, and analyse here from now on.
+      for (const reply of replies.values()) reply(null);
+      replies.clear();
+      worker = null;
+    };
+  } catch {
+    worker = null;
+  }
+  return worker;
+}
+
+function inWorker(key: string, samples: Float32Array, sampleRate: number): Promise<BeatGrid | null> {
+  const w = getWorker();
+  if (!w) return Promise.resolve(analyseBeats(samples, sampleRate));
+  return new Promise((resolve) => {
+    replies.set(key, resolve);
+    w.postMessage({ key, samples, sampleRate }, [samples.buffer]);
+  });
+}
+
+async function analyse(songKey: string): Promise<BeatGrid | null> {
   const r = await fetch(previewAudioUrl(songKey), { credentials: 'same-origin' });
   if (!r.ok) return null;
   const bytes = await r.arrayBuffer();
@@ -152,34 +94,36 @@ async function analyse(songKey: string): Promise<Beat | null> {
     const d = buf.getChannelData(ch);
     for (let i = 0; i < d.length; i++) mono[i] += d[i] / buf.numberOfChannels;
   }
-  return estimateBeat(mono, buf.sampleRate);
+  return inWorker(songKey, mono, buf.sampleRate);
 }
+
+const queue: string[] = [];
+const waiting = new Set<string>();
+let busy = false;
 
 async function drain() {
   if (busy) return;
   busy = true;
   while (queue.length) {
     const key = queue.shift()!;
-    let beat: Beat | null = null;
+    let grid: BeatGrid | null = null;
     let failed = false;
     try {
-      beat = await analyse(key);
+      grid = await analyse(key);
     } catch {
       failed = true; // a network blip: ask again another time
     }
     waiting.delete(key);
     if (!failed) {
-      known.set(key, beat);
+      known.set(key, grid);
       save();
     }
-    // Let the page breathe between songs.
-    await new Promise((r) => setTimeout(r, 50));
   }
   busy = false;
 }
 
-/** A song's beat if it's known; otherwise starts finding it (null until then, and when it has none). */
-export function beatOf(songKey: string): Beat | null {
+/** A song's beats if they're known; otherwise starts finding them (null until then, and when it has no steady beat). */
+export function beatOf(songKey: string): BeatGrid | null {
   if (known.has(songKey)) return known.get(songKey)!;
   if (typeof window === 'undefined' || waiting.has(songKey)) return null;
   waiting.add(songKey);
@@ -188,8 +132,22 @@ export function beatOf(songKey: string): Beat | null {
   return null;
 }
 
-/** What a sprite needs to dance: whole beats so far, and how strongly (0..1, from how loud they're heard). */
-export interface Groove {
-  phase: number;
-  amount: number;
+// --- the audio's clock ---------------------------------------------------------
+
+const clocks = new WeakMap<HTMLMediaElement, { t: number; at: number }>();
+
+/**
+ * Where `el` is in its song now. Some browsers move currentTime on in steps
+ * of tens of milliseconds; between steps this carries on by the wall clock,
+ * so the bounce stays smooth.
+ */
+export function playhead(el: HTMLMediaElement): number {
+  const now = performance.now() / 1000;
+  const t = el.currentTime;
+  const c = clocks.get(el);
+  if (!c || c.t !== t || el.paused) {
+    clocks.set(el, { t, at: now });
+    return t;
+  }
+  return t + Math.min(0.25, (now - c.at) * (el.playbackRate || 1));
 }

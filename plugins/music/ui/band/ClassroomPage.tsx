@@ -136,9 +136,9 @@ export default function ClassroomPage() {
     () => inRoom.map((m) => ({ id: m.id, character: m.character, palette: palettes.get(m.id)! })).filter((s) => s.palette),
     [inRoom, palettes],
   );
-  // Whoever is heard dances to their song.
+  // The whole class dances to the loudest song heard.
   const draw = useCallback(
-    (tick: number, still: boolean) => drawClassroom(title, classStudents, seats, tick, hoveredRef.current, still ? undefined : audio.grooves()),
+    (tick: number, still: boolean) => drawClassroom(title, classStudents, seats, tick, hoveredRef.current, still ? null : audio.groove()),
     [title, classStudents, seats, audio],
   );
 

@@ -14,19 +14,24 @@
  * the classroom and a student's page carries on without another click. One
  * volume, remembered, sets the loudness of everything here.
  *
- * Whoever is heard dances: each engine says where in its song's beat it is
- * (from the audio's own clock, so the bounce stays on the music).
+ * The students dance: the whole classroom together to the loudest song heard,
+ * and a student on their page to whichever of their songs is playing. Each
+ * engine says where in that song's beat it is, from the audio's own clock,
+ * so the bounce stays on the music.
  */
 
 import { previewAudioUrl } from '../api';
-import { beatOf, beatPhase, type Groove } from './tempo';
+import { beatOf, beatPhase, playhead, type Groove } from './tempo';
 
-/** Where `el`, playing song `key` at `level`, is in the beat (null: not playing, or no beat known yet). */
+/** Where `el`, playing song `key` at `level`, is in the beat (null: not playing, no steady beat, or not known yet). */
 function grooveOf(el: HTMLAudioElement, key: string, level: number): Groove | null {
   if (el.paused || level <= 0) return null;
-  const beat = beatOf(key);
-  return beat ? { phase: beatPhase(beat, el.currentTime), amount: level } : null;
+  const grid = beatOf(key);
+  return grid ? { phase: beatPhase(grid, playhead(el)), amount: level } : null;
 }
+
+/** How much louder another song must get to take the lead (so a crossfade doesn't make the class stumble back and forth). */
+const LEAD_MARGIN = 0.1;
 
 const SOUND_KEY = 'wwp.band.sound';
 
@@ -123,6 +128,7 @@ export class ClassAudio {
   private songs = new Map<string, string>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private on = false;
+  private leader: string | null = null;
 
   /** Which song each student plays (song_key; students without one stay silent). */
   setSongs(songs: Map<string, string>) {
@@ -148,6 +154,7 @@ export class ClassAudio {
 
   stop() {
     this.on = false;
+    this.leader = null;
     for (const el of this.els.values()) el.pause();
     this.level.clear();
     if (this.timer) clearInterval(this.timer);
@@ -158,17 +165,24 @@ export class ClassAudio {
     this.target = weights;
   }
 
-  /** The students heard now, each dancing as loud as they're heard. */
-  grooves(): Map<string, Groove> {
-    const out = new Map<string, Groove>();
-    if (!this.on) return out;
-    for (const [id, level] of this.level) {
-      const el = this.els.get(id);
-      const key = this.songs.get(id);
-      const g = el && key ? grooveOf(el, key, level) : null;
-      if (g) out.set(id, g);
-    }
-    return out;
+  /**
+   * The beat the whole class dances to: the loudest song heard, as strongly
+   * as it's heard. Nobody dances while that song has no steady beat (or it's
+   * still being found).
+   */
+  groove(): Groove | null {
+    if (!this.on) return null;
+    const heard = (id: string | null) => {
+      const el = id ? this.els.get(id) : undefined;
+      return el && !el.paused ? (this.level.get(id!) ?? 0) : 0;
+    };
+    let loudest: string | null = null;
+    for (const id of this.level.keys()) if (heard(id) > heard(loudest)) loudest = id;
+    const held = heard(this.leader);
+    if (held <= 0.001 || (loudest && heard(loudest) > held + LEAD_MARGIN)) this.leader = loudest;
+    const id = this.leader;
+    const key = id ? this.songs.get(id) : undefined;
+    return id && key ? grooveOf(this.els.get(id)!, key, heard(id)) : null;
   }
 
   destroy() {

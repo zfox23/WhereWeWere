@@ -1,7 +1,7 @@
 /**
  * Band Class — the classroom (320×180): a chalkboard with the room's name,
  * windows, a clock, and every student at a desk in time order (back row
- * first, left to right), idling, or dancing while their song is heard. Returns where each seat is, so the page can
+ * first, left to right), idling, or all dancing to the loudest song heard. Returns where each seat is, so the page can
  * put names under them and know what the cursor is over.
  */
 
@@ -124,15 +124,14 @@ export interface ClassStudent {
   palette: Palette;
 }
 
-/** One frame of the classroom; `grooves`: the students whose songs are heard, dancing to them. */
-export function drawClassroom(title: string, students: ClassStudent[], seats: Seat[], tick: number, hovered: string | null, grooves?: Map<string, Groove>): Px {
+/** One frame of the classroom; with a `groove`, everyone dances to it together. */
+export function drawClassroom(title: string, students: ClassStudent[], seats: Seat[], tick: number, hovered: string | null, groove?: Groove | null): Px {
   const p = new Px(ROOM_W, ROOM_H);
   drawRoom(p, title, tick, seats.filter((s) => !s.standing).length);
   const byId = new Map(students.map((s) => [s.id, s]));
   seats.forEach((seat, i) => {
     const s = byId.get(seat.id);
     if (!s) return;
-    const groove = grooves?.get(seat.id);
     const hop = hopOf(groove);
     if (seat.standing) {
       const sprite = drawSprite(s.character, s.palette, tick + i * 3, i, groove);
