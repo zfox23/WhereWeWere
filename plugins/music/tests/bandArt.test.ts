@@ -8,7 +8,7 @@ import { defaultCharacter } from '../band/state';
 import { Px, hex } from '../ui/band/pixel';
 import { SPRITE_H, SPRITE_W, drawSprite, poseOf } from '../ui/band/sprite';
 import { SCENE_H, SCENE_W, drawScene } from '../ui/band/scenes';
-import { ROOM_H, ROOM_W, chalkLine, drawClassroom, layoutGuests, layoutSeats, type ClassFrame } from '../ui/band/classroom';
+import { ROOM_H, ROOM_W, STRIP_H, chalkLine, chalkMarquee, drawClassroom, drawSongStrip, layoutGuests, layoutNarrow, layoutSeats, type ClassFrame } from '../ui/band/classroom';
 import { fitArt } from '../ui/band/fit';
 import { fallbackPalette, paletteFromPixels } from '../ui/band/palette';
 
@@ -240,5 +240,54 @@ describe('fitting art to a window', () => {
     const f = fitArt(320, 224, 200, 100);
     expect(f.w).toBeGreaterThanOrEqual(320);
     expect(f.h).toBeGreaterThanOrEqual(224);
+  });
+});
+
+describe('band classroom on a phone', () => {
+  const ids = (n: number, p = 's') => Array.from({ length: n }, (_, i) => `${p}${i}`);
+
+  it('seats two across, row after row, with the guests standing at the back', () => {
+    const { seats, h } = layoutNarrow(ids(7), ids(3, 'g'), 98, 14);
+    const desks = seats.filter((s) => !s.standing);
+    const guests = seats.filter((s) => s.standing);
+    expect(new Set(desks.map((s) => s.labelY)).size).toBe(4); // 2+2+2+1
+    expect(guests).toHaveLength(3);
+    const lastDesk = Math.max(...desks.map((s) => s.labelY));
+    for (const g of guests) expect(g.labelY).toBeGreaterThan(lastDesk + 10);
+    for (const s of seats) {
+      expect(s.x).toBeGreaterThanOrEqual(0);
+      expect(s.x + s.w).toBeLessThanOrEqual(98);
+      expect(s.y + s.h).toBeLessThan(h);
+    }
+    // The lone last desk sits in the middle.
+    expect(desks[6].cx).toBe(49);
+  });
+
+  it('draws the tall room whole, the board fitting the narrow wall', () => {
+    const { seats, h } = layoutNarrow(ids(5), ['g0'], 98, 14);
+    const frame = { w: 98, h, top: 14 };
+    const cls = [...ids(5), 'g0'].map((id) => ({ id, character: defaultCharacter(id), palette: fallbackPalette(id) }));
+    const p = drawClassroom('Room 2014', { title: 'A very long song title indeed', artist: 'Someone' }, cls, seats, 3, null, null, frame);
+    expect([p.w, p.h]).toEqual([98, h]);
+    expect(opaque(p)).toBe(98 * h);
+  });
+
+  it('slides a long line past like a marquee, and centres a short one', () => {
+    const at = (tick: number, s: string) => {
+      const p = new Px(40, 5);
+      chalkMarquee(p, 0, 0, 40, s, [255, 255, 255], 1, tick);
+      return p;
+    };
+    const long = 'A SONG FAR TOO LONG FOR THIS BOARD';
+    expect(same(at(0, long), at(10, long))).toBe(true); // resting at its start
+    expect(same(at(20, long), at(30, long))).toBe(false); // then sliding
+    expect(same(at(0, 'SHORT'), at(40, 'SHORT'))).toBe(true);
+  });
+
+  it('shows the playing song in a strip', () => {
+    const quiet = drawSongStrip(null, 98, 0);
+    const playing = drawSongStrip({ title: 'Song', artist: 'Band' }, 98, 0);
+    expect([playing.w, playing.h]).toEqual([98, STRIP_H]);
+    expect(same(quiet, playing)).toBe(false);
   });
 });

@@ -1,12 +1,13 @@
 /**
- * Band Class — the listen button (and the volume slider under it), shared by
+ * Band Class — the sound control (a speaker to turn sound on and off, and a
+ * volume slider beside it, in one small pill), shared by
  * the classroom and a student's page. Sound that was on last time is "armed":
  * the first click anywhere starts it. Once started in this visit, a page
  * starts it at once, so going from the classroom to a student keeps playing.
  */
 
 import { useEffect, useState } from 'react';
-import { Volume2, VolumeX } from 'lucide-react';
+import { Volume1, Volume2, VolumeX } from 'lucide-react';
 import { getVolume, onVolume, rememberSound, setSoundLive, setVolume, soundLive, soundWanted } from './audio';
 
 export interface SoundEngine {
@@ -65,33 +66,36 @@ export function SoundControl({ engine, onChange, listeningLabel = 'Listening · 
   };
 
   const pct = Math.round(volume * 100);
+  const Icon = !on ? VolumeX : volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
+  // One pill: the speaker turns sound on and off; the slider beside it sets the volume.
   return (
-    <div className="flex flex-col items-stretch gap-1">
+    <div
+      className="flex h-8 items-center gap-1.5 rounded-full border border-white/10 bg-black/30 pl-1 pr-3 text-xs text-stone-300"
+      onPointerDown={(e) => e.stopPropagation()}
+      title={`Volume ${pct}%`}
+    >
       <button
         type="button"
-        onPointerDown={(e) => e.stopPropagation()}
         onClick={toggle}
-        className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white"
         aria-pressed={on}
+        aria-label={on ? listeningLabel : armed ? 'Click anywhere to listen' : 'Click to listen'}
+        className={`flex h-6 items-center gap-1 rounded-full px-1.5 hover:text-white ${on ? 'text-amber-200' : ''}`}
       >
-        {on ? <Volume2 size={14} /> : <VolumeX size={14} />}
-        {on ? listeningLabel : armed ? 'Click anywhere to listen' : 'Click to listen'}
+        <Icon size={15} />
+        {!on && <span>Listen</span>}
       </button>
-      <label className="flex items-center gap-1.5 px-2 text-[10px] text-stone-500" onPointerDown={(e) => e.stopPropagation()}>
-        <span className="sr-only">Volume</span>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          step={1}
-          value={pct}
-          onChange={(e) => setVolume(Number(e.target.value) / 100)}
-          aria-label="Volume"
-          aria-valuetext={`${pct}%`}
-          className="h-1 min-w-0 flex-1 cursor-pointer accent-amber-300"
-        />
-        <span className="w-7 text-right tabular-nums">{pct}%</span>
-      </label>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={1}
+        value={pct}
+        onChange={(e) => setVolume(Number(e.target.value) / 100)}
+        aria-label="Volume"
+        aria-valuetext={`${pct}%`}
+        className="h-1 w-14 cursor-pointer accent-amber-300 sm:w-16"
+      />
+      <span className="sr-only">{pct}%</span>
     </div>
   );
 }

@@ -50,14 +50,19 @@ const WALL_H = 78;
 /** Where things go on the wall, for a frame. */
 function wallPlan(f: ClassFrame) {
   const mid = Math.round(f.w / 2);
-  // The board grows with the room, to fit longer song names.
-  const bw = Math.max(128, Math.min(232, Math.round((f.w * 0.42) / 4) * 4));
-  const bx = mid - bw / 2;
-  const clockX = bx + bw + 16;
-  // Windows: one at each end, and more out toward the board where there's room.
-  const windows = [14, f.w - 60];
-  for (let x = 14 + 64; x + 50 <= bx - 26; x += 64) windows.push(x);
-  for (let x = f.w - 60 - 64; x >= clockX + 12; x -= 64) windows.push(x);
+  // The board grows with the room, to fit longer song names; in a narrow
+  // room (a phone) it takes the wall.
+  const bw = f.w >= ROOM_W ? Math.max(128, Math.min(232, Math.round((f.w * 0.42) / 4) * 4)) : Math.max(40, Math.min(128, f.w - 12));
+  const bx = Math.round(mid - bw / 2);
+  // The clock and windows go up only where they fit.
+  const clockX: number | null = bx + bw + 16 + 7 <= f.w ? bx + bw + 16 : null;
+  const windows: number[] = [];
+  if (14 + 50 <= bx - 8) windows.push(14);
+  if (f.w - 60 >= (clockX ?? bx + bw) + 10) windows.push(f.w - 60);
+  if (windows.length === 2) {
+    for (let x = 14 + 64; x + 50 <= bx - 26; x += 64) windows.push(x);
+    for (let x = f.w - 60 - 64; x >= (clockX ?? bx + bw) + 12; x -= 64) windows.push(x);
+  }
   return { bx, bw, clockX, windows };
 }
 
@@ -132,6 +137,43 @@ export function layoutSeats(ids: string[], f: ClassFrame = CORE_FRAME): Seat[] {
   return seats;
 }
 
+/** Narrower than this (art px) is a phone's room: a tall one, scrolled. */
+export const NARROW_W = 160;
+
+/**
+ * A phone's tall room: desks a few across, row after row down the floor,
+ * then the guests standing along the back. Returns the seats (canvas
+ * coordinates) and how tall the room must be to hold them all.
+ */
+export function layoutNarrow(studentIds: string[], guestIds: string[], w: number, top: number): { seats: Seat[]; h: number } {
+  const perRow = Math.max(1, Math.min(4, Math.floor((w - 4) / 46)));
+  const colGap = w / perRow;
+  const rowGap = 56;
+  const seats: Seat[] = [];
+  const across = (inRow: number, k: number) => Math.round(w / 2 + (k - (inRow - 1) / 2) * colGap);
+  let deskTop = 104;
+  studentIds.forEach((id, i) => {
+    const r = Math.floor(i / perRow);
+    const k = i % perRow;
+    const inRow = Math.min(perRow, studentIds.length - r * perRow);
+    deskTop = 104 + r * rowGap;
+    const cx = across(inRow, k);
+    seats.push({ id, cx, cy: deskTop - 10 + top, x: cx - 15, y: deskTop - 22 + top, w: 30, h: 30, labelY: deskTop + 8 + top });
+  });
+  // Guests stand along the back, their names over their heads.
+  let y = studentIds.length ? deskTop + 24 + 14 : 104;
+  guestIds.forEach((id, i) => {
+    const r = Math.floor(i / perRow);
+    const k = i % perRow;
+    const inRow = Math.min(perRow, guestIds.length - r * perRow);
+    const gy = y + 10 + r * 50;
+    const cx = across(inRow, k);
+    seats.push({ id, cx, cy: gy + 15 + top, x: cx - 12, y: gy + top, w: 24, h: 30, labelY: gy - 1 + top, standing: true });
+  });
+  if (guestIds.length) y += 10 + Math.ceil(guestIds.length / perRow) * 50;
+  return { seats, h: top + y + 24 };
+}
+
 const WALL = hex('#e9dcc3');
 const WOOD = hex('#a46d3e');
 const FLOOR = hex('#b98552');
@@ -144,14 +186,54 @@ export interface BoardSong {
 
 /** `s` in the chalk font's letters, cut to `max` characters. */
 export function chalkLine(s: string, max: number): string {
-  const t = s
+  const t = chalkText(s);
+  return t.length <= max ? t : `${t.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
+}
+
+/** `s` in the chalk font's letters (upper case, no accents). */
+export function chalkText(s: string): string {
+  return s
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[“”"]/g, "'")
     .replace(/\s+/g, ' ')
     .trim()
     .toUpperCase();
-  return t.length <= max ? t : `${t.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
+}
+
+/** Eighths of a second a long line rests at its start before sliding. */
+const MARQUEE_HOLD = 16;
+const MARQUEE_GAP = 16;
+
+/**
+ * One line of chalk in a `w`-wide slot at (x, y): centred when it fits,
+ * otherwise sliding past like a marquee, one pixel per tick, after a rest.
+ */
+export function chalkMarquee(p: Px, x: number, y: number, w: number, s: string, c: RGB, a: number, tick: number) {
+  const t = chalkText(s);
+  const tw = textWidth(t);
+  if (tw <= w) {
+    p.text(x + Math.floor((w - tw) / 2), y, t, c, a);
+    return;
+  }
+  const loop = tw + MARQUEE_GAP;
+  const phase = ((tick % (MARQUEE_HOLD + loop)) + MARQUEE_HOLD + loop) % (MARQUEE_HOLD + loop);
+  const off = Math.max(0, phase - MARQUEE_HOLD);
+  const strip = new Px(w, 5);
+  strip.text(-off, 0, t, c, a);
+  strip.text(-off + loop, 0, t, c, a);
+  p.blit(strip, x, y);
+}
+
+/** The slim strip a phone shows under its header once the board has scrolled away. */
+export const STRIP_H = 9;
+export function drawSongStrip(song: BoardSong | null, w: number, tick: number): Px {
+  const p = new Px(w, STRIP_H);
+  p.rect(0, 0, w, STRIP_H, hex('#2e4a3d'));
+  p.rect(0, STRIP_H - 1, w, 1, shade(WOOD, -0.2));
+  const chalk: RGB = [236, 238, 228];
+  if (song) chalkMarquee(p, 3, 2, w - 6, `${song.title} · ${song.artist}`, chalk, 1, tick);
+  return p;
 }
 
 function drawRoom(p: Px, f: ClassFrame, title: string, song: BoardSong | null, tick: number) {
@@ -186,15 +268,14 @@ function drawRoom(p: Px, f: ClassFrame, title: string, song: BoardSong | null, t
   p.rect(bx, 10, bw, 40, hex('#2e4a3d'));
   for (let k = 0; k < bw / 3; k++) p.set(bx + ((k * 37) % bw), 12 + ((k * 13) % 36), [255, 255, 255], 0.06);
   const chalk: RGB = [236, 238, 228];
-  const max = Math.floor((bw - 4 + 1) / 4);
-  const centred = (s: string, y: number, a = 1) => p.text(bx + Math.max(2, Math.floor((bw - textWidth(s)) / 2)), y, s, chalk, a);
-  const name = chalkLine(title, max);
+  // Lines too long for the board slide past.
+  const line = (s: string, y: number, a = 1) => chalkMarquee(p, bx + 2, y, bw - 4, s, chalk, a, tick);
   if (song) {
-    centred(name, 15, 0.75);
+    line(title, 15, 0.75);
     p.line(bx + bw / 2 - 12, 23, bx + bw / 2 + 12, 23, chalk, 0.25);
-    centred(chalkLine(song.title, max), 28);
-    centred(chalkLine(song.artist, max), 37, 0.7);
-  } else centred(name, 27);
+    line(song.title, 28);
+    line(song.artist, 37, 0.7);
+  } else line(title, 27);
   p.rect(bx, 50, bw, 2, shade(WOOD, -0.2));
   p.rect(bx + 10, 49, 6, 1, [250, 250, 250]);
   // Windows.
@@ -207,11 +288,13 @@ function drawRoom(p: Px, f: ClassFrame, title: string, song: BoardSong | null, t
     p.rect(x - 4, 50, 54, 3, shade(WOOD, 0.1));
   }
   // Clock.
-  p.circle(clockX, 18, 6, [250, 248, 240]);
-  p.circle(clockX, 18, 6, [40, 40, 40], 0.15);
-  p.line(clockX, 18, clockX, 14, [40, 40, 40]);
-  const a = (tick / 40) % (Math.PI * 2);
-  p.line(clockX, 18, clockX + Math.round(Math.cos(a) * 4), 18 + Math.round(Math.sin(a) * 4), [190, 50, 50]);
+  if (clockX !== null) {
+    p.circle(clockX, 18, 6, [250, 248, 240]);
+    p.circle(clockX, 18, 6, [40, 40, 40], 0.15);
+    p.line(clockX, 18, clockX, 14, [40, 40, 40]);
+    const a = (tick / 40) % (Math.PI * 2);
+    p.line(clockX, 18, clockX + Math.round(Math.cos(a) * 4), 18 + Math.round(Math.sin(a) * 4), [190, 50, 50]);
+  }
 }
 
 function drawDesk(p: Px, cx: number, top: number, highlight: boolean) {
@@ -248,7 +331,6 @@ export function drawClassroom(
   drawRoom(p, frame, title, song, tick);
   // Seats are in canvas coordinates.
   p.oy = 0;
-  const floorY = WALL_H + frame.top;
   const byId = new Map(students.map((s) => [s.id, s]));
   seats.forEach((seat, i) => {
     const s = byId.get(seat.id);
@@ -256,7 +338,7 @@ export function drawClassroom(
     const hop = hopOf(groove);
     if (seat.standing) {
       const sprite = drawSprite(s.character, s.palette, tick + i * 3, i, groove);
-      p.ellipse(seat.cx, floorY + 2, 9 - hop, 1, [0, 0, 0], 0.25);
+      p.ellipse(seat.cx, seat.y + 30, 9 - hop, 1, [0, 0, 0], 0.25);
       if (seat.id === hovered) p.blit(sprite.outline([255, 247, 200]), seat.x, seat.y - hop);
       p.blit(sprite, seat.x, seat.y - hop);
       return;

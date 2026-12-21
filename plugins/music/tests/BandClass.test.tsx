@@ -116,6 +116,23 @@ describe('Band Class', () => {
     expect(draftMock).toHaveBeenCalledWith({ ids: undefined, onlyNew: true });
   });
 
+  it('on a phone, puts Write, Edit and Export in a menu', async () => {
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 390, height: 760, top: 0, left: 0, right: 390, bottom: 760, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
+    try {
+      renderAt('/toys/band');
+      const more = await screen.findByRole('button', { name: /More: write, edit, export/ });
+      expect(screen.getByRole('link', { name: /Wren Hollis/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Edit', hidden: true })).not.toBeVisible();
+      await userEvent.click(more);
+      expect(screen.getByRole('button', { name: 'Edit' })).toBeVisible();
+      await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      // Choosing one closes the menu.
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Done editing', hidden: true })).not.toBeVisible());
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
   it('shows no details card on hover', async () => {
     renderAt('/toys/band');
     const wren = await screen.findByRole('link', { name: /Wren Hollis/ });
