@@ -32,7 +32,7 @@ Transcription runs on your own machine through an OpenAI-compatible `/audio/tran
 docker compose --profile transcription up -d
 ```
 
-Then open **Settings → Integrations → Audio transcription**, enter the URL (`http://transcription:8000/v1` from the server container), optionally a language hint (blank detects the language), and use **Test connection**. The bundled service serves one model, so the model field can stay empty.
+Then open **Data → Connections → Transcription**, enter the URL (`http://transcription:8000/v1` from the server container), optionally a language hint (blank detects the language), and use **Test connection**. The bundled service serves one model, so the model field can stay empty.
 
 On its first start the service downloads the model named by `TRANSCRIPTION_MODEL` (default `large-v3`, about 3 GB, set in `.env`); watch `docker compose logs -f transcription`. Any whisper.cpp model name works (`large-v3-turbo` is faster, `medium` or `small.en` smaller); the file is `ggml-<name>.bin` from [huggingface.co/ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp/tree/main). It is kept in the `whisper_cpp_models` Docker volume, so later starts reuse it. Changing `TRANSCRIPTION_MODEL` downloads the new one on the next start; remove an old file with `docker run --rm -v wherewewere_whisper_cpp_models:/m alpine rm /m/ggml-<name>.bin`.
 
@@ -51,7 +51,7 @@ Audio waits (status "Waiting to be transcribed") until an endpoint is saved in S
 
 ## Importing audio files
 
-**Settings → Notes → Import audio files** turns existing recordings into notes. Drag files and folders onto it (folders are searched recursively; only mp3, m4a, aac, wav, flac, ogg/opus and webm are kept, and hidden files are ignored), or use *Choose files* / *Choose folder*. Drop as many batches as you like: every drop adds to one list, and nothing uploads until you press **Import**.
+**Data → Import → Note → Audio files** turns existing recordings into notes. Drag files and folders onto it (folders are searched recursively; only mp3, m4a, aac, wav, flac, ogg/opus and webm are kept, and hidden files are ignored), or use *Choose files* / *Choose folder*. Drop as many batches as you like: every drop adds to one list, and nothing uploads until you press **Import**.
 
 Each file becomes one note with the audio attached. The date comes from the file name:
 
@@ -76,7 +76,7 @@ Whisper transcribes words but not who said them. The optional **diarization** se
 2. While signed in to that account, open [`pyannote/speaker-diarization-3.1`](https://huggingface.co/pyannote/speaker-diarization-3.1) and [`pyannote/segmentation-3.0`](https://huggingface.co/pyannote/segmentation-3.0) and accept their terms.
 3. Put the token in `.env` as `HF_TOKEN=...` (never commit it).
 4. Start the service: `docker compose --profile diarization up -d --build diarization`. The first build and the first start download several GB. It uses your NVIDIA GPU. To run it alongside transcription: `docker compose --profile transcription --profile diarization up -d`.
-5. In **Settings → Integrations → Speaker identification** enter `http://diarization:8001`, optionally how many speakers to expect (the same number in both boxes means exactly that many; it usually helps), save, and use **Test connection**.
+5. In **Data → Connections → Speaker identification** enter `http://diarization:8001`, optionally how many speakers to expect (the same number in both boxes means exactly that many; it usually helps), save, and use **Test connection**.
 
 From then on a new transcript gets speakers automatically. On an existing transcript press **Identify speakers**. Running it again starts again from the transcriber's original segments, so a second try with a different speaker count replaces the first. If you have corrected a transcript's text, identification labels whole segments instead of re-cutting them, so your corrections are never lost. Turning speaker identification off (clearing the URL) leaves files that were still waiting for it unlabelled; once it is back, use **Identify speakers** on them. The searchable text of a transcript is unchanged by speaker identification, and speakers and names are included in backups.
 

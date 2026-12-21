@@ -18,14 +18,19 @@ import type {
   PluginProfileTabProps,
   PluginReflectionCardProps,
 } from 'wwp-shared';
-import { Clapperboard } from 'lucide-react';
+import { BookOpen, Clapperboard, Film, Gamepad2, Tv } from 'lucide-react';
 import { manifest } from './manifest';
 import MediaCheckInLanding from './ui/pages/MediaCheckInLanding';
 import { MediaReflectionCard } from './ui/MediaReflectionCard';
 import MediaCard from './ui/MediaCard';
 import MediaFilter from './ui/MediaFilter';
 import { MediaTab } from './ui/MediaTab';
-import { MediaSettings } from './ui/MediaSettings';
+import { HardcoverConnection, IgdbConnection, PlexConnection, TmdbConnection, mediaKeysStatus } from './ui/MediaSettings';
+import { SteamSettings } from './ui/SteamSettings';
+import { YamtrackImportSection } from './ui/YamtrackImportSection';
+import { plexWebhook, steam } from './ui/api';
+
+const CARD = 'bg-white/60 dark:bg-gray-900/60 rounded-2xl border border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3 p-6';
 import type { TimelineItem } from '../../client/src/types';
 
 /**
@@ -103,7 +108,60 @@ export const client: CheckinTypeClientPlugin = {
   profileTab: MediaProfileTab,
   reflectionCard: (props: PluginReflectionCardProps) => <MediaReflectionCard {...props} />,
 
-  settings: MediaSettings,
+  connections: [
+    {
+      id: 'plex',
+      title: 'Plex',
+      icon: Tv,
+      keywords: ['Webhook', 'Movies', 'TV', 'Plex Pass'],
+      component: PlexConnection,
+      status: async () => ((await plexWebhook.stats()).count > 0 ? 'connected' : 'off'),
+    },
+    {
+      id: 'steam',
+      title: 'Steam',
+      icon: Gamepad2,
+      keywords: ['Games', 'Playtime', 'Time played', 'Sync'],
+      component: () => <div className={CARD}><SteamSettings /></div>,
+      status: async () => {
+        const s = await steam.status();
+        if (!s.configured) return 'off';
+        return s.last_error ? 'error' : 'connected';
+      },
+    },
+    {
+      id: 'tmdb',
+      title: 'TMDB',
+      icon: Film,
+      keywords: ['The Movie Database', 'Movies', 'TV', 'API key', 'Media databases'],
+      component: TmdbConnection,
+      status: () => mediaKeysStatus('tmdb_api_key'),
+    },
+    {
+      id: 'igdb',
+      title: 'IGDB',
+      icon: Gamepad2,
+      keywords: ['Games', 'Twitch', 'Client ID', 'Media databases'],
+      component: IgdbConnection,
+      status: () => mediaKeysStatus('igdb_client_id', 'igdb_client_secret'),
+    },
+    {
+      id: 'hardcover',
+      title: 'Hardcover',
+      icon: BookOpen,
+      keywords: ['Books', 'API key', 'Media databases'],
+      component: HardcoverConnection,
+      status: () => mediaKeysStatus('hardcover_api_key'),
+    },
+  ],
+  importers: [
+    {
+      id: 'yamtrack',
+      title: 'Yamtrack',
+      keywords: ['Yamtrack', 'Movies', 'TV', 'Books', 'Games', 'csv'],
+      component: () => <YamtrackImportSection />,
+    },
+  ],
 };
 
 export { manifest };

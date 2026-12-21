@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Cog, Clock, Loader2, AlertCircle, CheckCircle2, XCircle, Ban, Play, StopCircle } from 'lucide-react';
-import { jobs } from '../../api/client';
-import type { Job } from '../../types';
+import { jobs } from '../../../api/client';
+import type { Job } from '../../../types';
 
 function formatRelativeTime(dateStr: string): string {
   const date = new Date(dateStr);

@@ -26,7 +26,7 @@ import type { SpotifyPlaylist, SpotifyPlaylistDetail, SpotifyPlaylistTrack } fro
 const CARD = 'bg-white/60 dark:bg-gray-900/60 rounded-2xl border border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3';
 const SELECT =
   'rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200';
-const SETTINGS_HREF = '/settings?tab=plugin:music';
+const SETTINGS_HREF = '/data?tab=connection:spotify';
 
 // ---------------------------------------------------------------------------
 // Sorting
@@ -155,7 +155,7 @@ function PlaylistIndex({ onOpen }: { onOpen: (id: string) => void }) {
         <p>
           Connect Spotify in{' '}
           <Link to={SETTINGS_HREF} className="font-medium text-primary-600 hover:underline">
-            Settings → Music
+            Data → Spotify
           </Link>{' '}
           to see your playlists here, with your plays of each track.
         </p>

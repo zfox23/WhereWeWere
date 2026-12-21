@@ -1,7 +1,7 @@
 /**
  * Google Activity — plugin manifest (pure data; shared by client + server).
  *
- * Activity imported from Google Takeout's "My Activity" (Settings > Google
+ * Activity imported from Google Takeout's "My Activity" (Data › Import › Google
  * Activity). CUSTOM storage (google_activity_entries, migration 101). The
  * first product is Google Flights: each flight search is a check-in on the
  * timeline; viewed flights are kept for the Flights toy but not shown. Never

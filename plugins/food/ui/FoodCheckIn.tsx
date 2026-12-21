@@ -294,7 +294,7 @@ export default function FoodCheckIn({ editId = null, dateParam = null, onCreated
                   type="button"
                   onClick={() => setMode(m)}
                   disabled={m === 'recipe' && !mealieConfigured}
-                  title={m === 'recipe' && !mealieConfigured ? 'Connect Mealie in Settings > Food' : undefined}
+                  title={m === 'recipe' && !mealieConfigured ? 'Connect Mealie in Data › Mealie' : undefined}
                   className={`rounded-md px-2.5 py-1 font-medium disabled:opacity-40 ${
                     mode === m ? 'bg-primary-600 text-white' : 'text-gray-600 dark:text-gray-300'
                   }`}
@@ -328,7 +328,7 @@ export default function FoodCheckIn({ editId = null, dateParam = null, onCreated
               />
               {!mealieConfigured && status && (
                 <p className="mt-1 text-[11px] text-gray-400">
-                  Connect Mealie in Settings &gt; Food to pick from your recipes.
+                  Connect Mealie in Data &gt; Mealie to pick from your recipes.
                 </p>
               )}
             </>

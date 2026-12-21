@@ -3,7 +3,7 @@
  *
  * Ships custom UIs for every integration point: check-in page, detail page,
  * timeline card, Profile tab (dive stats), reflection card, and
- * Settings > SCUBA (Diving Log import). Storage is generic, so check-in
+ * Data › Import › SCUBA (Diving Log import). Storage is generic, so check-in
  * CRUD/timeline/backup come from the framework.
  */
 
@@ -46,7 +46,14 @@ export const client: CheckinTypeClientPlugin = {
   profileTab: (props: PluginProfileTabProps) => <ScubaTab {...props} />,
   reflectionCard: (props: PluginReflectionCardProps) => <ScubaReflectionCard {...props} />,
 
-  settings: ScubaSettings,
+  importers: [
+    {
+      id: 'diving-log',
+      title: 'Diving Log backup',
+      keywords: ['Diving Log', 'Logbook', 'Dives', 'sql', 'sqlite'],
+      component: ScubaSettings,
+    },
+  ],
 };
 
 export { manifest };

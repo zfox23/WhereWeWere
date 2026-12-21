@@ -1,5 +1,5 @@
 /**
- * Settings > Google Activity: what's imported, and importing Google Flights
+ * Data › Import › Google Activity: what's imported, and importing Google Flights
  * activity from Google Takeout. Upload MyActivity.html / .json (or a .zip /
  * .tgz holding it), preview every entry (time, zone, already imported),
  * untick rows, optionally keep the upload as a note, import. Stateless:

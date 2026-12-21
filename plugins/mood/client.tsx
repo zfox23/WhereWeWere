@@ -28,6 +28,7 @@ import MoodFilter from './ui/MoodFilter';
 import { MoodsTab } from './ui/MoodStats';
 import { MoodTab } from './ui/MoodTab';
 import { MoodReflectionCard } from './ui/MoodReflectionCard';
+import { DaylioImportSection } from './ui/DaylioImportSection';
 import { MoodNotificationSettings } from './ui/MoodNotificationSettings';
 import { moodActivities } from './ui/api';
 import { plugins } from '../../client/src/plugins/api';
@@ -158,6 +159,14 @@ export const client: CheckinTypeClientPlugin = {
   profileTab: MoodProfileTab,
   reflectionCard: (props: PluginReflectionCardProps) => <MoodReflectionCard {...props} />,
   settings: MoodTab,
+  importers: [
+    {
+      id: 'daylio',
+      title: 'Daylio',
+      keywords: ['Daylio', 'Backup', 'daylio', 'csv'],
+      component: () => <DaylioImportSection />,
+    },
+  ],
   notificationSettings: MoodNotificationSettings,
 };
 

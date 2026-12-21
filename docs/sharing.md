@@ -9,7 +9,7 @@ In **Settings → Sharing → Share with someone**, type the other person's user
 - **All data**: every kind of check-in, including kinds added later, your Immich photos and your location history.
 - **Check-ins**: or just the kinds you tick (Mood, Music, Location, …).
 - **Immich photos**: your whole Immich library. The server fetches the photos with your key; the other person never sees your key and can't change anything in Immich.
-- **Location history**: the history you imported from Google Timeline (Settings → Location). It's only used to work out when you were together: they see distances and times, never the history itself or where you were.
+- **Location history**: the history you imported from Google Timeline (Data → Import → Location). It's only used to work out when you were together: they see distances and times, never the history itself or where you were.
 
 Sharing is one way: to see theirs, they share with you. They see what you share in full and read-only (notes on those check-ins included), from all of your history, until you **Stop sharing**. You can **Change** what you share at any time. If either account is disabled, the share pauses.
 
@@ -54,9 +54,9 @@ Time together shows up in three places:
 
 ## Location history (Google Timeline)
 
-**Settings → Location → Import Google Timeline** takes a Google Timeline export: the Takeout `.zip` (`Records.json` and `Semantic Location History`) or the `.json` the Google Maps app exports from your phone (Android or iOS), up to 500 MB. The upload is read in the background, so a large export shows progress.
+**Data → Import → Location → Google Timeline** takes a Google Timeline export: the Takeout `.zip` (`Records.json` and `Semantic Location History`) or the `.json` the Google Maps app exports from your phone (Android or iOS), up to 500 MB. The upload is read in the background, so a large export shows progress.
 
-- Everywhere it says you were becomes your **location history**: raw positions thinned to about one every 5 minutes while you stay put (more often when moving; fixes less accurate than 500 m are left out), positions along trips, and place visits with their start and end. It isn't shown as check-ins; it feeds "together" above and the time zone of imports that carry none (music scrobbles, note files). Importing a newer or overlapping export merges, skipping what's already there. Settings → Location shows how much you have and can delete it all.
+- Everywhere it says you were becomes your **location history**: raw positions thinned to about one every 5 minutes while you stay put (more often when moving; fixes less accurate than 500 m are left out), positions along trips, and place visits with their start and end. It isn't shown as check-ins; it feeds "together" above and the time zone of imports that carry none (music scrobbles, note files). Importing a newer or overlapping export merges, skipping what's already there. Data → Import → Location shows how much you have and can delete it all.
 - **Named place visits** (not Home or Work) can become location check-ins. Visits at a venue that already exists are ticked; new places are unticked (one box ticks all or none); visits during a check-in you already have nearby can't be ticked. New venues remember Google's place id, so later imports, including phone exports (which have no place names), find them again.
 - **Keep the export as a note** (unticked by default) attaches the uploaded file to a new note, with a summary of what was and wasn't imported. Note attachments are in backups.
 

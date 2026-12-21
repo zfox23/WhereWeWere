@@ -233,7 +233,7 @@ export default function FoodSuggestions() {
             {result.library_size} Mealie recipes considered.
             {status && !status.configured && (
               <>
-                {' '}Connect Mealie in <Link to="/settings?tab=plugin:food" className="underline">Settings &gt; Food</Link> to get suggestions from your own recipes.
+                {' '}Connect Mealie in <Link to="/data?tab=connection:mealie" className="underline">Data &gt; Mealie</Link> to get suggestions from your own recipes.
               </>
             )}
           </p>

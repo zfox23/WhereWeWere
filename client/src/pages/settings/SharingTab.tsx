@@ -112,7 +112,7 @@ function ShareChoices({
         description={
           immichConfigured
             ? 'Photos from your Immich library, fetched by this server with your key. They never see your key.'
-            : 'Set up Immich in Integrations first; until then there are no photos to share.'
+            : 'Set up Immich in Data › Connections first; until then there are no photos to share.'
         }
         checked={value.share_immich}
         onChange={(on) => onChange({ ...value, share_immich: on })}
@@ -482,7 +482,7 @@ function FacesSection({ refreshKey }: { refreshKey: string }) {
         the library of someone who shares theirs with you. Only times are used, in the 3D timeline and Together stats.
       </p>
       {!data.immich ? (
-        <p className={HINT_CLASS}>Set up Immich in Integrations first.</p>
+        <p className={HINT_CLASS}>Set up Immich in Data › Connections first.</p>
       ) : (
         <ul className="divide-y divide-gray-100 dark:divide-gray-800">
           {data.people.map((p) => (

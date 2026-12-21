@@ -52,8 +52,8 @@ export function GeneratePanel({
           {missingLlm && (
             <p>
               Set up an LLM in{' '}
-              <Link to="/settings?tab=integrations" className="font-medium underline">
-                Settings → Integrations
+              <Link to="/data?tab=connection:llm" className="font-medium underline">
+                Data → LLM
               </Link>{' '}
               first.
             </p>
@@ -61,8 +61,8 @@ export function GeneratePanel({
           {missingCalendar && (
             <p>
               Add a calendar with "Use in forecast" on in{' '}
-              <Link to="/settings?tab=plugin:calendar" className="font-medium underline">
-                Settings → Calendar
+              <Link to="/data?tab=connection:calendars" className="font-medium underline">
+                Data → Calendars
               </Link>{' '}
               first.
             </p>

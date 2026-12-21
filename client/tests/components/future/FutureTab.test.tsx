@@ -71,7 +71,7 @@ describe('FutureTab', () => {
     futureApi.list.mockResolvedValue([]);
     renderTab();
     expect(await screen.findByText(/Use in forecast/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Settings → Calendar' })).toHaveAttribute('href', '/settings?tab=plugin:calendar');
+    expect(screen.getByRole('link', { name: 'Data → Calendars' })).toHaveAttribute('href', '/data?tab=connection:calendars');
     expect(screen.getByRole('button', { name: /See my future/ })).toBeDisabled();
   });
 

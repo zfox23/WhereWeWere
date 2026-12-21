@@ -1,9 +1,8 @@
 /**
- * Mood check-in type — Daylio import section (Settings > Data).
+ * Mood check-in type — Daylio import section (Data › Import › Mood).
  *
  * Pure mood functionality: imports a Daylio backup or CSV export into mood check-ins and
- * offers a note-normalization maintenance action. Rendered by the core Data
- * tab via this plugin's `dataSettings` hook.
+ * offers a note-normalization maintenance action.
  */
 
 import { useState, useRef } from 'react';

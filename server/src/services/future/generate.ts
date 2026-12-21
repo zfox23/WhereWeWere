@@ -78,7 +78,7 @@ export async function generateForecast(id: string): Promise<void> {
     if (!isHorizon(row.horizon) || !isTone(row.tone)) throw new Error('Unknown horizon or tone.');
     const userId: string = row.user_id;
     const llm = await getLlmSettings(userId);
-    if (!llm) throw new Error('Set up the LLM integration in Settings › Integrations first.');
+    if (!llm) throw new Error('Set up the LLM in Data › LLM first.');
 
     const period = periodFrom(row.horizon, row.timezone, row.period_from);
     const today = todayIn(period.timezone);

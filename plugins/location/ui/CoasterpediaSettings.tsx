@@ -4,7 +4,7 @@ import { plugins } from '../../../client/src/plugins/api';
 import { jobs } from '../../../client/src/api/client';
 
 /**
- * Section of Settings > Location for the Coasterpedia API key. The key lives
+ * Data › Connections › Coasterpedia: the Coasterpedia API key. The key lives
  * in this plugin's settings store (plugin_settings, plugin_id = 'location').
  * Venues in the "Amusement Ride" category are looked up with it after each save.
  */

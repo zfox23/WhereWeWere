@@ -1,5 +1,5 @@
 /**
- * Settings > Notes > Import a LinkedIn data export: upload the .zip, preview
+ * Data › Import › Notes › LinkedIn data export: upload the .zip, preview
  * every post, article and recommendation it offers as a note (date, zone,
  * already imported), untick rows, set the one tag they all get, optionally
  * keep the export itself as a note with the .zip attached, import.

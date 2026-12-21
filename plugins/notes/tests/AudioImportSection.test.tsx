@@ -169,12 +169,12 @@ describe('AudioImportSection', () => {
     expect(screen.getByRole('checkbox', { name: 'Import bad.m4a' })).toBeInTheDocument();
   });
 
-  it('points to the integration settings when transcription is not set up', async () => {
+  it('points to the Transcription connection when transcription is not set up', async () => {
     vi.mocked(notesAudioImport.finish).mockResolvedValue({ released: 0, transcription_configured: false });
     renderSection();
     await stage(file('a.m4a'));
     await userEvent.click(await screen.findByRole('button', { name: /Import 1 file$/ }));
-    expect(await screen.findByText(/Set up transcription in Settings > Integrations/)).toBeInTheDocument();
+    expect(await screen.findByText(/Set up transcription in Data › Transcription/)).toBeInTheDocument();
   });
 
   it('shows how each file will be dated and flags where the time came from', async () => {

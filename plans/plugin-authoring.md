@@ -109,8 +109,9 @@ If you don't ship components, omit them — the framework renders
 `AutoCheckInForm`, `AutoCheckInCard`, the generic detail page, and a counting
 profile tab (`AutoProfileTab`: total count + most recent entry). Custom
 components (`checkInForm`, `detailPage`, `timelineCard`, `filterSection`,
-`profileTab`, `settings`, `reflectionCard`, `integrationsSettings`,
-`dataSettings`, `notificationSettings`) slot in one at a time. `detailPath` (e.g. `/name-checkins/:id`)
+`profileTab`, `settings`, `reflectionCard`, `notificationSettings`) slot in
+one at a time. Services the plugin connects to (`connections`) and its file
+importers (`importers`) are listed on the Data page (user menu › Data). `detailPath` (e.g. `/name-checkins/:id`)
 overrides the generic `/checkins/<pluginId>/<id>` detail route. Note there is
 NO auto-generated settings form: a plugin that declares `settingsKeys` but
 ships no `settings` component simply gets no Settings tab (the settings

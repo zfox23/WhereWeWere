@@ -155,7 +155,7 @@ async function coasterpediaBackfillHandler(ctx: PluginJobContext): Promise<void>
   // Jobs start from the user's request and run in its user context.
   const userId = currentUserId();
   if (!(await getCoasterpediaApiKey(userId))) {
-    throw new Error('Add a Coasterpedia API key in Settings > Location first');
+    throw new Error('Add a Coasterpedia API key in Data › Coasterpedia first');
   }
   const ids = await pendingBackfillVenueIds(userId);
   await ctx.updateProgress({ phase: 'coasterpedia', message: `Looking up ${ids.length} rides...`, updated: 0 });
@@ -178,7 +178,7 @@ async function coasterpediaBackfillHandler(ctx: PluginJobContext): Promise<void>
 async function weatherBackfillHandler(ctx: PluginJobContext): Promise<void> {
   const userId = currentUserId();
   if (!(await isWeatherEnabled(userId))) {
-    throw new Error('Turn on weather in Settings > Location first');
+    throw new Error('Turn on weather in Data › Weather first');
   }
   const dates = await pendingWeatherDates(userId);
   await ctx.updateProgress({ phase: 'weather', message: `Fetching weather for ${dates.length} days...`, updated: 0 });

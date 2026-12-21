@@ -107,7 +107,7 @@ export function PostcardSection({ llmConfig, immichUrl }: { llmConfig: LlmConfig
 
       {!llmConfig.configured ? (
         <p className="text-sm text-gray-400">
-          Configure an LLM in <span className="font-medium">Settings → Integrations → Life Summary (LLM)</span> to
+          Configure an LLM in <span className="font-medium">Data → Connections → LLM</span> to
           receive a postcard from your past.
         </p>
       ) : (

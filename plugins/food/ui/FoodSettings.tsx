@@ -1,5 +1,5 @@
 /**
- * Settings > Food: the Mealie instance URL and API token (stored in this
+ * Data > Connections > Mealie: the Mealie instance URL and API token (stored in this
  * plugin's settings, plugin_settings with plugin_id = 'food').
  */
 

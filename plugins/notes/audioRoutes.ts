@@ -425,7 +425,7 @@ export function registerAudioRoutes(router: Router): void {
       if (!isUuid(id)) return res.status(404).json({ error: 'Audio not found' });
       const outcome = await requestDiarization(id, userId);
       if (outcome === 'not_configured') {
-        return res.status(409).json({ error: 'Set up speaker identification in Settings > Integrations first.' });
+        return res.status(409).json({ error: 'Set up speaker identification in Data › Speaker identification first.' });
       }
       if (outcome === 'not_found') return res.status(404).json({ error: 'Audio not found, not transcribed yet, or already being processed' });
       res.json({ id, diarization_status: 'pending' });

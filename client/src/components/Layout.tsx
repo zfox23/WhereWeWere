@@ -1,11 +1,11 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { User, Settings, CircleUser, LogOut, ChevronDown, Sparkles } from 'lucide-react';
+import { User, Settings, CircleUser, LogOut, ChevronDown, Sparkles, Database } from 'lucide-react';
 import { accountLabel, useAuth } from '../contexts/AuthContext';
 import { startBackgroundTasks } from '../plugins/backgroundTasks';
 import { AppBackdrop } from './AppBackdrop';
 
-/** Signed-in user's name with a menu holding Profile, Settings and Sign out.
+/** Signed-in user's name with a menu holding Profile, Data, Settings and Sign out.
  *  Home is the WhereWeWere wordmark at the top left. */
 function UserMenu() {
   const { user, signOut } = useAuth();
@@ -62,6 +62,14 @@ function UserMenu() {
           >
             <User size={15} />
             Profile
+          </Link>
+          <Link
+            role="menuitem"
+            to="/data"
+            className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100/70 dark:hover:bg-gray-800/70"
+          >
+            <Database size={15} />
+            Data
           </Link>
           <Link
             role="menuitem"

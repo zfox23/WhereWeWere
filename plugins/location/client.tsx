@@ -16,7 +16,7 @@ import type {
   PluginProfileTabProps,
   PluginReflectionCardProps,
 } from 'wwp-shared';
-import { MapPin } from 'lucide-react';
+import { CloudSun, FerrisWheel, MapPin } from 'lucide-react';
 import { manifest } from './manifest';
 
 export { manifest };
@@ -25,7 +25,17 @@ import LocationCheckInDetail from './ui/LocationCheckInDetail';
 import LocationCard from './ui/LocationCard';
 import LocationFilter from './ui/LocationFilter';
 import { PlacesTab } from './ui/PlacesTab';
-import { LocationSettings } from './ui/LocationSettings';
+import { SwarmImportSection } from './ui/SwarmImportSection';
+import { GoogleTimelineImportSection } from './ui/GoogleTimelineImportSection';
+import CoasterpediaSettings from './ui/CoasterpediaSettings';
+import WeatherSettings from './ui/WeatherSettings';
+import { plugins as pluginApi } from '../../client/src/plugins/api';
+
+const CARD = 'bg-white/60 dark:bg-gray-900/60 rounded-2xl border border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3 p-6';
+
+function locationSetting(key: string): Promise<unknown> {
+  return pluginApi.settings.get('location').then((s) => s[key]);
+}
 import { LocationProvider } from './ui/LocationContext';
 import { LocationReflectionCard } from './ui/LocationReflectionCard';
 import { CategoryIcon } from './ui/categoryIcon';
@@ -164,5 +174,39 @@ export const client: CheckinTypeClientPlugin = {
   filterSection: LocationFilterSection,
   profileTab: LocationProfileTab,
   reflectionCard: LocationReflectionCard,
-  settings: LocationSettings,
+  connections: [
+    {
+      id: 'coasterpedia',
+      title: 'Coasterpedia',
+      icon: FerrisWheel,
+      keywords: ['Amusement rides', 'Roller coasters', 'Venues', 'API key'],
+      component: () => <div className={CARD}><CoasterpediaSettings /></div>,
+      status: async () => {
+        const key = await locationSetting('coasterpedia_api_key');
+        return typeof key === 'string' && key.trim() ? 'connected' : 'off';
+      },
+    },
+    {
+      id: 'weather',
+      title: 'Weather',
+      icon: CloudSun,
+      keywords: ['Open-Meteo', 'Daily weather', 'Temperature'],
+      component: () => <div className={CARD}><WeatherSettings /></div>,
+      status: async () => ((await locationSetting('weather_enabled')) === true ? 'connected' : 'off'),
+    },
+  ],
+  importers: [
+    {
+      id: 'swarm',
+      title: 'Swarm check-ins',
+      keywords: ['Foursquare', 'Swarm', 'csv'],
+      component: () => <SwarmImportSection />,
+    },
+    {
+      id: 'google-timeline',
+      title: 'Google Timeline',
+      keywords: ['Google Takeout', 'Location History', 'Semantic Location History', 'Timeline.json', 'Google Maps', 'zip', 'json'],
+      component: () => <GoogleTimelineImportSection />,
+    },
+  ],
 };

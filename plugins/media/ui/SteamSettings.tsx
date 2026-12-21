@@ -25,7 +25,7 @@ function summaryText(status: SteamStatus): string | null {
 }
 
 /**
- * Settings > Media > Steam. The key and the resolved SteamID64 live in the
+ * Data › Connections › Steam. The key and the resolved SteamID64 live in the
  * media plugin's settings store. Saving verifies them with Steam first, so a
  * profile URL or custom URL name is stored as the SteamID64 it resolves to.
  */

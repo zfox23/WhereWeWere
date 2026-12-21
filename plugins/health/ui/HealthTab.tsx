@@ -134,7 +134,7 @@ export function HealthTab(_props: PluginProfileTabProps) {
         </div>
       ) : days.length === 0 ? (
         <p className="py-12 text-center text-sm text-gray-500 dark:text-gray-400">
-          No health data in this period. Connect your phone in Settings → Health.
+          No health data in this period. Connect your phone in Data → Health Connect.
         </p>
       ) : (
         <>

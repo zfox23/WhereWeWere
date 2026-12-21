@@ -1,5 +1,5 @@
 /**
- * Audio-file import — the server side of Settings > Notes > Import audio.
+ * Audio-file import — the server side of Data › Import › Notes › Audio files.
  * Mounted on the import router (/api/v1/import/notes).
  *
  *   POST /audio/plan     { files: [{ name, size, last_modified, sha256 }], fallback_timezone }

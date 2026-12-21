@@ -204,8 +204,11 @@ export const client: CheckinTypeClientPlugin = {
                               // the component renders self-contained from declared
                               // settingsKeys via the plugin settings API)
   reflectionCard?: Component, // omit -> minimal generic chip
-  integrationsSettings?: Component,  // Settings > Integrations section
-  dataSettings?: Component,          // Settings > Data section
+  connections?: PluginConnection[],  // Data > Connections: one entry per service
+    // { id (unique across plugins), title, icon?, keywords?, component, status?: () => Promise<'connected' | 'off' | 'error'> }
+    // e.g. a webhook URL, an API key, an account sign-in, a lookup service
+  importers?: PluginImporter[],      // Data > Import > <plugin title>: file imports, in order
+    // { id, title, keywords? (sources, file types, file names), component: (props: { onImported? }) }
 };
 ```
 

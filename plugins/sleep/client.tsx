@@ -3,7 +3,7 @@
  *
  * Ships full custom UIs for every integration point: check-in page, detail
  * page, timeline card, Home filter section, Profile tab, reflection card,
- * Settings > Sleep (webhook URL) and Settings > Data (CSV import).
+ * Data › Connections › Sleep as Android (webhook URL) and Data › Import › Sleep (CSV import).
  * The components under `ui/` were adapted from the former core components
  * (pages/SleepCheckIn, pages/SleepDetail, components/SleepCard,
  * components/SleepTab, filters/SleepFilter, settings sections) to the
@@ -29,6 +29,8 @@ import { SleepFilter } from './ui/SleepFilter';
 import { SleepTab } from './ui/SleepStats';
 import { SleepReflectionCard } from './ui/SleepReflectionCard';
 import { SleepSettings } from './ui/SleepSettings';
+import { SleepAsAndroidImportSection } from './ui/SleepAsAndroidImportSection';
+import { sleepWebhook } from './ui/api';
 
 export const client: CheckinTypeClientPlugin = {
   icon: Moon,
@@ -47,7 +49,25 @@ export const client: CheckinTypeClientPlugin = {
   profileTab: (props: PluginProfileTabProps) => <SleepTab {...props} />,
   reflectionCard: (props: PluginReflectionCardProps) => <SleepReflectionCard {...props} />,
 
-  settings: SleepSettings,
+  connections: [
+    {
+      id: 'sleep-as-android',
+      title: 'Sleep as Android',
+      icon: Moon,
+      keywords: ['Webhook', 'Sleep tracking'],
+      component: SleepSettings,
+      // The URL always exists; it counts as connected once events arrive.
+      status: async () => ((await sleepWebhook.stats()).count > 0 ? 'connected' : 'off'),
+    },
+  ],
+  importers: [
+    {
+      id: 'sleep-as-android-csv',
+      title: 'Sleep as Android backup',
+      keywords: ['Sleep as Android', 'sleep-export', 'csv'],
+      component: SleepAsAndroidImportSection,
+    },
+  ],
 };
 
 export { manifest };

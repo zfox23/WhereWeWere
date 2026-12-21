@@ -78,8 +78,8 @@ describe('Settings sidebar', () => {
 
   it('back from a deep link clears the section instead of leaving the page', async () => {
     const user = userEvent.setup();
-    renderSettings('/settings?tab=plugin:food', { entries: ['/elsewhere', '/settings?tab=plugin:food'] });
-    expect(await within(await nav()).findByRole('button', { name: 'Food', current: 'page' })).toBeInTheDocument();
+    renderSettings('/settings?tab=plugin:notes', { entries: ['/elsewhere', '/settings?tab=plugin:notes'] });
+    expect(await within(await nav()).findByRole('button', { name: 'Note', current: 'page' })).toBeInTheDocument();
     await user.click(backButton()!);
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/settings$/);
   });
@@ -102,10 +102,26 @@ describe('Settings search', () => {
   it('finds plugin sections by their settings', async () => {
     const user = userEvent.setup();
     renderSettings();
+    await user.type(await screen.findByRole('searchbox', { name: 'Search settings' }), 'genres');
+    expect(await sectionNames()).toEqual(['MusicGenres']);
+  });
+
+  it('links to Data for what moved there', async () => {
+    const user = userEvent.setup();
+    renderSettings();
     await user.type(await screen.findByRole('searchbox', { name: 'Search settings' }), 'mealie');
-    const names = within(await nav()).getAllByRole('button', { name: /Food/ });
-    expect(names).toHaveLength(1);
-    expect(within(await nav()).queryByRole('button', { name: /Account/ })).not.toBeInTheDocument();
+    const n = await nav();
+    expect(within(n).getByRole('heading', { name: 'Found in Data' })).toBeInTheDocument();
+    expect(within(n).getByRole('link', { name: /Data › Mealie/ })).toHaveAttribute('href', '/data?tab=connection:mealie');
+    expect(within(n).queryByRole('button', { name: /Food/ })).not.toBeInTheDocument();
+  });
+
+  it('no longer has Integrations or Data sections', async () => {
+    renderSettings();
+    const names = await sectionNames();
+    expect(names).not.toContain('Integrations');
+    expect(names).not.toContain('Data');
+    expect(names).not.toContain('Food');
   });
 
   it('never surfaces Users for non-admins', async () => {
@@ -113,7 +129,7 @@ describe('Settings search', () => {
     renderSettings();
     await user.type(await screen.findByRole('searchbox', { name: 'Search settings' }), 'add a user');
     expect(within(await nav()).queryByRole('button', { name: /Users/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/No settings match/)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing in Settings matches/)).toBeInTheDocument();
   });
 
   it('surfaces Users for admins', async () => {
@@ -126,8 +142,8 @@ describe('Settings search', () => {
   it('opens the first match on Enter', async () => {
     const user = userEvent.setup();
     renderSettings();
-    await user.type(await screen.findByRole('searchbox', { name: 'Search settings' }), 'immich{Enter}');
-    expect(screen.getByTestId('location')).toHaveTextContent('/settings?tab=integrations');
+    await user.type(await screen.findByRole('searchbox', { name: 'Search settings' }), 'tags{Enter}');
+    expect(await screen.findByTestId('location')).toHaveTextContent('/settings?tab=plugin:notes');
   });
 });
 

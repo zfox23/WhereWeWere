@@ -506,7 +506,7 @@ router.get('/mealie/status', async (_req: Request, res: Response) => {
 router.get('/mealie/recipes', async (req: Request, res: Response) => {
   try {
     const config = await getMealieConfig(currentUserId());
-    if (!config) return res.status(400).json({ error: 'Add your Mealie URL and API token in Settings > Food first.' });
+    if (!config) return res.status(400).json({ error: 'Add your Mealie URL and API token in Data › Mealie first.' });
     const recipes = await getRecipesCached(config, { refresh: req.query.refresh === '1' });
     res.json({ recipes });
   } catch (err) {
@@ -599,7 +599,7 @@ async function loadRecipeHistory(): Promise<Map<string, { last_made: string; tim
 
 async function runSuggestions(req: SuggestRequest): Promise<NonNullable<SuggestionTask['result']>> {
   const llm = await getLlmSettings(currentUserId());
-  if (!llm) throw new InputError('Set up the LLM integration in Settings > Integrations first.');
+  if (!llm) throw new InputError('Set up the LLM in Data › LLM first.');
   const config = await getMealieConfig(currentUserId());
 
   const [recipes, history, recipeHistory] = await Promise.all([

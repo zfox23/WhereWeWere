@@ -121,7 +121,7 @@ export function mountBandRoutes(router: Router): void {
     try {
       const userId = currentUserId();
       if (!(await getLlmSettings(userId))) {
-        return res.status(400).json({ error: 'Set up the LLM integration in Settings › Integrations first.' });
+        return res.status(400).json({ error: 'Set up the LLM in Data › LLM first.' });
       }
       const result = await startJob(userId, BAND_DRAFT_JOB_DEFINITION, { ...parseDraftParams(body(req)) });
       if ('conflict' in result) return res.status(409).json({ error: 'The class is already being written.', job_id: result.conflict });

@@ -119,7 +119,7 @@ router.post('/:date/narrative', async (req: Request, res: Response) => {
     if (!isValidDate(date)) return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
     const userId = currentUserId();
     const llm = await getLlmSettings(userId);
-    if (!llm) return res.status(400).json({ error: 'Set up the LLM integration in Settings > Integrations first.' });
+    if (!llm) return res.status(400).json({ error: 'Set up the LLM in Data › LLM first.' });
 
     const llmPlugins = allPlugins()
       .map((plugin) => ({ plugin, hook: plugin.server.llm }))

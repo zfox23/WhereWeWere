@@ -7,19 +7,19 @@ The Music plugin stores your scrobbles in WhereWeWere and shows them in three pl
 - **Profile → Music** — totals, top songs/artists/albums and charts for the period chosen with the usual period selector, a library table and lists (see [Profile → Music](#profile--music)).
 - **Spotify** (optional) — Open in Spotify on song, album and artist pages, your Spotify playlists with your plays of their tracks, and lists exported as Spotify playlists (see [Spotify](#spotify)).
 
-Scrobbles arrive from [multi-scrobbler](https://github.com/FoxxMD/multi-scrobbler) or from a history import. Preferences (session gap, minimum tracks, timezone) live in **Settings → Music**.
+Scrobbles arrive from [multi-scrobbler](https://github.com/FoxxMD/multi-scrobbler) or from a history import (**Data → Import → Music**). Preferences (session gap, minimum tracks, timezone) live in **Settings → Music**.
 
 ## Connecting multi-scrobbler
 
 Multi-scrobbler has no plugin mechanism, so WhereWeWere imitates the one client it can reach with just a URL and key: the **Maloja** client. WhereWeWere implements only the four endpoints that client uses, under `/apis/mlj_1/`. Nothing from Maloja itself is needed.
 
-1. Open **Settings → Music** and copy the key.
+1. Open **Data → Connections → Multi-scrobbler** and copy the key.
 2. Give multi-scrobbler a Maloja client. With environment variables:
 
    ```yaml
    MALOJA_URL: http://<wherewewere-host>:<port>   # the web port, or the server port (SERVER_PORT, default 3001)
    MALOJA_ID: wherewewere                          # any label
-   MALOJA_API_KEY: <key from Settings → Music>
+   MALOJA_API_KEY: <key from Data → Multi-scrobbler>
    ```
 
    The URL must be reachable *from the multi-scrobbler container*, so `localhost` will not work from inside Docker; use the host's LAN address or a shared Docker network.
@@ -31,11 +31,11 @@ The `/apis/` routes don't use the sign-in session (multi-scrobbler can't sign in
 
 ### Importing history
 
-**From Last.fm (preferred).** Export your history to a `.csv` (columns `uts,utc_time,artist,artist_mbid,album,album_mbid,track,track_mbid`) and upload it in **Settings → Music → Import from Last.fm**. Last.fm stores each artist credit as one string, so "Above & Beyond" stays whole. Last.fm has no album artist, so an album is credited to the artist of each play.
+**From Last.fm (preferred).** Export your history to a `.csv` (columns `uts,utc_time,artist,artist_mbid,album,album_mbid,track,track_mbid`) and upload it in **Data → Import → Music → Last.fm history**. Last.fm stores each artist credit as one string, so "Above & Beyond" stays whole. Last.fm has no album artist, so an album is credited to the artist of each play.
 
-**From Maloja.** Point the existing `MALOJA_URL` / `MALOJA_API_KEY` at WhereWeWere as above, export with `maloja export` (a `maloja_export_<date>.json` file) and upload it in **Settings → Music → Import from Maloja**. Maloja splits credits such as "Above & Beyond" into separate artists when it imports them, and an export cannot undo that, so don't use it for history that came from Last.fm.
+**From Maloja.** Point the existing `MALOJA_URL` / `MALOJA_API_KEY` at WhereWeWere as above, export with `maloja export` (a `maloja_export_<date>.json` file) and upload it in **Data → Import → Music → Maloja export**. Maloja splits credits such as "Above & Beyond" into separate artists when it imports them, and an export cannot undo that, so don't use it for history that came from Last.fm.
 
-To start over, tick **All music data** under **Settings → Start Over**: it deletes every scrobble and listening session, and the music settings, including the scrobbler key (update multi-scrobbler afterwards).
+To start over, tick **All music data** under **Data → Manage → Start Over**: it deletes every scrobble and listening session, and the music settings, including the scrobbler key (update multi-scrobbler afterwards).
 
 Importing is safe to repeat and safe after live scrobbling has started: a play is identified by its time, title and artists, so overlaps are skipped. Doing the multi-scrobbler switch first and the import second leaves no gap.
 
@@ -175,9 +175,9 @@ Spotify is optional. Each WhereWeWere user brings their own Spotify app, which k
 ### Setting it up
 
 1. In the [Spotify developer dashboard](https://developer.spotify.com/dashboard), create an app and tick **Web API**. Since February 2026 the app's owner needs Spotify Premium.
-2. Add the **Redirect URI** shown in **Settings → Music → Spotify** to the app. It is `https://<your WhereWeWere address>/api/v1/music/spotify/callback`. Spotify only accepts `https` addresses (or `http://127.0.0.1`), so open WhereWeWere through its https address (for example behind your reverse proxy) before connecting.
+2. Add the **Redirect URI** shown in **Data → Connections → Spotify** to the app. It is `https://<your WhereWeWere address>/api/v1/music/spotify/callback`. Spotify only accepts `https` addresses (or `http://127.0.0.1`), so open WhereWeWere through its https address (for example behind your reverse proxy) before connecting.
 3. Under the app's **User Management**, add the Spotify account you will sign in with. Apps in Development Mode only work for accounts listed there.
-4. Paste the app's **Client ID** and **Client Secret** into Settings → Music → Spotify and save. They are checked with Spotify first.
+4. Paste the app's **Client ID** and **Client Secret** into Data → Connections → Spotify and save. They are checked with Spotify first.
 5. Press **Connect Spotify**, allow access on Spotify's page, and you return to Settings, where the first playlist sync starts.
 
 WhereWeWere asks to read your playlists (your own, followed and collaborative ones) and to create and change playlists (for exports). **Disconnect** signs out and keeps the app and the synced playlists; **Change app** replaces the credentials (a different Client ID signs you out); **Remove** forgets the app, the sign-in and the synced playlists.

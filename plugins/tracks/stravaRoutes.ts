@@ -6,7 +6,7 @@
  *   PUT    /strava/credentials   { client_id, client_secret }: save the app
  *   DELETE /strava               forget the app and the sign-in (tracks stay)
  *   POST   /strava/authorize     { origin } -> { url }: the Strava sign-in page
- *   GET    /strava/callback      Strava's redirect back; ends on Settings → Tracks
+ *   GET    /strava/callback      Strava's redirect back; ends on Data › Connections › Strava
  *   POST   /strava/disconnect    sign out, keeping the app (and the tracks)
  *
  * The sync itself runs as the `strava-sync` job and automatically (see
@@ -35,7 +35,7 @@ function sendError(res: Response, err: unknown, what: string): void {
   res.status(500).json({ error: `Failed ${what}` });
 }
 
-const SETTINGS_PATH = '/settings?tab=plugin:tracks';
+const SETTINGS_PATH = '/data?tab=connection:strava';
 
 export function mountStravaRoutes(router: Router): void {
   const status = async () => ({ ...(await getStatus(currentUserId())), callback_path: CALLBACK_PATH });

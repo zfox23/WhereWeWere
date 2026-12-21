@@ -1,5 +1,5 @@
 /**
- * Settings > SCUBA section: Diving Log backup import.
+ * Data › Import › SCUBA: Diving Log backup import.
  *
  * Accepts a Diving Log 4.x `.sql` backup file (a SQLite database). The
  * import is two-step: first a preview table shows every dive the parser

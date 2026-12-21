@@ -42,7 +42,7 @@ Reusable building blocks (use them; don't re-create them):
 
 **Keeping the original.** Offer a checkbox (unchecked by default) that creates a note dated now, titled `<Source> data export (<export date>)`, whose body summarizes what was and wasn't imported, with the uploaded archive attached via `attachFileToNote`. Allow it with zero items ticked. The preview reports `existing_archive_note_id` (same SHA-256 already attached) so the user isn't surprised by a second copy.
 
-**UI.** Put the section in the owning plugin's Settings tab (Notes imports → Settings > Notes, not Settings > Data). Copy `LinkedInImportSection`: file + fallback-zone inputs, chips (counts, selected, zoned from history, fallback, already imported, left out), a table with per-row checkboxes and flags, one tag text input defaulting to `Imported from <Source>` (empty = no tag), the archive checkbox, and a result linking to the archive note.
+**UI.** Register the section as an importer in the owning plugin's `client.tsx` (`importers: [{ id, title, keywords, component }]`), so it shows under Data › Import › <plugin> (Notes imports → Data › Import › Note). Keywords should name the source, the file names and the file types (`zip`, `csv`), which the Data page search matches. Copy `LinkedInImportSection`: file + fallback-zone inputs, chips (counts, selected, zoned from history, fallback, already imported, left out), a table with per-row checkboxes and flags, one tag text input defaulting to `Imported from <Source>` (empty = no tag), the archive checkbox, and a result linking to the archive note.
 
 ## 3. Gotchas this codebase has already hit
 

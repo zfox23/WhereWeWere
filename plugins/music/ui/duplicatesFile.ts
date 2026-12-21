@@ -1,7 +1,7 @@
 import type { DuplicatePlay, RemovedPlay } from './types';
 
 /**
- * Plays as a Maloja-style export, which Settings → Import from Maloja reads
+ * Plays as a Maloja-style export, which Data › Import › Music › Maloja reads
  * back (keeping each play's source and timezone).
  */
 export function removedPlaysFile(plays: Array<DuplicatePlay | RemovedPlay>): string {

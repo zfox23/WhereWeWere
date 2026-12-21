@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import { Download, Upload, Loader2, Check, AlertCircle, RotateCcw } from 'lucide-react';
-import { backupApi, type BackupExportProgress } from '../../api/client';
-import type { BackupImportResult } from '../../types';
+import { backupApi, type BackupExportProgress } from '../../../api/client';
+import type { BackupImportResult } from '../../../types';
 
 export function BackupRestoreSection() {
   const fileInputRef = useRef<HTMLInputElement>(null);

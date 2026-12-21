@@ -227,7 +227,7 @@ async function generateSummary(reqBody: unknown): Promise<SummaryOutcome> {
 
     const llm = await getLlmSettings(currentUserId());
     if (!llm) {
-      return fail(400, 'LLM integration is not configured. Set an API URL and model name in Settings → Integrations.');
+      return fail(400, 'LLM integration is not configured. Set an API URL and model name in Data → LLM.');
     }
 
     const imageIds = Array.isArray(image_asset_ids)
@@ -701,7 +701,7 @@ router.post('/postcard', async (_req: Request, res: Response) => {
   try {
     const llm = await getLlmSettings(currentUserId());
     if (!llm) {
-      return res.status(400).json({ error: 'LLM integration is not configured. Set an API URL and model name in Settings → Integrations.' });
+      return res.status(400).json({ error: 'LLM integration is not configured. Set an API URL and model name in Data → LLM.' });
     }
 
     const period = await pickInterestingPeriod();

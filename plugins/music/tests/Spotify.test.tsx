@@ -207,11 +207,11 @@ describe('MusicPlaylistsSection', () => {
     expect(new URLSearchParams(window.location.search).get('musicPlaylist')).toBeNull();
   });
 
-  it('points to Settings when Spotify is not connected', async () => {
+  it('points to Data when Spotify is not connected', async () => {
     statusMock.mockResolvedValue({ ...STATUS, connected: false, configured: false, playlists: 0 });
     playlistsMock.mockResolvedValue([]);
     inRouter(<MusicPlaylistsSection />);
-    expect((await screen.findByRole('link', { name: 'Settings → Music' })).getAttribute('href')).toBe('/settings?tab=plugin:music');
+    expect((await screen.findByRole('link', { name: 'Data → Spotify' })).getAttribute('href')).toBe('/data?tab=connection:spotify');
   });
 });
 
@@ -262,11 +262,11 @@ describe('SpotifySettings', () => {
   });
 
   it('reports the outcome of the sign-in redirect and clears it from the URL', async () => {
-    window.history.replaceState(null, '', '/settings?tab=plugin:music&spotify_error=Spotify%20access%20was%20not%20allowed.');
+    window.history.replaceState(null, '', '/data?tab=connection:spotify&spotify_error=Spotify%20access%20was%20not%20allowed.');
     statusMock.mockResolvedValue({ ...STATUS, connected: false });
     inRouter(<SpotifySettings />);
     expect(await screen.findByText('Spotify access was not allowed.')).toBeTruthy();
-    expect([...new URLSearchParams(window.location.search)]).toEqual([['tab', 'plugin:music']]);
+    expect([...new URLSearchParams(window.location.search)]).toEqual([['tab', 'connection:spotify']]);
     expect(screen.getByRole('button', { name: /Connect Spotify/ })).toBeTruthy();
   });
 });

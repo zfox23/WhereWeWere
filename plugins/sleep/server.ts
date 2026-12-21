@@ -510,7 +510,7 @@ sleepEntriesRouter.get('/:id/night', async (req: Request, res: Response) => {
 });
 
 // GET /stats/webhook-events - count of Sleep as Android webhook events
-// received for this user (shown in Settings > Sleep). Lives here, behind the
+// received for this user (shown in Data › Connections › Sleep as Android). Lives here, behind the
 // login guard, rather than on the public webhook router.
 sleepEntriesRouter.get('/stats/webhook-events', async (_req: Request, res: Response) => {
   try {

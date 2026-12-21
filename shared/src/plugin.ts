@@ -1039,10 +1039,17 @@ export interface CheckinTypeClientPlugin {
    * reflection list. Omit for a minimal generic chip.
    */
   reflectionCard?: AnyComponent<PluginReflectionCardProps>;
-  /** Settings > Integrations section. Optional. */
-  integrationsSettings?: AnyComponent<Record<string, unknown>>;
-  /** Settings > Data section. Optional. */
-  dataSettings?: AnyComponent<{ jobRefreshKey?: number; onImportComplete?: () => void }>;
+  /**
+   * Services this plugin connects WhereWeWere to (a webhook, an API, an
+   * account sign-in, a lookup service), each listed on its own under
+   * Data > Connections.
+   */
+  connections?: PluginConnection[];
+  /**
+   * Ways to bring in data from a file, listed together under
+   * Data > Import > <plugin title>, in this order.
+   */
+  importers?: PluginImporter[];
   /**
    * Extra configuration rendered under this plugin's toggle in
    * Settings > Notifications (e.g. a reminder schedule). Only used when the
@@ -1066,6 +1073,42 @@ export interface CheckinTypeClientPlugin {
    * listed in the Data Toys gallery (/toys), each on its own page.
    */
   toys?: PluginToy[];
+}
+
+/** The sidebar dot for a connection: set up and working, not set up, or failing. */
+export type ConnectionStatus = 'connected' | 'off' | 'error';
+
+/** A service shown under Data > Connections (see CheckinTypeClientPlugin.connections). */
+export interface PluginConnection {
+  /** Unique across all plugins, e.g. 'mealie'. Used in the URL (?tab=connection:mealie). */
+  id: string;
+  /** The service's name, e.g. 'Mealie'. */
+  title: string;
+  icon?: AnyComponent<{ size?: number; className?: string }>;
+  /** Terms the Data page search matches besides the title. */
+  keywords?: string[];
+  /** The page: self-contained, it loads and saves its own settings. */
+  component: AnyComponent<Record<string, never>>;
+  /** Resolves the sidebar dot. Omit for no dot. A rejection counts as 'off'. */
+  status?: () => Promise<ConnectionStatus>;
+}
+
+/** Props the Data page passes an importer's component. */
+export interface PluginImporterProps {
+  /** Called after an import adds data. */
+  onImported?: () => void;
+}
+
+/** One way to import a file, shown under Data > Import (see CheckinTypeClientPlugin.importers). */
+export interface PluginImporter {
+  /** Unique within the plugin, e.g. 'lastfm'. */
+  id: string;
+  /** e.g. 'Last.fm history'. */
+  title: string;
+  /** Terms the Data page search matches: the source, file types (csv, zip), file names. */
+  keywords?: string[];
+  /** The import section: upload, preview, confirm, result. */
+  component: AnyComponent<PluginImporterProps>;
 }
 
 /** A Data Toy: a visualization or interactive piece made from the user's data. */

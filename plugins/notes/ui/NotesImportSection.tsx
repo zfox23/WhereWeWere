@@ -1,5 +1,5 @@
 /**
- * Settings > Notes > Import: upload .md/.markdown/.txt files, preview how
+ * Data › Import › Notes › Text files: upload .md/.markdown/.txt files, preview how
  * each becomes a note (title, first line, date/time, time zone and where it
  * came from, duplicates), untick rows, add tags to the whole batch, import.
  * The preview is stateless: Import uploads the same files again.

@@ -1,6 +1,8 @@
 /**
- * Settings > Music: connection details for multi-scrobbler, timeline/session
- * preferences, Spotify, duplicate-play cleanup, and the scrobble-history import.
+ * Settings > Music: timeline/session preferences, metadata and genre lookups,
+ * play timezones and duplicate-play cleanup (MusicSettings). Also the
+ * multi-scrobbler connection (MultiScrobblerConnection, Data › Connections)
+ * and the scrobble-history imports (Data › Import › Music).
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -8,7 +10,6 @@ import { AlertCircle, Check, Loader2, Music, RefreshCw, Upload } from 'lucide-re
 import { music } from './api';
 import { CopyField } from './CopyField';
 import { DuplicatesSection } from './DuplicatesSection';
-import { SpotifySettings } from './SpotifySettings';
 import type { AlbumStatus, GenreStatus, MusicImportResult, MusicSettingsData } from './types';
 
 const CARD =
@@ -51,6 +52,18 @@ function ConnectionSection({ settings, onKeyChanged }: { settings: MusicSettings
       </p>
     </div>
   );
+}
+
+/** Data › Connections › Multi-scrobbler (self-contained). */
+export function MultiScrobblerConnection() {
+  const [settings, setSettings] = useState<MusicSettingsData | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    music.settings().then(setSettings).catch(() => setError(true));
+  }, []);
+  if (error) return <p className="text-sm text-red-600">Couldn't load music settings.</p>;
+  if (!settings) return <Loader2 className="animate-spin text-primary-600" size={24} />;
+  return <ConnectionSection settings={settings} onKeyChanged={(key) => setSettings({ ...settings, scrobbler_key: key })} />;
 }
 
 function PreferencesSection({ settings, onSaved }: { settings: MusicSettingsData; onSaved: (s: MusicSettingsData) => void }) {
@@ -173,7 +186,7 @@ function ImportSection({
   accept: string;
   fileLabel: string;
   run: (file: File) => Promise<MusicImportResult>;
-  onImported: () => void;
+  onImported?: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -190,7 +203,7 @@ function ImportSection({
       setResult(await runImport(file));
       setFile(null);
       if (inputRef.current) inputRef.current.value = '';
-      onImported();
+      onImported?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Import failed');
     } finally {
@@ -443,38 +456,54 @@ export function MusicSettings() {
 
   return (
     <div className="space-y-4">
-      <ConnectionSection settings={settings} onKeyChanged={(key) => setSettings({ ...settings, scrobbler_key: key })} />
       <PreferencesSection settings={settings} onSaved={setSettings} />
-      <SpotifySettings />
       <ArtworkSection />
       <GenresSection />
       <TimezoneSection onRefreshed={load} />
       <DuplicatesSection onRemoved={load} />
-      <ImportSection
-        title="Import from Spotify"
-        description="Import your Spotify extended streaming history: request it under Account > Privacy on spotify.com, then upload the .zip Spotify emails you (or one of its Streaming_History .json files). Streams under 30 seconds and podcasts are left out. Plays you already have, from an earlier import, Last.fm or a scrobbler, are skipped when the same song started within 3 minutes."
-        accept=".zip,application/zip,.json,application/json"
-        fileLabel="Spotify export (.zip)"
-        run={music.importSpotify}
-        onImported={load}
-      />
-      <ImportSection
-        title="Import from Last.fm"
-        description="Import a Last.fm history export (.csv with the columns uts, artist, album, track). Last.fm keeps each artist credit whole, so names like Above & Beyond stay intact. Plays you already have are skipped."
-        accept=".csv,text/csv"
-        fileLabel="Last.fm export (.csv)"
-        run={music.importLastfm}
-        onImported={load}
-      />
-      <ImportSection
-        title="Import from Maloja"
-        description="Import a Maloja .json export. Plays you already have are skipped, so it is safe to import after live scrobbling has started."
-        warning="Maloja splits artist credits such as “Above & Beyond” into separate artists when it imports them, and an export cannot undo that. Prefer the Last.fm import for history that came from Last.fm."
-        accept=".json,application/json"
-        fileLabel="Scrobble export (.json)"
-        run={music.importScrobbles}
-        onImported={load}
-      />
     </div>
+  );
+}
+
+/** Data › Import › Music › Spotify streaming history. */
+export function SpotifyHistoryImport({ onImported }: { onImported?: () => void }) {
+  return (
+    <ImportSection
+      title="Import from Spotify"
+      description="Import your Spotify extended streaming history: request it under Account > Privacy on spotify.com, then upload the .zip Spotify emails you (or one of its Streaming_History .json files). Streams under 30 seconds and podcasts are left out. Plays you already have, from an earlier import, Last.fm or a scrobbler, are skipped when the same song started within 3 minutes."
+      accept=".zip,application/zip,.json,application/json"
+      fileLabel="Spotify export (.zip)"
+      run={music.importSpotify}
+      onImported={onImported}
+    />
+  );
+}
+
+/** Data › Import › Music › Last.fm history. */
+export function LastfmImport({ onImported }: { onImported?: () => void }) {
+  return (
+    <ImportSection
+      title="Import from Last.fm"
+      description="Import a Last.fm history export (.csv with the columns uts, artist, album, track). Last.fm keeps each artist credit whole, so names like Above & Beyond stay intact. Plays you already have are skipped."
+      accept=".csv,text/csv"
+      fileLabel="Last.fm export (.csv)"
+      run={music.importLastfm}
+      onImported={onImported}
+    />
+  );
+}
+
+/** Data › Import › Music › Maloja export. */
+export function MalojaImport({ onImported }: { onImported?: () => void }) {
+  return (
+    <ImportSection
+      title="Import from Maloja"
+      description="Import a Maloja .json export. Plays you already have are skipped, so it is safe to import after live scrobbling has started."
+      warning="Maloja splits artist credits such as “Above & Beyond” into separate artists when it imports them, and an export cannot undo that. Prefer the Last.fm import for history that came from Last.fm."
+      accept=".json,application/json"
+      fileLabel="Scrobble export (.json)"
+      run={music.importScrobbles}
+      onImported={onImported}
+    />
   );
 }

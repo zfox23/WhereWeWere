@@ -2,7 +2,7 @@
  * Google Activity — client half.
  *
  * What Google Takeout's My Activity export holds, starting with Google
- * Flights searches: imported in Settings › Google Activity (never created by
+ * Flights searches: imported in Data › Import › Google Activity (never created by
  * hand), shown on the timeline (searches only), and drawn by the Flights
  * Data Toy.
  */
@@ -26,7 +26,14 @@ export const client: CheckinTypeClientPlugin = {
   detailPage: (props: CheckInDetailProps) => <EntryDetail {...props} />,
   timelineCard: FlightSearchCard,
   timelineLabel: (item) => (typeof item.data?.summary === 'string' && item.data.summary ? item.data.summary : null),
-  settings: GoogleActivitySettings,
+  importers: [
+    {
+      id: 'flights',
+      title: 'Google Flights activity',
+      keywords: ['Google Takeout', 'My Activity', 'MyActivity.html', 'Flight searches', 'html', 'json', 'zip', 'tgz'],
+      component: GoogleActivitySettings,
+    },
+  ],
   toys,
 };
 

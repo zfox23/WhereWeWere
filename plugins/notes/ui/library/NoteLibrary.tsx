@@ -177,7 +177,7 @@ export function NoteLibrary({ refreshKey = 0, similarityThreshold }: { refreshKe
       {!library ? (
         <div className="flex justify-center p-8"><Loader2 className="animate-spin text-gray-400" /></div>
       ) : library.notes.length === 0 ? (
-        <p className="p-6 text-sm text-gray-400">No notes yet. Write one, or import a folder of text files in Settings &gt; Notes.</p>
+        <p className="p-6 text-sm text-gray-400">No notes yet. Write one, or import a folder of text files in Data &gt; Import &gt; Notes.</p>
       ) : view === 'web' ? (
         <div className="grid gap-0 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <div className="p-4">

@@ -285,7 +285,7 @@ describe('Band Class', () => {
   it('asks for the LLM when there is none, and says when there is no music', async () => {
     getMock.mockResolvedValue(view({ llm_configured: false }));
     renderAt('/toys/band');
-    expect(await screen.findByRole('link', { name: 'Set up the LLM to write the class' })).toHaveAttribute('href', '/settings?tab=integrations');
+    expect(await screen.findByRole('link', { name: 'Set up the LLM to write the class' })).toHaveAttribute('href', '/data?tab=connection:llm');
     cleanup();
     getMock.mockResolvedValue(view({ members: [], first_month: null, last_month: null }));
     renderAt('/toys/band');

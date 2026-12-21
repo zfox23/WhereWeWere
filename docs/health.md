@@ -22,13 +22,13 @@ WWW must be reachable from the phone over HTTPS. The app keeps up to about a wee
 2. **Sleep stages:** wear the watch to bed with Samsung Health's sleep tracking on. Its hypnogram reaches WWW through Health Connect with no further setup (see [below](#sleep-stages)). Optionally, also turn on Sleep as Android, Settings → Services → Health Connect.
 3. **Install Life Dashboard** and grant its Health Connect permissions.
 4. **Battery:** set Life Dashboard's battery usage to *Unrestricted*. Otherwise Samsung stops its scheduled syncs.
-5. **In WWW:** open **Settings → Health**. Copy the webhook URL, and create a signing secret.
+5. **In WWW:** open **Data → Connections → Health Connect**. Copy the webhook URL, and create a signing secret.
 6. **In Life Dashboard,** add a webhook on the Health tab:
 
    | Setting | Value |
    |---|---|
-   | URL | The webhook URL from Settings → Health |
-   | HMAC signing secret | The signing secret from Settings → Health |
+   | URL | The webhook URL from Data → Health Connect |
+   | HMAC signing secret | The signing secret from Data → Health Connect |
    | What to send | Steps, distance, active and total calories, floors, heart rate, oxygen saturation, weight, body fat, lean mass, bone mass, body water, BMR, VO₂ max, exercise, sleep |
    | Data resolution: heart rate | 1 minute |
    | Data resolution: steps, distance, calories, floors | 15 minutes |
@@ -36,7 +36,7 @@ WWW must be reachable from the phone over HTTPS. The app keeps up to about a wee
    | Daily totals in payload | On (default) |
    | Schedule | Every 15 minutes |
 
-7. Tap **Send test**. Settings → Health shows "Last test ping received". Then tap **Sync now**.
+7. Tap **Send test**. Data → Health Connect shows "Last test ping received". Then tap **Sync now**.
 8. Run a **backfill** of all data once, to bring in history Health Connect already holds.
 
 The bucket resolutions are recommendations: raw records work too, but every heart rate sample is then stored one by one.
@@ -89,7 +89,7 @@ Samsung Health nights that overlap no sleep entry (for example a nap you did not
 
 - Heart rate, SpO₂, weight, workouts and sleep stages are marked personal, so the shareable day image leaves them out unless you include them.
 - Raw payloads from the phone are kept only until they are processed. A payload that failed to process keeps its body for **Retry**, for up to 30 days.
-- Deleting health data in Settings → Data → Start over also deletes stored payloads, so nothing comes back afterwards.
+- Deleting health data in Data → Manage → Start Over also deletes stored payloads, so nothing comes back afterwards.
 
 ## Timezones
 
@@ -106,6 +106,6 @@ The signing secret is stored apart from plugin settings and is not included in b
 ## Troubleshooting
 
 - **Nothing received:** check the app's Logs tab. A 404 means the URL (token) is wrong, a 401 the secret, a 413 the proxy body limit.
-- **"N payloads failed":** a payload could not be processed. Its body is kept: fix the cause, then use **Retry** in Settings → Health.
+- **"N payloads failed":** a payload could not be processed. Its body is kept: fix the cause, then use **Retry** in Data → Health Connect.
 - **Syncs stop overnight:** the battery setting (step 4 of the setup).
 - **No sleep stages:** check that sleep is among the data types Life Dashboard sends, and that Samsung Health shares sleep with Health Connect. Nights received before stages from Samsung Health were kept (December 2026) need a backfill in Life Dashboard to show them.

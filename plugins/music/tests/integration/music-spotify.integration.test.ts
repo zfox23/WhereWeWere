@@ -235,7 +235,7 @@ describe('music: Spotify', () => {
 
       const res = await connect();
       expect(res.status).toBe(302);
-      expect(res.headers.location).toBe('/settings?tab=plugin:music&spotify=connected');
+      expect(res.headers.location).toBe('/data?tab=connection:spotify&spotify=connected');
       expect((await request(app).get(api('/spotify/status'))).body).toMatchObject({ connected: true, display_name: 'Zach' });
     });
 

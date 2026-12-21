@@ -59,8 +59,8 @@ export class SpotifyError extends Error {
   }
 }
 
-export const NOT_CONFIGURED = 'Add your Spotify app in Settings → Music first.';
-export const NOT_CONNECTED = 'Connect your Spotify account in Settings → Music first.';
+export const NOT_CONFIGURED = 'Add your Spotify app in Data → Spotify first.';
+export const NOT_CONNECTED = 'Connect your Spotify account in Data → Spotify first.';
 
 async function send(url: string, init?: RequestInit): Promise<Response> {
   if (!transport) throw new SpotifyError('Spotify is unavailable.', 502);

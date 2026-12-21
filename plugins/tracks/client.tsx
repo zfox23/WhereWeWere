@@ -18,7 +18,7 @@ import type {
   PluginProfileTabProps,
   PluginReflectionCardProps,
 } from 'wwp-shared';
-import { Route } from 'lucide-react';
+import { Activity, Route } from 'lucide-react';
 import { manifest } from './manifest';
 import TrackCheckInPage from './ui/TrackCheckIn';
 import TrackDetailPage from './ui/TrackDetail';
@@ -26,14 +26,14 @@ import { TrackCard } from './ui/TrackCard';
 import { TrackFilter } from './ui/TrackFilter';
 import { TracksSettings } from './ui/TracksSettings';
 import { StravaSettings } from './ui/StravaSettings';
+import { strava } from './ui/api';
 import { TracksTab } from './ui/TracksTab';
 import { TrackReflectionCard } from './ui/TrackReflectionCard';
 
-/** Settings → Tracks: the Strava sync, then the activity types. */
+/** Settings → Tracks: the activity types. */
 function TracksSettingsPane() {
   return (
     <div className="space-y-4">
-      <StravaSettings />
       <TracksSettings />
     </div>
   );
@@ -63,6 +63,20 @@ export const client: CheckinTypeClientPlugin = {
   filterSection: (props: PluginFilterSectionProps) => <TrackFilter {...props} />,
   profileTab: (props: PluginProfileTabProps) => <TracksTab {...props} />,
   settings: TracksSettingsPane,
+  connections: [
+    {
+      id: 'strava',
+      title: 'Strava',
+      icon: Activity,
+      keywords: ['Activities', 'Workouts', 'GPS', 'Sync', 'Client ID'],
+      component: StravaSettings,
+      status: async () => {
+        const s = await strava.status();
+        if (!s.connected) return 'off';
+        return s.last_error ? 'error' : 'connected';
+      },
+    },
+  ],
   reflectionCard: (props: PluginReflectionCardProps) => <TrackReflectionCard {...props} />,
 };
 

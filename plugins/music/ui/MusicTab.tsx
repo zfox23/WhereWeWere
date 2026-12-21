@@ -2,7 +2,7 @@
  * Profile > Music, in subtabs like Profile > Places (`musicSection` in the
  * URL): Overview (listening totals and top songs/artists/albums for the
  * selected period), Library (every song, artist and album, all time), Lists,
- * and Playlists (Spotify, once it is set up in Settings → Music).
+ * and Playlists (Spotify, once it is set up in Data → Spotify).
  * Only Overview has the period selector; its state lives in the URL
  * (`musicMonth` / `musicPeriod` / `musicWeek`).
  */

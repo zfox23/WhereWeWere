@@ -620,7 +620,7 @@ venuesRouter.post('/:id/coasterpedia/refresh', async (req: Request, res: Respons
     }
     const userId = currentUserId();
     if (!(await getCoasterpediaApiKey(userId))) {
-      return res.status(400).json({ error: 'Add a Coasterpedia API key in Settings > Location first' });
+      return res.status(400).json({ error: 'Add a Coasterpedia API key in Data › Coasterpedia first' });
     }
     // Keep the matched record on refresh; otherwise search again.
     const current = await query(
@@ -655,7 +655,7 @@ venuesRouter.post('/:id/coasterpedia/select', async (req: Request, res: Response
     }
     const userId = currentUserId();
     if (!(await getCoasterpediaApiKey(userId))) {
-      return res.status(400).json({ error: 'Add a Coasterpedia API key in Settings > Location first' });
+      return res.status(400).json({ error: 'Add a Coasterpedia API key in Data › Coasterpedia first' });
     }
     await enrichVenueCoasterpedia(String(id), userId, { attractionId });
     res.json({ ok: true });

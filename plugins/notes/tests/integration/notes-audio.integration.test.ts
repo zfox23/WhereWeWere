@@ -1345,7 +1345,7 @@ describe('notes audio: speaker identification', () => {
     const id = await transcribedAudio();
     const none = await request(app).post(`/api/v1/notes/audio/${id}/diarize`);
     expect(none.status).toBe(409);
-    expect(none.body.error).toContain('Settings > Integrations');
+    expect(none.body.error).toContain('Data › Speaker identification');
 
     await configureDiarization();
     const other = await createTestUser('diarizer');

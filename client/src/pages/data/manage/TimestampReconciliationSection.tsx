@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Clock, Loader2, Check, AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
-import { settings } from '../../api/client';
-import { getClientPlugin } from '../../plugins/registry';
+import { settings } from '../../../api/client';
+import { getClientPlugin } from '../../../plugins/registry';
 import type {
   TimestampReconciliationSuggestion,
   TimestampReconciliationUninferableCheckin,
   TimestampReconciliationUpdate,
-} from '../../types';
+} from '../../../types';
 
 function formatOriginalTimestamp(dateStr: string, timeZone: string | null): string {
   const date = new Date(dateStr);

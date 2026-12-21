@@ -175,10 +175,10 @@ describe('identifying speakers', () => {
   });
 
   it('shows the server’s message when the service is not set up', async () => {
-    vi.mocked(notes.identifySpeakers).mockRejectedValueOnce(new Error('Set up speaker identification in Settings > Integrations first.'));
+    vi.mocked(notes.identifySpeakers).mockRejectedValueOnce(new Error('Set up speaker identification in Data › Speaker identification first.'));
     render(<AudioPlayer audio={make({ diarization_status: 'none', segments: [seg(0, 'Hi.', null)] })} onChanged={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Identify speakers' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Settings > Integrations');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Data › Speaker identification');
   });
 
   it('is not offered before the transcript exists', () => {

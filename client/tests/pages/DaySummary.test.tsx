@@ -89,7 +89,7 @@ describe('DaySummary page', () => {
   it('points to the LLM settings when none is set up', async () => {
     dayMock.mockResolvedValue({ ...DETAIL, llm_configured: false });
     renderPage();
-    expect(await screen.findByRole('link', { name: 'Settings → Integrations' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Data → LLM' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Summarize/ })).not.toBeInTheDocument();
   });
 

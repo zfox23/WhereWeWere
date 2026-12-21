@@ -150,7 +150,7 @@ export function AnalysisPanel({ onFinished }: { onFinished: () => void }) {
           {status && !configured && (
             <p className="text-xs text-amber-700 dark:text-amber-300">
               Set up an embedding model in{' '}
-              <Link to="/settings?tab=integrations" className="underline">Settings &gt; Integrations</Link> first.
+              <Link to="/data?tab=connection:embeddings" className="underline">Data &gt; Note embeddings</Link> first.
             </p>
           )}
           {status && configured && !status.llm_configured && (

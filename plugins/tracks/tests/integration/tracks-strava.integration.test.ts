@@ -153,7 +153,7 @@ describe('Tracks: Strava sync', () => {
       .get(api('/strava/callback'))
       .query({ state: authUrl.searchParams.get('state'), code: 'code-1', scope: 'read,activity:read_all' });
     expect(back.status).toBe(302);
-    expect(back.headers.location).toBe('/settings?tab=plugin:tracks&strava=connected');
+    expect(back.headers.location).toBe('/data?tab=connection:strava&strava=connected');
   }
 
   it('refuses malformed credentials and a sign-in without activity access', async () => {

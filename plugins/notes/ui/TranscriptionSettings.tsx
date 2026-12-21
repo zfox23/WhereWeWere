@@ -1,5 +1,5 @@
 /**
- * Settings > Integrations > Audio transcription: the OpenAI-compatible
+ * Data › Connections › Transcription: the OpenAI-compatible
  * `/audio/transcriptions` endpoint that turns audio attached to notes into
  * searchable text. The optional `transcription` Docker Compose service
  * (`docker compose --profile transcription up -d`) provides one.

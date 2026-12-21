@@ -50,9 +50,9 @@ function startInBackground(userId: string, fn: () => Promise<void>): void {
 }
 
 async function readinessError(userId: string): Promise<string | null> {
-  if (!(await getLlmSettings(userId))) return 'Set up the LLM integration in Settings › Integrations first.';
+  if (!(await getLlmSettings(userId))) return 'Set up the LLM in Data › LLM first.';
   if (!(await hasPlannedSources(userId, { forecast: true }))) {
-    return 'Add a calendar (with "Use in forecast" on) in Settings › Calendar first.';
+    return 'Add a calendar (with "Use in forecast" on) in Data › Calendars first.';
   }
   return null;
 }

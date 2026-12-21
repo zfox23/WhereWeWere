@@ -252,7 +252,7 @@ export default function FlightsToy() {
         <p className="text-lg">No Google Flights searches yet.</p>
         {!exported && <p className="font-sans text-sm text-slate-400">
           Download <span className="text-slate-200">My Activity › Flights</span> from Google Takeout, then import it in{' '}
-          <Link to="/settings?tab=plugin:google_activity" className="text-[#7db6f0] underline underline-offset-2">Settings › Google Activity</Link>.
+          <Link to="/data?tab=import:google_activity" className="text-[#7db6f0] underline underline-offset-2">Data › Import › Google Activity</Link>.
         </p>}
       </div>,
     );

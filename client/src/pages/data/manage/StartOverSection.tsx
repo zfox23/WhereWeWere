@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ShieldAlert, Trash2, Loader2, Check, AlertCircle } from 'lucide-react';
-import { backupApi } from '../../api/client';
-import { allClientPlugins } from '../../plugins/registry';
+import { backupApi } from '../../../api/client';
+import { allClientPlugins } from '../../../plugins/registry';
 
 type StartOverOptions = {
   /** Master switch: enables every other option below it. */
@@ -238,7 +238,7 @@ export function StartOverSection() {
             disabled={options.reset_everything}
             onChange={() => toggleOption('reset_integrations_settings')}
           />
-          <span>Reset Integrations Settings</span>
+          <span>Reset Dawarich, Immich and LLM connections</span>
         </label>
       </div>
 

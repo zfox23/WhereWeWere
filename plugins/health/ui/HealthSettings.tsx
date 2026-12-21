@@ -1,5 +1,6 @@
 /**
- * Settings > Health: connecting the phone.
+ * Data › Connections › Health Connect: connecting the phone (HealthConnection).
+ * Settings > Health keeps the fallback timezone (HealthSettings).
  *
  * The Life Dashboard app (Android) reads Health Connect, where Samsung Health
  * puts the Galaxy Watch's data, and POSTs it to the webhook URL below.
@@ -241,13 +242,17 @@ function TimezoneSection() {
   );
 }
 
-/** Self-contained (the Settings page renders plugin sections without props). */
-export function HealthSettings() {
+/** Data › Connections › Health Connect (self-contained, no props). */
+export function HealthConnection() {
   return (
     <>
       <ConnectionSection />
       <AppSetupSection />
-      <TimezoneSection />
     </>
   );
+}
+
+/** Settings > Health (self-contained, no props). */
+export function HealthSettings() {
+  return <TimezoneSection />;
 }

@@ -2,7 +2,7 @@
  * Notes plugin — talking to the optional speaker-diarization service
  * (`diarization/`, pyannote 3.1): which speaker was talking when.
  *
- * Settings are per user (Settings > Integrations), kept in plugin_settings:
+ * Settings are per user (Data › Connections › Speaker identification), kept in plugin_settings:
  *   diarization_api_url       e.g. http://diarization:8001  (empty = speaker identification is off)
  *   diarization_min_speakers  optional hint
  *   diarization_max_speakers  optional hint (equal to min means "exactly this many")

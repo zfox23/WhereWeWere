@@ -220,7 +220,7 @@ export async function runBandDraft(ctx: PluginJobContext): Promise<Record<string
   const userId = currentUserId();
   const params = parseDraftParams(ctx.params);
   const llm = await getLlmSettings(userId);
-  if (!llm) throw new Error('Set up the LLM integration in Settings › Integrations first.');
+  if (!llm) throw new Error('Set up the LLM in Data › LLM first.');
   // The class as it is now: later edits to the boundaries don't move this run.
   const state = await loadBandState(userId);
   const { spans } = await memberSpans(userId, state);

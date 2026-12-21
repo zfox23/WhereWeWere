@@ -275,7 +275,7 @@ export interface YamtrackImportResult {
   plans: YamtrackImportPlanRow[];
 }
 
-/** Settings > Media: the Steam sync's state. */
+/** Data › Connections › Steam: the Steam sync's state. */
 export interface SteamStatus {
   configured: boolean;
   last_synced_at: string | null;

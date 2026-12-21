@@ -1,5 +1,5 @@
 /**
- * Settings > Integrations > Note similarity: the OpenAI-compatible embedding
+ * Data › Connections › Note embeddings: the OpenAI-compatible embedding
  * endpoint the notes similarity analysis uses (stored in this plugin's
  * settings). The URL may be left blank to reuse the LLM server above.
  */

@@ -88,7 +88,7 @@ type EntryKind = 'note' | 'mood';
 export async function runSimilarityAnalysis(userId: string, ctx: AnalysisContext): Promise<AnalysisResult> {
   const config = await getEmbeddingConfig(userId);
   if (!config) {
-    throw new Error('Set up an embedding model for notes in Settings > Integrations first.');
+    throw new Error('Set up an embedding model for notes in Data › Note embeddings first.');
   }
 
   // ---- 1. embed ----------------------------------------------------------

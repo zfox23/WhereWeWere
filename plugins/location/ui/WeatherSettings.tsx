@@ -4,7 +4,7 @@ import { plugins } from '../../../client/src/plugins/api';
 import { jobs } from '../../../client/src/api/client';
 
 /**
- * Section of Settings > Location for daily weather from Open-Meteo. Off by
+ * Data › Connections › Weather: daily weather from Open-Meteo. Off by
  * default: nothing is sent to Open-Meteo until it is enabled. The flag lives
  * in this plugin's settings store (plugin_settings, plugin_id = 'location').
  */

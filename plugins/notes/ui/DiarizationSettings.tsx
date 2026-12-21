@@ -1,5 +1,5 @@
 /**
- * Settings > Integrations > Speaker identification: the optional diarization
+ * Data › Connections › Speaker identification: the optional diarization
  * service (`docker compose --profile diarization up -d --build diarization`)
  * that works out who is speaking when, so transcripts can be split by speaker.
  */

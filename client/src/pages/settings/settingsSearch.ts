@@ -19,17 +19,9 @@ export const CORE_SECTION_KEYWORDS: Record<string, string[]> = {
     '3D Timeline', 'Lane colours', 'Lane colors', 'Pastel', 'Colorblind', 'Custom colours', 'Hex',
   ],
   notifications: ['Push notifications', 'This device', 'Reminders', 'Alerts'],
-  integrations: [
-    'Dawarich', 'Immich', 'Photos', 'Location history', 'LLM', 'AI', 'Model', 'API key', 'Permissions',
-    'Reasoning level', 'Context window', 'Image support',
-  ],
   sharing: [
     'Share with someone', 'Shared with you', 'You share with', 'Stop sharing', 'Username', 'All data',
     'Immich photos', 'Family', 'Partner', 'Friends', 'Together', 'Faces', "Who's who in your Immich",
-  ],
-  data: [
-    'Backup & Restore', 'Export', 'Import', 'Download', 'Jobs', 'Timestamp Reconciliation',
-    'Timezones', 'Start Over', 'Danger zone', 'Delete all data',
   ],
   credits: ['Credits', 'Attribution', 'Licences', 'Milky Way', 'ESO', 'Poly Haven', 'Sky', 'Photos'],
   users: ['Add a user', 'Users', 'Accounts', 'Admin', 'Reset password', 'Disable user', 'Delete user'],
@@ -37,21 +29,11 @@ export const CORE_SECTION_KEYWORDS: Record<string, string[]> = {
 
 /** Extra terms for plugin sections, keyed by plugin id (mirrors each plugin's `settingsKeys` labels). */
 export const PLUGIN_SECTION_KEYWORDS: Record<string, string[]> = {
-  mood: ['Icon pack', 'Activities', 'Reminder times'],
-  music: ['Scrobbler key', 'Maloja', 'Session gap', 'Timeline sessions', 'Play timezones', 'Music metadata', 'Genres'],
-  food: ['Mealie', 'Recipes'],
-  google_activity: ['Google Takeout', 'Google Flights', 'My Activity', 'Flight searches', 'Data Toys'],
-  notes: [
-    'Embedding model', 'Transcription', 'Speaker identification', 'Diarization',
-    'Similarity Web', 'Voice notes',
-  ],
-  location: ['Coasterpedia', 'Weather', 'Open-Meteo', 'Venues'],
-  media: ['TMDB', 'Hardcover', 'IGDB', 'Twitch', 'Plex', 'Steam', 'Playtime', 'Time played', 'Movies', 'TV', 'Books', 'Games'],
+  mood: ['Icon pack', 'Activities', 'Reminder times', 'Moods'],
+  music: ['Session gap', 'Timeline sessions', 'Play timezones', 'Music metadata', 'MusicBrainz', 'Album covers', 'Genres', 'Duplicates'],
+  notes: ['Tags'],
   tracks: ['Activity types'],
-  scuba: ['Dives', 'Dive sites'],
-  sleep: [],
-  health: ['Health Connect', 'Life Dashboard', 'Samsung Health', 'Galaxy Watch', 'Webhook', 'Signing secret', 'Steps', 'Heart rate'],
-  calendar: ['ICS', 'iCal', 'webcal', 'Google Calendar', 'Outlook', 'iCloud', 'Secret address', 'Upcoming'],
+  health: ['Timezones', 'Fallback timezone'],
 };
 
 export interface SearchableSection {

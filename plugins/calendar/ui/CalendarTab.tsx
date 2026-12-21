@@ -36,8 +36,8 @@ export function CalendarTab(_props: PluginProfileTabProps) {
     return (
       <div className={`${CARD} text-sm text-gray-600 dark:text-gray-300`}>
         No calendars yet.{' '}
-        <Link to="/settings?tab=plugin:calendar" className="font-medium text-primary-600 dark:text-primary-400">
-          Add one in Settings
+        <Link to="/data?tab=connection:calendars" className="font-medium text-primary-600 dark:text-primary-400">
+          Add one in Data
         </Link>{' '}
         to see upcoming events on Home and use them in My Future.
       </div>

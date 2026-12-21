@@ -26,7 +26,7 @@ function normalizeUrl(url: string): string {
 }
 
 /**
- * The embedding endpoint from Settings > Integrations. The URL may be left
+ * The embedding endpoint from Data › Connections › Note embeddings. The URL may be left
  * blank to reuse the LLM integration's server; the model is required.
  */
 export async function getEmbeddingConfig(userId: string): Promise<EmbeddingConfig | null> {

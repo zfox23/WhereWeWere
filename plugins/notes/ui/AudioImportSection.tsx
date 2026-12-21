@@ -1,5 +1,5 @@
 /**
- * Settings > Notes > Import audio files.
+ * Data › Import › Notes › Audio files.
  *
  * Drop (or pick) audio files and whole folders, as many batches as you like:
  * each drop adds to one staged list. Every file is checksummed in the browser,
@@ -476,7 +476,7 @@ export function AudioImportSection({ onImported }: { onImported?: () => void }) 
               {result.imported > 0 && (
                 result.transcriptionConfigured
                   ? ` Transcription of ${result.released.toLocaleString()} ${result.released === 1 ? 'file' : 'files'} has started.`
-                  : ' Set up transcription in Settings > Integrations and they will be transcribed automatically.'
+                  : ' Set up transcription in Data › Transcription and they will be transcribed automatically.'
               )}
               <div className="mt-1"><Link to="/profile?tab=plugin:notes" className="underline">See them in Profile &gt; Notes</Link></div>
             </div>

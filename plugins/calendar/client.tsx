@@ -12,6 +12,7 @@ import { CalendarDays } from 'lucide-react';
 import { manifest } from './manifest';
 import CalendarEventDetail, { SharedCalendarEventDetail } from './ui/CalendarEventDetail';
 import { CalendarSettings } from './ui/CalendarSettings';
+import { calendarApi } from './ui/api';
 import { CalendarTab } from './ui/CalendarTab';
 import { UpcomingStrip } from './ui/UpcomingStrip';
 
@@ -27,7 +28,20 @@ export const client: CheckinTypeClientPlugin = {
   detailPage: (props: CheckInDetailProps) => <CalendarEventDetail {...props} />,
   sharedDetailPage: (props: PluginSharedDetailProps) => <SharedCalendarEventDetail {...props} />,
   profileTab: (props: PluginProfileTabProps) => <CalendarTab {...props} />,
-  settings: CalendarSettings,
+  connections: [
+    {
+      id: 'calendars',
+      title: 'Calendars',
+      icon: CalendarDays,
+      keywords: ['ICS', 'iCal', 'webcal', 'Google Calendar', 'Outlook', 'iCloud', 'Secret address', 'Upcoming', 'My Future'],
+      component: CalendarSettings,
+      status: async () => {
+        const sources = await calendarApi.sources();
+        if (sources.length === 0) return 'off';
+        return sources.some((s) => s.last_error) ? 'error' : 'connected';
+      },
+    },
+  ],
   homeTop: (props: PluginHomeTopProps) => <UpcomingStrip {...props} />,
 };
 

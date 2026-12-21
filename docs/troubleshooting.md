@@ -67,7 +67,7 @@ Fix:
 
 ## Audio is stuck on "Waiting to be transcribed"
 
-No transcription endpoint is configured, or it is unreachable. Set it in **Settings → Integrations → Audio transcription** and use **Test connection**. For the bundled service, start it with `docker compose --profile transcription up -d` and check `docker compose logs transcription`. The note shows the last error. On its first start the service downloads `TRANSCRIPTION_MODEL` (about 3 GB) before it answers; follow `docker compose logs -f transcription`. Waiting audio is processed automatically once the service answers.
+No transcription endpoint is configured, or it is unreachable. Set it in **Data → Connections → Transcription** and use **Test connection**. For the bundled service, start it with `docker compose --profile transcription up -d` and check `docker compose logs transcription`. The note shows the last error. On its first start the service downloads `TRANSCRIPTION_MODEL` (about 3 GB) before it answers; follow `docker compose logs -f transcription`. Waiting audio is processed automatically once the service answers.
 
 ## A transcript repeats one word or phrase over and over
 
@@ -75,11 +75,11 @@ Whisper-family models can get stuck in a loop, especially when several people ta
 
 As a safety net the app also folds a run of four or more identical segments into one before storing it, and logs `Transcript of "…" looped: folded N repeated segments`. If you see that with your own transcription server, check whether it conditions on previous text and uses temperature fallback.
 
-Other things that help: set a **language hint** in Settings > Integrations > Audio transcription (a wrong automatic guess at the start of a noisy recording can derail the whole file), and press **Transcribe again** on an affected file.
+Other things that help: set a **language hint** in Data > Connections > Transcription (a wrong automatic guess at the start of a noisy recording can derail the whole file), and press **Transcribe again** on an affected file.
 
 ## Speaker identification fails or never starts
 
-Open **Settings > Integrations > Speaker identification** and press **Test connection**; the answer says what is wrong.
+Open **Data > Connections > Speaker identification** and press **Test connection**; the answer says what is wrong.
 
 - *The service is running but its model is not available: HF_TOKEN is not set* (or *Could not load pyannote/speaker-diarization-3.1*): the model is gated. Put a Hugging Face read token in `.env` as `HF_TOKEN`, make sure that account has accepted the terms of both `pyannote/speaker-diarization-3.1` and `pyannote/segmentation-3.0`, then `docker compose --profile diarization up -d --force-recreate diarization`.
 - *The model is still loading*: the first start downloads it; follow `docker compose logs -f diarization`. Waiting transcripts are picked up automatically.

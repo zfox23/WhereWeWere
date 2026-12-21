@@ -1,5 +1,5 @@
 /**
- * Settings > Location > Google Timeline: upload a Google Timeline export
+ * Data › Import › Location › Google Timeline: upload a Google Timeline export
  * (Takeout .zip, or the Maps app's on-device .json), see what's in it, pick
  * which named place visits become location check-ins, optionally keep the
  * export itself as a note, import. The whole location history always goes

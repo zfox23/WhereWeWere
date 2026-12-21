@@ -1,5 +1,5 @@
 /**
- * Settings > Calendar: the user's live calendars (secret ICS addresses).
+ * Data › Connections › Calendars: the user's live calendars (secret ICS addresses).
  * Add, rename, recolour, choose where each shows (Home's Upcoming strip /
  * My Future), sync now, remove.
  */
@@ -138,7 +138,7 @@ function SourceForm({
       />
       <Toggle
         label="Use in My Future and AI summaries"
-        hint="Sent to your own LLM (Settings › Integrations) for forecasts, life summaries and day narratives."
+        hint="Sent to your own LLM (Data › LLM) for forecasts, life summaries and day narratives."
         checked={form.use_in_forecast}
         onChange={(v) => set('use_in_forecast', v)}
       />

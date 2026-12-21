@@ -149,7 +149,7 @@ export function AudioPlayer({ audio, onChanged }: { audio: NoteAudioWithTranscri
 
   const diarizing = audio.diarization_status === 'pending' || audio.diarization_status === 'processing';
   const parked = isParked(audio);
-  const status = parked ? 'Waiting to be transcribed — no transcription service is set up (Settings > Integrations)' : STATUS[audio.status];
+  const status = parked ? 'Waiting to be transcribed — no transcription service is set up (Data › Transcription)' : STATUS[audio.status];
   const waiting = !parked && (audio.status === 'processing' || audio.status === 'uploading' || (audio.status === 'pending' && !audio.error));
 
   return (

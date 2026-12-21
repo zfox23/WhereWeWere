@@ -143,12 +143,12 @@ async function coasterpediaGet<T>(path: string, apiKey: string, opts: RequestOpt
 
     const type = await problemTypeOf(res);
     if (res.status === 401) {
-      throw new CoasterpediaError('Coasterpedia does not recognise the API key. Check it in Settings > Location', 401, type);
+      throw new CoasterpediaError('Coasterpedia does not recognise the API key. Check it in Data › Coasterpedia', 401, type);
     }
     if (res.status === 403) {
       throw new CoasterpediaError(
         type === 'key-revoked'
-          ? 'The Coasterpedia API key was revoked. Create a new one and save it in Settings > Location'
+          ? 'The Coasterpedia API key was revoked. Create a new one and save it in Data › Coasterpedia'
           : 'Coasterpedia refused the request (403). The key may be revoked, or the request was blocked: check COASTERPEDIA_CONTACT',
         403,
         type,

@@ -1,5 +1,5 @@
 /**
- * Settings > Tracks > Strava: the user's own Strava API app (Client ID and
+ * Data › Connections › Strava: the user's own Strava API app (Client ID and
  * Secret), signing in with it, and the activity sync that turns GPS
  * activities (a watch's walks and rides, via Samsung Health) into tracks.
  */

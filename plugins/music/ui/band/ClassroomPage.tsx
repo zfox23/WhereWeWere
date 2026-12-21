@@ -84,7 +84,7 @@ export function WriteButton({ ids, label }: { ids?: string[]; label?: string }) 
   const running = !!job && ['pending', 'running'].includes(job.status);
   if (!view.llm_configured) {
     return (
-      <Link to="/settings?tab=integrations" className="text-xs text-stone-400 underline decoration-stone-600 hover:text-stone-200">
+      <Link to="/data?tab=connection:llm" className="text-xs text-stone-400 underline decoration-stone-600 hover:text-stone-200">
         Set up the LLM to write the class
       </Link>
     );

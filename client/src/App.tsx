@@ -14,6 +14,7 @@ import { CheckinListening } from './components/CheckinListening';
 import VenueDetail from '../../plugins/location/ui/VenueDetail';
 import Profile from './pages/Profile';
 import Settings from './pages/Settings';
+import Data from './pages/Data';
 import DaySummaryPage from './pages/DaySummary';
 import SharedCheckinDetail from './pages/SharedCheckinDetail';
 // Media plugin pages. The search-first check-in flow is multi-step with
@@ -161,6 +162,7 @@ export default function App() {
           />
         ))}
         <Route path="/settings" element={<Settings />} />
+        <Route path="/data" element={<Data />} />
         <Route path="/shared/:ownerId/:type/:id" element={<SharedCheckinDetail />} />
 
         {/* Check-in plugin routes (skip paths registered explicitly above) */}

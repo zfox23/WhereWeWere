@@ -202,7 +202,7 @@ export default function DaySummaryPage() {
               </div>
             ) : (
               <p className="text-sm text-gray-500 dark:text-gray-400">
-                Set up an LLM in <Link to="/settings?tab=integrations" className="text-primary-600 hover:underline">Settings → Integrations</Link> to sum the day up in a sentence.
+                Set up an LLM in <Link to="/data?tab=connection:llm" className="text-primary-600 hover:underline">Data → LLM</Link> to sum the day up in a sentence.
               </p>
             )}
             {narrateError && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{narrateError}</p>}

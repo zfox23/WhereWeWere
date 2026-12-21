@@ -830,7 +830,7 @@ export default function Home() {
   const shownListening = useMemo(() => dedupeListening(listeningMap), [listeningMap]);
 
   // Fetch the weather for each loaded day (empty unless the user enabled it
-  // in Settings > Location). Each day is requested once.
+  // in Data › Weather). Each day is requested once.
   useEffect(() => {
     const fresh = Array.from(new Set(timelineItems.map(getLocalDateKey)))
       .filter((d) => !weatherRequestedRef.current.has(d));

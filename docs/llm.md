@@ -1,6 +1,6 @@
 # LLM (life summaries, day narratives, forecasts)
 
-WhereWeWere's AI features call an OpenAI-compatible chat-completions API that you run yourself. They are configured per user in **Settings → Integrations → Life Summary (LLM)**, not with environment variables. These features use it:
+WhereWeWere's AI features call an OpenAI-compatible chat-completions API that you run yourself. They are configured per user in **Data → Connections → LLM**, not with environment variables. These features use it:
 
 - **Reflect → Life Summary** and postcards from the past
 - **Day summary** narratives (`/summary/<date>`)

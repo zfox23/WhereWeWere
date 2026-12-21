@@ -5,7 +5,7 @@
  *   PUT    /spotify/credentials          { client_id, client_secret }: check with Spotify and save
  *   DELETE /spotify                      forget the app, the sign-in and the synced playlists
  *   POST   /spotify/authorize            { origin } -> { url }: the Spotify sign-in page
- *   GET    /spotify/callback             Spotify's redirect back; ends on Settings → Music
+ *   GET    /spotify/callback             Spotify's redirect back; ends on Data › Connections › Spotify
  *   POST   /spotify/disconnect           sign out, keeping the app and the playlists
  *   GET    /spotify/link                 ?kind=song&song_key | album&ref | artist&name -> { url, matched }
  *   GET    /spotify/playlists            the synced playlists with play totals
@@ -44,7 +44,7 @@ function sendError(res: Response, err: unknown, what: string): void {
   res.status(500).json({ error: `Failed ${what}` });
 }
 
-const SETTINGS_PATH = '/settings?tab=plugin:music';
+const SETTINGS_PATH = '/data?tab=connection:spotify';
 const PLAYLIST_ID_RE = /^[A-Za-z0-9]{1,64}$/;
 const refParam = (v: unknown, max: number): string | null => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : null);
 

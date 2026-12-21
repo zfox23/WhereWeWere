@@ -107,7 +107,7 @@ export function CheckinPhotoPicker({ onPick, onClose }: CheckinPhotoPickerProps)
           {!loading && assets.length === 0 && !error && (
             <p className="py-6 text-center text-sm text-gray-500 dark:text-gray-400">
               {done
-                ? 'No photos found. Photos come from Immich (Settings → Integrations), matched to your check-ins.'
+                ? 'No photos found. Photos come from Immich (Data → Immich), matched to your check-ins.'
                 : 'No photos around these check-ins yet.'}
             </p>
           )}

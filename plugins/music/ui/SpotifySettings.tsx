@@ -1,5 +1,5 @@
 /**
- * Settings > Music > Spotify: the user's own Spotify app (Client ID and
+ * Data › Connections › Spotify: the user's own Spotify app (Client ID and
  * Secret), signing in with it, and the playlist sync.
  */
 

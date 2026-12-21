@@ -91,7 +91,7 @@ Migrations run automatically on server startup; no manual migration step is need
 
 ## Backup and restore
 
-The app has a built-in **Settings → Data → Backup & Restore** feature that exports everything (all check-in types, settings, uploaded files) to a single ZIP, and can restore from it.
+The app has a built-in **Data → Manage → Backup & Restore** feature that exports everything (all check-in types, settings, uploaded files) to a single ZIP, and can restore from it.
 
 For a database-only backup:
 

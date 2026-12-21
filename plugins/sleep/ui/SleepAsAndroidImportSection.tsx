@@ -1,9 +1,5 @@
 /**
- * Sleep as Android CSV import — Settings > Data section.
- *
- * Adapted from the former core component
- * (client/src/pages/settings/SleepAsAndroidImportSection.tsx) to the plugin
- * `dataSettings` contract and the plugin's own import API helper.
+ * Sleep as Android CSV import — Data › Import › Sleep.
  */
 
 import { useState, useRef } from 'react';
