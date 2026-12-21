@@ -290,7 +290,7 @@ function ArtworkSection() {
     <div className={CARD}>
       <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Music metadata</h2>
       <p className="text-xs text-gray-500 dark:text-gray-400">
-        Album covers, release dates and tracklists come from Deezer, with MusicBrainz as a fallback. Each album is looked
+        Album covers, release dates and tracklists come from MusicBrainz and the Cover Art Archive. Each album is looked
         up once and stored on this server; new albums are looked up as their first scrobble arrives. Plays that have no
         length (such as imported history) borrow the track's length from its album, which listening time falls back to;
         lengths already recorded are never changed. Importing history adds albums that need a lookup, so run this afterwards.

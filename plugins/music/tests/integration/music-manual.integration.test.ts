@@ -239,19 +239,19 @@ describe('hand-entered plays', () => {
   });
 
   describe('autocomplete', () => {
-    const deezer = (tracks: unknown[]) => async () => ({ ok: true, status: 200, json: async () => ({ data: tracks }) });
-    const track = (title: string, artist: string, album: string, duration = 200) => ({ title, artist: { name: artist }, album: { title: album, cover_small: 'https://cdn/c.jpg' }, duration });
+    const itunes = (tracks: unknown[]) => async () => ({ ok: true, status: 200, json: async () => ({ results: tracks }) });
+    const track = (title: string, artist: string, album: string, seconds = 200) => ({ kind: 'song', trackName: title, artistName: artist, collectionName: album, artworkUrl60: 'https://cdn/c.jpg', trackTimeMillis: seconds * 1000 });
     const suggest = (q: Record<string, string>) => request(app).get('/api/v1/music/suggest').query(q);
 
     it('offers songs you play first, then the catalog, without repeating one', async () => {
       await push('Sun & Moon', 0);
       await push('Sun & Moon', 60);
       await request(app).post(`${BASE}/newscrobble`).send({ title: 'Sundial', artists: ['Someone'], album: 'Dial', time: T0 + 7200, length: 180, key });
-      setSuggestFetch(deezer([track('Sun and Moon', 'Above & Beyond', 'Group Therapy'), track('Sun Is Shining', 'Bob Marley', 'Exodus', 270)]) as any);
+      setSuggestFetch(itunes([track('Sun and Moon', 'Above & Beyond', 'Group Therapy'), track('Sun Is Shining', 'Bob Marley', 'Exodus', 270)]) as any);
       const res = await suggest({ title: 'sun' });
       expect(res.body.catalog_unavailable).toBe(false);
       expect(res.body.suggestions.map((s: any) => [s.source, s.title, s.plays])).toEqual([
-        ['library', 'Sun & Moon', 2], ['library', 'Sundial', 1], ['deezer', 'Sun Is Shining', null],
+        ['library', 'Sun & Moon', 2], ['library', 'Sundial', 1], ['itunes', 'Sun Is Shining', null],
       ]);
       expect(res.body.suggestions[1]).toMatchObject({ album: 'Dial', length: 180 });
       expect(res.body.suggestions[2]).toMatchObject({ artists: ['Bob Marley'], album: 'Exodus', length: 270, cover_url: 'https://cdn/c.jpg' });

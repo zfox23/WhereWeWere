@@ -25,12 +25,9 @@ import { getPlaySeries, type PlaySeries } from './series';
 import { albumRefSql, fullestArtistsSql, latestTitleSql, songKeySql, UNKNOWN_ALBUM } from './identity';
 import {
   ProviderUnavailableError,
-  chainProviders,
-  createDeezerProvider,
   musicBrainzProvider,
   sharedMusicBrainz,
   type AlbumProvider,
-  type FetchLike,
 } from './albumProviders';
 
 export type ImageFetch = (url: string) => Promise<{ ok: boolean; status: number; arrayBuffer(): Promise<ArrayBuffer> }>;
@@ -44,9 +41,8 @@ const THUMB_PX = 96;
 const LARGE_PX = 1200;
 
 function realDeps(): AlbumDeps {
-  const fetchJson: FetchLike = (url, init) => fetch(url, init);
   return {
-    provider: chainProviders([createDeezerProvider(fetchJson), musicBrainzProvider(sharedMusicBrainz())]),
+    provider: musicBrainzProvider(sharedMusicBrainz()),
     fetchImage: (url) => fetch(url, { signal: AbortSignal.timeout(30_000) }),
   };
 }
@@ -240,6 +236,7 @@ export async function listThumbnailFiles(userId: string): Promise<{ zipPath: str
     .map((file: string) => ({ zipPath: `thumbnails/${file}`, absPath: artPath(file) }));
 }
 
+// 'deezer': albums matched (and backed up) before Deezer closed its public API.
 const PROVIDERS = new Set(['deezer', 'musicbrainz']);
 const text = (v: unknown, max = 500): string | null => (typeof v === 'string' && v.trim() ? v.slice(0, max) : null);
 
@@ -546,7 +543,7 @@ export interface AlbumView {
   album_ref: string;
   /** Cover id, when the album has one. */
   art_id: string | null;
-  /** Whether a catalog (Deezer / MusicBrainz) match backs the details below. */
+  /** Whether a catalog (MusicBrainz, or Deezer before 2027) match backs the details below. */
   matched: boolean;
   title: string;
   artist: string;

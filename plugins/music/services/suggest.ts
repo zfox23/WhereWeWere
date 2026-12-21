@@ -2,8 +2,11 @@
  * Music plugin — autocomplete for the hand-entry form.
  *
  * Songs the user already plays come first (their own spelling, album and
- * length), then Deezer's catalog. The catalog fetch is injectable and off
- * under test, like album lookups.
+ * length), then Apple's catalog (the iTunes Search API, which the
+ * soundtrack's previews also use). Apple allows about 20 searches a minute,
+ * so these share the previews' allowance (see previews.ts) and repeated
+ * searches are answered from a short cache. The catalog fetch is injectable
+ * and off under test, like album lookups.
  */
 
 import { query } from '../../../server/src/db';
@@ -11,9 +14,10 @@ import { escapeLike } from '../../../server/src/services/queryParams';
 import { normalizeTitle, sameArtist } from './albumMatch';
 import { fullestArtistsSql, latestTitleSql } from './identity';
 import { ProviderUnavailableError, type FetchLike } from './albumProviders';
+import { itunesLookups } from './previews';
 
 export interface Suggestion {
-  source: 'library' | 'deezer';
+  source: 'library' | 'itunes';
   title: string;
   artists: string[];
   album: string | null;
@@ -60,50 +64,63 @@ export async function searchLibrary(userId: string, q: SuggestQuery, limit: numb
   }));
 }
 
-// ---- Deezer ---------------------------------------------------------------
+// ---- iTunes ---------------------------------------------------------------
 
-let lastRequest = 0;
-const GAP_MS = 150;
+const SEARCH_URL = 'https://itunes.apple.com/search';
+const CACHE_MS = 10 * 60 * 1000;
+const CACHE_MAX = 200;
+const cache = new Map<string, { at: number; suggestions: Suggestion[] }>();
 
 export async function searchCatalog(fetchImpl: FetchLike, q: SuggestQuery, limit: number): Promise<Suggestion[]> {
   const artist = q.artist.trim();
   const title = q.title.trim();
-  const quote = (s: string) => s.replace(/"/g, ' ');
-  const search =
-    artist && title ? `artist:"${quote(artist)}" track:"${quote(title)}"` : `${artist} ${title}`.trim();
-  const wait = lastRequest + GAP_MS - Date.now();
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-  lastRequest = Date.now();
+  const key = `${normalizeTitle(artist)}|${normalizeTitle(title)}|${limit}`;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.suggestions;
+  if (!itunesLookups.take()) throw new ProviderUnavailableError('Too many catalog searches just now');
   let res;
   try {
-    res = await fetchImpl(`https://api.deezer.com/search/track?${new URLSearchParams({ q: search, limit: String(limit * 2) })}`, {
+    const term = `${artist} ${title}`.trim();
+    res = await fetchImpl(`${SEARCH_URL}?${new URLSearchParams({ term, media: 'music', entity: 'song', limit: '25' })}`, {
       signal: AbortSignal.timeout(15_000),
     });
   } catch (err) {
-    throw new ProviderUnavailableError(`Couldn't reach Deezer: ${err instanceof Error ? err.message : 'network error'}`);
+    throw new ProviderUnavailableError(`Couldn't reach Apple: ${err instanceof Error ? err.message : 'network error'}`);
   }
+  // Turned away: give Apple a rest (previews pause too).
+  if (res.status === 403 || res.status === 429) itunesLookups.pause();
   const body = await res.json().catch(() => null);
-  if (!res.ok || body?.error) throw new ProviderUnavailableError('Deezer is unavailable');
+  if (!res.ok || !Array.isArray(body?.results)) throw new ProviderUnavailableError('The catalog is unavailable');
   const seen = new Set<string>();
   const out: Suggestion[] = [];
-  for (const t of Array.isArray(body?.data) ? body.data : []) {
-    const name = String(t.title ?? '').trim();
-    const by = String(t.artist?.name ?? '').trim();
+  for (const t of body.results) {
+    if (t?.kind !== 'song') continue;
+    const name = String(t.trackName ?? '').trim();
+    const by = String(t.artistName ?? '').trim();
     if (!name || !by) continue;
-    const key = `${normalizeTitle(name)}|${normalizeTitle(by)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    // The search matches the words anywhere; keep what agrees with each field typed so far.
+    if (artist && !sameArtist(artist, by)) continue;
+    if (title && !normalizeTitle(name).includes(normalizeTitle(title))) continue;
+    const dedupe = `${normalizeTitle(name)}|${normalizeTitle(by)}`;
+    if (seen.has(dedupe)) continue;
+    seen.add(dedupe);
+    const album = t.collectionName ? String(t.collectionName) : null;
     out.push({
-      source: 'deezer',
+      source: 'itunes',
       title: name,
       artists: [by],
-      album: t.album?.title ? String(t.album.title) : null,
-      album_artist: t.album?.title ? by : null,
-      length: Number(t.duration) > 0 ? Number(t.duration) : null,
-      cover_url: t.album?.cover_small ?? null,
+      album,
+      album_artist: album ? String(t.collectionArtistName ?? by) : null,
+      length: Number(t.trackTimeMillis) > 0 ? Math.round(Number(t.trackTimeMillis) / 1000) : null,
+      cover_url: typeof t.artworkUrl60 === 'string' ? t.artworkUrl60 : null,
       plays: null,
     });
     if (out.length >= limit) break;
+  }
+  cache.set(key, { at: Date.now(), suggestions: out });
+  for (const old of cache.keys()) {
+    if (cache.size <= CACHE_MAX) break;
+    cache.delete(old);
   }
   return out;
 }
@@ -113,6 +130,7 @@ let fetchImpl: FetchLike | null = process.env.NODE_ENV === 'test' ? null : (url,
 
 export function setSuggestFetch(next: FetchLike | null): void {
   fetchImpl = next;
+  cache.clear();
 }
 
 /** Library matches first, then catalog matches the library didn't already offer. */

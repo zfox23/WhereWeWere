@@ -379,7 +379,7 @@ export const targetItemKey = (t: ListTarget): string => (t.kind === 'album' ? `a
 
 /** An autocomplete suggestion for the hand-entry form. */
 export interface SongSuggestion {
-  source: 'library' | 'deezer';
+  source: 'library' | 'itunes';
   title: string;
   artists: string[];
   album: string | null;

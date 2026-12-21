@@ -3,7 +3,7 @@
  * world, off a device that doesn't scrobble) so the moment can anchor other
  * check-ins around it.
  *
- * Artist and song autocomplete from the user's own plays first, then Deezer.
+ * Artist and song autocomplete from the user's own plays first, then Apple's catalog (iTunes Search).
  * Picking a suggestion, or typing a song the lookup recognises exactly, fills
  * the album and length into fields that stay editable.
  */
@@ -112,7 +112,7 @@ function SuggestionList({
             </span>
           </span>
           <span className="shrink-0 text-[10px] uppercase tracking-wide text-gray-400">
-            {s.source === 'library' ? `Yours${s.plays ? ` · ${s.plays}x` : ''}` : 'Deezer'}
+            {s.source === 'library' ? `Yours${s.plays ? ` · ${s.plays}x` : ''}` : 'Apple Music'}
           </span>
         </li>
       ))}
@@ -226,7 +226,7 @@ export default function MusicCheckInForm({ editId, dateParam, onCreated }: Check
     if (!album && match.album) setAlbum(match.album);
     if (!albumArtist && match.album_artist) setAlbumArtist(match.album_artist);
     if (!length && match.length) setLength(formatLength(match.length));
-    if (match.album || match.length) setFilledFrom(match.source === 'library' ? 'your plays' : 'Deezer');
+    if (match.album || match.length) setFilledFrom(match.source === 'library' ? 'your plays' : 'Apple Music');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suggestions]);
 
@@ -240,7 +240,7 @@ export default function MusicCheckInForm({ editId, dateParam, onCreated }: Check
     setAlbumArtist(s.album_artist ?? '');
     setLength(formatLength(s.length));
     albumTouched.current = false;
-    setFilledFrom(s.source === 'library' ? 'your plays' : 'Deezer');
+    setFilledFrom(s.source === 'library' ? 'your plays' : 'Apple Music');
     setFocus(null);
     setHighlight(-1);
   };

@@ -32,7 +32,7 @@ vi.mock('../../../client/src/components/CompanionChipInput', () => ({
 vi.mock('../../../client/src/utils/pageTitle', () => ({ usePageTitle: () => {} }));
 
 const lib = { source: 'library', title: 'Sun & Moon', artists: ['Above & Beyond'], album: 'Group Therapy', album_artist: 'Above & Beyond', length: 321, cover_url: null, plays: 12 };
-const deezer = { source: 'deezer', title: 'Sun Is Shining', artists: ['Bob Marley'], album: 'Exodus', album_artist: 'Bob Marley', length: 270, cover_url: 'https://cdn/c.jpg', plays: null };
+const catalog = { source: 'itunes', title: 'Sun Is Shining', artists: ['Bob Marley'], album: 'Exodus', album_artist: 'Bob Marley', length: 270, cover_url: 'https://cdn/c.jpg', plays: null };
 
 const geo = { getCurrentPosition: vi.fn() };
 function renderForm(props: Partial<React.ComponentProps<typeof MusicCheckInForm>> = {}) {
@@ -59,7 +59,7 @@ describe('MusicCheckInForm', () => {
 
   it('offers your songs and the catalog as you type, and fills every field from a pick', async () => {
     const user = userEvent.setup();
-    suggestMock.mockResolvedValue({ suggestions: [lib, deezer], catalog_unavailable: false });
+    suggestMock.mockResolvedValue({ suggestions: [lib, catalog], catalog_unavailable: false });
     renderForm();
     await user.type(screen.getByLabelText('Song'), 'sun');
     const options = await screen.findAllByRole('option');
@@ -68,7 +68,7 @@ describe('MusicCheckInForm', () => {
       expect.stringContaining('Sun Is Shining'),
     ]);
     expect(options[0].textContent).toContain('Yours · 12x');
-    expect(options[1].textContent).toContain('Deezer');
+    expect(options[1].textContent).toContain('Apple Music');
     expect(suggestMock).toHaveBeenLastCalledWith('', 'sun');
 
     await user.click(options[1]);
@@ -76,13 +76,13 @@ describe('MusicCheckInForm', () => {
     expect((screen.getByLabelText('Song') as HTMLInputElement).value).toBe('Sun Is Shining');
     expect((screen.getByLabelText('Album') as HTMLInputElement).value).toBe('Exodus');
     expect((screen.getByLabelText('Length') as HTMLInputElement).value).toBe('4:30');
-    expect(screen.getByText(/Filled in from Deezer/)).toBeTruthy();
+    expect(screen.getByText(/Filled in from Apple Music/)).toBeTruthy();
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
   it('picks with the keyboard', async () => {
     const user = userEvent.setup();
-    suggestMock.mockResolvedValue({ suggestions: [lib, deezer], catalog_unavailable: false });
+    suggestMock.mockResolvedValue({ suggestions: [lib, catalog], catalog_unavailable: false });
     renderForm();
     await user.type(screen.getByLabelText('Artist'), 'ab');
     await screen.findAllByRole('option');
@@ -93,7 +93,7 @@ describe('MusicCheckInForm', () => {
 
   it('fills the album and length once the lookup recognises exactly what was typed, without overwriting edits', async () => {
     const user = userEvent.setup();
-    suggestMock.mockResolvedValue({ suggestions: [{ ...lib, source: 'deezer' }], catalog_unavailable: false });
+    suggestMock.mockResolvedValue({ suggestions: [{ ...lib, source: 'itunes' }], catalog_unavailable: false });
     renderForm();
     await user.type(screen.getByLabelText('Artist'), 'above and beyond');
     await user.type(screen.getByLabelText('Song'), 'Sun & Moon');
@@ -111,7 +111,7 @@ describe('MusicCheckInForm', () => {
 
   it('does not guess when the lookup only finds a different song', async () => {
     const user = userEvent.setup();
-    suggestMock.mockResolvedValue({ suggestions: [deezer], catalog_unavailable: false });
+    suggestMock.mockResolvedValue({ suggestions: [catalog], catalog_unavailable: false });
     renderForm();
     await user.type(screen.getByLabelText('Artist'), 'Bob Marley');
     await user.type(screen.getByLabelText('Song'), 'Zimbabwe');
@@ -330,7 +330,7 @@ describe('MusicCheckInForm: editing a play', () => {
 
   it('does not let a lookup overwrite the album it already has', async () => {
     suggestMock.mockResolvedValue({
-      suggestions: [{ source: 'deezer', title: 'Sun & Moon', artists: ['Tyler, The Creator'], album: 'Some Other Album', album_artist: 'X', length: 100, cover_url: null, plays: null }],
+      suggestions: [{ source: 'itunes', title: 'Sun & Moon', artists: ['Tyler, The Creator'], album: 'Some Other Album', album_artist: 'X', length: 100, cover_url: null, plays: null }],
       catalog_unavailable: false,
     });
     renderEdit();

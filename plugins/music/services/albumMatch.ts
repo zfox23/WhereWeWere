@@ -14,6 +14,7 @@ export interface ReleaseTrack {
 }
 
 export interface AlbumMatch {
+  /** 'deezer' only on albums matched before Deezer closed its public API (Jan 2027). */
   provider: 'deezer' | 'musicbrainz';
   externalId: string;
   title: string;
