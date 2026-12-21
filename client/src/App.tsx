@@ -7,6 +7,7 @@ import Layout from './components/Layout';
 import Home from './pages/Home';
 import { allClientPlugins, allToys, getClientPlugin } from './plugins/registry';
 import DataToys from './pages/toys/DataToys';
+import { ToyContext } from './toyExport/ToyContext';
 import { AutoCheckInForm } from './plugins/autoForm';
 import PluginCheckInDetail from './pages/PluginCheckInDetail';
 import { CheckinListening } from './components/CheckinListening';
@@ -149,7 +150,15 @@ export default function App() {
         <Route path="/toys" element={<DataToys />} />
         {allToys().map((toy) => (
           // `/*`: a toy may have pages of its own under its path (e.g. /toys/band/<student>).
-          <Route key={`toy-${toy.id}`} path={`${toy.path}/*`} element={<toy.page />} />
+          <Route
+            key={`toy-${toy.id}`}
+            path={`${toy.path}/*`}
+            element={
+              <ToyContext.Provider value={toy}>
+                <toy.page />
+              </ToyContext.Provider>
+            }
+          />
         ))}
         <Route path="/settings" element={<Settings />} />
         <Route path="/shared/:ownerId/:type/:id" element={<SharedCheckinDetail />} />

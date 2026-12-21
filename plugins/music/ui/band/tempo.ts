@@ -4,10 +4,12 @@
  * No source we use gives a song's tempo, so it's heard from the 30-second
  * preview itself (beat.ts), in a worker so the animation doesn't stutter.
  * Results are kept in memory and in localStorage; songs are analysed one at
- * a time, only once someone is listening to them.
+ * a time, only once someone is listening to them. An exported toy carries
+ * the beats of its songs (found at export, see snapshot.ts).
  */
 
 import { previewAudioUrl } from '../api';
+import { isToyExport, toyExportExtra } from '../../../../client/src/toyExport/mode';
 import { analyseBeats, beatPhase, type BeatGrid } from './beat';
 
 export { beatPhase, type BeatGrid };
@@ -24,14 +26,20 @@ export interface Groove {
 const STORE_KEY = 'wwp.band.beats.v2';
 const KEEP = 300;
 /** Stored compactly: BPM, then beat times in milliseconds. */
-type Stored = Record<string, [number, number[]] | null>;
+export type StoredGrids = Record<string, [number, number[]] | null>;
+type Stored = StoredGrids;
+/** Where an exported toy keeps its songs' beats (toyExportExtra). */
+export const EXPORT_BEATS_KEY = 'music.band.beats';
+
+export const packGrid = (g: BeatGrid | null): [number, number[]] | null => (g ? [g.bpm, g.beats.map((s) => Math.round(s * 1000))] : null);
+const unpackGrid = (v: [number, number[]] | null): BeatGrid | null => (v ? { bpm: v[0], beats: v[1].map((ms) => ms / 1000) } : null);
 
 const known = new Map<string, BeatGrid | null>(
   (() => {
     try {
       localStorage.removeItem('wwp.band.tempo');
       const stored = JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}') as Stored;
-      return Object.entries(stored).map(([k, v]) => [k, v ? { bpm: v[0], beats: v[1].map((ms) => ms / 1000) } : null] as const);
+      return Object.entries(stored).map(([k, v]) => [k, unpackGrid(v)] as const);
     } catch {
       return [];
     }
@@ -40,7 +48,7 @@ const known = new Map<string, BeatGrid | null>(
 
 function save() {
   try {
-    const entries = [...known].slice(-KEEP).map(([k, g]) => [k, g ? [g.bpm, g.beats.map((s) => Math.round(s * 1000))] : null]);
+    const entries = [...known].slice(-KEEP).map(([k, g]) => [k, packGrid(g)]);
     localStorage.setItem(STORE_KEY, JSON.stringify(Object.fromEntries(entries)));
   } catch {
     /* private mode or full */
@@ -54,6 +62,8 @@ const replies = new Map<string, (g: BeatGrid | null) => void>();
 
 function getWorker(): Worker | null {
   if (worker !== undefined) return worker;
+  // An exported file has no worker script beside it: analyse here.
+  if (isToyExport()) return (worker = null);
   try {
     worker = new Worker(new URL('./beat.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (e: MessageEvent<{ key: string; grid: BeatGrid | null }>) => {
@@ -122,14 +132,36 @@ async function drain() {
   busy = false;
 }
 
+let seeded = false;
+/** An exported toy's beats, found when it was exported. */
+function seedFromExport() {
+  if (seeded) return;
+  seeded = true;
+  for (const [k, v] of Object.entries(toyExportExtra<StoredGrids>(EXPORT_BEATS_KEY) ?? {})) known.set(k, unpackGrid(v));
+}
+
 /** A song's beats if they're known; otherwise starts finding them (null until then, and when it has no steady beat). */
 export function beatOf(songKey: string): BeatGrid | null {
+  seedFromExport();
   if (known.has(songKey)) return known.get(songKey)!;
   if (typeof window === 'undefined' || waiting.has(songKey)) return null;
   waiting.add(songKey);
   queue.push(songKey);
   void drain();
   return null;
+}
+
+/** A song's beats, found now if they aren't known (for an export). Undefined when finding them failed. */
+export async function findBeats(songKey: string): Promise<BeatGrid | null | undefined> {
+  if (known.has(songKey)) return known.get(songKey)!;
+  try {
+    const grid = await analyse(songKey);
+    known.set(songKey, grid);
+    save();
+    return grid;
+  } catch {
+    return undefined;
+  }
 }
 
 // --- the audio's clock ---------------------------------------------------------

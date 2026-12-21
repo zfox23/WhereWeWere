@@ -14,6 +14,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { toyAssetUrl } from '../../../../client/src/toyExport/mode';
+
+/** The Earth (2k, and 4k for big screens) and the sky behind it. */
+export const EARTH_TEXTURES = ['/toys/earth-2k.webp', '/toys/earth-4k.webp'] as const;
+export const STARS_TEXTURE = '/skies/stars-2k.webp';
 
 export const BACKGROUND = '#060b17';
 export const THREAD_BLUE = '#3d8fe6';
@@ -280,7 +285,7 @@ export class FlightGlobe {
     // The Earth.
     const loader = new THREE.TextureLoader();
     const big = Math.max(window.screen.width, window.screen.height) * (window.devicePixelRatio || 1) >= 1800 && !opts.compact;
-    const earthTexture = loader.load(`/toys/earth-${big ? 4 : 2}k.webp`, () => this.requestFrame());
+    const earthTexture = loader.load(toyAssetUrl(big ? EARTH_TEXTURES[1] : EARTH_TEXTURES[0]), () => this.requestFrame());
     earthTexture.colorSpace = THREE.SRGBColorSpace;
     earthTexture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.textures.push(earthTexture);
@@ -301,7 +306,7 @@ export class FlightGlobe {
     this.scene.add(this.atmosphere);
 
     if (!opts.compact) {
-      const starTexture = loader.load('/skies/stars-2k.webp', () => this.requestFrame());
+      const starTexture = loader.load(toyAssetUrl(STARS_TEXTURE), () => this.requestFrame());
       starTexture.colorSpace = THREE.SRGBColorSpace;
       this.textures.push(starTexture);
       this.stars = new THREE.Mesh(

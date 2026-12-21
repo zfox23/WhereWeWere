@@ -20,6 +20,8 @@ import { InlineConfirm } from './InlineConfirm';
 import { PixelCanvas } from './PixelCanvas';
 import { AMBER, STORY } from './theme';
 import { useBandContext } from './useBand';
+import { ToyExportButton } from '../../../../client/src/toyExport/ToyExportButton';
+import { isToyExport } from '../../../../client/src/toyExport/mode';
 
 export function JobStatusLine() {
   const { job, jobError, cancelJob } = useBandContext();
@@ -249,16 +251,21 @@ export default function ClassroomPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <SoundControl engine={audio} onChange={setListening} />
-          <WriteButton />
-          <button
-            type="button"
-            onClick={() => setEditing(!editing)}
-            className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white"
-            aria-pressed={editing}
-          >
-            {editing ? <BookOpen size={14} /> : <PenLine size={14} />}
-            {editing ? 'Done editing' : 'Edit'}
-          </button>
+          {!isToyExport() && (
+            <>
+              <WriteButton />
+              <ToyExportButton className="rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white disabled:opacity-70" />
+              <button
+                type="button"
+                onClick={() => setEditing(!editing)}
+                className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white"
+                aria-pressed={editing}
+              >
+                {editing ? <BookOpen size={14} /> : <PenLine size={14} />}
+                {editing ? 'Done editing' : 'Edit'}
+              </button>
+            </>
+          )}
         </div>
       </header>
       <JobStatusLine />

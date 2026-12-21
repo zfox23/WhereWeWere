@@ -20,6 +20,9 @@ import { ProseBlock } from './ProseBlock';
 import { SECTION_BY_ID, pickHomeRoute, placeholderValues, routeChoiceKey } from './prose';
 import { DaysChart, RouteTimeline } from './charts';
 import { RoutePanel } from './RoutePanel';
+import { ToyShell } from '../../../../client/src/toyExport/ToyShell';
+import { ToyExportButton } from '../../../../client/src/toyExport/ToyExportButton';
+import { isToyExport } from '../../../../client/src/toyExport/mode';
 
 const SERIF = "'Source Serif 4', Georgia, ui-serif, serif";
 const DISPLAY = "Fraunces, Georgia, ui-serif, serif";
@@ -52,6 +55,8 @@ function Stat({ value, label, gold }: { value: string; label: string; gold?: boo
 
 export default function FlightsToy() {
   usePageTitle('Flights');
+  // An exported copy is for reading: no writing mode, nothing to save to.
+  const exported = isToyExport();
   const [data, setData] = useState<FlightsToyData | null>(null);
   const [settings, setSettings] = useState<FlightsToySettings>({ prose: {}, home_route: null });
   const [tripsData, setTripsData] = useState<FlightsToyTrips | null>(null);
@@ -72,7 +77,7 @@ export default function FlightsToy() {
         if (!alive) return;
         setData(d);
         setSettings(s);
-        setWriting((w) => w ?? Object.values(s.prose).every((t) => !t?.trim()));
+        setWriting((w) => w ?? (!exported && Object.values(s.prose).every((t) => !t?.trim())));
       })
       .catch((err) => alive && setError(err instanceof Error ? err.message : 'Could not load your flight searches'));
     // Working out which trips were taken reads a lot of data: it comes after.
@@ -233,9 +238,9 @@ export default function FlightsToy() {
   };
 
   const shell = (children: React.ReactNode) => (
-    <div className="fixed inset-x-0 top-14 bottom-0 overflow-y-auto text-slate-300" style={{ background: BACKGROUND, fontFamily: SERIF }}>
+    <ToyShell className="text-slate-300" style={{ background: BACKGROUND, fontFamily: SERIF }}>
       {children}
-    </div>
+    </ToyShell>
   );
 
   if (error) return shell(<p className="p-10 text-center text-red-400 font-sans">{error}</p>);
@@ -245,10 +250,10 @@ export default function FlightsToy() {
       <div className="mx-auto max-w-lg px-6 py-24 text-center space-y-4">
         <Title text="Flights" />
         <p className="text-lg">No Google Flights searches yet.</p>
-        <p className="font-sans text-sm text-slate-400">
+        {!exported && <p className="font-sans text-sm text-slate-400">
           Download <span className="text-slate-200">My Activity › Flights</span> from Google Takeout, then import it in{' '}
           <Link to="/settings?tab=plugin:google_activity" className="text-[#7db6f0] underline underline-offset-2">Settings › Google Activity</Link>.
-        </p>
+        </p>}
       </div>,
     );
 
@@ -258,7 +263,7 @@ export default function FlightsToy() {
   return shell(
     <>
       {/* Hero: the globe */}
-      <section className="relative h-[calc(100vh-3.5rem)] min-h-[520px]">
+      <section className="relative min-h-[520px]" style={{ height: 'calc(100vh - var(--toy-top))' }}>
         <GlobeView
           ref={globe}
           className="absolute inset-0"
@@ -309,14 +314,19 @@ export default function FlightsToy() {
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={() => setWriting((w) => !w)}
-          className={`absolute right-4 top-5 flex items-center gap-1.5 rounded-full border border-white/10 bg-slate-900/80 px-3 py-1.5 font-sans text-xs text-slate-300 hover:text-white ${selectedRoute ? 'max-sm:hidden sm:right-[404px]' : 'sm:right-8'}`}
-        >
-          {writing ? <BookOpen size={14} /> : <PenLine size={14} />}
-          {writing ? 'Read it' : 'Write'}
-        </button>
+        {!exported && (
+          <div className={`absolute right-4 top-5 flex items-center gap-2 font-sans text-xs ${selectedRoute ? 'max-sm:hidden sm:right-[404px]' : 'sm:right-8'}`}>
+            <ToyExportButton className="rounded-full border border-white/10 bg-slate-900/80 px-3 py-1.5 text-slate-300 hover:text-white disabled:opacity-70" />
+            <button
+              type="button"
+              onClick={() => setWriting((w) => !w)}
+              className="flex items-center gap-1.5 rounded-full border border-white/10 bg-slate-900/80 px-3 py-1.5 text-slate-300 hover:text-white"
+            >
+              {writing ? <BookOpen size={14} /> : <PenLine size={14} />}
+              {writing ? 'Read it' : 'Write'}
+            </button>
+          </div>
+        )}
         {selectedRoute && (
           <RoutePanel
             routeKey={selectedRoute}

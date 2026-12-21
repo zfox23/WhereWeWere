@@ -17,18 +17,19 @@ import { BandContext, useBandState } from './useBand';
 import ClassroomPage from './ClassroomPage';
 import StudentPage from './StudentPage';
 import { BAND_BG, MONO } from './theme';
+import { ToyShell } from '../../../../client/src/toyExport/ToyShell';
 
 
 export default function BandToy() {
   const band = useBandState();
   return (
     <BandContext.Provider value={band}>
-      <div className="fixed inset-x-0 top-14 bottom-0 overflow-y-auto text-stone-300" style={{ background: BAND_BG, fontFamily: MONO }}>
+      <ToyShell className="text-stone-300" style={{ background: BAND_BG, fontFamily: MONO }}>
         <Routes>
           <Route index element={<ClassroomPage />} />
           <Route path=":id" element={<StudentPage />} />
         </Routes>
-      </div>
+      </ToyShell>
     </BandContext.Provider>
   );
 }

@@ -3,6 +3,7 @@
  */
 
 import { apiFetch, request } from '../../../client/src/api/client';
+import { toyAssetUrl } from '../../../client/src/toyExport/mode';
 import type { RankSessionState } from '../../../client/src/components/lists/ranking/engine';
 import type {
   AlbumBackfillStatus,
@@ -68,8 +69,9 @@ async function uploadImport(url: string, file: File): Promise<MusicImportResult>
   return res.json();
 }
 
+/** (In an exported Data Toy, the copy embedded in the file.) */
 export const albumArtUrl = (id: string, size: 'thumb' | 'large' = 'thumb') =>
-  `/api/v1/music/albums/${id}/art${size === 'large' ? '?size=large' : ''}`;
+  toyAssetUrl(`/api/v1/music/albums/${id}/art${size === 'large' ? '?size=large' : ''}`);
 
 /** A hand-entered play that a near-identical play on file already covers. */
 export class NearDuplicateError extends Error {
@@ -93,7 +95,7 @@ export interface TopSong {
 }
 
 /** A song's 30-second preview audio, passed through the server (same origin, so the browser can mix it). */
-export const previewAudioUrl = (songKey: string) => `/api/v1/music/previews/audio?${new URLSearchParams({ song_key: songKey })}`;
+export const previewAudioUrl = (songKey: string) => toyAssetUrl(`/api/v1/music/previews/audio?${new URLSearchParams({ song_key: songKey })}`);
 
 export const music = {
   /** The most-played song between two instants (a month at most), or null. */

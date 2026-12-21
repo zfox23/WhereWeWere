@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import BandToy from '../ui/band/BandToy';
 import { defaultCharacter } from '../band/state';
 import type { BandMember, BandStats, BandView } from '../band/types';
+import { ToyContext } from '../../../client/src/toyExport/ToyContext';
+import { viewForExport } from '../ui/band/snapshot';
+import { toys } from '../toys';
 
 const getMock = vi.fn();
 const patchMock = vi.fn();
@@ -251,5 +254,84 @@ describe('Band Class', () => {
     fireEvent.pointerDown(wren, { pointerType: 'touch', clientX: 5, clientY: 5 });
     fireEvent.click(wren);
     expect(await screen.findByText('Wren Hollis hums in class.')).toBeInTheDocument();
+  });
+});
+
+describe('Band Class, exported', () => {
+  beforeEach(() => {
+    getMock.mockResolvedValue(view());
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    delete window.__WWW_TOY_EXPORT__;
+  });
+
+  const exported = () => {
+    window.__WWW_TOY_EXPORT__ = {
+      bundle: { v: 1, toy: 'band', path: '/toys/band', title: 'Band Class', exportedAt: '2026-12-21T12:00:00Z', responses: {}, assets: {}, aliases: {}, extra: {} },
+      assetUrl: () => undefined,
+    };
+  };
+  const inApp = (path: string) =>
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <ToyContext.Provider value={toys[0]}>
+          <Routes>
+            <Route path="/toys/band/*" element={<BandToy />} />
+          </Routes>
+        </ToyContext.Provider>
+      </MemoryRouter>,
+    );
+
+  it('offers Export on the classroom only', async () => {
+    inApp('/toys/band');
+    expect(await screen.findByRole('button', { name: 'Export' })).toBeInTheDocument();
+    cleanup();
+    inApp('/toys/band/e-2019-01');
+    expect(await screen.findByText('Wren Hollis')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Export' })).not.toBeInTheDocument();
+  });
+
+  it('is read-only: no editing, writing or exporting, and says where it came from', async () => {
+    exported();
+    renderAt('/toys/band');
+    expect(await screen.findByRole('heading', { name: 'Room 2019' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Click to listen/ })).toBeInTheDocument();
+    for (const name of [/Edit/, /Write/, /Export/]) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    expect(screen.getByText('Made with WhereWeWere · exported Dec 21, 2026')).toBeInTheDocument();
+  });
+
+  it('shows a student’s margin note as text, and no links into the app', async () => {
+    exported();
+    const v = view();
+    v.members[0].character.note = 'Our first flat.';
+    getMock.mockResolvedValue(v);
+    renderAt('/toys/band/e-2019-01');
+    expect(await screen.findByText('Our first flat.')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByText(/These months on Home/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Edit|Redraft|Write/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Play a preview of Song e-2019-01' })).toBeInTheDocument();
+  });
+
+  it('leaves out an empty margin note', async () => {
+    exported();
+    renderAt('/toys/band/e-2019-08');
+    expect(await screen.findByText(/Student 2 of 2/)).toBeInTheDocument();
+    expect(screen.queryByText(/Margin note/)).not.toBeInTheDocument();
+  });
+
+  it('keeps previews only for the songs carried, and no job or draft errors', () => {
+    const v = view({ draft_job_id: 'j9' });
+    v.members[0].character.draft_error = 'timed out';
+    v.members[0].stats.top_songs.push({ ...v.members[0].stats.top_songs[0], song_key: 'Other|Someone', title: 'Other' });
+    const out = viewForExport(v, new Set(['Song e-2019-01|Artist e-2019-01']));
+    expect(out.draft_job_id).toBeNull();
+    expect(out.members[0].character.draft_error).toBeNull();
+    expect(out.members[0].stats.top_songs.map((s) => s.preview)).toEqual([true, false]);
+    expect(out.members[2].stats.top_songs[0].preview).toBe(false);
+    // The class it came from is untouched.
+    expect(v.members[0].stats.top_songs[1].preview).toBe(true);
   });
 });

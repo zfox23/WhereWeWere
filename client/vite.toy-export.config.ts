@@ -1,0 +1,60 @@
+/**
+ * The runtime of exported Data Toys (src/toyExport/runtime/main.tsx): one
+ * script and one stylesheet with every asset inlined, which the Export
+ * button copies into the HTML file it saves. Built after the app, into
+ * dist/toy-export/ (`npm run build`).
+ */
+
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { defineConfig, type Plugin } from 'vite';
+import react from '@vitejs/plugin-react';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Fontsource ships every script's subset (Cyrillic, Greek, Vietnamese…) in
+ * WOFF2 and WOFF. Inlined, that would be megabytes of fonts no one sees:
+ * keep the Latin subsets as WOFF2 (every browser that runs the toys reads it).
+ */
+export function latinFontsOnly(): Plugin {
+  return {
+    name: 'toy-export-latin-fonts',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/@fontsource\/[^/]+\/[^/]*\.css$/.test(id.split('?')[0])) return null;
+      return code
+        .replace(/\/\*[^*]*\*\/\s*@font-face\s*{[^}]*}/g, (block) => (/-latin(-ext)?-\d+-(normal|italic)\.woff2/.test(block) ? block : ''))
+        .replace(/,\s*url\([^)]*\.woff\)\s*format\(['"]woff['"]\)/g, '');
+    },
+  };
+}
+
+export default defineConfig({
+  resolve: {
+    alias: {
+      'wwp-shared': path.resolve(here, '../shared/src'),
+    },
+  },
+  plugins: [react(), latinFontsOnly()],
+  define: {
+    // Library builds leave process.env alone; React reads it.
+    'process.env.NODE_ENV': JSON.stringify('production'),
+  },
+  publicDir: false,
+  build: {
+    outDir: 'dist/toy-export',
+    emptyOutDir: true,
+    // Fonts and images go inside the script and stylesheet.
+    assetsInlineLimit: () => true,
+    cssCodeSplit: false,
+    sourcemap: false,
+    lib: {
+      entry: path.resolve(here, 'src/toyExport/runtime/main.tsx'),
+      formats: ['iife'],
+      name: 'WhereWeWereToy',
+      fileName: () => 'runtime.js',
+      cssFileName: 'runtime',
+    },
+  },
+});

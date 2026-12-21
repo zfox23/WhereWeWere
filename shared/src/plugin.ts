@@ -1083,6 +1083,35 @@ export interface PluginToy {
   cardBackground?: string;
   /** Icon for the gallery card. */
   icon?: AnyComponent<{ size?: number; className?: string }>;
+  /**
+   * Records everything the page loads, so the toy can be exported as one
+   * static HTML file (the Export button on its landing page). The file runs
+   * the same page offline: its API requests are answered from the responses
+   * recorded here, and media URLs passed through `toyAssetUrl()` (client
+   * toyExport/mode) resolve to the files embedded here.
+   */
+  snapshot: (ctx: ToySnapshotContext) => Promise<void>;
+}
+
+/** What a toy's `snapshot` records with (see PluginToy.snapshot). */
+export interface ToySnapshotContext {
+  /** GET /api/v1<path> as JSON, without recording it. Throws on failure. */
+  get<T = unknown>(path: string): Promise<T>;
+  /**
+   * GET /api/v1<path> and record the response for the export (a failure is
+   * recorded as a failure). Returns the body, after `transform`, or null.
+   */
+  json<T = unknown>(path: string, transform?: (body: T) => T): Promise<T | null>;
+  /** Record `body` as the JSON answer to GET /api/v1<path>. */
+  respond(path: string, body: unknown): void;
+  /** Embed the file at `url` (an image, audio, a texture). False when it couldn't be fetched. */
+  asset(url: string): Promise<boolean>;
+  /** Serve `url` with the file embedded for `target`. */
+  alias(url: string, target: string): void;
+  /** Data for the page that no URL carries (read with toyExportExtra(key)). */
+  extra(key: string, value: unknown): void;
+  /** What's happening, for the Export button. */
+  progress(message: string): void;
 }
 
 /**

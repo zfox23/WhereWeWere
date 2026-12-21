@@ -25,6 +25,7 @@ import { SCENE_H, SCENE_W, drawScene } from './scenes';
 import { fallbackPalette } from './palette';
 import { AMBER, HAND, STORY } from './theme';
 import { useBandContext } from './useBand';
+import { isToyExport } from '../../../../client/src/toyExport/mode';
 
 function SongRow({ song, playing, onToggle }: { song: BandSong; playing: boolean; onToggle: () => void }) {
   return (
@@ -49,7 +50,7 @@ function SongRow({ song, playing, onToggle }: { song: BandSong; playing: boolean
         >
           {playing ? <Pause size={14} /> : <Play size={14} />}
         </button>
-      ) : (
+      ) : isToyExport() ? null : (
         <span className="text-[10px] text-stone-600">{song.looked_up ? 'no preview' : 'looking…'}</span>
       )}
     </li>
@@ -149,6 +150,8 @@ export default function StudentPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const { view, error, palettes, patchCharacter, draft, job, editing, setEditing, setView } = useBandContext();
+  // An exported copy is for reading: no editing, writing or links into the app.
+  const exported = isToyExport();
   const [playing, setPlaying] = useState<string | null>(null);
   const [editingGuest, setEditingGuest] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -237,15 +240,17 @@ export default function StudentPage() {
             {displayName(next, eras.indexOf(next))} <ArrowRight size={13} />
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => setEditing(!editing)}
-          aria-pressed={editing}
-          className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-stone-300 hover:text-white"
-        >
-          {editing ? <BookOpen size={14} /> : <PenLine size={14} />}
-          {editing ? 'Done editing' : 'Edit'}
-        </button>
+        {!exported && (
+          <button
+            type="button"
+            onClick={() => setEditing(!editing)}
+            aria-pressed={editing}
+            className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-stone-300 hover:text-white"
+          >
+            {editing ? <BookOpen size={14} /> : <PenLine size={14} />}
+            {editing ? 'Done editing' : 'Edit'}
+          </button>
+        )}
       </nav>
 
       <div className={`grid gap-6 ${small ? '' : 'lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'}`}>
@@ -339,22 +344,35 @@ export default function StudentPage() {
             )
           )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <WriteButton ids={[m.id]} label={character.drafted_at ? 'Redraft this student' : 'Write this student'} />
-            <a href={homeLink(m.from, m.to)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs text-stone-400 underline decoration-stone-600 hover:text-stone-100">
-              These months on Home <ExternalLink size={11} />
-            </a>
-          </div>
+          {!exported && (
+            <div className="flex flex-wrap items-center gap-2">
+              <WriteButton ids={[m.id]} label={character.drafted_at ? 'Redraft this student' : 'Write this student'} />
+              <a href={homeLink(m.from, m.to)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs text-stone-400 underline decoration-stone-600 hover:text-stone-100">
+                These months on Home <ExternalLink size={11} />
+              </a>
+            </div>
+          )}
           <JobStatusLine />
           {character.draft_error && <p className="text-xs text-red-300">The last draft didn’t work: {character.draft_error}</p>}
 
-          {/* The margin note: the user's own words; the LLM only reads it. */}
-          <div className="rotate-[-0.6deg] rounded bg-[#f3e7b9] px-4 py-3 text-[#3b3226] shadow-lg">
-            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8a7a55]" style={{ fontFamily: 'inherit' }}>
-              Margin note · yours
+          {/* The margin note: the user's own words; the LLM only reads it. (Exported: read-only, and only when written.) */}
+          {exported ? (
+            character.note.trim() && (
+              <div className="rotate-[-0.6deg] rounded bg-[#f3e7b9] px-4 py-3 text-[#3b3226] shadow-lg">
+                <div className="text-[10px] uppercase tracking-[0.2em] text-[#8a7a55]">Margin note</div>
+                <p className="mt-1 whitespace-pre-line text-xl leading-snug" style={{ fontFamily: HAND }}>
+                  {character.note}
+                </p>
+              </div>
+            )
+          ) : (
+            <div className="rotate-[-0.6deg] rounded bg-[#f3e7b9] px-4 py-3 text-[#3b3226] shadow-lg">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#8a7a55]" style={{ fontFamily: 'inherit' }}>
+                Margin note · yours
+              </div>
+              <NoteField value={character.note} onSave={(v) => save({ note: v })} />
             </div>
-            <NoteField value={character.note} onSave={(v) => save({ note: v })} />
-          </div>
+          )}
         </div>
       </div>
 

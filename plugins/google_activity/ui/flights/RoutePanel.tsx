@@ -2,13 +2,15 @@
  * The details of one route, opened by clicking it on the globe: the trips
  * taken on it, the trips looked at, and every day it was searched. Dates open
  * Home filtered to them in a new tab: a search day on its own, a trip from
- * its departure to its return.
+ * its departure to its return. (In an exported copy there's no Home: plain
+ * dates.)
  */
 
 import { useEffect, useMemo } from 'react';
 import { ExternalLink, X } from 'lucide-react';
 import type { FlightsModel, FlightsToyTrips, TakenTrip, ToyPlace } from '../api';
 import { tripsOnRoute } from './prose';
+import { isToyExport } from '../../../../client/src/toyExport/mode';
 
 const fmt = (iso: string, year = true) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' });
@@ -26,6 +28,7 @@ function homeLink(from: string, to: string | null): string {
 }
 
 function DateLink({ from, to, children, title }: { from: string; to: string | null; children: React.ReactNode; title: string }) {
+  if (isToyExport()) return <span className="text-slate-100">{children}</span>;
   return (
     <a
       href={homeLink(from, to)}
