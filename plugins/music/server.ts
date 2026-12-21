@@ -123,7 +123,7 @@ import {
   type ScrobbleEdit,
 } from './services/scrobbles';
 import { daySummary } from './daySummary';
-import { getPreviewAudio, getTopSong } from './services/previews';
+import { exportPreviews, getPreviewAudio, getTopSong, importPreviews } from './services/previews';
 
 const MAX_UTC_OFFSET_MS = 14 * 60 * 60 * 1000;
 const ALL_PER_PAGE = 1_000_000;
@@ -1214,6 +1214,8 @@ export const server: CheckinTypeServerPlugin = {
       spotify_exports: await exportExports(user_id),
       // Band Class: the user's eras, students, guests and catalog changes.
       band: (await query(`SELECT 1 FROM music_band WHERE user_id = $1`, [user_id])).rowCount ? await loadBandState(user_id) : null,
+      // Song preview lookups: Apple allows ~20 searches a minute, so these are slow to redo.
+      previews: await exportPreviews(user_id),
     };
   },
 
@@ -1230,6 +1232,7 @@ export const server: CheckinTypeServerPlugin = {
       spotify_links?: unknown;
       spotify_exports?: unknown;
       band?: unknown;
+      previews?: unknown;
     };
     const rows = Array.isArray(body.scrobbles) ? body.scrobbles : Array.isArray(payload) ? payload : [];
     const scrobbles = rows.flatMap((r) => {
@@ -1268,6 +1271,7 @@ export const server: CheckinTypeServerPlugin = {
     await importLinks(client ?? { query }, user_id, body.spotify_links);
     // After the lists: exports re-link by list name.
     await importExports(client ?? { query }, user_id, body.spotify_exports);
+    await importPreviews(client ?? { query }, user_id, body.previews);
     if (body.band && typeof body.band === 'object') {
       await saveBandState(user_id, sanitizeState(body.band), client ?? { query });
       forgetBandStats(user_id);
@@ -1294,6 +1298,8 @@ export const server: CheckinTypeServerPlugin = {
     // Band Class is made of the music: it goes with it.
     await run('DELETE FROM music_band WHERE user_id = $1', [user_id]);
     forgetBandStats(user_id);
+    // Preview lookups are of the songs just deleted.
+    await run('DELETE FROM music_previews WHERE user_id = $1', [user_id]);
     return result.rowCount ?? 0;
   },
 

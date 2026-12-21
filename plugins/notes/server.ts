@@ -1043,10 +1043,51 @@ export const server: CheckinTypeServerPlugin = {
                ON CONFLICT DO NOTHING`,
       userIdFirst: true,
     },
+    // Mood check-ins in the similarity analysis (include_mood_entries). The
+    // mood plugin restores before this one, so the check-ins are there.
+    {
+      table: 'noteMoodEmbeddings',
+      select: `SELECT e.mood_checkin_id, e.model, e.content_hash, e.dims, e.chunk_count, e.embedding, e.embedded_at
+               FROM note_mood_embeddings e JOIN mood_checkins m ON m.id = e.mood_checkin_id
+               WHERE m.user_id = $1`,
+      insert: `INSERT INTO note_mood_embeddings (mood_checkin_id, model, content_hash, dims, chunk_count, embedding, embedded_at)
+               SELECT $2::uuid, $3, $4, $5, $6, $7::real[], COALESCE($8::timestamptz, NOW())
+               WHERE EXISTS (SELECT 1 FROM mood_checkins WHERE id = $2::uuid AND user_id = $1)
+               ON CONFLICT (mood_checkin_id) DO NOTHING`,
+      userIdFirst: true,
+    },
+    {
+      table: 'noteThemeMoodMembers',
+      select: `SELECT m.mood_checkin_id, m.theme_id, m.rank, m.score
+               FROM note_theme_mood_members m JOIN note_themes t ON t.id = m.theme_id
+               WHERE t.user_id = $1`,
+      insert: `INSERT INTO note_theme_mood_members (mood_checkin_id, theme_id, rank, score)
+               SELECT $2::uuid, $3::uuid, $4, $5
+               WHERE EXISTS (SELECT 1 FROM mood_checkins WHERE id = $2::uuid AND user_id = $1)
+                 AND EXISTS (SELECT 1 FROM note_themes WHERE id = $3::uuid AND user_id = $1)
+               ON CONFLICT DO NOTHING`,
+      userIdFirst: true,
+    },
+    {
+      // Each id is a note or a mood check-in of this user's.
+      table: 'noteMoodNeighbors',
+      select: `SELECT entry_id, neighbor_id, similarity FROM note_mood_neighbors WHERE user_id = $1`,
+      insert: `INSERT INTO note_mood_neighbors (user_id, entry_id, neighbor_id, similarity)
+               SELECT $1::uuid, $2::uuid, $3::uuid, $4
+               WHERE (EXISTS (SELECT 1 FROM note_checkins WHERE id = $2::uuid AND user_id = $1)
+                      OR EXISTS (SELECT 1 FROM mood_checkins WHERE id = $2::uuid AND user_id = $1))
+                 AND (EXISTS (SELECT 1 FROM note_checkins WHERE id = $3::uuid AND user_id = $1)
+                      OR EXISTS (SELECT 1 FROM mood_checkins WHERE id = $3::uuid AND user_id = $1))
+               ON CONFLICT DO NOTHING`,
+      userIdFirst: true,
+    },
   ],
 
   // FK order: tags -> notes -> links + embeddings -> themes -> members, neighbors
-  backupOrder: ['noteTags', 'primary', 'noteTagLinks', 'noteEmbeddings', 'noteThemes', 'noteThemeMembers', 'noteNeighbors'],
+  backupOrder: [
+    'noteTags', 'primary', 'noteTagLinks', 'noteEmbeddings', 'noteMoodEmbeddings',
+    'noteThemes', 'noteThemeMembers', 'noteThemeMoodMembers', 'noteNeighbors', 'noteMoodNeighbors',
+  ],
 
   // Start-over: the notes (cascading to links, embeddings, members and
   // neighbors), their companions, and the themes they formed. Tags stay

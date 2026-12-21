@@ -195,4 +195,40 @@ describe('notes: one user never sees or touches another user’s notes', () => {
     // The theme itself is the restorer's.
     expect((await query('SELECT user_id FROM note_themes WHERE id = $1', [theme])).rows).toEqual([{ user_id: other.id }]);
   });
+
+  it("backs up the mood entries' analysis, and never attaches a crafted one to the owner's mood check-ins", async () => {
+    const mood = (user: string) =>
+      query(`INSERT INTO mood_checkins (user_id, mood, note, mood_timezone) VALUES ($1, 4, 'ok', 'UTC') RETURNING id`, [user]).then((r) => r.rows[0].id as string);
+    const ownerMood = await mood(DEFAULT_USER_ID);
+    const theme = (await query(
+      `INSERT INTO note_themes (user_id, label, color, size) VALUES ($1, 'T', '#000000', 2) RETURNING id`,
+      [DEFAULT_USER_ID],
+    )).rows[0].id as string;
+    await query(`INSERT INTO note_mood_embeddings (mood_checkin_id, model, content_hash, dims, chunk_count, embedding) VALUES ($1, 'm', 'h', 2, 1, '{1,0}')`, [ownerMood]);
+    await query(`INSERT INTO note_theme_mood_members (mood_checkin_id, theme_id, rank, score) VALUES ($1, $2, 1, 0.5)`, [ownerMood, theme]);
+    await query(`INSERT INTO note_mood_neighbors (user_id, entry_id, neighbor_id, similarity) VALUES ($1, $2, $3, 0.8)`, [DEFAULT_USER_ID, ownerMood, noteA]);
+
+    const payload = await exportPluginData(DEFAULT_USER_ID);
+    expect(payload.notes.extra).toMatchObject({
+      noteMoodEmbeddings: [expect.objectContaining({ mood_checkin_id: ownerMood, embedding: [1, 0] })],
+      noteThemeMoodMembers: [{ mood_checkin_id: ownerMood, theme_id: theme, rank: 1, score: 0.5 }],
+      noteMoodNeighbors: [{ entry_id: ownerMood, neighbor_id: noteA, similarity: 0.8 }],
+    });
+
+    // Restored into another account, every row points at the owner's entries: all skipped.
+    await restoreAs(other.id, { notes: payload.notes });
+    const counts = async () => (await query(
+      `SELECT (SELECT COUNT(*)::int FROM note_mood_embeddings) AS e, (SELECT COUNT(*)::int FROM note_theme_mood_members) AS m,
+              (SELECT COUNT(*)::int FROM note_mood_neighbors) AS n`,
+    )).rows[0];
+    expect(await counts()).toEqual({ e: 1, m: 1, n: 1 });
+
+    // Into the owner's account after the analysis is gone, it all comes back.
+    await query('DELETE FROM note_mood_embeddings');
+    await query('DELETE FROM note_theme_mood_members');
+    await query('DELETE FROM note_mood_neighbors');
+    await restoreAs(DEFAULT_USER_ID, { notes: payload.notes });
+    expect(await counts()).toEqual({ e: 1, m: 1, n: 1 });
+    expect((await query('SELECT user_id FROM note_mood_neighbors')).rows).toEqual([{ user_id: DEFAULT_USER_ID }]);
+  });
 });

@@ -193,6 +193,29 @@ describe('music: band class', () => {
     expect(view.members.find((m: any) => m.id === 'e-2020-07').character.name).toBe('Kept');
   });
 
+  it('backs up preview lookups (Apple URLs and "no match" only), and Start Over removes them', async () => {
+    const { server } = await import('../../server');
+    await query(
+      `INSERT INTO music_previews (user_id, song_key, preview_url) VALUES
+         ($1, 'a', 'https://audio-ssl.itunes.apple.com/p/a.m4a'), ($1, 'b', NULL)`,
+      [DEFAULT_USER_ID],
+    );
+    const payload = (await server.backupExport!({ user_id: DEFAULT_USER_ID } as any)) as any;
+    expect(payload.previews.map((p: any) => [p.song_key, p.preview_url])).toEqual([
+      ['a', 'https://audio-ssl.itunes.apple.com/p/a.m4a'],
+      ['b', null],
+    ]);
+    await server.deleteUserData!({ user_id: DEFAULT_USER_ID } as any);
+    expect((await query('SELECT 1 FROM music_previews')).rowCount).toBe(0);
+
+    payload.previews.push({ song_key: 'c', preview_url: 'https://evil.example/c.m4a', looked_up_at: null });
+    await server.backupImport!({ user_id: DEFAULT_USER_ID } as any, payload);
+    expect((await query('SELECT song_key, preview_url FROM music_previews ORDER BY song_key')).rows).toEqual([
+      { song_key: 'a', preview_url: 'https://audio-ssl.itunes.apple.com/p/a.m4a' },
+      { song_key: 'b', preview_url: null },
+    ]);
+  });
+
   it('adds a guest from picked songs, with stats of only those plays, and removes them', async () => {
     const pick = await request(app).get('/api/v1/music/band/pick').query({ from: '2020-01-01', to: '2020-12-31', q: 'neon' });
     expect(pick.status).toBe(200);

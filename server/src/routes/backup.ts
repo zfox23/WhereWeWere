@@ -26,6 +26,7 @@ import {
   buildBackupZip,
 } from '../services/backupArchive';
 import { restoreCompanionRows } from '../services/companions';
+import { clearMetCache } from '../services/faces';
 import { allPlugins, ownedCheckinTypes } from '../plugins/registry';
 import { currentUserId, preserveUserContext } from '../auth/context';
 
@@ -121,6 +122,10 @@ interface ParsedBackup {
   postcards: unknown[] | null;
   /** v2 only: My Future forecasts from forecasts.json. */
   forecasts?: unknown[] | null;
+  /** v2 only: day one-liners from day_narratives.json. */
+  dayNarratives?: unknown[] | null;
+  /** v2 only: Immich face links from face_links.json. */
+  faceLinks?: unknown[] | null;
   /** v1 only: the full `data` object for legacy restore hooks. */
   raw: Record<string, unknown> | null;
   /**
@@ -229,6 +234,8 @@ function parseV2Backup(tempRoot: string): ParsedBackup {
     companions: readCompanionsFile(tempRoot),
     postcards: readPostcardsFile(tempRoot),
     forecasts: readForecastsFile(tempRoot),
+    dayNarratives: readArrayFile(tempRoot, 'day_narratives.json'),
+    faceLinks: readArrayFile(tempRoot, 'face_links.json'),
     raw: null,
     tempRoot,
   };
@@ -243,6 +250,12 @@ function readCompanionsFile(tempRoot: string): unknown[] | null {
   const parsed = readBackupJsonFile(tempRoot, 'companions.json');
   if (!Array.isArray(parsed)) return null;
   return parsed;
+}
+
+/** Read a core JSON array file from a v2 bundle (null when missing or malformed). */
+function readArrayFile(tempRoot: string, name: string): unknown[] | null {
+  const parsed = readBackupJsonFile(tempRoot, name);
+  return Array.isArray(parsed) ? parsed : null;
 }
 
 /** Read forecasts.json (My Future) from a v2 bundle. */
@@ -454,7 +467,84 @@ async function runRestore(
     counts.forecasts = await restoreForecasts(client, userId, backup.forecasts);
   }
 
+  // Day one-liners: generated on request by the LLM, so they'd come back
+  // different (or not at all). A day that already has one keeps it.
+  if (Array.isArray(backup.dayNarratives) && backup.dayNarratives.length > 0) {
+    counts.day_narratives = await restoreDayNarratives(client, userId, backup.dayNarratives);
+  }
+
+  // Immich face links, for the accounts this server still has.
+  if (Array.isArray(backup.faceLinks) && backup.faceLinks.length > 0) {
+    counts.face_links = await restoreFaceLinks(client, userId, backup.faceLinks);
+  }
+
   return counts;
+}
+
+async function restoreDayNarratives(client: import('pg').PoolClient, userId: string, rows: unknown[]) {
+  let inserted = 0;
+  let skipped = 0;
+  for (const raw of rows) {
+    const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const date = typeof r.local_date === 'string' ? r.local_date.slice(0, 10) : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof r.text !== 'string' || !r.text.trim()) {
+      skipped += 1;
+      continue;
+    }
+    const at = typeof r.generated_at === 'string' && !Number.isNaN(Date.parse(r.generated_at)) ? r.generated_at : null;
+    const result = await client.query(
+      `INSERT INTO day_narratives (user_id, local_date, text, generated_at)
+       VALUES ($1, $2::date, $3, COALESCE($4::timestamptz, NOW()))
+       ON CONFLICT (user_id, local_date) DO NOTHING`,
+      [userId, date, r.text.slice(0, 4000), at],
+    );
+    if ((result.rowCount ?? 0) > 0) inserted += 1;
+    else skipped += 1;
+  }
+  return { inserted, skipped };
+}
+
+/**
+ * Face links name another account. It's found by id, or by username when
+ * the ids changed (accounts recreated on a new server); a link to an account
+ * this server doesn't have is skipped. Links only count once there's a share.
+ */
+async function restoreFaceLinks(client: import('pg').PoolClient, userId: string, rows: unknown[]) {
+  let inserted = 0;
+  let skipped = 0;
+  for (const raw of rows) {
+    const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const personId = typeof r.person_id === 'string' && UUID_RE.test(r.person_id) ? r.person_id : null;
+    const byId = typeof r.user_id === 'string' && UUID_RE.test(r.user_id) ? r.user_id : null;
+    const byName = typeof r.username === 'string' && r.username ? r.username : null;
+    const who = personId && (byId || byName)
+      ? (await client.query(
+          `SELECT id FROM users WHERE id <> $1 AND (id = $2::uuid OR lower(username) = lower($3))
+           ORDER BY (id = $2::uuid) DESC LIMIT 1`,
+          [userId, byId, byName],
+        )).rows[0]?.id
+      : null;
+    if (!who) {
+      skipped += 1;
+      continue;
+    }
+    const result = await client.query(
+      `INSERT INTO immich_face_links (owner_id, user_id, person_id, person_name, created_at)
+       VALUES ($1, $2, $3, $4, COALESCE($5::timestamptz, NOW()))
+       ON CONFLICT (owner_id, user_id) DO NOTHING`,
+      [
+        userId,
+        who,
+        personId,
+        typeof r.person_name === 'string' ? r.person_name.slice(0, 200) : null,
+        typeof r.created_at === 'string' && !Number.isNaN(Date.parse(r.created_at)) ? r.created_at : null,
+      ],
+    );
+    if ((result.rowCount ?? 0) > 0) inserted += 1;
+    else skipped += 1;
+  }
+  if (inserted > 0) clearMetCache(userId);
+  return { inserted, skipped };
 }
 
 const FORECAST_HORIZONS = new Set(['week', 'month', 'quarter']);
@@ -540,6 +630,8 @@ async function buildExport(
       companionsResult,
       postcardsResult,
       forecastsResult,
+      narrativesResult,
+      faceLinksResult,
       pluginsData,
     ] = await Promise.all([
         // Profile fields only: never the password hash, webhook token,
@@ -596,6 +688,20 @@ async function buildExport(
            ORDER BY created_at`,
           [userId]
         ),
+        // Day one-liners (LLM-written on request).
+        query(
+          `SELECT TO_CHAR(local_date, 'YYYY-MM-DD') AS local_date, text, generated_at
+           FROM day_narratives WHERE user_id = $1 ORDER BY local_date`,
+          [userId]
+        ),
+        // Immich face links: the other account by id and username (ids
+        // change when accounts are recreated on a new server).
+        query(
+          `SELECT f.user_id, u.username, f.person_id, f.person_name, f.created_at
+           FROM immich_face_links f JOIN users u ON u.id = f.user_id
+           WHERE f.owner_id = $1 ORDER BY f.created_at`,
+          [userId]
+        ),
         exportPluginData(userId),
       ]);
 
@@ -624,6 +730,10 @@ async function buildExport(
       (p) => onProgress({ stage: 'zipping', ...p }),
       wallpaper ? [{ absPath: wallpaper.path, name: `appearance/wallpaper.${wallpaper.ext}` }] : [],
       forecastsResult.rows,
+      [
+        { name: 'day_narratives.json', rows: narrativesResult.rows },
+        { name: 'face_links.json', rows: faceLinksResult.rows },
+      ],
     );
     const day = new Date().toISOString().slice(0, 10);
     return { zipPath, fileName: `wherewewere-backup-v${LATEST_BACKUP_SCHEMA_VERSION}-${day}.zip` };

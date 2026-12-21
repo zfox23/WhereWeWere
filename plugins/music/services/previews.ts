@@ -270,3 +270,49 @@ export async function getPreviewAudio(userId: string, songKey: string): Promise<
   if (!url || !PREVIEW_HOST.test(new URL(url).hostname)) return null;
   return fetchPublic(url, { typePrefix: 'audio/', maxBytes: MAX_PREVIEW_BYTES });
 }
+
+// ---- Backup ---------------------------------------------------------------
+
+export interface PreviewBackupRow {
+  song_key: string;
+  preview_url: string | null;
+  looked_up_at: string | Date;
+}
+
+/** The user's preview lookups (matches and "no match"), so a restore needn't search Apple again. */
+export async function exportPreviews(userId: string): Promise<PreviewBackupRow[]> {
+  const r = await query(
+    `SELECT song_key, preview_url, looked_up_at FROM music_previews WHERE user_id = $1 ORDER BY song_key`,
+    [userId],
+  );
+  return r.rows;
+}
+
+/** Restore lookups this server doesn't have yet. Only Apple preview URLs are kept. */
+export async function importPreviews(db: { query: typeof query }, userId: string, rows: unknown): Promise<number> {
+  if (!Array.isArray(rows)) return 0;
+  let n = 0;
+  for (const r of rows as Partial<PreviewBackupRow>[]) {
+    if (!r || typeof r.song_key !== 'string' || !r.song_key) continue;
+    let url: string | null = null;
+    if (typeof r.preview_url === 'string') {
+      try {
+        const u = new URL(r.preview_url);
+        if (u.protocol !== 'https:' || !PREVIEW_HOST.test(u.hostname)) continue;
+        url = u.toString();
+      } catch {
+        continue;
+      }
+    } else if (r.preview_url !== null) {
+      continue;
+    }
+    const at = r.looked_up_at && !Number.isNaN(new Date(r.looked_up_at).getTime()) ? new Date(r.looked_up_at) : new Date();
+    const res = await db.query(
+      `INSERT INTO music_previews (user_id, song_key, preview_url, looked_up_at) VALUES ($1, $2, $3, $4)
+       ON CONFLICT DO NOTHING`,
+      [userId, r.song_key.slice(0, 4000), url, at],
+    );
+    n += res.rowCount ?? 0;
+  }
+  return n;
+}

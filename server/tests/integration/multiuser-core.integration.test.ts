@@ -617,6 +617,58 @@ describe('Multi-user isolation (core)', () => {
       expect(await count('SELECT COUNT(*) AS n FROM companions WHERE checkin_id = $1 AND user_id <> $2', [checkinId, A])).toBe(0);
     });
 
+    it('carries day one-liners and Immich face links through export and restore', async () => {
+      const person = '33333333-3333-4333-8333-333333333333';
+      await query(`INSERT INTO day_narratives (user_id, local_date, text) VALUES ($1, '2025-03-01', 'A good day.')`, [A]);
+      await query(`INSERT INTO immich_face_links (owner_id, user_id, person_id, person_name) VALUES ($1, $2, $3, 'Other')`, [A, b.id, person]);
+      const zip = await exportZip();
+      await query('DELETE FROM day_narratives WHERE user_id = $1', [A]);
+      await query('DELETE FROM immich_face_links WHERE owner_id = $1', [A]);
+
+      const res = await request(app)
+        .post('/api/v1/backup/import')
+        .attach('file', zip, { filename: 'backup.zip', contentType: 'application/zip' });
+      expect(res.status).toBe(200);
+      expect(res.body.counts.day_narratives).toEqual({ inserted: 1, skipped: 0 });
+      expect(res.body.counts.face_links).toEqual({ inserted: 1, skipped: 0 });
+      expect((await query(`SELECT TO_CHAR(local_date, 'YYYY-MM-DD') AS d, text FROM day_narratives WHERE user_id = $1`, [A])).rows)
+        .toEqual([{ d: '2025-03-01', text: 'A good day.' }]);
+      expect((await query('SELECT user_id, person_id, person_name FROM immich_face_links WHERE owner_id = $1', [A])).rows)
+        .toEqual([{ user_id: b.id, person_id: person, person_name: 'Other' }]);
+    });
+
+    it('finds a face link by username when the id changed, and skips accounts this server lacks', async () => {
+      const person = '44444444-4444-4444-8444-444444444444';
+      const zipPath = await buildBackupZip(
+        { format: BACKUP_FORMAT, schemaVersion: LATEST_BACKUP_SCHEMA_VERSION, exportedAt: new Date().toISOString(), user: null, settings: null },
+        {},
+        [],
+        [],
+        [],
+        undefined,
+        [],
+        undefined,
+        [{
+          name: 'face_links.json',
+          rows: [
+            { user_id: '55555555-5555-4555-8555-555555555555', username: 'OTHER', person_id: person, person_name: 'B' },
+            { user_id: '66666666-6666-4666-8666-666666666666', username: 'nobody-here', person_id: person, person_name: 'X' },
+            { user_id: A, username: 'whoever', person_id: person, person_name: 'Me' },
+          ],
+        }],
+      );
+      try {
+        const res = await request(app)
+          .post('/api/v1/backup/import')
+          .attach('file', fs.readFileSync(zipPath), { filename: 'backup.zip', contentType: 'application/zip' });
+        expect(res.status).toBe(200);
+        expect(res.body.counts.face_links).toEqual({ inserted: 1, skipped: 2 });
+      } finally {
+        removeBackupTempDir(path.dirname(zipPath));
+      }
+      expect((await query('SELECT user_id FROM immich_face_links WHERE owner_id = $1', [A])).rows).toEqual([{ user_id: b.id }]);
+    });
+
     it("forces the current user onto a plugin's extra-table rows", async () => {
       const rowId = '22222222-2222-4222-8222-222222222222';
       const zipPath = await buildBackupZip(

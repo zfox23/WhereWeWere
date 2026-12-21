@@ -53,7 +53,7 @@ A new play joins the session whose last play was within the gap, merges two sess
 
 ## Backups
 
-Scrobbles are included in backups and restored without duplicates.
+Scrobbles are included in backups and restored without duplicates. So are the slow-to-redo lookups made from them: album matches, genres, Spotify matches, Band Class, and song preview lookups (Apple allows about 20 searches a minute, so a big library's previews would take a long while to find again).
 
 ## Music metadata: artwork, release info and track lengths
 
