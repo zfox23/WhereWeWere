@@ -15,6 +15,7 @@ import { scubaLogbookImport } from './api';
 import type { ScubaImportResult, ScubaLogbookPreview, ScubaLogbookPreviewRow } from './api';
 import { pluginDetailPath } from '../../../client/src/plugins/registry';
 import { formatDepth, useScubaUnits } from './units';
+import { useDroppedFiles } from '../../../client/src/plugins/useDroppedFiles';
 
 /** A few common IANA timezones offered in the per-dive picker. */
 const COMMON_TIMEZONES = [
@@ -42,7 +43,7 @@ function siteLabel(row: ScubaLogbookPreviewRow): string {
   return [row.place, row.city].filter(Boolean).join(', ') || '—';
 }
 
-export function ScubaSettings() {
+export function ScubaSettings({ files, onImported }: { files?: File[]; onImported?: () => void } = {}) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
@@ -70,13 +71,19 @@ export function ScubaSettings() {
     reset();
     setSelectedFile(file);
   };
+  // A logbook dropped on the Data page: select it and show its preview.
+  useDroppedFiles(files, (dropped) => {
+    reset();
+    setSelectedFile(dropped[0]);
+    void handlePreview(dropped[0]);
+  });
 
-  const handlePreview = async () => {
-    if (!selectedFile) return;
+  const handlePreview = async (picked: File | null = selectedFile) => {
+    if (!picked) return;
     setPhase('previewing');
     setImportError(null);
     try {
-      const data = await scubaLogbookImport.preview(selectedFile);
+      const data = await scubaLogbookImport.preview(picked);
       setPreview(data);
       setTimezones({});
       setPhase('previewed');
@@ -96,6 +103,7 @@ export function ScubaSettings() {
         adjustedCount > 0 ? timezones : undefined,
       );
       setResult(data);
+      onImported?.();
       setPhase('done');
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Import failed');
@@ -141,7 +149,7 @@ export function ScubaSettings() {
 
             {selectedFile && phase !== 'previewed' && (
               <div className="flex items-center gap-2">
-                <button onClick={handlePreview} disabled={phase === 'previewing'} className="btn-primary">
+                <button onClick={() => void handlePreview()} disabled={phase === 'previewing'} className="btn-primary">
                   {phase === 'previewing' ? (
                     <>
                       <Loader2 size={16} className="animate-spin mr-2" />

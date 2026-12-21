@@ -14,6 +14,7 @@ import { formatDate, formatTime } from '../../../client/src/utils/checkin';
 import { notesImport, type ImportPreview, type ImportPreviewRow, type ImportResult } from './api';
 import TagChipInput from './TagChipInput';
 import { TimezoneInput } from './TimezoneInput';
+import { useDroppedFiles } from '../../../client/src/plugins/useDroppedFiles';
 
 type Phase = 'idle' | 'previewing' | 'previewed' | 'importing' | 'done';
 
@@ -42,7 +43,7 @@ function Flags({ row }: { row: ImportPreviewRow }) {
   );
 }
 
-export function NotesImportSection({ onImported }: { onImported?: () => void }) {
+export function NotesImportSection({ onImported, files: dropped }: { onImported?: () => void; files?: File[] }) {
   const [files, setFiles] = useState<File[]>([]);
   const [fallbackTz, setFallbackTz] = useState(() => deviceTimezone());
   const [phase, setPhase] = useState<Phase>('idle');
@@ -83,12 +84,14 @@ export function NotesImportSection({ onImported }: { onImported?: () => void }) 
     }
   };
 
-  const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const list = Array.from(e.target.files ?? []);
+  const take = (list: File[]) => {
     setFiles(list);
     setResult(null);
     runPreview(list, fallbackTz);
   };
+  const onPick = (e: React.ChangeEvent<HTMLInputElement>) => take(Array.from(e.target.files ?? []));
+  // Files dropped on the Data page: preview them as if picked here.
+  useDroppedFiles(dropped, take);
 
   const runImport = async () => {
     if (!preview || selected.size === 0) return;

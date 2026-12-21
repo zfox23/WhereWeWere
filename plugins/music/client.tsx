@@ -24,6 +24,7 @@ import { SpotifySettings } from './ui/SpotifySettings';
 import { music, spotify } from './ui/api';
 import MusicCheckInForm from './ui/MusicCheckInForm';
 import { toys } from './toys';
+import { baseName, hasColumns, trimmedText } from '../../client/src/plugins/fileSample';
 
 export const client: CheckinTypeClientPlugin = {
   icon: Music,
@@ -66,18 +67,39 @@ export const client: CheckinTypeClientPlugin = {
       title: 'Spotify streaming history',
       keywords: ['Spotify', 'Extended streaming history', 'Streaming_History', 'my_spotify_data', 'zip', 'json'],
       component: SpotifyHistoryImport,
+      accept: '.zip,application/zip,.json,application/json',
+      formats: 'Spotify streaming history (Account › Privacy on spotify.com): the .zip Spotify emails you, or a Streaming_History .json from it.',
+      detect: (f) => {
+        if (f.entries) {
+          return f.extension === 'zip' && f.entries.some((e) => /^(streaming_history_(audio|video)_.*|endsong_\d+|streaminghistory(_music_|_podcast_)?\d+)\.json$/i.test(baseName(e)));
+        }
+        if (f.extension !== 'json' || !trimmedText(f).startsWith('[')) return false;
+        return (/"ms_played"/.test(f.text) && /"master_metadata_track_name"/.test(f.text))
+          || (/"msPlayed"/.test(f.text) && /"trackName"/.test(f.text) && /"artistName"/.test(f.text));
+      },
     },
     {
       id: 'lastfm',
       title: 'Last.fm history',
       keywords: ['Last.fm', 'Scrobbles', 'csv'],
       component: LastfmImport,
+      accept: '.csv,text/csv',
+      formats: 'A Last.fm history export as CSV (columns uts, artist, album, track).',
+      detect: (f) => f.extension === 'csv' && hasColumns(f, 'uts', 'artist', 'track'),
     },
     {
       id: 'maloja',
       title: 'Maloja export',
       keywords: ['Maloja', 'Scrobbles', 'json'],
       component: MalojaImport,
+      accept: '.json,application/json',
+      formats: 'A Maloja export (maloja_export_<date>.json).',
+      detect: (f) => {
+        if (f.extension !== 'json') return false;
+        const t = trimmedText(f);
+        if (/"maloja"\s*:/.test(t) || (/"scrobbles"\s*:\s*\[/.test(t) && /"track"\s*:\s*\{/.test(t))) return true;
+        return t.startsWith('[') && /"time"\s*:\s*\d/.test(t) && /"track"\s*:\s*\{/.test(t) && /"artists"\s*:/.test(t);
+      },
     },
   ],
 

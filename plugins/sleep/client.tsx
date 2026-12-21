@@ -31,6 +31,7 @@ import { SleepReflectionCard } from './ui/SleepReflectionCard';
 import { SleepSettings } from './ui/SleepSettings';
 import { SleepAsAndroidImportSection } from './ui/SleepAsAndroidImportSection';
 import { sleepWebhook } from './ui/api';
+import { csvHeader, hasColumns } from '../../client/src/plugins/fileSample';
 
 export const client: CheckinTypeClientPlugin = {
   icon: Moon,
@@ -66,6 +67,9 @@ export const client: CheckinTypeClientPlugin = {
       title: 'Sleep as Android backup',
       keywords: ['Sleep as Android', 'sleep-export', 'csv'],
       component: SleepAsAndroidImportSection,
+      accept: '.csv,text/csv',
+      formats: 'A Sleep as Android backup CSV (sleep-export.csv), with Id, Tz, From and To columns.',
+      detect: (f) => f.extension === 'csv' && csvHeader(f)[0] === 'id' && hasColumns(f, 'tz', 'from', 'to'),
     },
   ],
 };

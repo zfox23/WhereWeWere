@@ -41,6 +41,7 @@ import { LocationReflectionCard } from './ui/LocationReflectionCard';
 import { CategoryIcon } from './ui/categoryIcon';
 import { stats } from '../../client/src/api/client';
 import type { CheckIn, ImmichAsset } from '../../client/src/types';
+import { csvHeader, hasColumns, trimmedText } from '../../client/src/plugins/fileSample';
 
 /**
  * The location timeline branch emits legacy typed columns
@@ -200,13 +201,32 @@ export const client: CheckinTypeClientPlugin = {
       id: 'swarm',
       title: 'Swarm check-ins',
       keywords: ['Foursquare', 'Swarm', 'csv'],
-      component: () => <SwarmImportSection />,
+      component: ({ files, onImported }) => <SwarmImportSection files={files} onImportComplete={onImported} />,
+      accept: '.csv,text/csv',
+      formats: 'Swarm (Foursquare) check-ins as CSV, with id, venue.name, lat, lng and createdAt columns.',
+      detect: (f) => f.extension === 'csv' && csvHeader(f)[0] === 'id' && hasColumns(f, 'venue.name', 'lat', 'lng', 'createdAt'),
+      multiple: true,
     },
     {
       id: 'google-timeline',
       title: 'Google Timeline',
       keywords: ['Google Takeout', 'Location History', 'Semantic Location History', 'Timeline.json', 'Google Maps', 'zip', 'json'],
-      component: () => <GoogleTimelineImportSection />,
+      component: GoogleTimelineImportSection,
+      accept: '.zip,.json,application/zip,application/json',
+      formats: 'Google Timeline: the Takeout .zip (Records.json, Semantic Location History) or the Timeline.json / location-history.json the Google Maps app exports.',
+      detect: (f) => {
+        if (f.entries) {
+          return f.extension === 'zip' && f.entries.some((e) => /\.json$/i.test(e)
+            && !/(^|\/)(settings|timeline edits)\.json$/i.test(e)
+            && /(location[ _-]?history|timeline|semantic|records\.json$)/i.test(e));
+        }
+        if (f.extension !== 'json') return false;
+        const t = trimmedText(f);
+        if (/^\{\s*"(locations|timelineObjects|semanticSegments|rawSignals)"\s*:/.test(t)) return true;
+        if (/"(timelineObjects|semanticSegments|rawSignals)"\s*:\s*\[/.test(t)) return true;
+        if (/"locations"\s*:\s*\[/.test(t) && /latitudeE7/.test(t)) return true;
+        return t.startsWith('[') && /"startTime"/.test(t) && /"(visit|activity|timelinePath)"\s*:/.test(t);
+      },
     },
   ],
 };

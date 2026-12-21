@@ -27,6 +27,7 @@ import { TrackFilter } from './ui/TrackFilter';
 import { TracksSettings } from './ui/TracksSettings';
 import { StravaSettings } from './ui/StravaSettings';
 import { strava } from './ui/api';
+import { TRACK_FILE_ACCEPT, TrackFilesImport } from './ui/TrackFilesImport';
 import { TracksTab } from './ui/TracksTab';
 import { TrackReflectionCard } from './ui/TrackReflectionCard';
 
@@ -63,6 +64,18 @@ export const client: CheckinTypeClientPlugin = {
   filterSection: (props: PluginFilterSectionProps) => <TrackFilter {...props} />,
   profileTab: (props: PluginProfileTabProps) => <TracksTab {...props} />,
   settings: TracksSettingsPane,
+  importers: [
+    {
+      id: 'gpx',
+      title: 'GPX / TCX files',
+      keywords: ['GPX', 'TCX', 'Garmin', 'Watch', 'Route', 'Workout'],
+      component: TrackFilesImport,
+      accept: TRACK_FILE_ACCEPT,
+      formats: 'Routes as .gpx or .tcx (a watch, Garmin Connect, Strava\'s bulk export), one track check-in each.',
+      detect: (f) => /^(gpx|tcx)$/.test(f.extension) && /<gpx[\s>]|TrainingCenterDatabase/.test(f.text),
+      multiple: true,
+    },
+  ],
   connections: [
     {
       id: 'strava',

@@ -2,8 +2,9 @@ import { useState, useRef } from 'react';
 import { DownloadIcon, Upload, FileText, Loader2, Check, AlertCircle } from 'lucide-react';
 import { importApi, jobs } from '../../../client/src/api/client';
 import type { ImportResult } from '../../../client/src/types';
+import { useDroppedFiles } from '../../../client/src/plugins/useDroppedFiles';
 
-export function SwarmImportSection({ onImportComplete }: { onImportComplete?: () => void }) {
+export function SwarmImportSection({ onImportComplete, files }: { onImportComplete?: () => void; files?: File[] }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [importing, setImporting] = useState(false);
@@ -11,12 +12,14 @@ export function SwarmImportSection({ onImportComplete }: { onImportComplete?: ()
   const [importError, setImportError] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    setSelectedFiles(files);
+  const take = (list: File[]) => {
+    setSelectedFiles(list);
     setResult(null);
     setImportError(null);
   };
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => take(Array.from(e.target.files || []));
+  // Files dropped on the Data page: select them as if picked here.
+  useDroppedFiles(files, take);
 
   const handleImport = async () => {
     if (selectedFiles.length === 0) return;

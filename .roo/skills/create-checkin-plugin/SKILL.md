@@ -208,9 +208,18 @@ export const client: CheckinTypeClientPlugin = {
     // { id (unique across plugins), title, icon?, keywords?, component, status?: () => Promise<'connected' | 'off' | 'error'> }
     // e.g. a webhook URL, an API key, an account sign-in, a lookup service
   importers?: PluginImporter[],      // Data > Import > <plugin title>: file imports, in order
-    // { id, title, keywords? (sources, file types, file names), component: (props: { onImported? }) }
+    // { id, title, keywords? (sources, file types, file names),
+    //   component: (props: { files?, onImported? }),
+    //   accept: '.csv,text/csv',        // the file input's accept, also shown on Data's formats list
+    //   formats: 'Daylio's CSV export…', // one sentence: which app, which export, which file
+    //   detect: (file: FileSample) => boolean,  // claims a file dropped on Data
+    //   multiple?: true }               // one import takes several files (all dropped files go together)
 };
 ```
+
+**Importers and the Data drop zone.** Files dropped (or chosen) on the Data page are sampled once and offered to every importer's `detect`. A `FileSample` has `name`, `path`, `extension` (lower-case, no dot), `type`, `size`, `text` (the first 64 KB as UTF-8, BOM stripped, `''` when binary), `binary`, `head` (the first bytes) and `entries` (the paths inside a .zip/.tar/.tgz, else `null`). Keep `detect` cheap and specific: check the extension *and* something in the content (CSV header columns, JSON keys, archive entry names, magic bytes), so a generic `.csv` or `.json` isn't claimed by the wrong importer. Helpers in `client/src/plugins/fileSample.ts`: `csvHeader`, `hasColumns(sample, [...])`, `hasEntry(sample, /regex/)`, `startsWithBytes`, `firstLine`, `baseName`, `trimmedText`. A file several importers claim is shown to the user with every match ticked; nothing is imported without the importer's own preview and confirm.
+
+When a dropped file is routed to the importer, Data opens it with `files` set. Take them with `useDroppedFiles(files, (list) => …)` from `client/src/plugins/useDroppedFiles.ts` (each array is taken once) and run the same code as the file input: preselect, then preview. Never import straight away. Call `onImported()` after a successful import so the Data queue can offer the next file. Add a case to `client/tests/pages/dataDrop.test.ts` showing your detector claims a real sample and nothing else does.
 
 Default components live in `client/src/plugins/`: `autoForm.tsx`, `autoCard.tsx`, `autoProfileTab.tsx`. Client fetch helpers can live in the plugin's own `ui/api.ts` (see `plugins/scuba/ui/api.ts`, `plugins/sleep/ui/api.ts`).
 

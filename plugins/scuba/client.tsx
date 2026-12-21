@@ -23,6 +23,7 @@ import { ScubaCard } from './ui/ScubaCard';
 import { ScubaTab } from './ui/ScubaTab';
 import { ScubaReflectionCard } from './ui/ScubaReflectionCard';
 import { ScubaSettings } from './ui/ScubaSettings';
+import { headAsLatin1, startsWithBytes } from '../../client/src/plugins/fileSample';
 
 export const client: CheckinTypeClientPlugin = {
   icon: Waves,
@@ -52,6 +53,11 @@ export const client: CheckinTypeClientPlugin = {
       title: 'Diving Log backup',
       keywords: ['Diving Log', 'Logbook', 'Dives', 'sql', 'sqlite'],
       component: ScubaSettings,
+      accept: '.sql,.sqlite,.db,application/sqlite',
+      formats: 'A Diving Log 4.x logbook backup (.sql, from Diving Log › Logbook › Backup).',
+      detect: (f) => startsWithBytes(f, 'SQLite format 3\u0000')
+        && (/^(sql|sqlite|db)$/.test(f.extension))
+        && (f.extension === 'sql' || /CREATE TABLE\s+["\[]?Logbook/i.test(headAsLatin1(f))),
     },
   ],
 };

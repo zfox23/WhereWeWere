@@ -1,11 +1,18 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Download, Upload, Loader2, Check, AlertCircle, RotateCcw } from 'lucide-react';
 import { backupApi, type BackupExportProgress } from '../../../api/client';
 import type { BackupImportResult } from '../../../types';
 
-export function BackupRestoreSection() {
+/**
+ * `files`: a backup dropped on the Data page, preselected; it is restored
+ * only when Restore Backup is pressed.
+ */
+export function BackupRestoreSection({ files, onImported }: { files?: File[]; onImported?: () => void } = {}) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(files?.[0] ?? null);
+  useEffect(() => {
+    if (files?.[0]) setSelectedFile(files[0]);
+  }, [files]);
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState<BackupExportProgress | null>(null);
   const [importing, setImporting] = useState(false);
@@ -46,6 +53,7 @@ export function BackupRestoreSection() {
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       setMessage({ type: 'success', text: 'Backup restored.' });
+      onImported?.();
     } catch (err) {
       setMessage({ type: 'error', text: err instanceof Error ? err.message : 'Backup import failed.' });
     } finally {

@@ -6,8 +6,9 @@ import { useState, useRef } from 'react';
 import { Moon, Upload, FileText, Loader2, Check, AlertCircle } from 'lucide-react';
 import { sleepAsAndroidImport } from './api';
 import type { ImportResult } from '../../../client/src/types';
+import { useDroppedFiles } from '../../../client/src/plugins/useDroppedFiles';
 
-export function SleepAsAndroidImportSection() {
+export function SleepAsAndroidImportSection({ files, onImported }: { files?: File[]; onImported?: () => void } = {}) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
@@ -15,12 +16,14 @@ export function SleepAsAndroidImportSection() {
   const [importError, setImportError] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] || null;
+  const take = (file: File | null) => {
     setSelectedFile(file);
     setResult(null);
     setImportError(null);
   };
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => take(e.target.files?.[0] || null);
+  // A file dropped on the Data page: select it as if picked here.
+  useDroppedFiles(files, (dropped) => take(dropped[0]));
 
   const handleImport = async () => {
     if (!selectedFile) return;
@@ -30,6 +33,7 @@ export function SleepAsAndroidImportSection() {
     try {
       const data = await sleepAsAndroidImport.importFile(selectedFile);
       setResult(data);
+      onImported?.();
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
     } catch (err) {

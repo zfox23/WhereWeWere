@@ -10,6 +10,7 @@ import type {
   YamtrackPreview,
   YamtrackImportResult,
 } from './types';
+import { useDroppedFiles } from '../../../client/src/plugins/useDroppedFiles';
 
 const DISPOSITION_LABELS: Record<YamtrackDisposition, string> = {
   create_tv_show: 'TV show',
@@ -52,13 +53,20 @@ function DispositionBadge({ disposition }: { disposition: YamtrackDisposition })
   );
 }
 
-export function YamtrackImportSection({ onImportComplete }: { onImportComplete?: () => void }) {
+export function YamtrackImportSection({ onImportComplete, files }: { onImportComplete?: () => void; files?: File[] }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [phase, setPhase] = useState<'idle' | 'previewing' | 'previewed' | 'importing' | 'done'>('idle');
   const [preview, setPreview] = useState<YamtrackPreview | null>(null);
   const [importResult, setImportResult] = useState<YamtrackImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // A file dropped on the Data page: select it and show its preview.
+  useDroppedFiles(files, (dropped) => {
+    setFile(dropped[0]);
+    setImportResult(null);
+    void handlePreview(dropped[0]);
+  });
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0] || null;
@@ -69,13 +77,13 @@ export function YamtrackImportSection({ onImportComplete }: { onImportComplete?:
     setPhase('idle');
   };
 
-  const handlePreview = async () => {
-    if (!file) return;
+  const handlePreview = async (picked: File | null = file) => {
+    if (!picked) return;
     setPhase('previewing');
     setError(null);
     setPreview(null);
     try {
-      const data = await yamtrackImport.preview(file);
+      const data = await yamtrackImport.preview(picked);
       setPreview(data);
       setPhase('previewed');
     } catch (err) {
@@ -144,7 +152,7 @@ export function YamtrackImportSection({ onImportComplete }: { onImportComplete?:
                 <FileText size={12} />
                 {file.name}
               </span>
-              <button onClick={handlePreview} disabled={phase === 'previewing'} className="btn-primary">
+              <button onClick={() => void handlePreview()} disabled={phase === 'previewing'} className="btn-primary">
                 {phase === 'previewing' ? (
                   <><Loader2 size={16} className="animate-spin mr-2" />Previewing…</>
                 ) : (

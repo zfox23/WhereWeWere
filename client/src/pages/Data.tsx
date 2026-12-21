@@ -4,8 +4,8 @@
  * (jobs, backups, timestamp fixes, starting over).
  */
 
-import { useEffect, useMemo, useState } from 'react';
-import type { ConnectionStatus } from 'wwp-shared';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ConnectionStatus, PluginImporterProps } from 'wwp-shared';
 import { usePageTitle } from '../utils/pageTitle';
 import { SectionedPage, useSectionTab } from '../components/sectionedPage/SectionedPage';
 import { allConnections, buildDataGroups, importPlugins, MANAGE_SECTIONS } from './data/dataNav';
@@ -15,6 +15,9 @@ import { JobsSection } from './data/manage/JobsSection';
 import { BackupRestoreSection } from './data/manage/BackupRestoreSection';
 import { TimestampReconciliationSection } from './data/manage/TimestampReconciliationSection';
 import { StartOverSection } from './data/manage/StartOverSection';
+import { collectDropped, type DroppedEntry } from './data/drop/collectDropped';
+import { buildQueue, matchFiles, type DropTarget, type FileMatch, type QueueJob } from './data/drop/routing';
+import { DropOverlay, DropZone, FormatsTable, MobileImportStart, QueueStrip, ReviewDialog } from './data/drop/DropUi';
 
 const CONNECTIONS = allConnections();
 const IMPORT_PLUGINS = importPlugins();
@@ -46,18 +49,60 @@ function useConnectionStatuses(): Record<string, ConnectionStatus> {
   return statuses;
 }
 
-function Landing() {
-  return (
-    <div className="bg-white/60 dark:bg-gray-900/60 rounded-2xl border border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3 p-6 space-y-2">
-      <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Bring your data in</h2>
-      <p className="text-sm text-gray-600 dark:text-gray-400">
-        <strong>Connections</strong> link WhereWeWere to services that send or lend it data as you go.{' '}
-        <strong>Import</strong> takes exports you download from other apps, grouped by check-in type.{' '}
-        <strong>Manage</strong> has jobs, backups and the danger zone.
-      </p>
-    </div>
-  );
+/** Dropped files on their way through detection, review and the queue. */
+function useDropFlow(selectTab: (tab: string) => void) {
+  const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState<FileMatch[] | null>(null);
+  const [queue, setQueue] = useState<QueueJob[]>([]);
+  const [current, setCurrent] = useState(0);
+  const [doneJobs, setDoneJobs] = useState<Set<string>>(new Set());
+
+  const start = useCallback((chosen: { file: File; targets: DropTarget[] }[]) => {
+    const jobs = buildQueue(chosen);
+    setReview(null);
+    setQueue(jobs);
+    setCurrent(0);
+    setDoneJobs(new Set());
+    if (jobs[0]) selectTab(jobs[0].target.tab);
+  }, [selectTab]);
+
+  const handleEntries = useCallback(async (entries: DroppedEntry[]) => {
+    if (entries.length === 0) return;
+    setBusy(true);
+    try {
+      const matches = await matchFiles(entries);
+      // Straight through when every file has exactly one importer.
+      if (matches.every((m) => m.targets.length === 1)) {
+        start(matches.map((m) => ({ file: m.entry.file, targets: m.targets })));
+      } else {
+        setReview(matches);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [start]);
+
+  const handleDrop = useCallback((data: DataTransfer) => {
+    collectDropped(data).then(handleEntries).catch((err) => console.error('Could not read the dropped files:', err));
+  }, [handleEntries]);
+
+  const job: QueueJob | undefined = queue[current];
+  const next = () => {
+    const n = queue[current + 1];
+    if (!n) return;
+    setCurrent(current + 1);
+    selectTab(n.target.tab);
+  };
+  const close = () => { setQueue([]); setCurrent(0); };
+  const markDone = (id: string) => setDoneJobs((prev) => new Set(prev).add(id));
+
+  return { busy, review, setReview, start, handleEntries, handleDrop, queue, current, job, next, close, markDone, doneJobs };
 }
+
+/** Brings the importer a queued file was handed to into view. */
+const scrollIntoView = (el: HTMLDivElement | null) => {
+  el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+};
 
 export default function Data() {
   usePageTitle('Data');
@@ -65,6 +110,8 @@ export default function Data() {
   const isAdmin = user?.is_admin === true;
   const { selectedTab, selectTab, backToList } = useSectionTab(isDataTab);
   const statuses = useConnectionStatuses();
+  const drop = useDropFlow(selectTab);
+  const job = drop.job;
 
   const groups = useMemo(
     () => buildDataGroups().map((g) => ({
@@ -82,7 +129,14 @@ export default function Data() {
   );
 
   const renderBody = () => {
-    if (!selectedTab) return <Landing />;
+    if (!selectedTab) {
+      return (
+        <>
+          <DropZone onEntries={drop.handleEntries} busy={drop.busy} />
+          <FormatsTable />
+        </>
+      );
+    }
     const [kind, id] = selectedTab.split(/:(.*)/s);
     if (kind === 'connection') {
       const connection = CONNECTIONS.find((c) => c.id === id);
@@ -96,14 +150,22 @@ export default function Data() {
       return (
         <div key={plugin.id} className="space-y-6">
           {(plugin.client.importers ?? []).map((importer) => {
-            const Importer = importer.component as unknown as React.ComponentType<{ onImported?: () => void }>;
-            return <Importer key={importer.id} />;
+            const Importer = importer.component as unknown as React.ComponentType<PluginImporterProps>;
+            const queued = job && job.target.key === `${plugin.id}/${importer.id}` ? job : null;
+            return (
+              <div key={queued ? `${importer.id}-${queued.id}` : importer.id} data-importer={importer.id} ref={queued ? scrollIntoView : undefined}>
+                <Importer files={queued?.files} onImported={queued ? () => drop.markDone(queued.id) : undefined} />
+              </div>
+            );
           })}
         </div>
       );
     }
     if (id === 'jobs') return <JobsSection refreshKey={0} />;
-    if (id === 'backup') return <BackupRestoreSection />;
+    if (id === 'backup') {
+      const queued = job?.target.key === 'manage/backup' ? job : null;
+      return <BackupRestoreSection key={queued?.id ?? 'backup'} files={queued?.files} onImported={queued ? () => drop.markDone(queued.id) : undefined} />;
+    }
     if (id === 'timestamps') return <TimestampReconciliationSection />;
     if (id === 'start-over') return <StartOverSection />;
     return null;
@@ -119,7 +181,25 @@ export default function Data() {
       onBack={backToList}
       searchPlaceholder="Search data"
       crossLinks={crossLinks}
-      body={renderBody()}
+      listTop={<MobileImportStart onEntries={drop.handleEntries} busy={drop.busy} />}
+      body={(
+        <>
+          <DropOverlay onEntriesDropped={drop.handleDrop} />
+          {drop.review && (
+            <ReviewDialog matches={drop.review} onCancel={() => drop.setReview(null)} onImport={drop.start} />
+          )}
+          {job && selectedTab === job.target.tab && (
+            <QueueStrip
+              queue={drop.queue}
+              current={drop.current}
+              done={drop.doneJobs.has(job.id)}
+              onNext={drop.next}
+              onClose={drop.close}
+            />
+          )}
+          {renderBody()}
+        </>
+      )}
     />
   );
 }

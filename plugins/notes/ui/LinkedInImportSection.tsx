@@ -22,6 +22,7 @@ import {
 } from './api';
 import { formatFileSize } from './NoteFiles';
 import { TimezoneInput } from './TimezoneInput';
+import { useDroppedFiles } from '../../../client/src/plugins/useDroppedFiles';
 
 type Phase = 'idle' | 'previewing' | 'previewed' | 'importing' | 'done';
 
@@ -64,7 +65,7 @@ function Flags({ row }: { row: LinkedInPreviewRow }) {
   );
 }
 
-export function LinkedInImportSection({ onImported }: { onImported?: () => void }) {
+export function LinkedInImportSection({ onImported, files }: { onImported?: () => void; files?: File[] }) {
   const [file, setFile] = useState<File | null>(null);
   const [fallbackTz, setFallbackTz] = useState(() => deviceTimezone());
   const [phase, setPhase] = useState<Phase>('idle');
@@ -107,12 +108,14 @@ export function LinkedInImportSection({ onImported }: { onImported?: () => void 
     }
   };
 
-  const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const picked = e.target.files?.[0] ?? null;
+  const take = (picked: File | null) => {
     setFile(picked);
     setResult(null);
     if (picked) runPreview(picked, fallbackTz);
   };
+  const onPick = (e: React.ChangeEvent<HTMLInputElement>) => take(e.target.files?.[0] ?? null);
+  // A file dropped on the Data page: preview it as if picked here.
+  useDroppedFiles(files, (list) => take(list[0]));
 
   const runImport = async () => {
     if (!file || !preview || (selected.size === 0 && !keepArchive)) return;

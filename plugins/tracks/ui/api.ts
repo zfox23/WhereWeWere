@@ -73,6 +73,17 @@ export const tracks = {
     }
     return { blob: await res.blob(), filename };
   },
+  /** What a .gpx/.tcx holds, and whether it's already imported, without saving it. */
+  preview: async (file: File): Promise<TrackFilePreview> => {
+    const form = new FormData();
+    form.append('file', file);
+    const res = await apiFetch(`${API_BASE}${BASE}/preview`, { method: 'POST', body: form });
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({} as Record<string, unknown>));
+      throw new Error((error.error as string) || `Could not read ${file.name}`);
+    }
+    return res.json();
+  },
   upload: async (file: File, timezone?: string) => {
     const form = new FormData();
     form.append('file', file);
@@ -133,3 +144,14 @@ export const strava = {
     }),
   disconnect: () => request<{ ok: true }>(`${BASE}/strava/disconnect`, { method: 'POST' }),
 };
+
+export interface TrackFilePreview {
+  name: string;
+  activity_type: string | null;
+  started_at: string;
+  ended_at: string;
+  distance_m: number;
+  elapsed_time_s: number;
+  point_count: number;
+  duplicate: { id: string; name: string } | null;
+}

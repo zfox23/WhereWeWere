@@ -1093,10 +1093,47 @@ export interface PluginConnection {
   status?: () => Promise<ConnectionStatus>;
 }
 
+/**
+ * The browser's File in the client. Shared has no DOM types, so this reads
+ * File off the consuming program's globals (never where there is none).
+ */
+export type DroppedFile = typeof globalThis extends { File: { prototype: infer F } } ? F : never;
+
 /** Props the Data page passes an importer's component. */
 export interface PluginImporterProps {
   /** Called after an import adds data. */
   onImported?: () => void;
+  /**
+   * Files dropped on the Data page that this importer recognized. Treat them
+   * as if picked with the section's own file input (load them, show the
+   * preview); never import without the user confirming. A new array means a
+   * new drop.
+   */
+  files?: DroppedFile[];
+}
+
+/**
+ * What the Data page's drop zone knows about a dropped file, for
+ * PluginImporter.detect. Built once per file, without uploading it.
+ */
+export interface FileSample {
+  /** File name, e.g. 'MyActivity.html'. */
+  name: string;
+  /** Path inside a dropped folder ('Takeout/My Activity/Flights/MyActivity.html'), else the name. */
+  path: string;
+  /** Lower-case extension without the dot ('html', 'gz'), or ''. */
+  extension: string;
+  /** The browser's MIME type, often '' or generic. */
+  type: string;
+  size: number;
+  /** The first 64 KB as UTF-8 text (BOM removed); '' when `binary`. */
+  text: string;
+  /** The start of the file isn't text (an archive, audio, a database). */
+  binary: boolean;
+  /** The first 64 KB as bytes, for magic numbers ('SQLite format 3', 'PK'). */
+  head: Uint8Array;
+  /** Entry paths of a .zip (all) or .tar/.tgz (as far as read), else null. */
+  entries: string[] | null;
 }
 
 /** One way to import a file, shown under Data > Import (see CheckinTypeClientPlugin.importers). */
@@ -1109,6 +1146,17 @@ export interface PluginImporter {
   keywords?: string[];
   /** The import section: upload, preview, confirm, result. */
   component: AnyComponent<PluginImporterProps>;
+  /** File types, as for an <input accept>, e.g. '.csv,text/csv'. */
+  accept: string;
+  /** One line for Data's "what can I import" table: which file, from where. */
+  formats: string;
+  /**
+   * True when a dropped file is one this importer reads. Look at content,
+   * not only the extension, so a CSV from another app isn't claimed.
+   */
+  detect: (file: FileSample) => boolean;
+  /** Several dropped files go to one import (e.g. a folder of voice memos). */
+  multiple?: boolean;
 }
 
 /** A Data Toy: a visualization or interactive piece made from the user's data. */

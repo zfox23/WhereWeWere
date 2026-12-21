@@ -14,6 +14,7 @@ import EntryDetail from './ui/EntryDetail';
 import { FlightSearchCard } from './ui/FlightSearchCard';
 import { GoogleActivitySettings } from './ui/GoogleActivitySettings';
 import { toys } from './toys';
+import { hasEntry, trimmedText } from '../../client/src/plugins/fileSample';
 
 export const client: CheckinTypeClientPlugin = {
   icon: Plane,
@@ -32,6 +33,17 @@ export const client: CheckinTypeClientPlugin = {
       title: 'Google Flights activity',
       keywords: ['Google Takeout', 'My Activity', 'MyActivity.html', 'Flight searches', 'html', 'json', 'zip', 'tgz'],
       component: GoogleActivitySettings,
+      accept: '.html,.htm,.json,.zip,.tgz,.gz,.tar,text/html,application/json,application/zip,application/gzip',
+      formats: 'Google Takeout › My Activity › Flights: MyActivity.html or .json, or the Takeout .zip/.tgz that holds it.',
+      detect: (f) => {
+        if (f.entries) return /^(zip|tgz|gz|tar)$/.test(f.extension) && hasEntry(f, /(^|\/)Flights\/MyActivity\.(html?|json)$/i);
+        if (/^html?$/.test(f.extension)) return f.text.includes('outer-cell') && /Flights/.test(f.text);
+        if (f.extension === 'json') {
+          return trimmedText(f).startsWith('[') && /"title"\s*:/.test(f.text)
+            && (/"header"\s*:\s*"Flights"/.test(f.text) || /"products"\s*:\s*\[[^\]]*"Flights"/.test(f.text));
+        }
+        return false;
+      },
     },
   ],
   toys,

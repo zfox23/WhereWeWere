@@ -10,6 +10,7 @@ import { DownloadIcon, Upload, FileText, Loader2, Check, AlertCircle, Ruler } fr
 import { daylioImport, type DaylioMoodMappingNeeded } from './api';
 import { levelName, loadMoodOptions, useMoodOptions } from './moodOptions';
 import { MOOD_COLORS } from './MoodIcons';
+import { useDroppedFiles } from '../../../client/src/plugins/useDroppedFiles';
 
 type ImportResult = {
   imported: number;
@@ -18,7 +19,7 @@ type ImportResult = {
   total_errors: number;
 };
 
-export function DaylioImportSection() {
+export function DaylioImportSection({ files, onImported }: { files?: File[]; onImported?: () => void } = {}) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
@@ -34,13 +35,15 @@ export function DaylioImportSection() {
   const [moodChoices, setMoodChoices] = useState<Record<string, string>>({});
   const moodOptions = useMoodOptions();
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] || null;
+  const take = (file: File | null) => {
     setSelectedFile(file);
     setResult(null);
     setImportError(null);
     setUnknownMoods(null);
   };
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => take(e.target.files?.[0] || null);
+  // A file dropped on the Data page: select it as if picked here.
+  useDroppedFiles(files, (dropped) => take(dropped[0]));
 
   const handleImport = async () => {
     if (!selectedFile) return;
@@ -61,6 +64,7 @@ export function DaylioImportSection() {
         return;
       }
       setResult(data);
+      onImported?.();
       setUnknownMoods(null);
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';

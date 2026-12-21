@@ -186,6 +186,33 @@ describe('Tracks plugin API', () => {
       expect(second.body.duplicate).toEqual({ id: first.body.id, name: first.body.name });
     });
 
+    it('previews a file without saving it, and flags one already imported', async () => {
+      const name = '2024-01-01_10-00-00_Morning Ride_Cycling.gpx';
+      const preview = await request(app).post('/api/v1/tracks/preview').attach('file', Buffer.from(GPX_FILE), name);
+      expect(preview.status).toBe(200);
+      expect(preview.body).toMatchObject({
+        name: '10-00-00_Morning Ride',
+        activity_type: 'Cycling',
+        started_at: '2024-01-01T10:00:00.000Z',
+        ended_at: '2024-01-01T10:00:07.000Z',
+        point_count: 3,
+        duplicate: null,
+      });
+      expect(preview.body.distance_m).toBeGreaterThan(0);
+      const listed = await request(app).get('/api/v1/tracks').query({ user_id: DEFAULT_USER_ID });
+      expect(listed.body).toHaveLength(0);
+
+      const created = await request(app).post('/api/v1/tracks').attach('file', Buffer.from(GPX_FILE), name);
+      const again = await request(app).post('/api/v1/tracks/preview').attach('file', Buffer.from(GPX_FILE), 'renamed.gpx');
+      expect(again.body.duplicate).toEqual({ id: created.body.id, name: created.body.name });
+    });
+
+    it('rejects previews without a file or with malformed GPX', async () => {
+      expect((await request(app).post('/api/v1/tracks/preview')).status).toBe(400);
+      const malformed = await request(app).post('/api/v1/tracks/preview').attach('file', Buffer.from('<gpx></gpx>'), 'bad.gpx');
+      expect(malformed.status).toBe(400);
+    });
+
     it('updates name and activity type, rejecting invalid payloads', async () => {
       const id = await insertTrimTestTrack();
 

@@ -32,6 +32,7 @@ import { plexWebhook, steam } from './ui/api';
 
 const CARD = 'bg-white/60 dark:bg-gray-900/60 rounded-2xl border border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3 p-6';
 import type { TimelineItem } from '../../client/src/types';
+import { hasColumns } from '../../client/src/plugins/fileSample';
 
 /**
  * Timeline card adapter. The media branch of the unified timeline emits the
@@ -159,7 +160,10 @@ export const client: CheckinTypeClientPlugin = {
       id: 'yamtrack',
       title: 'Yamtrack',
       keywords: ['Yamtrack', 'Movies', 'TV', 'Books', 'Games', 'csv'],
-      component: () => <YamtrackImportSection />,
+      component: ({ files, onImported }) => <YamtrackImportSection files={files} onImportComplete={onImported} />,
+      accept: '.csv,text/csv',
+      formats: 'A Yamtrack CSV export (movies, TV, games and books), with media_type and title columns.',
+      detect: (f) => f.extension === 'csv' && hasColumns(f, 'media_type', 'title', 'source'),
     },
   ],
 };

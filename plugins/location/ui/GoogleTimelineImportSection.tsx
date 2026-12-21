@@ -24,6 +24,7 @@ import {
   type TimelinePreview,
   type TimelineVisitRow,
 } from './googleTimelineApi';
+import { useDroppedFiles } from '../../../client/src/plugins/useDroppedFiles';
 
 type Phase = 'idle' | 'uploading' | 'reading' | 'previewed' | 'importing' | 'done';
 
@@ -185,7 +186,7 @@ function HistoryCard({ summary, onDeleted }: { summary: HistorySummary | null; o
   );
 }
 
-export function GoogleTimelineImportSection() {
+export function GoogleTimelineImportSection({ files, onImported }: { files?: File[]; onImported?: () => void } = {}) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [uploadFraction, setUploadFraction] = useState(0);
   const [progress, setProgress] = useState<JobProgress>({});
@@ -225,9 +226,14 @@ export function GoogleTimelineImportSection() {
     if (inputRef.current) inputRef.current.value = '';
   };
 
-  const onPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (file) void take(file);
+  };
+  // A file dropped on the Data page: upload and read it as if picked here.
+  useDroppedFiles(files, (dropped) => void take(dropped[0]));
+
+  async function take(file: File) {
     setError(null);
     setResult(null);
     setPreview(null);
@@ -251,7 +257,7 @@ export function GoogleTimelineImportSection() {
     } finally {
       setJobId(null);
     }
-  };
+  }
 
   const stop = () => {
     if (jobId) googleTimeline.cancelJob(jobId).catch(() => {});
@@ -271,6 +277,7 @@ export function GoogleTimelineImportSection() {
       setJobId(job_id);
       const res = await waitForJob<TimelineImportResult>(job_id, setProgress, { signal: signal.current, getJob: googleTimeline.job });
       setResult(res);
+      onImported?.();
       setPhase('done');
       loadSummary();
     } catch (err) {

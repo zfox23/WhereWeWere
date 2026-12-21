@@ -18,3 +18,6 @@ __pycache__/
 
 # Shipped plugin data (built by scripts/build-flights-data.mjs), unlike the app's own data/
 !plugins/google_activity/data/
+
+# The Data page's source folder, not app data
+!client/src/pages/data/

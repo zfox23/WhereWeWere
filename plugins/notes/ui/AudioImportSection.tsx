@@ -26,6 +26,7 @@ import {
 } from './audio/collectFiles';
 import TagChipInput from './TagChipInput';
 import { TimezoneInput } from './TimezoneInput';
+import { useDroppedFiles } from '../../../client/src/plugins/useDroppedFiles';
 
 interface Staged {
   key: string;
@@ -81,7 +82,7 @@ function Flags({ row }: { row: AudioImportRow }) {
   );
 }
 
-export function AudioImportSection({ onImported }: { onImported?: () => void }) {
+export function AudioImportSection({ onImported, files }: { onImported?: () => void; files?: File[] }) {
   const [staged, setStaged] = useState<Staged[]>([]);
   const [ignored, setIgnored] = useState(0);
   const [hashing, setHashing] = useState<{ done: number; total: number } | null>(null);
@@ -173,6 +174,8 @@ export function AudioImportSection({ onImported }: { onImported?: () => void }) 
     if (e.target.files) stage(collectFromFileList(e.target.files));
     e.target.value = '';
   };
+  // Audio dropped on the Data page: added to the list like a drop here.
+  useDroppedFiles(files, (list) => stage(collectFromFileList(list)));
 
   // Once every staged file is checksummed, ask the server how each becomes a note.
   const planSig = useMemo(() => staged.map((s) => `${s.key}:${s.sha256 === null ? 0 : 1}`).join('\n'), [staged]);

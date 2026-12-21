@@ -451,6 +451,64 @@ tracksRouter.get('/:id', async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * Parses an uploaded .gpx/.tcx. When the file has no activity type (or only
+ * a generic one) it falls back to the filename: Garmin exports name files
+ * YYYY-MM-DD_HH-MM-SS_<name>_<Sport>.<ext>.
+ */
+function parseUploadedTrack(xml: string, originalName: string) {
+  const ext = path.extname(originalName).toLowerCase() === '.tcx' ? '.tcx' : '.gpx';
+  const stats = parseTrackFile(xml, ext, deriveFallbackName(originalName));
+  const parsedType = stats.activityType?.trim() ?? '';
+  const isGenericType =
+    parsedType.length === 0 ||
+    parsedType.toLowerCase() === 'other' ||
+    parsedType.toLowerCase() === 'unknown';
+  if (isGenericType) {
+    const fromFilename = deriveActivityTypeFromFilename(originalName);
+    if (fromFilename) {
+      stats.activityType = fromFilename;
+    }
+  }
+  return stats;
+}
+
+// POST /preview - what an uploaded .gpx/.tcx holds, without saving it
+// (Data › Import › Tracks shows this before creating the track).
+tracksRouter.post('/preview', preserveUserContext(trackUpload.single('file')), async (req: Request, res: Response) => {
+  const filePath = (req.file as any)?.path as string | undefined;
+  try {
+    if (!req.file || !filePath) {
+      return res.status(400).json({ error: 'A .gpx or .tcx file is required' });
+    }
+    const fileBuffer = fs.readFileSync(filePath);
+    const fileHash = crypto.createHash('sha256').update(fileBuffer).digest('hex');
+    const stats = parseUploadedTrack(fileBuffer.toString('utf-8'), (req.file as any).originalname);
+    const existing = await query(
+      'SELECT id, name FROM tracks WHERE user_id = $1 AND file_hash = $2 LIMIT 1',
+      [currentUserId(), fileHash]
+    );
+    res.json({
+      name: stats.name,
+      activity_type: stats.activityType,
+      started_at: stats.startedAt.toISOString(),
+      ended_at: stats.endedAt.toISOString(),
+      distance_m: stats.distanceM,
+      elapsed_time_s: stats.elapsedTimeS,
+      point_count: stats.pointCount,
+      duplicate: existing.rows[0] ? { id: existing.rows[0].id, name: existing.rows[0].name } : null,
+    });
+  } catch (err) {
+    if (err instanceof Error && /Invalid (GPX|TCX)|could not parse/.test(err.message)) {
+      return res.status(400).json({ error: err.message });
+    }
+    console.error('Error previewing track:', err);
+    res.status(500).json({ error: 'Failed to read track' });
+  } finally {
+    if (filePath) fs.unlink(filePath, () => {});
+  }
+});
+
 // POST / - upload a .gpx or .tcx file and create a track
 tracksRouter.post('/', preserveUserContext(trackUpload.single('file')), async (req: Request, res: Response) => {
   const userId = currentUserId();
@@ -467,24 +525,8 @@ tracksRouter.post('/', preserveUserContext(trackUpload.single('file')), async (r
     const xml = fileBuffer.toString('utf-8');
     const originalName = (req.file as any).originalname;
     const ext = path.extname(originalName).toLowerCase() === '.tcx' ? '.tcx' : '.gpx';
-    const fallbackName = deriveFallbackName(originalName);
 
-    const stats = parseTrackFile(xml, ext, fallbackName);
-
-    // Fall back to the filename when the file itself has no activity type
-    // (or only a generic one). Garmin exports name files
-    // YYYY-MM-DD_HH-MM-SS_<name>_<Sport>.<ext>.
-    const parsedType = stats.activityType?.trim() ?? '';
-    const isGenericType =
-      parsedType.length === 0 ||
-      parsedType.toLowerCase() === 'other' ||
-      parsedType.toLowerCase() === 'unknown';
-    if (isGenericType) {
-      const fromFilename = deriveActivityTypeFromFilename(originalName);
-      if (fromFilename) {
-        stats.activityType = fromFilename;
-      }
-    }
+    const stats = parseUploadedTrack(xml, originalName);
 
     // Derive the display/bucketing timezone from the track's start
     // coordinates instead of the uploader's browser timezone. Falls back

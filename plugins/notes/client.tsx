@@ -31,6 +31,7 @@ import { DiarizationSettings } from './ui/DiarizationSettings';
 import { NotesImportSection } from './ui/NotesImportSection';
 import { AudioImportSection } from './ui/AudioImportSection';
 import { LinkedInImportSection } from './ui/LinkedInImportSection';
+import { AUDIO_FILE_ACCEPT, audioMimeForName } from './audioTypes';
 import { plugins as pluginApi } from '../../client/src/plugins/api';
 import { settings as userSettingsApi } from '../../client/src/api/client';
 
@@ -47,6 +48,7 @@ async function urlStatus(key: string): Promise<'connected' | 'off'> {
   return typeof value === 'string' && value.trim() ? 'connected' : 'off';
 }
 import './ui/audio/syncTask';
+import { baseName } from '../../client/src/plugins/fileSample';
 
 export const client: CheckinTypeClientPlugin = {
   icon: NotebookPen,
@@ -101,18 +103,30 @@ export const client: CheckinTypeClientPlugin = {
       title: 'Text files',
       keywords: ['Markdown', 'md', 'txt', 'Journal'],
       component: NotesImportSection,
+      accept: '.md,.markdown,.txt,text/markdown,text/plain',
+      formats: 'Markdown or plain-text files (.md, .markdown, .txt), one note each, e.g. a journal folder.',
+      detect: (f) => /^(md|markdown|txt)$/.test(f.extension) && !f.binary,
+      multiple: true,
     },
     {
       id: 'audio',
       title: 'Audio files',
       keywords: ['Voice memos', 'Recordings', 'm4a', 'mp3', 'wav', 'Transcription'],
       component: AudioImportSection,
+      accept: AUDIO_FILE_ACCEPT,
+      formats: 'Recordings (mp3, m4a, aac, wav, flac, ogg/opus, webm), one note each, transcribed when Transcription is connected.',
+      detect: (f) => audioMimeForName(f.name, f.type) !== null,
+      multiple: true,
     },
     {
       id: 'linkedin',
       title: 'LinkedIn data export',
       keywords: ['LinkedIn', 'Posts', 'Comments', 'zip'],
       component: LinkedInImportSection,
+      accept: '.zip,application/zip',
+      formats: 'Your LinkedIn data export .zip (Settings & Privacy › Data privacy › Get a copy of your data): posts, articles and recommendations.',
+      detect: (f) => f.extension === 'zip'
+        && !!f.entries?.some((e) => /^(Profile|Connections|Shares|Registration|Positions|Invitations|Reactions)\.csv$/i.test(baseName(e))),
     },
   ],
 };

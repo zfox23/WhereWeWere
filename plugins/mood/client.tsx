@@ -33,6 +33,7 @@ import { MoodNotificationSettings } from './ui/MoodNotificationSettings';
 import { moodActivities } from './ui/api';
 import { plugins } from '../../client/src/plugins/api';
 import type { TimelineItem } from '../../client/src/types';
+import { hasColumns } from '../../client/src/plugins/fileSample';
 
 /** MoodCheckInCard expects the legacy TimelineItem shape. */
 function toTimelineItem(props: CheckinCardProps): TimelineItem {
@@ -164,7 +165,14 @@ export const client: CheckinTypeClientPlugin = {
       id: 'daylio',
       title: 'Daylio',
       keywords: ['Daylio', 'Backup', 'daylio', 'csv'],
-      component: () => <DaylioImportSection />,
+      component: DaylioImportSection,
+      accept: '.daylio,.csv,text/csv',
+      formats: 'A Daylio backup (.daylio, from Daylio › Backup) or its CSV export.',
+      detect: (f) => {
+        if (f.extension === 'daylio') return true;
+        if (f.entries) return f.entries.includes('backup.daylio');
+        return f.extension === 'csv' && hasColumns(f, 'full_date', 'time', 'mood');
+      },
     },
   ],
   notificationSettings: MoodNotificationSettings,
