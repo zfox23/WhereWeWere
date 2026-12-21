@@ -21,6 +21,7 @@ import {
   layoutGuests,
   layoutNarrow,
   layoutSeats,
+  seatNearestY,
   type BoardSong,
   type ClassFrame,
   type Seat,
@@ -214,7 +215,7 @@ export default function ClassroomPage() {
   };
   const points = useMemo(() => seats.map((s) => ({ id: s.id, x: s.cx, y: s.cy })), [seats]);
   // A bigger room spreads the desks out: a student carries further.
-  const reach = narrow ? 48 : 55 * Math.min(1.6, Math.max(1, Math.max(frame.w / ROOM_W, (frame.h - frame.top) / ROOM_H)));
+  const reach = narrow ? 22 : 55 * Math.min(1.6, Math.max(1, Math.max(frame.w / ROOM_W, (frame.h - frame.top) / ROOM_H)));
   /** Listen from `pt` (the student there alone, when on one). */
   const listenAt = (pt: { x: number; y: number }, solo: string | null) => audio.setTargets(mixWeights(points, pt, solo, reach));
   const belowRef = useRef<HTMLDivElement | null>(null);
@@ -244,10 +245,15 @@ export default function ClassroomPage() {
     if (!listening) return;
     if (solo.current && Math.abs(sc.scrollTop - solo.current.at) <= 40) return;
     solo.current = null;
-    const spot = { x: frame.w / 2, y: ((headBottom + view.bottom) / 2 - r.top) / fit.scale };
+    // The student nearest the middle of the screen leads; the next one up or down only just carries.
+    const mid = ((headBottom + view.bottom) / 2 - r.top) / fit.scale;
+    const near = seatNearestY(seats, mid);
+    if (!near) return;
+    const spot = { x: near.cx, y: mid };
     setEar(spot);
+    setHovered(near.id);
     audio.setTargets(mixWeights(points, spot, null, reach));
-  }, [fit, frame, headH, listening, audio, points, reach]);
+  }, [fit, frame, headH, listening, audio, points, reach, seats]);
   useEffect(() => {
     if (!narrow) {
       setBoardGone(false);

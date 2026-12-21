@@ -140,38 +140,41 @@ export function layoutSeats(ids: string[], f: ClassFrame = CORE_FRAME): Seat[] {
 /** Narrower than this (art px) is a phone's room: a tall one, scrolled. */
 export const NARROW_W = 160;
 
+/** Down the phone's room: how far apart one desk is from the next (they alternate sides), and one standing guest from the next. */
+const NARROW_STEP = 38;
+const NARROW_GUEST_STEP = 46;
+
 /**
- * A phone's tall room: desks a few across, row after row down the floor,
- * then the guests standing along the back. Returns the seats (canvas
- * coordinates) and how tall the room must be to hold them all.
+ * A phone's tall room: one student at a time down the floor, alternating
+ * left and right, so as the page scrolls it's always clear whose turn it is;
+ * then the guests standing along the back, the same way. Returns the seats
+ * (canvas coordinates) and how tall the room must be to hold them all.
  */
 export function layoutNarrow(studentIds: string[], guestIds: string[], w: number, top: number): { seats: Seat[]; h: number } {
-  const perRow = Math.max(1, Math.min(4, Math.floor((w - 4) / 46)));
-  const colGap = w / perRow;
-  const rowGap = 56;
+  const side = (i: number) => Math.round(w / 2 + (i % 2 === 0 ? -1 : 1) * Math.min(w * 0.22, 40));
   const seats: Seat[] = [];
-  const across = (inRow: number, k: number) => Math.round(w / 2 + (k - (inRow - 1) / 2) * colGap);
   let deskTop = 104;
   studentIds.forEach((id, i) => {
-    const r = Math.floor(i / perRow);
-    const k = i % perRow;
-    const inRow = Math.min(perRow, studentIds.length - r * perRow);
-    deskTop = 104 + r * rowGap;
-    const cx = across(inRow, k);
+    deskTop = 104 + i * NARROW_STEP;
+    const cx = side(i);
     seats.push({ id, cx, cy: deskTop - 10 + top, x: cx - 15, y: deskTop - 22 + top, w: 30, h: 30, labelY: deskTop + 8 + top });
   });
   // Guests stand along the back, their names over their heads.
   let y = studentIds.length ? deskTop + 24 + 14 : 104;
   guestIds.forEach((id, i) => {
-    const r = Math.floor(i / perRow);
-    const k = i % perRow;
-    const inRow = Math.min(perRow, guestIds.length - r * perRow);
-    const gy = y + 10 + r * 50;
-    const cx = across(inRow, k);
+    const gy = y + 10 + i * NARROW_GUEST_STEP;
+    const cx = side(studentIds.length + i);
     seats.push({ id, cx, cy: gy + 15 + top, x: cx - 12, y: gy + top, w: 24, h: 30, labelY: gy - 1 + top, standing: true });
   });
-  if (guestIds.length) y += 10 + Math.ceil(guestIds.length / perRow) * 50;
+  if (guestIds.length) y += 10 + (guestIds.length - 1) * NARROW_GUEST_STEP + 30;
   return { seats, h: top + y + 24 };
+}
+
+/** The seat nearest height `y` (for a phone's scroll, which listens down the room). */
+export function seatNearestY(seats: Seat[], y: number): Seat | null {
+  let best: Seat | null = null;
+  for (const s of seats) if (!best || Math.abs(s.cy - y) < Math.abs(best.cy - y)) best = s;
+  return best;
 }
 
 const WALL = hex('#e9dcc3');

@@ -8,7 +8,7 @@ import { defaultCharacter } from '../band/state';
 import { Px, hex } from '../ui/band/pixel';
 import { SPRITE_H, SPRITE_W, drawSprite, poseOf } from '../ui/band/sprite';
 import { SCENE_H, SCENE_W, drawScene } from '../ui/band/scenes';
-import { ROOM_H, ROOM_W, STRIP_H, chalkLine, chalkMarquee, drawClassroom, drawSongStrip, layoutGuests, layoutNarrow, layoutSeats, type ClassFrame } from '../ui/band/classroom';
+import { ROOM_H, ROOM_W, STRIP_H, chalkLine, chalkMarquee, drawClassroom, drawSongStrip, layoutGuests, layoutNarrow, layoutSeats, seatNearestY, type ClassFrame } from '../ui/band/classroom';
 import { fitArt } from '../ui/band/fit';
 import { fallbackPalette, paletteFromPixels } from '../ui/band/palette';
 
@@ -246,11 +246,16 @@ describe('fitting art to a window', () => {
 describe('band classroom on a phone', () => {
   const ids = (n: number, p = 's') => Array.from({ length: n }, (_, i) => `${p}${i}`);
 
-  it('seats two across, row after row, with the guests standing at the back', () => {
+  it('seats one student at a time down the room, alternating sides, the guests at the back', () => {
     const { seats, h } = layoutNarrow(ids(7), ids(3, 'g'), 98, 14);
     const desks = seats.filter((s) => !s.standing);
     const guests = seats.filter((s) => s.standing);
-    expect(new Set(desks.map((s) => s.labelY)).size).toBe(4); // 2+2+2+1
+    // Every student at a height of their own, so scrolling meets them one by one.
+    expect(new Set(desks.map((s) => s.cy)).size).toBe(7);
+    for (let i = 1; i < seats.length; i++) {
+      expect(seats[i].cy).toBeGreaterThan(seats[i - 1].cy + 30);
+      expect(Math.sign(seats[i].cx - 49)).toBe(-Math.sign(seats[i - 1].cx - 49)); // left, right, left...
+    }
     expect(guests).toHaveLength(3);
     const lastDesk = Math.max(...desks.map((s) => s.labelY));
     for (const g of guests) expect(g.labelY).toBeGreaterThan(lastDesk + 10);
@@ -259,8 +264,7 @@ describe('band classroom on a phone', () => {
       expect(s.x + s.w).toBeLessThanOrEqual(98);
       expect(s.y + s.h).toBeLessThan(h);
     }
-    // The lone last desk sits in the middle.
-    expect(desks[6].cx).toBe(49);
+    expect(seatNearestY(seats, desks[3].cy + 5)?.id).toBe('s3');
   });
 
   it('draws the tall room whole, the board fitting the narrow wall', () => {

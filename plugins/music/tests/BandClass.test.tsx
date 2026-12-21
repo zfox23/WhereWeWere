@@ -251,6 +251,40 @@ describe('Band Class', () => {
     await waitFor(() => expect(catalogMock).toHaveBeenLastCalledWith({ kits: { beach: { off: true } }, instruments: { flute: { label: 'Recorder' } } }));
   });
 
+  it('mutes and unmutes with the M key, but not while typing', async () => {
+    class QuietAudio {
+      volume = 0;
+      paused = true;
+      loop = false;
+      preload = '';
+      src = '';
+      play() {
+        this.paused = false;
+        return Promise.resolve();
+      }
+      pause() {
+        this.paused = true;
+      }
+      addEventListener() {}
+    }
+    vi.stubGlobal('Audio', QuietAudio);
+    try {
+      renderAt('/toys/band/e-2019-01');
+      await screen.findByRole('button', { name: /Click to listen/ });
+      await userEvent.keyboard('m');
+      expect(screen.getByRole('button', { name: /Their mix/ })).toHaveAttribute('aria-pressed', 'true');
+      await userEvent.click(screen.getByRole('textbox', { name: 'Margin note' }));
+      await userEvent.keyboard('m');
+      expect(screen.getByRole('button', { name: /Their mix/ })).toHaveAttribute('aria-pressed', 'true');
+      (document.activeElement as HTMLElement).blur();
+      await userEvent.keyboard('M');
+      expect(screen.getByRole('button', { name: /Click to listen/ })).toHaveAttribute('aria-pressed', 'false');
+    } finally {
+      vi.unstubAllGlobals();
+      localStorage.removeItem('wwp.band.sound');
+    }
+  });
+
   it('has a volume slider at half, shared by the classroom and a student’s page', async () => {
     localStorage.removeItem('wwp.band.volume');
     renderAt('/toys/band');
