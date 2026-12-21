@@ -163,6 +163,11 @@ describe('Band Class', () => {
     expect(await screen.findByText('Wren Hollis')).toBeInTheDocument();
     expect(screen.getByText('Wren Hollis hums in class.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Play a preview of Song e-2019-01' })).toBeInTheDocument();
+    // Songs, artists, genres and the busiest day open their pages in the app.
+    expect(screen.getByRole('link', { name: 'Song e-2019-01' })).toHaveAttribute('href', '/music/song?key=Song+e-2019-01%7CArtist+e-2019-01');
+    expect(screen.getAllByRole('link', { name: 'Artist e-2019-01' })[0]).toHaveAttribute('href', '/music/artist?name=Artist+e-2019-01');
+    expect(screen.getByRole('link', { name: 'dream pop' })).toHaveAttribute('href', '/music/genre?name=dream+pop');
+    expect(screen.getByRole('link', { name: /Mar 2, 2019/ })).toHaveAttribute('href', '/summary/2019-03-02');
     const note = screen.getByRole('textbox', { name: 'Margin note' });
     await userEvent.type(note, 'Our first flat.');
     note.blur();

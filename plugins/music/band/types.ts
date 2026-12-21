@@ -10,6 +10,8 @@ export interface BandSong {
   title: string;
   artists: string[];
   album: string | null;
+  /** The album's identity for its page (/music/album?ref=), when the play named one. */
+  album_ref?: string | null;
   plays: number;
   /** Album art (GET /api/v1/music/albums/:id/art). */
   art_id: string | null;
@@ -32,7 +34,7 @@ export interface BandStats {
   peak_hour: number | null;
   top_songs: BandSong[];
   top_artists: { name: string; plays: number }[];
-  top_albums: { title: string; artist: string; plays: number; art_id: string | null }[];
+  top_albums: { title: string; artist: string; plays: number; art_id: string | null; album_ref?: string | null }[];
   genres: { name: string; plays: number }[];
   /** Artists first heard in this span. */
   new_artists: { name: string; plays: number }[];

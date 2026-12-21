@@ -196,7 +196,7 @@ export async function rangeStats(userId: string, ranges: StatsRange[]): Promise<
                     COUNT(*)::int AS plays,
                     ROW_NUMBER() OVER (PARTITION BY rid ORDER BY COUNT(*) DESC, MAX(played_at) DESC) AS rn
                FROM p GROUP BY rid, song_key)
-       SELECT x.rid, x.song_key, x.title, x.artists, x.album, x.plays, al.id AS art_id,
+       SELECT x.rid, x.song_key, x.title, x.artists, x.album, x.album_key, x.plays, al.id AS art_id,
               pv.preview_url IS NOT NULL AS preview, pv.user_id IS NOT NULL AS looked_up
          FROM x ${ART_JOIN('x.album_key')}
          LEFT JOIN music_previews pv ON pv.user_id = $1 AND pv.song_key = x.song_key
@@ -219,7 +219,7 @@ export async function rangeStats(userId: string, ranges: StatsRange[]): Promise<
                     COUNT(*)::int AS plays,
                     ROW_NUMBER() OVER (PARTITION BY rid ORDER BY COUNT(*) DESC) AS rn
                FROM p WHERE album_key IS NOT NULL GROUP BY rid, album_key)
-       SELECT x.rid, x.title, x.artist, x.plays, al.id AS art_id
+       SELECT x.rid, x.title, x.artist, x.album_key, x.plays, al.id AS art_id
          FROM x ${ART_JOIN('x.album_key')}
         WHERE x.rn <= 3 ORDER BY x.rid, x.rn`,
       v,
@@ -270,6 +270,7 @@ export async function rangeStats(userId: string, ranges: StatsRange[]): Promise<
       title: r.title,
       artists: Array.isArray(r.artists) ? r.artists : [],
       album: r.album ?? null,
+      album_ref: r.album_key ?? null,
       plays: r.plays,
       art_id: r.art_id ?? null,
       preview: r.preview === true,
@@ -277,7 +278,7 @@ export async function rangeStats(userId: string, ranges: StatsRange[]): Promise<
     });
   }
   for (const r of artists.rows) out.get(r.rid)?.top_artists.push({ name: r.name, plays: r.plays });
-  for (const r of albums.rows) out.get(r.rid)?.top_albums.push({ title: r.title, artist: r.artist ?? '', plays: r.plays, art_id: r.art_id ?? null });
+  for (const r of albums.rows) out.get(r.rid)?.top_albums.push({ title: r.title, artist: r.artist ?? '', plays: r.plays, art_id: r.art_id ?? null, album_ref: r.album_key ?? null });
   for (const r of genres.rows) out.get(r.rid)?.genres.push({ name: r.name, plays: r.plays });
   for (const r of debuts.rows) out.get(r.rid)?.new_artists.push({ name: r.name, plays: r.plays });
   cache.set(key, { at: Date.now(), value: out });

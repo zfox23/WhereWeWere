@@ -24,6 +24,7 @@ import { GuestForm } from './GuestForm';
 import { InlineConfirm } from './InlineConfirm';
 import { bandApi } from './api';
 import { PixelCanvas } from './PixelCanvas';
+import { AppLink, ArtistList, albumTo, artistTo, dayTo, genreTo, songTo } from './links';
 import { SCENE_H, SCENE_W, drawScene, type SceneFrame } from './scenes';
 import { devicePixelRatio, fitArt, useBoxSize } from './fit';
 import { fallbackPalette } from './palette';
@@ -41,15 +42,19 @@ const PEEK = 148;
 function SongRow({ song, playing, onToggle }: { song: BandSong; playing: boolean; onToggle: () => void }) {
   return (
     <li className="flex items-center gap-3">
-      {song.art_id ? (
-        <img src={albumArtUrl(song.art_id)} alt="" className="h-9 w-9 rounded object-cover" style={{ imageRendering: 'auto' }} />
-      ) : (
-        <div className="h-9 w-9 rounded bg-white/5" />
-      )}
+      <AppLink to={albumTo(song.album_ref, song.art_id)} title={song.album ? `Open ${song.album}` : undefined} className="shrink-0">
+        {song.art_id ? (
+          <img src={albumArtUrl(song.art_id)} alt="" className="h-9 w-9 rounded object-cover" style={{ imageRendering: 'auto' }} />
+        ) : (
+          <div className="h-9 w-9 rounded bg-white/5" />
+        )}
+      </AppLink>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-stone-100">{song.title}</div>
+        <div className="truncate text-stone-100">
+          <AppLink to={songTo(song.song_key)}>{song.title}</AppLink>
+        </div>
         <div className="truncate text-stone-500">
-          {song.artists.join(', ')} · {n(song.plays)} plays
+          <ArtistList names={song.artists} /> · {n(song.plays)} plays
         </div>
       </div>
       {song.preview ? (
@@ -112,14 +117,21 @@ function EditableText({
 
 function Facts({ m }: { m: BandMember }) {
   const s = m.stats;
-  const rows: [string, string][] = [
+  const plain: [string, string][] = [
     ['Plays', n(s.plays)],
     ['Hours', n(Math.round(s.hours))],
     ['Songs', n(s.songs)],
     ['Artists', n(s.artists)],
     ['Days with music', n(s.days)],
   ];
-  if (s.busiest_day) rows.push(['Busiest day', `${new Date(`${s.busiest_day.date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })} (${n(s.busiest_day.plays)})`]);
+  const rows: [string, React.ReactNode][] = [...plain];
+  if (s.busiest_day)
+    rows.push([
+      'Busiest day',
+      <AppLink key="day" to={dayTo(s.busiest_day.date)} title="That day's summary">
+        {new Date(`${s.busiest_day.date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })} ({n(s.busiest_day.plays)})
+      </AppLink>,
+    ]);
   if (s.peak_hour !== null) rows.push(['Usually around', hourLabel(s.peak_hour)]);
   return (
     <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
@@ -334,7 +346,8 @@ export default function StudentPage() {
           ) : (
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <span className="text-stone-400">
-                Stands for {[...m.guest.artists, ...(m.guest.songs.length ? [`${m.guest.songs.length} song${m.guest.songs.length === 1 ? '' : 's'}`] : [])].join(', ')}
+                Stands for <ArtistList names={m.guest.artists} />
+              {m.guest.songs.length > 0 && `${m.guest.artists.length ? ', ' : ''}${m.guest.songs.length} song${m.guest.songs.length === 1 ? '' : 's'}`}
               </span>
               <button type="button" onClick={() => setEditingGuest(true)} className="rounded border border-white/10 px-2 py-0.5 text-stone-200 hover:border-white/30">
                 Change songs or dates
@@ -405,7 +418,9 @@ export default function StudentPage() {
             <ol className="space-y-0.5">
               {m.stats.top_artists.map((a) => (
                 <li key={a.name} className="flex justify-between gap-2">
-                  <span className="truncate text-stone-200">{a.name}</span>
+                  <AppLink to={artistTo(a.name)} className="truncate text-stone-200">
+                    {a.name}
+                  </AppLink>
                   <span className="tabular-nums text-stone-500">{n(a.plays)}</span>
                 </li>
               ))}
@@ -418,10 +433,10 @@ export default function StudentPage() {
             <ul className="grid grid-cols-3 gap-2">
               {m.stats.top_albums.map((a) => (
                 <li key={`${a.title}|${a.artist}`} className="space-y-1">
-                  {a.art_id ? <img src={albumArtUrl(a.art_id, 'large')} alt="" className="aspect-square w-full rounded object-cover" /> : <div className="aspect-square w-full rounded bg-white/5" />}
-                  <div className="truncate text-stone-300" title={a.title}>
-                    {a.title}
-                  </div>
+                  <AppLink to={albumTo(a.album_ref, a.art_id)} title={a.title} className="block space-y-1">
+                    {a.art_id ? <img src={albumArtUrl(a.art_id, 'large')} alt="" className="aspect-square w-full rounded object-cover" /> : <div className="aspect-square w-full rounded bg-white/5" />}
+                    <div className="truncate text-stone-300">{a.title}</div>
+                  </AppLink>
                 </li>
               ))}
             </ul>
@@ -432,13 +447,22 @@ export default function StudentPage() {
             {m.stats.genres.length > 0 && (
               <p>
                 <span className="text-stone-500">Sound: </span>
-                <span className="text-stone-300">{m.stats.genres.map((g) => g.name).join(' · ')}</span>
+                <span className="text-stone-300">
+                  {m.stats.genres.map((g, i) => (
+                    <span key={g.name}>
+                      {i > 0 && ' · '}
+                      <AppLink to={genreTo(g.name)}>{g.name}</AppLink>
+                    </span>
+                  ))}
+                </span>
               </p>
             )}
             {m.stats.new_artists.length > 0 && (
               <p>
                 <span className="text-stone-500">First heard here: </span>
-                <span className="text-stone-300">{m.stats.new_artists.map((a) => a.name).join(', ')}</span>
+                <span className="text-stone-300">
+                  <ArtistList names={m.stats.new_artists.map((a) => a.name)} />
+                </span>
               </p>
             )}
           </section>
