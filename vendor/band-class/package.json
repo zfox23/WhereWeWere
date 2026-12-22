@@ -1,0 +1,64 @@
+{
+  "name": "band-class",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Each era of your listening as a student in a band class, and a camp where everyone's students meet.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./core": {
+      "types": "./lib/esm/core/index.d.ts",
+      "require": "./lib/cjs/core/index.js",
+      "import": "./lib/esm/core/index.js"
+    },
+    "./server": {
+      "types": "./lib/esm/server/index.d.ts",
+      "require": "./lib/cjs/server/index.js",
+      "import": "./lib/esm/server/index.js"
+    },
+    "./ui": {
+      "types": "./lib/esm/ui/index.d.ts",
+      "import": "./lib/esm/ui/index.js"
+    }
+  },
+  "files": [
+    "lib"
+  ],
+  "peerDependencies": {
+    "@fontsource/caveat": "^5.3.0",
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/lora": "^5.3.0",
+    "express": "^5.3.0",
+    "lucide-react": "^1.82.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7"
+  },
+  "peerDependenciesMeta": {
+    "@fontsource/caveat": {
+      "optional": true
+    },
+    "@fontsource/ibm-plex-mono": {
+      "optional": true
+    },
+    "@fontsource/lora": {
+      "optional": true
+    },
+    "express": {
+      "optional": true
+    },
+    "lucide-react": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "react-router-dom": {
+      "optional": true
+    }
+  },
+  "builtFrom": "41cbfd7"
+}

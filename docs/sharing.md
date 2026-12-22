@@ -52,6 +52,18 @@ Time together shows up in three places:
 - **Profile → Together**: time together, days, longest stretch, hours per month, top places and recent times with each person;
 - the **Here with** box on check-ins: people who were with you at that time are offered as one-tap companions.
 
+## Band Class
+
+Band Class (**Data Toys → Band Class**) has sharing of its own, separate from everything above.
+
+- **Your classroom.** On the toy's **People** page, invite someone by username. Once they accept, and while **Let the people I've invited in** is on (it's off to begin with; it's also in **Settings → Sharing**), they can look round your classroom, listen, read your students' stories and sign the guestbook. Stories are written from your notes, places, moods and calendar, so invite people you'd tell. They never see your margin notes. It's one way: to visit theirs, they invite you.
+- **A link for anyone.** Choose which students it shows, and whether their stories come too. Whoever has the link sees those without an account, and only how many others there are. It works wherever your WhereWeWere can be reached: on a home network or VPN, only there. Switching it off ends it for good; a new link has a new address. To show the class to someone outside, **Export** saves a copy as a file.
+- **Band Camp.** Anyone can start a camp and invite people; each brings up to five of their characters. Everyone at a camp sees a short card for each: name, title, years, top songs, and what two characters have in common. That includes people you haven't invited to your classroom, and a character's page still opens only for those you have. The characters wander, play each other's songs and get talking whether or not anyone's there.
+- **Conversations** are written by the host's LLM. It's told a character's name, title, moods, years and music; their story too only if you tick that it may come up. It's never given margin notes, or the notes, places and calendar behind a story. Everyone at the camp can read what they say. Characters who are together also talk by themselves, up to three times a day, at camps someone has looked at in the last three days.
+- Leaving a camp takes your characters and their conversations with you.
+
+Invites, notes and camps aren't in backups (your own class is).
+
 ## Location history (Google Timeline)
 
 **Data → Import → Location → Google Timeline** takes a Google Timeline export: the Takeout `.zip` (`Records.json` and `Semantic Location History`) or the `.json` the Google Maps app exports from your phone (Android or iOS), up to 500 MB. The upload is read in the background, so a large export shows progress.

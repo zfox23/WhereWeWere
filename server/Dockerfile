@@ -4,6 +4,7 @@ FROM node:24-alpine AS builder
 WORKDIR /app
 COPY package.json package-lock.json* ./
 COPY shared ./shared
+COPY vendor ./vendor
 COPY plugins ./plugins
 COPY server ./server
 RUN npm install
@@ -14,6 +15,7 @@ FROM node:24-alpine
 WORKDIR /app
 COPY --from=builder /app/server/package.json ./
 COPY --from=builder /app/shared ./shared
+COPY --from=builder /app/vendor ./vendor
 COPY --from=builder /app/server/dist ./dist
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/server/src/db/migrations ./dist/server/src/db/migrations

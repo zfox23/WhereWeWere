@@ -12,7 +12,7 @@ import {
   allStatuses, calendarStatus, checkinsStatus, countOf, fmtCount, llmStatus, moodsStatus,
   notesStatus, plural, rowsStatus, spanText,
 } from '../../../server/src/services/toyNeeds';
-import { MIN_ERA_MONTHS } from '../band/eras';
+import { MIN_ERA_MONTHS } from 'band-class/core';
 import { playGenres } from './genreSql';
 
 /** Months of listening for a full class (8–20 students of a couple of months or more). */

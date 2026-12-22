@@ -1,0 +1,41 @@
+/**
+ * Band Class — a tiny pixel canvas: an RGBA buffer with rectangles, lines,
+ * circles and a 3×5 font. Pure (no DOM), so the art can be drawn in Node too
+ * (see the preview script in the tests) and blitted with ImageData in the page.
+ */
+export type RGB = [number, number, number];
+export declare function hex(h: string): RGB;
+export declare const toHex: (c: RGB) => string;
+export declare const mix: (a: RGB, b: RGB, t: number) => RGB;
+/** Lighter (f > 0) or darker (f < 0). */
+export declare const shade: (c: RGB, f: number) => RGB;
+export declare const luminance: (c: RGB) => number;
+/** A deterministic random source (mulberry32). */
+export declare function rng(seed: number): () => number;
+export declare const textWidth: (s: string) => number;
+export declare class Px {
+    readonly w: number;
+    readonly h: number;
+    readonly data: Uint8ClampedArray<ArrayBuffer>;
+    /** Shift applied to every draw (for sprites drawn into a scene). */
+    ox: number;
+    oy: number;
+    constructor(w: number, h: number);
+    set(x: number, y: number, c: RGB, a?: number): void;
+    get(x: number, y: number): RGB | null;
+    rect(x: number, y: number, w: number, h: number, c: RGB, a?: number): void;
+    /** A vertical gradient from `top` to `bottom`. */
+    vgrad(x: number, y: number, w: number, h: number, top: RGB, bottom: RGB, steps?: number): void;
+    line(x0: number, y0: number, x1: number, y1: number, c: RGB, a?: number): void;
+    /** A filled ellipse (rx = ry for a circle). */
+    ellipse(cx: number, cy: number, rx: number, ry: number, c: RGB, a?: number): void;
+    circle(cx: number, cy: number, r: number, c: RGB, a?: number): void;
+    /** Text in the 3×5 font (upper-cased; unknown characters are blank). */
+    text(x: number, y: number, s: string, c: RGB, a?: number): void;
+    /** Draw another buffer onto this one (transparent pixels skipped). */
+    blit(src: Px, x: number, y: number, flip?: boolean): void;
+    /** The same pixels, each `k`×`k` (chunkier, never blurred). */
+    scaled(k: number): Px;
+    /** A 1-px outline around everything drawn (for hover highlights). */
+    outline(c: RGB): Px;
+}

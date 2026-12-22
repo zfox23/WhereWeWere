@@ -10,7 +10,8 @@ import { School } from 'lucide-react';
 import { isToyExport } from '../../client/src/toyExport/mode';
 
 // The toy's fonts and pixel art load only when it's opened.
-const BandToyPage = lazy(() => import('./ui/band/BandToy'));
+const BandToyPage = lazy(() => import('./ui/bandHost'));
+const OpenClassPage = lazy(() => import('./ui/bandHost').then((m) => ({ default: m.OpenClass })));
 
 function BandToy() {
   return (
@@ -20,17 +21,37 @@ function BandToy() {
   );
 }
 
+const BandSharing = lazy(() => import('./ui/BandSharing'));
+const BandSharingSection = () => (
+  <Suspense fallback={null}>
+    <BandSharing />
+  </Suspense>
+);
+
+/** A class somebody shared by link: for anyone, signed in or not. */
+function OpenClass() {
+  return (
+    <Suspense fallback={<div className="fixed inset-0" style={{ background: '#1b1822' }} />}>
+      <OpenClassPage />
+    </Suspense>
+  );
+}
+
 export const toys: PluginToy[] = [
   {
     id: 'band',
     title: 'Band Class',
-    description: 'Each era of your listening as a student in a band class: drawn in pixels, written by your LLM, and yours to edit. Hover to hear them.',
+    description: 'Each era of your listening as a student in a band class: drawn in pixels, written by your LLM, and yours to edit. Hover to hear them, visit other people’s classes, and take yours to Band Camp.',
     path: '/toys/band',
     page: BandToy,
+    // Other people's classes and camps don't need music of one's own.
+    openTo: ['people', 'visit', 'camp'],
+    publicPage: { path: '/room/:token', page: OpenClass },
+    sharingSection: BandSharingSection,
     cardBackground:
       'repeating-linear-gradient(0deg, rgba(0,0,0,0.12) 0 2px, transparent 2px 6px), radial-gradient(circle at 25% 30%, rgba(242,196,109,0.45), transparent 50%), linear-gradient(180deg, #2e4a3d 0 55%, #8a5a33 55%)',
     icon: School,
-    snapshot: (ctx) => import('./ui/band/snapshot').then((m) => m.snapshotBand(ctx)),
+    snapshot: (ctx) => import('./ui/bandHost').then((m) => m.snapshot(ctx)),
     needs: [
       {
         id: 'plays',

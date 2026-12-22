@@ -1,0 +1,88 @@
+/**
+ * Band Class — asking the server. Paths are the band router's (server/*Routes.ts).
+ */
+import type { BandGuest, BandSegment, BandView, CampSummary, CampView, CatalogOverrides, Character, CharacterField, Common, GuestNote, OpenLink, PeopleView, PickCandidates, Steer, Talk } from '../core';
+export type { BandView, BandMember, BandStats, BandSong, PickCandidates } from '../core/types';
+export type { BandGuest, BandSegment, CatalogOverrides, Character, CharacterField } from '../core/state';
+export type { JobStatus } from './host';
+export type GuestInput = Pick<BandGuest, 'from' | 'to' | 'songs' | 'artists'>;
+export interface CharacterPatch {
+    name?: string;
+    title?: string;
+    instrument?: string;
+    look?: Partial<Character['look']>;
+    scene?: Partial<Character['scene']>;
+    moods?: [string, number][];
+    sections?: Partial<Character['sections']>;
+    note?: string;
+}
+export interface DraftRequest {
+    ids?: string[];
+    fields?: CharacterField[];
+    force?: boolean;
+    onlyNew?: boolean;
+}
+export declare const bandApi: {
+    get: () => Promise<BandView>;
+    setTitle: (body: {
+        title?: string | null;
+        subtitle?: string | null;
+    }) => Promise<{
+        title: string | null;
+        subtitle: string | null;
+    }>;
+    setSegments: (segments: BandSegment[]) => Promise<BandView>;
+    resetSegments: () => Promise<BandView>;
+    patchCharacter: (id: string, patch: CharacterPatch) => Promise<Character>;
+    draft: (body: DraftRequest) => Promise<{
+        job: {
+            id: string;
+        };
+    }>;
+    pick: (from: string, to: string, q?: string) => Promise<PickCandidates>;
+    addGuest: (guest: GuestInput) => Promise<{
+        id: string;
+        view: BandView;
+    }>;
+    patchGuest: (id: string, guest: Partial<GuestInput>) => Promise<BandView>;
+    deleteGuest: (id: string) => Promise<BandView>;
+    setCatalog: (catalog: CatalogOverrides) => Promise<{
+        catalog: CatalogOverrides;
+    }>;
+    job: (id: string) => Promise<import("./host").JobStatus>;
+    cancelJob: (id: string) => Promise<unknown>;
+    visit: (personId: string) => Promise<BandView>;
+    open: (token: string) => Promise<BandView>;
+    people: () => Promise<PeopleView>;
+    setSharing: (on: boolean) => Promise<PeopleView>;
+    invite: (username: string) => Promise<PeopleView>;
+    answerInvite: (id: string, accept: boolean) => Promise<PeopleView>;
+    endInvite: (id: string) => Promise<PeopleView>;
+    setLink: (link: Pick<OpenLink, 'members' | 'stories'>) => Promise<OpenLink>;
+    dropLink: () => Promise<void>;
+    notes: (personId: string) => Promise<GuestNote[]>;
+    leaveNote: (personId: string, text: string, memberId: string | null) => Promise<GuestNote[]>;
+    removeNote: (personId: string, id: string) => Promise<GuestNote[]>;
+};
+export declare const campApi: {
+    list: () => Promise<CampSummary[]>;
+    create: (name: string) => Promise<{
+        id: string;
+    }>;
+    get: (id: string) => Promise<CampView>;
+    rename: (id: string, name: string) => Promise<void>;
+    close: (id: string) => Promise<void>;
+    invite: (id: string, username: string) => Promise<void>;
+    leave: (id: string, personId: string) => Promise<void>;
+    answer: (id: string, accept: boolean) => Promise<void>;
+    bring: (id: string, characters: {
+        member_id: string;
+        story: boolean;
+    }[]) => Promise<void>;
+    walk: (id: string, memberId: string, x: number, y: number) => Promise<Steer>;
+    release: (id: string) => Promise<void>;
+    common: (id: string, a: string, b: string) => Promise<Common>;
+    talks: (id: string) => Promise<Talk[]>;
+    talk: (id: string, mine: string, other: string) => Promise<Omit<Talk, "removable">>;
+    removeTalk: (id: string, talk: string) => Promise<void>;
+};

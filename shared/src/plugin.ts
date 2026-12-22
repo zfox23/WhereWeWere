@@ -1195,6 +1195,19 @@ export interface PluginToy {
    * Live status comes from the server half's `toyNeeds[toyId]`.
    */
   needs?: ToyNeed[];
+  /**
+   * Pages of the toy, by their first path segment under `path`, that work
+   * without its Required needs: say, for looking at other people's things.
+   */
+  openTo?: string[];
+  /**
+   * A page of the toy for anyone, signed in or not (say, one opened by a
+   * link somebody shares). It stands on its own, without the app around it,
+   * and must get everything it shows from public API routes.
+   */
+  publicPage?: { path: string; page: AnyComponent<Record<string, never>> };
+  /** A section in Settings › Sharing, for a toy with sharing of its own. */
+  sharingSection?: AnyComponent<Record<string, never>>;
 }
 
 /**

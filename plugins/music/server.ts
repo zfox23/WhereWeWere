@@ -91,9 +91,8 @@ import {
   startBackfill,
 } from './services/albums';
 import { mountSpotifyRoutes } from './spotifyRoutes';
-import { BAND_DRAFT_JOB_DEFINITION, mountBandRoutes } from './bandRoutes';
-import { forgetBandStats, loadBandState, saveBandState } from './services/bandData';
-import { sanitizeState } from './band/state';
+import { sanitizeState } from 'band-class/core';
+import { BAND_DRAFT_JOB_DEFINITION, band, forgetBand } from './services/bandHost';
 import { exportLinks, importLinks } from './services/spotifyLinks';
 import { exportExports, importExports } from './services/spotifyExport';
 import { SPOTIFY_SYNC_JOB, spotifySyncJob, startSpotifyAutoSync } from './services/spotifySync';
@@ -769,7 +768,8 @@ mountRankRoutes(musicRouter, listKit);
 
 // ---- Spotify: open in Spotify, playlists, exporting lists -------------------
 mountSpotifyRoutes(musicRouter);
-mountBandRoutes(musicRouter);
+// Band Class (a Data Toy): its own package, with its own routes.
+musicRouter.use('/band', band.router);
 
 // One list's items with all-time plays of each.
 musicRouter.get('/lists/:id/items', async (req: Request, res: Response) => {
@@ -1116,6 +1116,8 @@ export const server: CheckinTypeServerPlugin = {
 
   api: [
     { mount: '/music', router: musicRouter },
+    // Band Class's links, for anyone who has one: the token in the path says what they show.
+    { mount: '/music/band-open', router: band.openRouter, public: true },
   ],
   rootApi: { mount: API_MOUNT, router: scrobblerRouter },
 
@@ -1141,7 +1143,10 @@ export const server: CheckinTypeServerPlugin = {
     },
   ],
 
-  onServerStart: () => startSpotifyAutoSync(),
+  onServerStart: () => {
+    startSpotifyAutoSync();
+    band.start();
+  },
 
   settingsKeys: [
     { name: 'scrobbler_key', type: 'string', label: 'Scrobbler key', uniquePerUser: true },
@@ -1215,7 +1220,7 @@ export const server: CheckinTypeServerPlugin = {
       spotify_links: await exportLinks(user_id),
       spotify_exports: await exportExports(user_id),
       // Band Class: the user's eras, students, guests and catalog changes.
-      band: (await query(`SELECT 1 FROM music_band WHERE user_id = $1`, [user_id])).rowCount ? await loadBandState(user_id) : null,
+      band: (await query(`SELECT 1 FROM music_band WHERE user_id = $1`, [user_id])).rowCount ? await band.loadState(user_id) : null,
       // Song preview lookups: Apple allows ~20 searches a minute, so these are slow to redo.
       previews: await exportPreviews(user_id),
     };
@@ -1275,8 +1280,8 @@ export const server: CheckinTypeServerPlugin = {
     await importExports(client ?? { query }, user_id, body.spotify_exports);
     await importPreviews(client ?? { query }, user_id, body.previews);
     if (body.band && typeof body.band === 'object') {
-      await saveBandState(user_id, sanitizeState(body.band), client ?? { query });
-      forgetBandStats(user_id);
+      await band.saveState(user_id, sanitizeState(body.band), client ?? { query });
+      forgetBand(user_id);
     }
     return inserted;
   },
@@ -1299,7 +1304,10 @@ export const server: CheckinTypeServerPlugin = {
     await run('DELETE FROM music_spotify_playlists WHERE user_id = $1', [user_id]);
     // Band Class is made of the music: it goes with it.
     await run('DELETE FROM music_band WHERE user_id = $1', [user_id]);
-    forgetBandStats(user_id);
+    // Its characters leave their camps, and its link stops working; invites and notes stay.
+    await run('DELETE FROM band_camp_characters WHERE person_id = $1', [user_id]);
+    await run(`UPDATE band_people SET link_token = NULL, link_members = '[]'::jsonb, link_stories = FALSE WHERE person_id = $1`, [user_id]);
+    forgetBand(user_id);
     // Preview lookups are of the songs just deleted.
     await run('DELETE FROM music_previews WHERE user_id = $1', [user_id]);
     return result.rowCount ?? 0;

@@ -1,0 +1,104 @@
+/**
+ * What Band Class needs from the app it runs in. The app implements this
+ * once (WhereWeWere: plugins/music/services/bandHost.ts) and mounts the
+ * routers; nothing here knows how the app stores its music, people or life.
+ *
+ * Person ids are the app's own, and opaque: strings that Postgres can
+ * compare with the app's id column.
+ */
+import type { Request } from 'express';
+import type { BandStats, MonthFeatures, MusicInCommon, Person, PickCandidates } from '../core';
+import type { LifeContext, LifeRange } from './facts';
+/** A span to describe: days [from, to) in each play's own zone, optionally only some songs or artists. */
+export interface StatsRange {
+    id: string;
+    from: string;
+    /** Exclusive. */
+    to: string;
+    songs?: string[];
+    artists?: string[];
+}
+export interface Queryable {
+    query: (sql: string, values?: unknown[]) => Promise<{
+        rows: any[];
+        rowCount?: number | null;
+    }>;
+}
+export interface Db extends Queryable {
+    /** Run `work` in one transaction. */
+    transaction: <T>(work: (db: Queryable) => Promise<T>) => Promise<T>;
+}
+/** A language model someone has set up. */
+export interface BandLlm {
+    ask: (system: string, user: string, maxTokens: number) => Promise<string>;
+    /** How many characters of input fit, keeping `reserveTokens` back. */
+    room: (reserveTokens: number) => number;
+}
+/** A long piece of work the app runs in the background. */
+export interface JobContext {
+    params: Record<string, unknown>;
+    isCancelled: () => boolean;
+    updateProgress: (p: {
+        phase: string;
+        message: string;
+        done?: number;
+        total?: number;
+        failed?: number;
+    }) => Promise<void>;
+}
+/** A picture or a sound to send: bytes, or a file on disk. */
+export type Media = {
+    type: string;
+} & ({
+    body: Buffer;
+} | {
+    file: string;
+});
+export interface BandHost {
+    /** Who is asking (the app has already signed them in). */
+    userId: (req: Request) => string;
+    db: Db;
+    /** The table one's class is kept in, when it isn't `band_classes`. */
+    classTable?: string;
+    people: {
+        /** Active accounts among these ids. */
+        byIds: (ids: string[]) => Promise<Person[]>;
+        /** The active account with exactly this handle. */
+        byHandle: (handle: string) => Promise<Person | null>;
+    };
+    music: {
+        /** What each month sounded like, in order. */
+        months: (personId: string) => Promise<MonthFeatures[]>;
+        stats: (personId: string, ranges: StatsRange[]) => Promise<Map<string, BandStats>>;
+        pick: (personId: string, from: string, to: string, q: string) => Promise<PickCandidates>;
+        /** Look up what the songs still lack (previews, art), in the background. */
+        warm?: (personId: string, stats: Iterable<BandStats>) => void;
+        /** Music both played, each within a span. */
+        common: (a: {
+            personId: string;
+            range: StatsRange;
+        }, b: {
+            personId: string;
+            range: StatsRange;
+        }) => Promise<MusicInCommon>;
+    };
+    /** What went on in a span, for the stories; compared with the span before. */
+    life: (personId: string, span: LifeRange, before: LifeRange | null) => Promise<LifeContext>;
+    llm: (personId: string) => Promise<BandLlm | null>;
+    jobs: {
+        /** Queue the drafting job (see runDraft) for someone. */
+        startDraft: (personId: string, params: Record<string, unknown>) => Promise<{
+            job: {
+                id: string;
+            };
+        } | {
+            conflict: string | null;
+        }>;
+        /** The drafting job they have running, if any. */
+        activeDraft: (personId: string) => Promise<string | null>;
+    };
+    media: {
+        art: (ownerId: string, artId: string, size: 'thumb' | 'large') => Promise<Media | null>;
+        preview: (ownerId: string, songKey: string) => Promise<Media | null>;
+    };
+}

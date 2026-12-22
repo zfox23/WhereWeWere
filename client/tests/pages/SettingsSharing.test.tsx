@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { describeShare, SharingTab } from '../../src/pages/settings/SharingTab';
 import type { IncomingShare, OutgoingShare } from '../../src/api/client';
 
@@ -28,6 +29,14 @@ const incoming: IncomingShare = {
   updated_at: '2026-01-01T00:00:00Z',
 };
 
+const bandPeople = (sharing: boolean) => ({
+  me: { id: 'me', handle: 'me', name: 'Me' },
+  sharing,
+  given: [{ id: 'i1', person: { id: 'g1', handle: 'alex', name: 'Alex' }, status: 'accepted', at: '', open: sharing }],
+  received: [],
+  link: null,
+});
+
 function mockApi() {
   const calls: { method: string; url: string; body: unknown }[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -37,6 +46,8 @@ function mockApi() {
     if (method === 'GET' && url === '/sharing') {
       return new Response(JSON.stringify({ outgoing: [outgoing], incoming: [incoming] }), { status: 200 });
     }
+    if (url === '/music/band/people') return new Response(JSON.stringify(bandPeople(false)), { status: 200 });
+    if (url === '/music/band/people/sharing') return new Response(JSON.stringify(bandPeople(JSON.parse(String(init!.body)).on)), { status: 200 });
     if (method === 'POST') return new Response(JSON.stringify({ id: 'new' }), { status: 201 });
     return new Response(null, { status: 204 });
   });
@@ -58,7 +69,7 @@ describe('Settings → Sharing', () => {
 
   it('lists who you share with and who shares with you', async () => {
     mockApi();
-    render(<SharingTab immichConfigured />);
+    render(<SharingTab immichConfigured />, { wrapper: MemoryRouter });
     expect(await screen.findByText('Alex')).toBeTruthy();
     expect(screen.getByText(/haven't switched it on yet/)).toBeTruthy();
     // The incoming person carries their initial dot.
@@ -67,7 +78,7 @@ describe('Settings → Sharing', () => {
 
   it('turns on showing their check-ins', async () => {
     const calls = mockApi();
-    render(<SharingTab immichConfigured />);
+    render(<SharingTab immichConfigured />, { wrapper: MemoryRouter });
     const toggle = await screen.findByRole('switch', { name: /Show their check-ins/ });
     await userEvent.click(toggle);
     expect(calls).toContainEqual({ method: 'PATCH', url: '/sharing/incoming/in-1', body: { show_checkins: true } });
@@ -75,7 +86,7 @@ describe('Settings → Sharing', () => {
 
   it('shares chosen types with a username', async () => {
     const calls = mockApi();
-    render(<SharingTab immichConfigured />);
+    render(<SharingTab immichConfigured />, { wrapper: MemoryRouter });
     await screen.findByText('Alex');
     const form = screen.getByLabelText('Their username').closest('form')!;
     const share = within(form).getByRole('button', { name: /Share/ });
@@ -92,12 +103,24 @@ describe('Settings → Sharing', () => {
 
   it('asks before stopping a share', async () => {
     const calls = mockApi();
-    render(<SharingTab immichConfigured />);
+    render(<SharingTab immichConfigured />, { wrapper: MemoryRouter });
     await screen.findByText('Alex');
     await userEvent.click(screen.getByRole('button', { name: /Stop sharing/ }));
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
     const confirm = screen.getAllByRole('button', { name: /Stop sharing/ }).at(-1)!;
     await userEvent.click(confirm);
     expect(calls).toContainEqual({ method: 'DELETE', url: '/sharing/outgoing/out-1', body: undefined });
+  });
+
+  it('has a switch of its own for Band Class, off until turned on', async () => {
+    const calls = mockApi();
+    render(<SharingTab immichConfigured={false} />, { wrapper: MemoryRouter });
+    const box = await screen.findByRole('checkbox', { name: /Let the people I’ve invited into my classroom/ });
+    expect(box).not.toBeChecked();
+    expect(screen.getByText('Alex could visit if you switched this on.')).toBeInTheDocument();
+    await userEvent.click(box);
+    expect(await screen.findByText('Alex can visit.')).toBeInTheDocument();
+    expect(calls.at(-1)).toEqual({ method: 'PUT', url: '/music/band/people/sharing', body: { on: true } });
+    expect(screen.getByRole('link', { name: /Invites and the link/ })).toHaveAttribute('href', '/toys/band/people');
   });
 });

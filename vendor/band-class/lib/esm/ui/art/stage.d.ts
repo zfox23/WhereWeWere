@@ -1,0 +1,190 @@
+/**
+ * Band Class art — a room as layers. The background (sky, city, what's
+ * outside a window) is painted in its final colours; the foreground is
+ * painted in plain colours and then lit by the room's own lights; things that
+ * move are drawn each frame, behind the foreground, on it, or in front of
+ * the student. The still layers are painted once and kept.
+ *
+ * Rooms are composed in a 480×300 core and run on to a larger frame's edges.
+ */
+import { Px, type RGB } from '../pixel';
+import { blob, box, ell, flat, limb, paint, poly, ramp, screen, type Light, type Pt } from './canvas';
+import type { Character } from '../../core/state';
+import type { Hearing } from '../tempo';
+import { type FigureLight, type Palette } from './figure';
+export declare const CORE_W = 480;
+export declare const CORE_H = 300;
+/** Where the student stands. */
+export declare const STAND: Pt;
+export type Time = 'dawn' | 'day' | 'dusk' | 'night';
+/** What the music is doing now; everything 0..1 but `t` and `clock`. */
+export interface Music {
+    on: boolean;
+    /** Beats so far (drifting slowly when nothing plays). */
+    t: number;
+    /** Strong on the beat, gone by half way through it. */
+    pulse: number;
+    bass: number;
+    mids: number;
+    highs: number;
+    /** How intense the song is just now, over a few seconds. */
+    energy: number;
+    /** Seconds, for things that don't follow the music. */
+    clock: number;
+    /** Seconds since something in the room was touched (Infinity: never). */
+    since: (id: string) => number;
+    /**
+     * Beats gone by, on and on: unlike `t` it never jumps when a song starts,
+     * stops or changes. For wheels, water, and whatever travels with the beat.
+     */
+    roll: number;
+    /**
+     * How much energy, bass and mids there has been, added up (1 for each
+     * second at full strength). Something that speeds up with the song goes
+     * `clock * a + ran.energy * b`, never `clock * (a + b * energy)`: that
+     * moves everything already travelled each time the energy changes.
+     */
+    ran: {
+        energy: number;
+        bass: number;
+        mids: number;
+    };
+}
+/** What a room carries from frame to frame, so what travels in it never jumps. */
+export interface Flow {
+    clock: number | null;
+    /** The beat it was at, when there was one. */
+    t: number | null;
+    roll: number;
+    energy: number;
+    bass: number;
+    mids: number;
+}
+export declare const newFlow: () => Flow;
+/** What's heard, as the room feels it. `poked`: when each thing was last touched (clock seconds). `flow`: what the room carries from its last frame. */
+export declare function musicOf(h: Hearing | null, clock: number, poked?: Record<string, number>, flow?: Flow): Music;
+/** What someone has changed in a room during their visit. */
+export interface Visit {
+    /** Things switched from how they were. */
+    flipped: Record<string, boolean>;
+    poked: Record<string, number>;
+    flow: Flow;
+    time: Time | null;
+    /** Counts changes that need the room painted again. */
+    rev: number;
+}
+export declare const newVisit: () => Visit;
+export declare const TIMES: Time[];
+/** Something that answers a touch. `sky`: moves the time on; `flip`: stays changed; `poke`: just moves. */
+export interface Touchable {
+    id: string;
+    kind: 'sky' | 'flip' | 'poke';
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+}
+/** Touch something: what it does to the visit. */
+export declare function touch(v: Visit, z: Touchable, time: Time, clock: number): void;
+export interface Frame {
+    w: number;
+    h: number;
+    ox: number;
+    oy: number;
+}
+export interface Ctx {
+    time: Time;
+    pal: Palette;
+    seed: number;
+    L: number;
+    R: number;
+    T: number;
+    B: number;
+    bg: Px;
+    fg: Px;
+    /** What stands about the student (props, their gear): lit like the foreground, but over what moves there. */
+    near: Px;
+    /** Lights on the foreground (core coordinates). */
+    lights: Light[];
+    ambient: RGB;
+    /** Painted on the foreground after it's lit (screens, bulbs, flames). */
+    emit: ((p: Px) => void)[];
+    emitNear: ((p: Px) => void)[];
+    liveBg: ((p: Px, m: Music) => void)[];
+    live: ((p: Px, m: Music) => void)[];
+    front: ((p: Px, m: Music) => void)[];
+    figure: FigureLight;
+    /** Is a thing that can be switched on? `usual`: how it is before anyone touches it. */
+    is: (id: string, usual?: boolean) => boolean;
+    touch: Touchable[];
+    /** Free floor and wall, for props (where they stand; the top middle of what hangs). */
+    floor: Pt[];
+    wall: Pt[];
+    /** Where what goes with their instrument stands. */
+    gear: Pt;
+    /** Out in the weather, or seeing it through windows. */
+    outdoors: boolean;
+    /** No daylight reaches this room. */
+    dark: boolean;
+}
+export type RoomArt = (c: Ctx) => void;
+export interface Room {
+    c: Ctx;
+}
+export declare const CORE: Frame;
+/** The room's own time of day: what the visitor last set, else the student's. */
+export declare function timeOf(c: Character, visit?: Visit): Time;
+/** Paint a room's still layers. `dress` adds the student's props, weather and lighting before the light is worked out. */
+export declare function buildRoom(art: RoomArt, time: Time, pal: Palette, seed: number, f?: Frame, visit?: Visit, dress?: (c: Ctx) => void): Room;
+/** Solid pixels of `src` onto `p` (same size). */
+export declare function over(p: Px, src: Px): void;
+export declare function drawRoom(room: Room, who: {
+    character: Character;
+    pal: Palette;
+    look?: -1 | 0 | 1;
+} | null, m: Music): Px;
+export declare const mod: (a: number, n: number) => number;
+export declare const INK: RGB;
+/**
+ * Something that comes through by itself `every` so many seconds, or when `id`
+ * is touched: seconds into its pass, or Infinity when it isn't there. One that
+ * would already be half way when the touched one has gone waits its next turn.
+ */
+export declare function passing(m: Music, id: string, every: number, lasts: number, offset?: number): number;
+export declare function shadow(p: Px, x: number, y: number, r: number, a?: number): void;
+/**
+ * The shadow something throws along the ground: its pixels, laid over from
+ * its foot at `y`. Every px of height falls `dx` across and `dy` down.
+ */
+export declare function cast(p: Px, pts: Iterable<Pt>, y: number, dx: number, dy: number, a?: number): void;
+/** A floor in perspective: `f(u, v)` gives the colour at a point on it. */
+export declare function floor3d(c: Ctx, p: Px, y0: number, vanish: number, f: (u: number, v: number, x: number, y: number) => RGB): void;
+/** Boards running away from the viewer. */
+export declare function boards(c: Ctx, y0: number, vanish: number, base: RGB, width?: number): void;
+export declare function bricks(p: Px, x: number, y: number, w: number, h: number, base: RGB, bw?: number, bh?: number): void;
+/** A sagging wire with bulbs; returns where the bulbs are. */
+export declare function wire(p: Px, a: Pt, b: Pt, sag: number, every: number): Pt[];
+/** A leafy plant in a pot. */
+export declare function plant(p: Px, x: number, y: number, size: number, pot: RGB, leaf?: RGB, seed?: number): void;
+export interface ExtraLook {
+    skin?: string;
+    hair?: string;
+    top: string;
+    bottom?: string;
+    arms?: 'up' | 'one' | 'down' | 'fold' | 'mop' | 'glass';
+    hairStyle?: 'short' | 'long' | 'bun' | 'cap';
+    /** Drawn as a dark shape with a lit edge. */
+    shade?: {
+        ambient: RGB;
+        rim: RGB;
+        a: number;
+        side: -1 | 1;
+    };
+}
+/** Someone in the background, about 44 px tall, dancing at `amp` (kept pose by pose, like the students). */
+export declare function extra(p: Px, x: number, y: number, l: ExtraLook, t: number, amp: number): void;
+/** Dust or sparks drifting in a box. */
+export declare function motes(p: Px, x: number, y: number, w: number, h: number, n: number, clock: number, col: RGB, a: number, rise?: number): void;
+export declare const glowAt: (p: Px, x: number, y: number, rx: number, ry: number, col: RGB, a: number) => void;
+export { blob, box, ell, flat, limb, paint, poly, ramp, screen };
+export type { Pt };

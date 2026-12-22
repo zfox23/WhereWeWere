@@ -1,58 +1,21 @@
 /**
- * Band Class — the music behind each student (the life: bandLife.ts).
+ * Band Class — the music behind each student, for the band-class package
+ * (bandHost.ts):
  *
- *   loadBandState / saveBandState   the user's document (music_band)
- *   monthlyFeatures                 what each month sounded like, for era detection
- *   rangeStats                      plays, top songs/artists/albums, genres... per span
+ *   monthlyFeatures   what each month sounded like, for era detection
+ *   rangeStats        plays, top songs/artists/albums, genres... per span
+ *   pickCandidates    songs and artists to make a guest from
+ *   musicInCommon     what two people both played, each within a span
  *
- * Everything reads only the signed-in user's own rows.
+ * Everything reads only the rows of the person it's given.
  */
 
-import { pool, query } from '../../../server/src/db';
+import type { BandStats, MonthFeatures, MusicInCommon, PickCandidates } from 'band-class/core';
+import type { StatsRange } from 'band-class/server';
+import { query } from '../../../server/src/db';
 import { fullestArtistsSql, latestTitleSql } from './identity';
 import { playGenres } from './genreSql';
 import { getPreviewUrl } from './previews';
-import { detectEras, segmentSpan, type MonthFeatures } from '../band/eras';
-import { EMPTY_STATE, nextMonth, sanitizeState, type BandSegment, type BandState } from '../band/state';
-import type { BandStats, PickCandidates } from '../band/types';
-
-type Db = { query: (sql: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }> };
-
-export async function loadBandState(userId: string, db: Db = { query }): Promise<BandState> {
-  const row = (await db.query(`SELECT state FROM music_band WHERE user_id = $1`, [userId])).rows[0];
-  return row ? sanitizeState(row.state) : { ...EMPTY_STATE, characters: {}, guests: [], catalog: {} };
-}
-
-export async function saveBandState(userId: string, state: BandState, db: Db = { query }): Promise<void> {
-  await db.query(
-    `INSERT INTO music_band (user_id, state, updated_at) VALUES ($1, $2::jsonb, NOW())
-     ON CONFLICT (user_id) DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`,
-    [userId, JSON.stringify(sanitizeState(state))],
-  );
-}
-
-/**
- * Change the stored document under a row lock, so two quick edits (a typed
- * name, then a picked outfit) can't overwrite each other.
- */
-export async function updateBandState(userId: string, change: (s: BandState) => BandState | void): Promise<BandState> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query(`INSERT INTO music_band (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`, [userId]);
-    const row = (await client.query(`SELECT state FROM music_band WHERE user_id = $1 FOR UPDATE`, [userId])).rows[0];
-    const current = sanitizeState(row?.state);
-    const next = sanitizeState(change(current) ?? current);
-    await client.query(`UPDATE music_band SET state = $2::jsonb, updated_at = NOW() WHERE user_id = $1`, [userId, JSON.stringify(next)]);
-    await client.query('COMMIT');
-    return next;
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw err;
-  } finally {
-    client.release();
-  }
-}
 
 // --- months -----------------------------------------------------------------
 
@@ -100,16 +63,6 @@ export async function monthlyFeatures(userId: string): Promise<MonthFeatures[]> 
 }
 
 // --- spans ------------------------------------------------------------------
-
-/** A span to describe: days [from, to) in each play's own zone, optionally only some songs or artists. */
-export interface StatsRange {
-  id: string;
-  from: string;
-  /** Exclusive. */
-  to: string;
-  songs?: string[];
-  artists?: string[];
-}
 
 const RANGES_CTE = `
   r0 AS (SELECT * FROM jsonb_to_recordset($2::jsonb) AS x(id text, s date, e date, songs jsonb, artists jsonb)),
@@ -306,28 +259,6 @@ export function warmPreviews(userId: string, stats: Iterable<BandStats>): void {
   })();
 }
 
-// --- the class's shape --------------------------------------------------------
-
-export interface ResolvedSegment extends BandSegment {
-  /** YYYY-MM, inclusive. */
-  end: string;
-}
-
-/** The segments in use (the user's, or detected) with their last months. */
-export async function resolveSegments(userId: string, state: BandState): Promise<{ segments: ResolvedSegment[]; detected: BandSegment[]; firstMonth: string | null; lastMonth: string | null }> {
-  const months = await monthlyFeatures(userId);
-  const played = months.filter((m) => m.plays > 0);
-  const firstMonth = played[0]?.month ?? null;
-  const lastMonth = played[played.length - 1]?.month ?? null;
-  const detected = detectEras(months);
-  const base = state.segments ?? detected;
-  const segments = base.map((s, i) => ({ ...s, end: segmentSpan(base, i, lastMonth ?? s.start).end }));
-  return { segments, detected, firstMonth, lastMonth };
-}
-
-/** The stats range of a segment. */
-export const segmentRange = (s: ResolvedSegment): StatsRange => ({ id: s.id, from: `${s.start}-01`, to: `${nextMonth(s.end)}-01` });
-
 // --- guests -----------------------------------------------------------------
 
 
@@ -354,4 +285,36 @@ export async function pickCandidates(userId: string, from: string, to: string, q
     ),
   ]);
   return { songs: songs.rows, artists: artists.rows };
+}
+
+// --- two people ---------------------------------------------------------------
+
+/** The most songs, and artists, to say two have in common. */
+const IN_COMMON = 12;
+
+/** One person's plays within a span: parameters $n.. are their id, the first day, the day after the last, songs and artists. */
+const playsWithin = (n: number) => `
+  SELECT m.song_key, m.title, m.artists[1] AS artist, lower(btrim(COALESCE(m.artists[1], ''))) AS artist_key, m.played_at,
+         to_char(m.played_at AT TIME ZONE m.timezone, 'YYYY-MM') AS month
+    FROM music_scrobbles m
+   WHERE m.user_id = $${n}
+     AND m.played_at >= ($${n + 1}::date - 1) AND m.played_at < ($${n + 2}::date + 1)
+     AND (m.played_at AT TIME ZONE m.timezone)::date >= $${n + 1}::date
+     AND (m.played_at AT TIME ZONE m.timezone)::date < $${n + 2}::date
+     AND ((cardinality($${n + 3}::text[]) = 0 AND cardinality($${n + 4}::text[]) = 0)
+          OR m.song_key = ANY($${n + 3}::text[]) OR lower(btrim(COALESCE(m.artists[1], ''))) = ANY($${n + 4}::text[]))`;
+
+/** Songs and artists both played, each in their own span: what both played most first. */
+export async function musicInCommon(a: { personId: string; range: StatsRange }, b: { personId: string; range: StatsRange }): Promise<MusicInCommon> {
+  const of = (x: typeof a) => [x.personId, x.range.from, x.range.to, x.range.songs ?? [], (x.range.artists ?? []).map((n) => n.trim().toLowerCase())];
+  const v = [...of(a), ...of(b)];
+  const both = (key: string, name: string) =>
+    `WITH a AS (${playsWithin(1)}), b AS (${playsWithin(6)}),
+     x AS (SELECT ${key} AS k, (ARRAY_AGG(${name} ORDER BY played_at DESC))[1] AS name, (ARRAY_AGG(artist ORDER BY played_at DESC))[1] AS artist, COUNT(*)::int AS n, MIN(month) AS first
+             FROM a WHERE ${key} <> '' GROUP BY 1),
+     y AS (SELECT ${key} AS k, COUNT(*)::int AS n, MIN(month) AS first FROM b WHERE ${key} <> '' GROUP BY 1)
+     SELECT x.name, x.artist, x.n AS a, y.n AS b, x.first AS a_first, y.first AS b_first
+       FROM x JOIN y USING (k) ORDER BY LEAST(x.n, y.n) DESC, x.n + y.n DESC, k LIMIT ${IN_COMMON}`;
+  const [songs, artists] = await Promise.all([query(both('song_key', 'title'), v), query(both('artist_key', 'artist'), v)]);
+  return { songs: songs.rows, artists: artists.rows.map(({ artist: _same, ...r }) => r) };
 }

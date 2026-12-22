@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Check, Image as ImageIcon, Layers, Loader2, Pencil, ScanFace, Share2, Trash2, UserPlus, Users } from 'lucide-react';
 import { sharing, type FacePerson, type IncomingShare, type OutgoingShare, type ShareInput } from '../../api/client';
-import { allClientPlugins } from '../../plugins/registry';
+import { allClientPlugins, allToys } from '../../plugins/registry';
 import { ToggleRow } from '../../components/ToggleRow';
 import { OwnerDot } from '../../sharing/OwnerDot';
 import { personName } from '../../sharing/people';
@@ -495,6 +495,9 @@ function FacesSection({ refreshKey }: { refreshKey: string }) {
   );
 }
 
+/** Data Toys with sharing of their own. */
+const TOY_SECTIONS = allToys().flatMap((t) => (t.sharingSection ? [{ id: t.id, Section: t.sharingSection as React.ComponentType }] : []));
+
 export function SharingTab({ immichConfigured }: { immichConfigured: boolean }) {
   const [data, setData] = useState<{ outgoing: OutgoingShare[]; incoming: IncomingShare[] } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -568,6 +571,10 @@ export function SharingTab({ immichConfigured }: { immichConfigured: boolean }) 
       <FacesSection
         refreshKey={data ? [...data.outgoing.map((s) => s.grantee.id), ...data.incoming.map((s) => s.owner.id)].join(',') : ''}
       />
+
+      {TOY_SECTIONS.map(({ id, Section }) => (
+        <Section key={id} />
+      ))}
     </div>
   );
 }

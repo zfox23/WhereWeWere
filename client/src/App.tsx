@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Routes, Route, useNavigate, useParams } from 'react-router-dom';
+import { Routes, Route, matchPath, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { AuthProvider } from './contexts/AuthContext';
 import { AuthGate } from './components/AuthGate';
@@ -104,7 +104,20 @@ const pluginRouteElements = allClientPlugins().flatMap((plugin) => {
   return elements;
 });
 
+/** Toys' pages for anyone (`publicPage`): no sign-in, and no app around them. */
+const publicPages = allToys().flatMap((toy) => (toy.publicPage ? [toy.publicPage] : []));
+
 export default function App() {
+  const { pathname } = useLocation();
+  if (publicPages.some((p) => matchPath(`${p.path}/*`, pathname))) {
+    return (
+      <Routes>
+        {publicPages.map((p) => (
+          <Route key={p.path} path={`${p.path}/*`} element={<p.page />} />
+        ))}
+      </Routes>
+    );
+  }
   return (
     <ThemeProvider>
     <AuthProvider>

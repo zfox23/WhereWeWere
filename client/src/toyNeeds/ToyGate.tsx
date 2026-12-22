@@ -3,7 +3,8 @@
  * isn't met, the toy's needs page takes its place: what the toy is made
  * from, what's there so far, and a drop zone to bring it in. When the toy
  * works but could be better, a small chip on its landing page opens the
- * same list. Exported toys skip all of this.
+ * same list. Exported toys skip all of this, and so do a toy's pages that
+ * need none of it (`openTo`).
  */
 
 import { Fragment, useEffect, useState } from 'react';
@@ -91,29 +92,35 @@ function NeedsChip({ toy, statuses, missing, onChanged }: {
 }
 
 export function ToyGate({ toy, children }: { toy: PluginToy; children: React.ReactNode }) {
+  const { pathname } = useLocation();
+  const open = toy.openTo?.includes(pathname.slice(toy.path.length + 1).split('/')[0]) ?? false;
   const active = !isToyExport() && (toy.needs?.length ?? 0) > 0;
   const { statuses, error, reload } = useToyNeeds(toy.id, active);
-  const { pathname } = useLocation();
   // Bumped after an import from the chip, so the toy loads its data again.
   const [version, setVersion] = useState(0);
 
-  if (!active || error) return <>{children}</>;
+  // One shape whichever page it is: going between them keeps the toy as it was.
+  const shown = (chip: React.ReactNode) => (
+    <>
+      <Fragment key={version}>{children}</Fragment>
+      {chip}
+    </>
+  );
+  if (!active || error) return shown(null);
+  if (open && (!statuses || readiness(toy, statuses).missingRequired.length)) return shown(null);
   if (!statuses) return null;
   const { missingRequired, missingExtras } = readiness(toy, statuses);
   if (missingRequired.length) return <ToyNeedsPage toy={toy} statuses={statuses} onChanged={() => void reload()} />;
 
   const onLanding = pathname.replace(/\/+$/, '') === toy.path;
-  return (
-    <>
-      <Fragment key={version}>{children}</Fragment>
-      {onLanding && missingExtras.length > 0 && (
-        <NeedsChip
-          toy={toy}
-          statuses={statuses}
-          missing={missingExtras.length}
-          onChanged={() => { void reload(); setVersion((v) => v + 1); }}
-        />
-      )}
-    </>
+  return shown(
+    onLanding && missingExtras.length > 0 && (
+      <NeedsChip
+        toy={toy}
+        statuses={statuses}
+        missing={missingExtras.length}
+        onChanged={() => { void reload(); setVersion((v) => v + 1); }}
+      />
+    ),
   );
 }

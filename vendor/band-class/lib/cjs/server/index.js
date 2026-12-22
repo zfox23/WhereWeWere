@@ -1,0 +1,40 @@
+"use strict";
+/**
+ * Band Class for a server. `createBand(host)` gives the host app what to
+ * mount and call:
+ *
+ *   const band = createBand(host);
+ *   app.use('/api/band', signedIn, band.router);
+ *   app.use('/api/band-open', band.openRouter);   // no sign-in: the links people make
+ *   band.start();                                 // characters talk by themselves now and then
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.createBand = createBand;
+const express_1 = require("express");
+const camp_1 = require("./camp");
+const campRoutes_1 = require("./campRoutes");
+const class_1 = require("./class");
+const classRoutes_1 = require("./classRoutes");
+const draft_1 = require("./draft");
+const peopleRoutes_1 = require("./peopleRoutes");
+function createBand(host) {
+    const camps = new camp_1.Camps(host);
+    const router = (0, express_1.Router)();
+    (0, peopleRoutes_1.mountPeopleRoutes)(router, host);
+    (0, campRoutes_1.mountCampRoutes)(router, host, camps);
+    (0, classRoutes_1.mountClassRoutes)(router, host);
+    const openRouter = (0, express_1.Router)();
+    (0, peopleRoutes_1.mountOpenRoutes)(openRouter, host);
+    return {
+        router,
+        openRouter,
+        camps,
+        /** The drafting job's work (jobs.startDraft queued it). */
+        runDraft: (personId, ctx) => (0, draft_1.runDraft)(host, personId, ctx),
+        loadState: (personId, db) => (0, class_1.loadState)(host, personId, db),
+        saveState: (personId, state, db) => (0, class_1.saveState)(host, personId, state, db),
+        /** Someone's music changed (or went): work their class out afresh. */
+        forget: (personId) => (0, class_1.forgetMembers)(personId),
+        start: () => camps.start(),
+    };
+}

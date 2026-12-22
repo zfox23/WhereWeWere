@@ -78,10 +78,11 @@ registerRoute(
 // settings (Immich/Dawarich API keys), backups, integration proxies (Immich
 // images), LLM/jobs/import endpoints, webhooks, per-plugin settings (e.g.
 // TMDB keys), and account endpoints (auth: who is signed in, sessions,
-// webhook secret; admin: user management). Those must always hit the network
+// webhook secret; admin: user management), and other people's band classes and
+// camps (which can be closed to us, and stream). Those must always hit the network
 // and never land in CacheStorage. The page deletes 'api-cache' on sign-out.
 const UNCACHED_API_PATHS =
-  /^\/api\/v1\/(?:settings|backup|immich|llm|jobs|import|webhook|auth|admin|notifications)(?:\/|$)|^\/api\/v1\/plugins\/[^/]+\/settings(?:\/|$)|^\/api\/v1\/notes\/audio(?:\/|$)/;
+  /^\/api\/v1\/(?:settings|backup|immich|llm|jobs|import|webhook|auth|admin|notifications)(?:\/|$)|^\/api\/v1\/plugins\/[^/]+\/settings(?:\/|$)|^\/api\/v1\/notes\/audio(?:\/|$)|^\/api\/v1\/music\/(?:band-open|band\/(?:people|visit|notes|camps))(?:\/|$)/;
 
 // Earlier builds cached every API GET; drop whatever they stored (it may
 // include API keys or a full backup archive).

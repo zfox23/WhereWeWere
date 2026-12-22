@@ -1,0 +1,57 @@
+/**
+ * Band Class — Band Camp: hosted places where the characters of several
+ * people stay and mingle. Whoever hosts it invites people; each brings up to
+ * five of their characters. Everyone there sees the characters' cards; a
+ * character's page opens only to those its person lets into their classroom.
+ */
+import { type CampSummary, type CampView, type Common, type Steer, type Talk } from '../core';
+import type { BandHost } from './host';
+import { CampHub } from './hub';
+export declare class Camps {
+    private readonly host;
+    readonly hub: CampHub;
+    constructor(host: BandHost);
+    private get db();
+    /** The camp, for someone who has joined it. */
+    private at;
+    private asHost;
+    list(me: string): Promise<CampSummary[]>;
+    create(me: string, name: unknown): Promise<{
+        id: string;
+    }>;
+    rename(me: string, campId: string, name: unknown): Promise<void>;
+    close(me: string, campId: string): Promise<void>;
+    invite(me: string, campId: string, handle: unknown): Promise<void>;
+    answer(me: string, campId: string, accept: boolean): Promise<void>;
+    /** Leave (oneself), or be sent home (by the host). Their characters and conversations go with them. */
+    leave(me: string, campId: string, personId: string): Promise<void>;
+    bring(me: string, campId: string, raw: unknown): Promise<void>;
+    private present;
+    view(me: string, campId: string): Promise<CampView>;
+    live(me: string, campId: string): Promise<void>;
+    /** Whether a cover or song belongs to a character someone has brought here. */
+    has(me: string, campId: string, ownerId: string, what: {
+        art?: string;
+        song?: string;
+    }): Promise<boolean>;
+    walk(me: string, campId: string, raw: Record<string, unknown>): Promise<Steer>;
+    release(me: string, campId: string): Promise<void>;
+    private commonOf;
+    private pair;
+    common(me: string, campId: string, keyA: unknown, keyB: unknown): Promise<Common>;
+    talks(me: string, campId: string): Promise<Talk[]>;
+    removeTalk(me: string, campId: string, id: string): Promise<void>;
+    /** One of mine gets talking to someone else's. Answers at once; the words come when they're written. */
+    talk(me: string, campId: string, raw: Record<string, unknown>): Promise<Omit<Talk, 'removable'>>;
+    private begin;
+    /** Writing in progress, for tests and shutdown. */
+    private writing;
+    settled(): Promise<void>;
+    private write;
+    private compose;
+    /** Characters standing together get talking now and then, at camps someone still looks in on. */
+    lookRound(): Promise<void>;
+    private standingTogether;
+    /** Look round every so often; returns how to stop. */
+    start(): () => void;
+}

@@ -26,6 +26,7 @@
     "@fontsource/source-serif-4": "^5.3.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/typography": "^0.5.20",
+    "band-class": "*",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.82.0",
     "react": "^19.3.1",

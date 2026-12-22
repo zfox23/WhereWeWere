@@ -1,0 +1,37 @@
+/**
+ * Band Class for a server. `createBand(host)` gives the host app what to
+ * mount and call:
+ *
+ *   const band = createBand(host);
+ *   app.use('/api/band', signedIn, band.router);
+ *   app.use('/api/band-open', band.openRouter);   // no sign-in: the links people make
+ *   band.start();                                 // characters talk by themselves now and then
+ */
+import { Router } from 'express';
+import { Camps } from './camp';
+import { mountCampRoutes } from './campRoutes';
+import { forgetMembers, loadState, saveState } from './class';
+import { mountClassRoutes } from './classRoutes';
+import { runDraft } from './draft';
+import { mountOpenRoutes, mountPeopleRoutes } from './peopleRoutes';
+export function createBand(host) {
+    const camps = new Camps(host);
+    const router = Router();
+    mountPeopleRoutes(router, host);
+    mountCampRoutes(router, host, camps);
+    mountClassRoutes(router, host);
+    const openRouter = Router();
+    mountOpenRoutes(openRouter, host);
+    return {
+        router,
+        openRouter,
+        camps,
+        /** The drafting job's work (jobs.startDraft queued it). */
+        runDraft: (personId, ctx) => runDraft(host, personId, ctx),
+        loadState: (personId, db) => loadState(host, personId, db),
+        saveState: (personId, state, db) => saveState(host, personId, state, db),
+        /** Someone's music changed (or went): work their class out afresh. */
+        forget: (personId) => forgetMembers(personId),
+        start: () => camps.start(),
+    };
+}

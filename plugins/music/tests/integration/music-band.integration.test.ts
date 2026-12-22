@@ -28,7 +28,7 @@ import {
   teardownIntegrationDatabase,
 } from '../../../../server/tests/helpers/testDb';
 import { createTestUser } from '../../../../server/tests/helpers/auth';
-import { forgetBandStats } from '../../services/bandData';
+import { forgetBand } from '../../services/bandHost';
 
 /** `n` plays of `title` by `artist` on the 10th of each month from..to. */
 async function plays(from: string, to: string, artist: string, title: string, n = 10, userId = DEFAULT_USER_ID) {
@@ -79,7 +79,7 @@ describe('music: band class', () => {
   beforeAll(setupIntegrationDatabase);
   beforeEach(async () => {
     await resetIntegrationDatabase();
-    forgetBandStats(DEFAULT_USER_ID);
+    forgetBand(DEFAULT_USER_ID);
     llm.configured = true;
     llm.replies = [];
     llm.prompts = [];

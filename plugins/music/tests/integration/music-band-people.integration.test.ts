@@ -1,0 +1,378 @@
+/** Band Class with other people: who gets in where, and what they can see there. */
+import http from 'http';
+import type { AddressInfo } from 'net';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../../../server/src/services/publicFetch', async (actual) => ({
+  ...(await actual<object>()),
+  fetchPublic: vi.fn(async () => ({ contentType: 'application/json', body: Buffer.from('{"results":[]}') })),
+}));
+const llm = vi.hoisted(() => ({ owners: new Set<string>(), replies: [] as string[], prompts: [] as string[] }));
+vi.mock('../../../../server/src/services/llmClient', async (actual) => ({
+  ...(await actual<object>()),
+  getLlmSettings: vi.fn(async (id: string) =>
+    llm.owners.has(id) ? { api_url: `http://${id}.invalid`, model: 'm', reasoning_level: 'none', context_window: 32000, image_support: false } : null,
+  ),
+  callLlm: vi.fn(async (_l: unknown, _system: string, user: string) => {
+    llm.prompts.push(user);
+    return llm.replies.shift() ?? '{}';
+  }),
+}));
+
+import app from '../../../../server/src/index';
+import { query } from '../../../../server/src/db';
+import { DEFAULT_USER_ID, resetIntegrationDatabase, setupIntegrationDatabase, teardownIntegrationDatabase } from '../../../../server/tests/helpers/testDb';
+import { createTestUser, DEFAULT_SESSION_COOKIE, type TestUser } from '../../../../server/tests/helpers/auth';
+import { band, forgetBand } from '../../services/bandHost';
+
+const B = '/api/v1/music/band';
+const OPEN = '/api/v1/music/band-open';
+
+async function plays(userId: string, from: number, months: number, artist: string, title: string, n = 6) {
+  for (let m = 0; m < months; m++) for (let i = 0; i < n; i++) {
+    await query(`INSERT INTO music_scrobbles (user_id, played_at, title, artists, timezone, listened_for) VALUES ($1, $2, $3, $4, 'UTC', 180)`, [userId, new Date(Date.UTC(2020, from + m, 10, 12, i)).toISOString(), title, [artist]]);
+  }
+}
+
+let zach: string;
+let liv: TestUser;
+let sam: TestUser;
+/** A request as someone. */
+const as = (who: TestUser | null) => {
+  const cookie = who?.cookie ?? DEFAULT_SESSION_COOKIE;
+  return {
+    get: (p: string) => request(app).get(p).set('Cookie', cookie),
+    post: (p: string, b: object = {}) => request(app).post(p).set('Cookie', cookie).send(b),
+    put: (p: string, b: object = {}) => request(app).put(p).set('Cookie', cookie).send(b),
+    patch: (p: string, b: object = {}) => request(app).patch(p).set('Cookie', cookie).send(b),
+    del: (p: string) => request(app).delete(p).set('Cookie', cookie),
+  };
+};
+const ME = null;
+const ids = async (who: TestUser | null) => (await as(who).get(B)).body.members.map((m: any) => m.id) as string[];
+
+/** Zach lets Liv visit. */
+async function letIn(owner: TestUser | null, guest: TestUser) {
+  await as(owner).put(`${B}/people/sharing`, { on: true });
+  await as(owner).post(`${B}/people/invites`, { username: guest.username });
+  const { received } = (await as(guest).get(`${B}/people`)).body;
+  await as(guest).post(`${B}/people/invites/${received[0].id}/answer`, { accept: true });
+}
+
+describe('music: band class with other people', () => {
+  beforeAll(setupIntegrationDatabase);
+  beforeEach(async () => {
+    await band.camps.settled();
+    await resetIntegrationDatabase();
+    zach = DEFAULT_USER_ID;
+    liv = await createTestUser('liv');
+    sam = await createTestUser('sam');
+    for (const id of [zach, liv.id, sam.id]) forgetBand(id);
+    llm.owners = new Set([zach]);
+    llm.replies = [];
+    llm.prompts = [];
+    await plays(zach, 0, 6, 'Folk Duo', 'River Song');
+    await plays(zach, 6, 6, 'Synth Club', 'Neon Hour');
+    await plays(liv.id, 3, 6, 'Synth Club', 'Neon Hour', 4);
+  });
+  afterAll(async () => {
+    await band.camps.settled();
+    await teardownIntegrationDatabase();
+  });
+
+  describe('visiting', () => {
+    it('opens a classroom only once it’s switched on, invited and accepted; and shuts it again', async () => {
+      const visit = `${B}/visit/${zach}`;
+      expect((await as(liv).get(visit)).status).toBe(404);
+      await as(ME).post(`${B}/people/invites`, { username: 'LIV' }).expect(200);
+      expect((await as(liv).get(visit)).status).toBe(404);
+      const { received } = (await as(liv).get(`${B}/people`)).body;
+      expect(received).toMatchObject([{ status: 'pending', open: false, person: { id: zach } }]);
+      // Only she can answer.
+      await as(sam).post(`${B}/people/invites/${received[0].id}/answer`, { accept: true }).expect(404);
+      await as(ME).post(`${B}/people/invites/${received[0].id}/answer`, { accept: true }).expect(404);
+      await as(liv).post(`${B}/people/invites/${received[0].id}/answer`, { accept: true }).expect(200);
+      expect((await as(liv).get(visit)).status).toBe(404); // not switched on
+      await as(ME).put(`${B}/people/sharing`, { on: true }).expect(200);
+      expect((await as(liv).get(visit)).status).toBe(200);
+      // One way, and hers alone.
+      expect((await as(ME).get(`${B}/visit/${liv.id}`)).status).toBe(404);
+      expect((await as(sam).get(visit)).status).toBe(404);
+      await as(ME).put(`${B}/people/sharing`, { on: false }).expect(200);
+      expect((await as(liv).get(visit)).status).toBe(404);
+      await as(ME).put(`${B}/people/sharing`, { on: true });
+      await as(ME).del(`${B}/people/invites/${received[0].id}`).expect(200);
+      expect((await as(liv).get(visit)).status).toBe(404);
+    });
+
+    it('never sends what’s the owner’s alone, and changes nothing', async () => {
+      const [first] = await ids(ME);
+      await as(ME).patch(`${B}/characters/${first}`, { name: 'Wren Hollis', note: 'PRIVATE NOTE', sections: { who: 'Hums.' } }).expect(200);
+      await letIn(ME, liv);
+      const res = await as(liv).get(`${B}/visit/${zach}`);
+      expect(res.body.access).toBe('visitor');
+      expect(res.body.members[0].character).toMatchObject({ name: 'Wren Hollis', note: '', sections: { who: 'Hums.' } });
+      expect(JSON.stringify(res.body)).not.toContain('PRIVATE NOTE');
+      // Editing always means one's own class.
+      await as(liv).patch(`${B}/characters/${first}`, { name: 'Mine now' });
+      expect((await as(ME).get(B)).body.members[0].character.name).toBe('Wren Hollis');
+    });
+
+    it('plays only songs that are in the class', async () => {
+      await letIn(ME, liv);
+      const key = (await as(ME).get(B)).body.members[0].stats.top_songs[0].song_key;
+      await query(`INSERT INTO music_scrobbles (user_id, played_at, title, artists, timezone) VALUES ($1, '2020-01-11T12:00:00Z', 'x', '{"y"}', 'UTC')`, [sam.id]);
+      const at = (who: TestUser | null, k: string) => as(who).get(`${B}/visit/${zach}/preview?${new URLSearchParams({ song_key: k })}`);
+      expect((await at(liv, 'not in it')).status).toBe(404);
+      // (In the class, but there's no preview for it.)
+      expect((await at(liv, key)).status).toBe(404);
+      expect((await at(sam, key)).status).toBe(404);
+      expect((await as(liv).get(`${B}/visit/${zach}/preview`)).status).toBe(400);
+    });
+
+    it('stops with a disabled account', async () => {
+      await letIn(ME, liv);
+      await query('UPDATE users SET disabled_at = NOW() WHERE id = $1', [zach]);
+      expect((await as(liv).get(`${B}/visit/${zach}`)).status).toBe(404);
+      expect((await as(liv).get(`${B}/people`)).body.received).toEqual([]);
+    });
+
+    it('says who can’t be invited, and lets a no be asked again', async () => {
+      expect((await as(ME).post(`${B}/people/invites`, { username: 'nobody' })).status).toBe(404);
+      expect((await as(liv).post(`${B}/people/invites`, { username: 'liv' })).body.error).toBe('That’s you');
+      await as(ME).post(`${B}/people/invites`, { username: 'liv' });
+      const { id } = (await as(liv).get(`${B}/people`)).body.received[0];
+      await as(liv).post(`${B}/people/invites/${id}/answer`, { accept: false }).expect(200);
+      expect((await as(liv).get(`${B}/people`)).body.received).toEqual([]);
+      await as(ME).post(`${B}/people/invites`, { username: 'liv' });
+      expect((await as(liv).get(`${B}/people`)).body.received).toMatchObject([{ status: 'pending' }]);
+    });
+  });
+
+  it('keeps a guestbook: visitors sign it, and only they and its owner take a note down', async () => {
+    const [first] = await ids(ME);
+    expect((await as(liv).post(`${B}/notes/${zach}`, { text: 'hi' })).status).toBe(404);
+    await letIn(ME, liv);
+    await letIn(ME, sam);
+    expect((await as(liv).post(`${B}/notes/${zach}`, { text: '  ' })).status).toBe(400);
+    expect((await as(liv).post(`${B}/notes/${zach}`, { text: 'hi', member_id: 'e-1999-01' })).status).toBe(404);
+    const notes = (await as(liv).post(`${B}/notes/${zach}`, { text: 'Loved this one', member_id: first })).body;
+    expect(notes).toMatchObject([{ member_id: first, text: 'Loved this one', removable: true, author: { name: 'liv' } }]);
+    expect((await as(sam).get(`${B}/notes/${zach}`)).body[0].removable).toBe(false);
+    await as(sam).del(`${B}/notes/${zach}/${notes[0].id}`).expect(404);
+    expect((await as(ME).del(`${B}/notes/${zach}/${notes[0].id}`)).body).toEqual([]);
+  });
+
+  describe('the open link', () => {
+    const open = (path: string) => request(app).get(`${OPEN}${path}`).unset('Cookie');
+
+    it('shows anyone the students chosen, and stops when it’s switched off', async () => {
+      const [first, second] = await ids(ME);
+      await as(ME).patch(`${B}/characters/${second}`, { name: 'Otis Vane', sections: { who: 'STORY' } });
+      const { token } = (await as(ME).put(`${B}/people/link`, { members: [second, 'e-1999-01'], stories: false })).body;
+      const res = await open(`/${token}`);
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ access: 'link', others: 1, stories: false });
+      expect(res.body.members.map((m: any) => m.id)).toEqual([second]);
+      expect(JSON.stringify(res.body)).not.toContain('STORY');
+      // Nothing that says whose account it is.
+      expect(JSON.stringify(res.body)).not.toContain(zach);
+      const songOf = async (id: string) => (await as(ME).get(B)).body.members.find((m: any) => m.id === id).stats.top_songs[0].song_key;
+      expect((await open(`/${token}/preview?${new URLSearchParams({ song_key: await songOf(first) })}`)).status).toBe(404);
+
+      // The same address after a change; another once it's been off.
+      expect((await as(ME).put(`${B}/people/link`, { members: [second], stories: true })).body.token).toBe(token);
+      expect((await open(`/${token}`)).body.members[0].character.sections.who).toBe('STORY');
+      await as(ME).del(`${B}/people/link`).expect(204);
+      expect((await open(`/${token}`)).status).toBe(404);
+      expect((await as(ME).put(`${B}/people/link`, { members: [second] })).body.token).not.toBe(token);
+    });
+
+    it('is the only thing open to someone who isn’t signed in', async () => {
+      for (const p of ['', '/people', `/visit/${zach}`, '/camps', `/notes/${zach}`]) expect((await request(app).get(`${B}${p}`).unset('Cookie')).status, p).toBe(401);
+      expect((await open('/not-a-real-token-at-all')).status).toBe(404);
+    });
+  });
+
+  describe('Band Camp', () => {
+    /** A camp of Zach's with Liv at it; each has brought everyone they have. */
+    async function camp(story = { zach: true, liv: false }) {
+      const { id } = (await as(ME).post(`${B}/camps`, { name: 'Lakeside' }).expect(201)).body;
+      await as(ME).post(`${B}/camps/${id}/people`, { username: 'liv' }).expect(204);
+      await as(liv).post(`${B}/camps/${id}/answer`, { accept: true }).expect(204);
+      const mine = (await ids(ME)).slice(0, 2);
+      const hers = (await ids(liv)).slice(0, 1);
+      await as(ME).put(`${B}/camps/${id}/characters`, { characters: mine.map((m) => ({ member_id: m, story: story.zach })) }).expect(204);
+      await as(liv).put(`${B}/camps/${id}/characters`, { characters: hers.map((m) => ({ member_id: m, story: story.liv })) }).expect(204);
+      return { id, at: `${B}/camps/${id}`, mine: mine.map((m) => `${zach}:${m}`), hers: hers.map((m) => `${liv.id}:${m}`) };
+    }
+    const conversation = JSON.stringify({ lines: [{ by: 'a', text: 'You again.' }, { by: 'b', text: 'Me again.' }] });
+
+    it('is for those invited who’ve joined; its host runs it', async () => {
+      const { id } = (await as(ME).post(`${B}/camps`, { name: 'Lakeside' })).body;
+      const at = `${B}/camps/${id}`;
+      await as(ME).post(`${at}/people`, { username: 'liv' });
+      expect((await as(liv).get(`${B}/camps`)).body).toMatchObject([{ id, status: 'invited', mine: false }]);
+      for (const p of ['', '/talks', '/live']) expect((await as(liv).get(`${at}${p}`)).status, p).toBe(404);
+      await as(liv).post(`${at}/answer`, { accept: true });
+      expect((await as(liv).get(at)).body.people).toHaveLength(2);
+      expect((await as(sam).get(at)).status).toBe(404);
+      expect((await as(sam).post(`${at}/answer`, { accept: true })).status).toBe(404);
+      expect((await as(liv).post(`${at}/people`, { username: 'sam' })).status).toBe(403);
+      expect((await as(liv).del(at)).status).toBe(403);
+      expect((await as(liv).del(`${at}/people/${zach}`)).status).toBe(403);
+      expect((await as(ME).del(`${at}/people/${zach}`)).status).toBe(400);
+      await as(ME).del(at).expect(204);
+      expect((await as(liv).get(`${B}/camps`)).body).toEqual([]);
+    });
+
+    it('shows a card for each character, and opens pages only with a classroom invite', async () => {
+      const c = await camp();
+      await as(ME).patch(`${B}/characters/${c.mine[0].split(':')[1]}`, { name: 'Wren', note: 'PRIVATE', moods: [['homesick', 5]], sections: { who: 'STORY' } });
+      const view = (await as(liv).get(c.at)).body;
+      const wren = view.characters.find((x: any) => x.key === c.mine[0]);
+      expect(wren).toMatchObject({ name: 'Wren', mood: 'low', can_open: false });
+      expect(wren).not.toHaveProperty('story');
+      expect(view.characters.find((x: any) => x.key === c.hers[0])).toMatchObject({ can_open: true, story: false });
+      expect(JSON.stringify(view)).not.toMatch(/PRIVATE|STORY|homesick/);
+      await letIn(ME, liv);
+      expect((await as(liv).get(c.at)).body.characters.find((x: any) => x.key === c.mine[0]).can_open).toBe(true);
+    });
+
+    it('takes at most five, only one’s own', async () => {
+      const c = await camp();
+      const mine = c.mine[0].split(':')[1];
+      await as(liv).put(`${c.at}/characters`, { characters: [{ member_id: 'e-1999-01' }, { member_id: mine }] }).expect(204);
+      const hers = (await as(liv).get(c.at)).body.characters.filter((x: any) => x.person_id === liv.id);
+      expect(hers.every((x: any) => c.hers.includes(x.key) || x.member_id === mine)).toBe(true);
+      expect(hers.find((x: any) => x.member_id === 'e-1999-01')).toBeUndefined();
+    });
+
+    it('finds what two characters have in common, and when', async () => {
+      const c = await camp();
+      const synth = c.mine[1];
+      const res = await as(liv).get(`${c.at}/common?${new URLSearchParams({ a: c.hers[0], b: synth })}`);
+      expect(res.status).toBe(200);
+      expect(res.body.artists).toEqual([{ name: 'Synth Club', a: 24, b: 36, a_first: '2020-04', b_first: '2020-07' }]);
+      expect(res.body.songs).toMatchObject([{ name: 'Neon Hour', artist: 'Synth Club' }]);
+      expect(res.body.overlap).toBeGreaterThan(0);
+      // Two of somebody else's: not hers to ask.
+      expect((await as(liv).get(`${c.at}/common?${new URLSearchParams({ a: c.mine[0], b: synth })}`)).status).toBe(403);
+      expect((await as(sam).get(`${c.at}/common?${new URLSearchParams({ a: c.hers[0], b: synth })}`)).status).toBe(404);
+    });
+
+    it('walks only one’s own', async () => {
+      const c = await camp();
+      const steer = (await as(ME).post(`${c.at}/walk`, { member_id: c.mine[0].split(':')[1], x: 700, y: 90 })).body;
+      expect(steer.until).toBeNull();
+      expect(steer.way.at(-1)[1]).toBeGreaterThan(190); // the shore, not the lake
+      expect((await as(liv).post(`${c.at}/walk`, { member_id: 'e-1999-01', x: 1, y: 1 })).status).toBe(404);
+      expect((await as(ME).post(`${c.at}/walk`, { member_id: c.mine[0].split(':')[1], x: 'over there' })).status).toBe(400);
+    });
+
+    it('has the host’s LLM write a conversation, told only the stories it may use', async () => {
+      const c = await camp({ zach: true, liv: false });
+      await as(ME).patch(`${B}/characters/${c.mine[0].split(':')[1]}`, { name: 'Wren', note: 'PRIVATE', sections: { who: 'ZACH-STORY' } });
+      await as(liv).patch(`${B}/characters/${c.hers[0].split(':')[1]}`, { name: 'Otis', note: 'PRIVATE', sections: { who: 'LIV-STORY' } });
+      llm.replies = [conversation];
+      const t = await as(liv).post(`${c.at}/talks`, { mine: c.hers[0], other: c.mine[0] });
+      expect(t.body).toMatchObject({ status: 'writing', a: { name: 'Otis' }, b: { name: 'Wren' }, alone: false });
+      await band.camps.settled();
+      expect((await as(ME).get(`${c.at}/talks`)).body).toMatchObject([{ status: 'done', lines: [{ by: 'a', text: 'You again.' }, { by: 'b', text: 'Me again.' }], removable: true }]);
+      expect(llm.prompts[0]).toContain('ZACH-STORY');
+      expect(llm.prompts[0]).not.toMatch(/LIV-STORY|PRIVATE/);
+      // The next carries on from it.
+      llm.replies = [conversation];
+      await as(ME).post(`${c.at}/talks`, { mine: c.mine[0], other: c.hers[0] }).expect(200);
+      await band.camps.settled();
+      expect(llm.prompts[1]).toContain('Otis: You again.');
+    });
+
+    it('keeps to one conversation at a time, one’s own characters, and a host with an LLM', async () => {
+      const c = await camp();
+      expect((await as(liv).post(`${c.at}/talks`, { mine: c.mine[0], other: c.hers[0] })).status).toBe(403);
+      await query(`INSERT INTO band_talks (camp_id, a_person, a_member, a_name, b_person, b_member, b_name) VALUES ($1, $2, 'x', 'x', $3, 'y', 'y')`, [c.id, zach, liv.id]);
+      expect((await as(liv).post(`${c.at}/talks`, { mine: c.hers[0], other: c.mine[0] })).status).toBe(409);
+      await query('DELETE FROM band_talks');
+      llm.replies = ['nonsense', 'more nonsense'];
+      await as(liv).post(`${c.at}/talks`, { mine: c.hers[0], other: c.mine[0] }).expect(200);
+      await band.camps.settled();
+      expect((await as(liv).get(`${c.at}/talks`)).body[0]).toMatchObject({ status: 'failed', error: 'The words didn’t come this time.' });
+      llm.owners.clear();
+      expect((await as(liv).post(`${c.at}/talks`, { mine: c.hers[0], other: c.mine[0] })).status).toBe(400);
+    });
+
+    it('lets characters standing together talk by themselves, a few times a day', async () => {
+      const c = await camp();
+      llm.replies = Array(4).fill(conversation);
+      const spy = vi.spyOn(Date, 'now');
+      const real = Date.now();
+      // Until two of theirs are at the same spot.
+      for (let i = 0; i < 40; i++) {
+        spy.mockReturnValue(real + i * 200_000);
+        await band.camps.lookRound();
+        if ((await query('SELECT 1 FROM band_talks')).rowCount) break;
+      }
+      spy.mockRestore();
+      await band.camps.settled();
+      expect((await as(ME).get(`${c.at}/talks`)).body).toMatchObject([{ alone: true, status: 'done' }]);
+      await band.camps.lookRound(); // too soon for another
+      expect((await query('SELECT 1 FROM band_talks')).rowCount).toBe(1);
+      await query(`UPDATE band_camps SET seen_at = NOW() - INTERVAL '10 days'`);
+      await query('DELETE FROM band_talks');
+      await band.camps.lookRound(); // nobody's looking any more
+      expect((await query('SELECT 1 FROM band_talks')).rowCount).toBe(0);
+    });
+
+    it('takes someone’s characters and conversations with them when they go', async () => {
+      const c = await camp();
+      llm.replies = [conversation];
+      await as(liv).post(`${c.at}/talks`, { mine: c.hers[0], other: c.mine[0] });
+      await band.camps.settled();
+      await as(liv).del(`${c.at}/people/${liv.id}`).expect(204);
+      const view = (await as(ME).get(c.at)).body;
+      expect(view.characters.some((x: any) => x.person_id === liv.id)).toBe(false);
+      expect((await as(ME).get(`${c.at}/talks`)).body).toEqual([]);
+      expect((await as(liv).get(c.at)).status).toBe(404);
+    });
+
+    it('tells everyone there what happens, as it happens', async () => {
+      const c = await camp();
+      const server = http.createServer(app).listen(0);
+      const events: any[] = [];
+      let ended = false;
+      const req = http.get({ port: (server.address() as AddressInfo).port, path: `${c.at}/live`, headers: { cookie: liv.cookie } }, (res) => {
+        expect(res.headers['content-type']).toContain('text/event-stream');
+        expect(res.headers['x-accel-buffering']).toBe('no');
+        res.on('data', (d) => String(d).split('\n\n').filter((x) => x.startsWith('data: ')).forEach((x) => events.push(JSON.parse(x.slice(6)))));
+        res.on('end', () => (ended = true));
+      });
+      try {
+        await vi.waitFor(() => expect(events[0]).toMatchObject({ type: 'hello', here: [liv.id] }));
+        await as(ME).post(`${c.at}/walk`, { member_id: c.mine[0].split(':')[1], x: 900, y: 260 });
+        await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'steer', key: c.mine[0], steer: { until: null } }));
+        await as(ME).patch(c.at, { name: 'By the water' });
+        await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'changed' }));
+        // Sent home: told so, and cut off.
+        await as(ME).del(`${c.at}/people/${liv.id}`);
+        await vi.waitFor(() => expect(ended).toBe(true));
+        expect(events.some((e) => e.type === 'bye')).toBe(true);
+      } finally {
+        req.destroy();
+        server.close();
+      }
+    });
+  });
+
+  it('forgets one’s characters and link with one’s music', async () => {
+    const { id } = (await as(ME).post(`${B}/camps`, { name: 'x' })).body;
+    const [first] = await ids(ME);
+    await as(ME).put(`${B}/camps/${id}/characters`, { characters: [{ member_id: first }] });
+    const { token } = (await as(ME).put(`${B}/people/link`, { members: [first] })).body;
+    const { server } = await import('../../server');
+    await server.deleteUserData!({ user_id: zach } as any);
+    expect((await as(ME).get(`${B}/camps/${id}`)).body.characters).toEqual([]);
+    expect((await request(app).get(`${OPEN}/${token}`).unset('Cookie')).status).toBe(404);
+  });
+});

@@ -126,6 +126,18 @@ describe('ToyGate', () => {
     expect(screen.queryByRole('button', { name: /Better with/ })).not.toBeInTheDocument();
   });
 
+  it('lets pages that need none of it through, without the required data', async () => {
+    const none = { ...BAND_PARTLY, plays: { met: false, summary: 'None yet', level: { value: 0, min: 2, ideal: 24, unit: 'months' } } };
+    mockApi({ '/toys/band/needs': none });
+    renderToy(band, '/toys/band/camp/abc');
+    expect(await screen.findByText('THE TOY')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByText('THE TOY')).toBeInTheDocument();
+    cleanup();
+    renderToy(band, '/toys/band/e-2019-01');
+    expect(await screen.findByText(/What Band Class is made from/)).toBeInTheDocument();
+  });
+
   it('never blocks a toy when the check fails', async () => {
     mockApi({}, ['/toys/flights/needs']);
     renderToy(flights);

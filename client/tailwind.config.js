@@ -8,6 +8,8 @@ export default {
     // Plugin UI lives outside client/src since the plugin-architecture
     // refactor; Tailwind must scan it or its classes are never emitted.
     '../plugins/**/*.{js,ts,jsx,tsx}',
+    // Band Class is a package of its own; its built pages carry their classes.
+    '../vendor/band-class/lib/esm/ui/**/*.js',
   ],
   darkMode: 'class',
   theme: {
