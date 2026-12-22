@@ -18,10 +18,12 @@
  * back to be written again, and in the end cut.
  *
  * Runs as one of the host's background jobs. A field the user edited is theirs: a
- * redraft leaves it alone unless they ask for that field (`force`).
+ * draft leaves it alone unless they ask for that field (`force`), or for the
+ * student, or the whole class, to be started over (`fresh`): then the plan their
+ * story came from goes too, and only the margin note stays.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.LORE_SYSTEM = exports.READER_SYSTEM = void 0;
+exports.PLAN_SYSTEM = exports.LORE_SYSTEM = exports.READER_SYSTEM = void 0;
 exports.parseDraftParams = parseDraftParams;
 exports.systemPrompt = systemPrompt;
 exports.userMessage = userMessage;
@@ -29,6 +31,9 @@ exports.readerMessage = readerMessage;
 exports.readingFrom = readingFrom;
 exports.loreMessage = loreMessage;
 exports.loreFromReply = loreFromReply;
+exports.loreWithout = loreWithout;
+exports.planMessage = planMessage;
+exports.loreWithPlan = loreWithPlan;
 exports.respectCatalog = respectCatalog;
 exports.mergeDraft = mergeDraft;
 exports.askForJson = askForJson;
@@ -42,6 +47,8 @@ const veil_1 = require("./veil");
 function parseDraftParams(raw) {
     const ids = Array.isArray(raw.ids) ? raw.ids.filter((x) => typeof x === 'string').slice(0, 200) : undefined;
     const fields = Array.isArray(raw.fields) ? core_1.CHARACTER_FIELDS.filter((f) => raw.fields.includes(f)) : undefined;
+    if (raw.fresh === true)
+        return { ...(ids ? { ids } : {}), force: true, onlyNew: false, fresh: true };
     return {
         ...(ids ? { ids } : {}),
         ...(fields && fields.length ? { fields } : {}),
@@ -290,8 +297,13 @@ Reply with ONE JSON object and nothing else:
   ]
 }
 Use a landmark's real name only under "real".`;
-/** What the universe is made from: what each era was like, the landmarks, and the music. */
-function loreMessage(sources) {
+/** What a story started over must not come back to. */
+function notAgain(lines) {
+    const said = lines.filter(Boolean);
+    return said.length ? `\nTHROWN AWAY (invent something else: not these names, this work, or anything like them)\n${said.map((l) => `- ${l}`).join('\n')}` : '';
+}
+/** What the universe is made from: what each era was like, the landmarks, and the music. (`old`: the one it replaces.) */
+function loreMessage(sources, old = null) {
     const kinds = { era: '', interlude: ' (an INTERLUDE: a passing figure)', guest: ' (a GUEST PERFORMER)', junior: ' (a JUNIOR: a small child)' };
     const shared = (0, facts_1.sharedArtists)(sources);
     return [
@@ -306,6 +318,7 @@ function loreMessage(sources) {
             .filter(Boolean)
             .join('\n')),
         shared.length ? `\nARTISTS WHO STAY\n${shared.map((c) => `- ${c}`).join('\n')}` : '',
+        old ? notAgain([old.premise, ...sources.filter((s) => !s.keepName).map((s) => old.members[s.span.id]).filter((m) => m?.name).map((m) => `${m.name}: ${m.role}`)]) : '',
     ]
         .filter(Boolean)
         .join('\n');
@@ -331,6 +344,75 @@ function loreFromReply(raw, sources) {
         members: (Array.isArray(p?.students) ? p.students : []).map((n) => sources[Number(n) - 1]?.span.id).filter(Boolean),
     }));
     return (0, core_1.sanitizeLore)({ ...r, places, members });
+}
+// --- one student started over -----------------------------------------------------
+exports.PLAN_SYSTEM = `You look after the universe of "Band Class": one school band whose students all live in the same invented world. One student is being started over. Their old story is gone. Invent a new person for their era, with a story nobody has told yet, in the universe as it stands.
+
+${FICTION}
+
+THE UNIVERSE and the other students stay exactly as they are. Tie the new student to one or two of the others, by name.
+
+THE LANDMARKS are what mattered in this student's era. One that already has a counterpart in the universe keeps it. Every other one needs a counterpart (its "guise") that does in the universe what the real one did in life, and feels the same to be in. Work from what it was for and what it meant, never from how it looks or a play on its name. If there are none, you may invent a place or two that suit what the era was like.
+
+Reply with ONE JSON object and nothing else:
+{
+  "student": { "name": "an invented first and last name", "setting": "where in the universe: 1 sentence", "role": "their work, and what everyone knows about them: 1 sentence", "want": "1 sentence", "secret": "1 sentence", "arc": "what happens, start to end: 2-3 sentences", "ties": "to one or two others, by name: 1-2 sentences" },
+  "places": [{ "real": "the landmark's real name, copied exactly (empty if invented)", "guise": "its name in the universe", "about": "what it is and what goes on there, with one odd rule: 1-2 sentences" }, ...]
+}
+"places" holds only new ones. Use a landmark's real name only under "real".`;
+/** The universe without one student: their plan goes, and so do the places only they had. */
+function loreWithout(lore, id) {
+    const { [id]: _gone, ...members } = lore.members;
+    return {
+        ...lore,
+        places: lore.places.filter((p) => p.members.some((m) => m !== id)).map((p) => ({ ...p, members: p.members.filter((m) => m !== id) })),
+        members,
+    };
+}
+/** What a new student is planned from. `lore` is the universe without them. */
+function planMessage(source, lore, old) {
+    const { span, stats, essence, landmarks } = source;
+    const kinds = { era: 'a STUDENT', interlude: 'an INTERLUDE: a passing figure', guest: 'a GUEST PERFORMER', junior: 'a JUNIOR: a small child' };
+    const guiseOf = (real) => (real ? lore.places.find((p) => p.real.toLowerCase() === real.toLowerCase())?.guise : undefined);
+    const others = Object.values(lore.members).filter((m) => m.name);
+    return [
+        `THE UNIVERSE\n${lore.premise}`,
+        lore.places.length ? `\nIts places:\n${lore.places.map((p) => `- ${p.guise}: ${p.about}`).join('\n')}` : '',
+        lore.threads.length ? `\nWhat passes from story to story:\n${lore.threads.map((t) => `- ${t}`).join('\n')}` : '',
+        others.length ? `\nThe other students:\n${others.map((m) => `- ${m.name}: ${m.role || m.setting}`).join('\n')}` : '',
+        `\nTHE NEW ONE is ${kinds[span.kind]}.`,
+        stats.top_artists.length ? `Sound: ${stats.top_artists.map((a) => a.name).join(', ')}${stats.genres.length ? ` (${stats.genres.map((g) => g.name).join(', ')})` : ''}.` : '',
+        essence,
+        landmarks.length
+            ? `Landmarks:\n${landmarks.map((l) => `- ${l.real}: ${l.about}${guiseOf(l.real) ? ` (Already in the universe: ${guiseOf(l.real)}.)` : ''}`).join('\n')}`
+            : '',
+        old?.name ? notAgain([[`${old.name}: ${old.role}`, old.setting, old.want, old.arc].filter(Boolean).join(' ')]) : '',
+    ]
+        .filter(Boolean)
+        .join('\n');
+}
+/** The universe with its new student in it; null when the reply has no story to tell. */
+function loreWithPlan(raw, source, lore, old) {
+    const r = (raw && typeof raw === 'object' ? raw : {});
+    const id = source.span.id;
+    const text = (k) => (0, core_1.cleanText)(r.student?.[k], core_1.LIMITS.lore);
+    const name = (0, core_1.cleanText)(r.student?.name, core_1.LIMITS.name);
+    if (!name || !text('role') || !text('arc'))
+        return null;
+    const here = new Set(source.landmarks.map((l) => l.real.toLowerCase()).filter(Boolean));
+    const known = new Set(lore.places.map((p) => p.real.toLowerCase()).filter(Boolean));
+    const added = (Array.isArray(r.places) ? r.places : [])
+        .filter((p) => p && typeof p === 'object' && !known.has((0, core_1.cleanText)(p.real, core_1.LIMITS.title).toLowerCase()))
+        .map((p) => ({ ...p, members: [id] }));
+    // The others' ties are to whoever sits there now.
+    const renamed = (v) => old?.name ? JSON.parse(JSON.stringify(v), (_k, x) => (typeof x === 'string' ? x.split(old.name).join(name) : x)) : v;
+    return (0, core_1.sanitizeLore)({
+        premise: lore.premise,
+        threads: renamed(lore.threads),
+        // The new ones first: there's a limit, and the landmarks of this era are among them.
+        places: [...added, ...lore.places.map((p) => (here.has(p.real.toLowerCase()) ? { ...p, members: [...p.members, id] } : p))],
+        members: { [id]: { ...r.student, essence: source.essence, heard: source.character.note }, ...renamed(lore.members) },
+    });
 }
 /** A drafted choice the user switched off in the catalog doesn't count: the current one stays. */
 function respectCatalog(drafted, current, catalog) {
@@ -419,7 +501,8 @@ async function runDraft(host, userId, ctx) {
     const { spans } = await (0, class_1.memberSpans)(host, userId, state);
     const wanted = spans.filter(
     // Someone put in by hand is written only when asked for by name.
-    (s) => (params.ids ? params.ids.includes(s.id) : !s.cast) && (!params.onlyNew || !state.characters[s.id]?.drafted_at));
+    (s) => (params.ids ? params.ids.includes(s.id) : params.fresh ? (0, core_1.inClassRedraft)({ cast: s.cast, character: (0, core_1.characterOf)(state, s.id) }) : !s.cast) &&
+        (!params.onlyNew || !state.characters[s.id]?.drafted_at));
     const fields = params.fields ?? [...core_1.CHARACTER_FIELDS];
     const stats = await host.music.stats(userId, spans.flatMap((s) => s.ranges));
     for (const s of spans)
@@ -465,6 +548,8 @@ async function runDraft(host, userId, ctx) {
     let lore = state.lore && Object.values(state.lore.members).some((m) => m.role) ? state.lore : null;
     const telling = fields.some((f) => f === 'scene' || core_1.STORY_SECTIONS.some((s) => s.id === f));
     const everyone = !params.ids && !params.onlyNew;
+    /** One student started over in a universe that stays: they're planned again, by themselves. */
+    const replan = params.fresh === true && !everyone && !!lore;
     if (telling && wanted.length > 0 && (everyone || !lore)) {
         const redone = new Set(fields.includes('name') ? wanted.map((s) => s.id) : []);
         const sources = [];
@@ -472,7 +557,8 @@ async function runDraft(host, userId, ctx) {
             if (ctx.isCancelled())
                 throw new Error('cancelled');
             await ctx.updateProgress({ phase: 'writing', message: `Getting a feel for ${fmtMonth(span.from)} – ${fmtMonth(span.to)} (${i + 1} of ${spans.length})`, done: 0, total: wanted.length });
-            const character = (0, core_1.characterOf)(state, span.id);
+            const now = (0, core_1.characterOf)(state, span.id);
+            const character = params.fresh && redone.has(span.id) ? (0, core_1.startedOver)(now, span.id, span.kind) : now;
             sources.push({
                 span,
                 stats: stats.get(span.id),
@@ -485,19 +571,22 @@ async function runDraft(host, userId, ctx) {
             throw new Error('cancelled');
         await ctx.updateProgress({ phase: 'writing', message: 'Inventing their universe', done: 0, total: wanted.length });
         try {
-            const raw = await askVeiled(llm, veilOf(), exports.LORE_SYSTEM, loreMessage(sources), Math.min(16_000, 2500 + 450 * sources.length));
+            const raw = await askVeiled(llm, veilOf(), exports.LORE_SYSTEM, loreMessage(sources, params.fresh ? state.lore : null), Math.min(16_000, 2500 + 450 * sources.length));
             const next = loreFromReply(raw, sources);
-            if (next) {
-                lore = next;
-                for (const p of next.places)
-                    if (p.real)
-                        reals.add(p.real);
-                await (0, class_1.updateState)(host, userId, (s) => {
-                    s.lore = next;
-                });
-            }
+            if (!next)
+                throw new Error('The model’s reply had no universe in it.');
+            lore = next;
+            for (const p of next.places)
+                if (p.real)
+                    reals.add(p.real);
+            await (0, class_1.updateState)(host, userId, (s) => {
+                s.lore = next;
+            });
         }
         catch (err) {
+            // Starting over in the old universe would only tell the old stories again.
+            if (params.fresh)
+                throw new Error(`No new universe came of it, so nothing was changed. Try again. (${err.message || String(err)})`);
             // Without it the stories are still written, each in a corner of its own.
             console.error('Band Class: no universe this time:', err);
         }
@@ -511,8 +600,9 @@ async function runDraft(host, userId, ctx) {
         if (ctx.isCancelled())
             throw new Error('cancelled');
         const latest = await (0, class_1.loadState)(host, userId);
-        const character = (0, core_1.characterOf)(latest, span.id);
-        const label = character.name || `${fmtMonth(span.from)} – ${fmtMonth(span.to)}`;
+        const existing = (0, core_1.characterOf)(latest, span.id);
+        const character = params.fresh ? (0, core_1.startedOver)(existing, span.id, span.kind) : existing;
+        const label = existing.name || `${fmtMonth(span.from)} – ${fmtMonth(span.to)}`;
         await ctx.updateProgress({ phase: 'writing', message: `Writing ${label} (${done + failed + 1} of ${wanted.length})`, done, total: wanted.length });
         const take = fields.filter((f) => params.force || !character.edited.includes(f));
         if (take.length === 0) {
@@ -522,9 +612,25 @@ async function runDraft(host, userId, ctx) {
         const i = spans.indexOf(span);
         const nameOf = (s) => (s ? (everyone && lore?.members[s.id]?.name) || (0, core_1.characterOf)(latest, s.id).name || null : null);
         const onlyLook = take.length === 1 && take[0] === 'look';
+        let planned = null;
         try {
+            if (replan && lore) {
+                await ctx.updateProgress({ phase: 'writing', message: `Starting ${label} over`, done, total: wanted.length });
+                const source = { span, stats: stats.get(span.id), ...(await read(span)), character, keepName: false };
+                const old = lore.members[span.id];
+                const rest = loreWithout(lore, span.id);
+                const raw = await askVeiled(llm, veilOf(), exports.PLAN_SYSTEM, planMessage(source, rest, old), 2500);
+                const next = loreWithPlan(raw, source, rest, old);
+                if (!next)
+                    throw new Error('No new story was planned, so nothing was changed.');
+                // Kept once the story is written: until then the old one stands, and its plan with it.
+                planned = next;
+                for (const p of next.places)
+                    if (p.real)
+                        reals.add(p.real);
+            }
             // Someone new to the universe, or whose margin note has changed since: read their era again.
-            if (lore && telling && lore.members[span.id]?.heard !== (0, core_1.characterOf)(state, span.id).note.trim()) {
+            if (!planned && lore && telling && lore.members[span.id]?.heard !== (0, core_1.characterOf)(state, span.id).note.trim()) {
                 const { essence, landmarks } = await read(span);
                 // Landmarks it has no place for yet still count for something.
                 const known = new Set(lore.places.map((p) => p.real.toLowerCase()));
@@ -573,19 +679,34 @@ async function runDraft(host, userId, ctx) {
                     }
                     : {}),
                 neighbours: { before: nameOf(spans[i - 1]), after: nameOf(spans[i + 1]) },
-                lore,
-                essence: lore?.members[span.id]?.essence ?? essences.get(span.id) ?? '',
+                lore: planned ?? lore,
+                essence: (planned ?? lore)?.members[span.id]?.essence ?? essences.get(span.id) ?? '',
             });
-            const raw = await askVeiled(llm, veil, system, user, 4500, (r) => ({
+            const ask = (more) => askVeiled(llm, veil, system, user + more, 4500, (r) => ({
                 ...(take.includes('name') ? { name: r.name } : {}),
                 ...(take.includes('title') ? { title: r.title } : {}),
                 ...(take.includes('moods') ? { moods: r.moods } : {}),
                 ...(take.includes('details') ? { details: r.details, blurb: r.blurb } : {}),
                 sections: Object.fromEntries(core_1.STORY_SECTIONS.filter((x) => take.includes(x.id)).map((x) => [x.id, r.sections?.[x.id]])),
             }));
+            // A part left out would leave the old one standing, and nobody told.
+            const parts = (0, core_1.storyPartsOf)(span.kind).filter((x) => take.includes(x));
+            const missing = (r) => parts.filter((x) => !(0, core_1.cleanText)(r.sections?.[x], core_1.LIMITS.section, true));
+            let raw = await ask('');
+            if (missing(raw).length)
+                raw = await ask(`\n\nYOUR LAST ANSWER LEFT OUT ${missing(raw).map((x) => `"sections.${x}"`).join(', ')}. Answer again in full.`);
+            if (missing(raw).length) {
+                const labels = core_1.STORY_SECTIONS.filter((x) => missing(raw).includes(x.id)).map((x) => `“${x.label}”`);
+                throw new Error(`The model left out ${labels.join(', ')}, so nothing was changed.`);
+            }
             await (0, class_1.updateState)(host, userId, (s) => {
-                s.characters[span.id] = mergeDraft((0, core_1.characterOf)(s, span.id), raw, take, params.force === true, s.catalog);
+                const now = (0, core_1.characterOf)(s, span.id);
+                s.characters[span.id] = mergeDraft(params.fresh ? { ...(0, core_1.startedOver)(now, span.id, span.kind), name: (planned ?? lore)?.members[span.id]?.name ?? '' } : now, raw, take, params.force === true, s.catalog);
+                if (planned)
+                    s.lore = planned;
             });
+            if (planned)
+                lore = planned;
             done++;
         }
         catch (err) {

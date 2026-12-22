@@ -21,6 +21,7 @@ import { KitsPanel } from './KitsPanel';
 import { displayName, eraOf, firstName, highlightsOf, n, numSpan, playlistOf, shortSpan } from './format';
 import { ClassTools } from './ClassTools';
 import { INSTRUMENTS } from '../core/catalog';
+import { inClassRedraft } from '../core/state';
 import { RichLine } from './Rich';
 import { InlineConfirm } from './InlineConfirm';
 import { PixelCanvas } from './PixelCanvas';
@@ -59,12 +60,15 @@ export function WriteButton({ ids, label }) {
     if (!view.llm_configured) {
         return (_jsx(Link, { to: bandHost().setUp.llm, className: "text-xs text-stone-400 underline decoration-stone-600 hover:text-stone-200", children: "Set up the LLM to write the class" }));
     }
-    const pool = view.members.filter((m) => !ids || ids.includes(m.id));
+    const pool = view.members.filter((m) => (ids ? ids.includes(m.id) : inClassRedraft(m)));
     const unwritten = pool.filter((m) => !m.character.drafted_at).length;
+    const fromFile = ids ? 0 : view.members.filter((m) => m.character.drafted_at && !inClassRedraft(m)).length;
     if (confirm) {
-        return (_jsx(InlineConfirm, { message: `Redraft ${ids ? 'this student' : `all ${pool.length}`}? Anything you wrote yourself stays.`, confirmLabel: "Redraft", onConfirm: () => {
+        return (_jsx(InlineConfirm, { message: ids
+                ? 'Start this student over? Everything about them is replaced, name and your own edits included. Only your margin note stays.'
+                : `Start ${fromFile ? pool.length : `all ${pool.length}`} over, in a new universe? Everything about them is replaced, names and your own edits included. Only your margin notes stay.${fromFile ? ` The ${fromFile} from a class file aren’t touched.` : ''}`, confirmLabel: "Start over", onConfirm: () => {
                 setConfirm(false);
-                draft({ ids });
+                draft({ ...(ids ? { ids } : {}), fresh: true });
             }, onCancel: () => setConfirm(false) }));
     }
     return (_jsxs("button", { type: "button", disabled: running || pool.length === 0, onClick: () => (unwritten > 0 ? draft({ ids, onlyNew: !ids }) : setConfirm(true)), className: "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-stone-900 disabled:opacity-50", style: { background: AMBER }, children: [_jsx(Sparkles, { size: 14 }), label ?? (unwritten > 0 ? (unwritten === pool.length ? 'Write the class' : `Write ${unwritten} new`) : 'Redraft the class')] }));

@@ -214,6 +214,69 @@ describe('music: band class', () => {
     expect(view.state.lore.members['e-2020-01'].name).toBe('Ada Reef');
   });
 
+  it('starts a student over: a new plan and every field, with only the margin note kept', async () => {
+    const B = '/api/v1/music/band';
+    const draft = async (body: object) => waitForJob((await request(app).post(`${B}/draft`).send(body)).body.job.id);
+    const planReply = (name: string) => JSON.stringify({ student: { name, setting: 'The pier.', role: 'Sells echoes.', want: 'Quiet.', secret: 'Hums.', arc: 'Runs out of echoes.', ties: 'Two lends a ladder.' }, places: [] });
+    llm.replies = [loreReply('One', 'Two'), studentReply('One'), studentReply('Two')];
+    await draft({});
+    await request(app).patch(`${B}/characters/e-2020-01`).send({ note: 'Farpoint Labs.', sections: { who: 'My own words.' }, highlights: ['Mine'], look: { colours: { hair: '#112233' } } });
+    const before = (await request(app).get(B)).body;
+
+    // No plan: nothing changes, and it says so.
+    llm.replies = [readerReply('Going back.'), '{"student":{}}'];
+    await draft({ ids: ['e-2020-01'], fresh: true });
+    let view = (await request(app).get(B)).body;
+    expect(view.members[0].character).toMatchObject({ name: 'One', draft_error: expect.stringContaining('nothing was changed'), sections: { who: 'My own words.' } });
+    expect(view.state.lore).toEqual(before.state.lore);
+
+    // A story with a part left out, twice: the same.
+    const part = JSON.stringify({ ...JSON.parse(studentReply('Three')), sections: { who: 'New.', music: 'New.', ending: 'New.' } });
+    llm.prompts = [];
+    llm.replies = [readerReply('Going back.'), planReply('Three'), part, part];
+    await draft({ ids: ['e-2020-01'], fresh: true });
+    expect(llm.prompts[3]).toContain('LEFT OUT "sections.life"');
+    view = (await request(app).get(B)).body;
+    expect(view.members[0].character.draft_error).toContain('left out');
+    expect(view.members[0].character.sections.who).toBe('My own words.');
+    expect(view.state.lore).toEqual(before.state.lore);
+
+    llm.prompts = [];
+    llm.replies = [readerReply('Going back.'), planReply('Three'), studentReply('Three')];
+    await draft({ ids: ['e-2020-01'], fresh: true });
+    expect(llm.prompts).toHaveLength(3);
+    // The writer hears nothing of who they were.
+    expect(llm.prompts[2]).toContain('What happens: Runs out of echoes.');
+    expect(llm.prompts[2]).not.toMatch(/My own words|ALREADY DECIDED|Keeper of bell 1|Learns to row/);
+    view = (await request(app).get(B)).body;
+    expect(view.members[0].character).toMatchObject({ name: 'Three', note: 'Farpoint Labs.', edited: [], highlights: [], draft_error: null, look: { colours: {} }, sections: { who: 'Sits by the window.' } });
+    expect(view.members[1].character).toEqual(before.members[1].character);
+    expect(view.state.lore.members['e-2020-01'].name).toBe('Three');
+    expect(view.state.lore.members['e-2020-07']).toEqual(before.state.lore.members['e-2020-07']);
+  });
+
+  it('starts the whole class over: a new universe and nobody’s edits', async () => {
+    const B = '/api/v1/music/band';
+    const draft = async (body: object) => waitForJob((await request(app).post(`${B}/draft`).send(body)).body.job.id);
+    llm.replies = [loreReply('One', 'Two'), studentReply('One'), studentReply('Two')];
+    await draft({});
+    await request(app).patch(`${B}/characters/e-2020-01`).send({ name: 'Mine', note: 'The Farpoint year.', sections: { life: 'My own words.' }, scene: { kit: 'lighthouse' } });
+    const before = (await request(app).get(B)).body;
+    // No universe: the old one isn't used again.
+    llm.replies = [readerReply('Going back.'), 'no', 'no'];
+    expect(await draft({ fresh: true })).toMatchObject({ status: 'failed', error: expect.stringContaining('nothing was changed') });
+    expect((await request(app).get(B)).body.members).toEqual(before.members);
+
+    llm.prompts = [];
+    llm.replies = [readerReply('Going back.'), loreReply('Ada Reef', 'Bo Tarn'), studentReply('Ada Reef'), studentReply('Bo Tarn')];
+    await draft({ fresh: true });
+    expect(llm.prompts[1]).not.toMatch(/keep it/);
+    for (const p of llm.prompts.slice(2)) expect(p).not.toMatch(/Mine|My own words|ALREADY DECIDED/);
+    const { members } = (await request(app).get(B)).body;
+    expect(members.map((m: any) => m.character.name)).toEqual(['Ada Reef', 'Bo Tarn']);
+    expect(members[0].character).toMatchObject({ note: 'The Farpoint year.', edited: [], scene: { kit: 'library' }, sections: { life: 'Long walks.' } });
+  });
+
   it('reads what really happened, and lets none of it reach a story', async () => {
     const venue = async (name: string, city: string, country: string, lat: number, lon: number) =>
       (await query(`INSERT INTO venues (name, city, country, latitude, longitude) VALUES ($1, $2, $3, $4, $5) RETURNING id`, [name, city, country, lat, lon])).rows[0].id;
@@ -322,6 +385,9 @@ describe('music: band class', () => {
     expect((await request(app).post(`${B}/file`).send({ file, replace: true })).status).toBe(200);
     // "Write the class" leaves what came in a file alone.
     await waitForJob((await request(app).post(`${B}/draft`).send({})).body.job.id);
+    expect(llm.prompts).toHaveLength(0);
+    // Nor does redrafting it.
+    await waitForJob((await request(app).post(`${B}/draft`).send({ fresh: true })).body.job.id);
     expect(llm.prompts).toHaveLength(0);
     const saved = (await request(app).get(`${B}/file`)).body;
     expect(saved.members.map((m: any) => [m.id, m.kind, m.spans.length])).toEqual([['seat-2', 'era', 2], ['seat-1', 'era', 2], ['j-1', 'junior', 0]]);

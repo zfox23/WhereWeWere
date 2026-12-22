@@ -101,6 +101,9 @@ export function useBandState(source = MINE) {
                     jobId.current = null;
                     if (j.status === 'failed')
                         setJobError(j.error ?? 'Writing the class failed.');
+                    // Whoever couldn't be written still has their old story: say so.
+                    else if (j.progress?.failed)
+                        setJobError(j.progress.message ?? 'Some of them couldn’t be written.');
                     reload();
                 }
             }

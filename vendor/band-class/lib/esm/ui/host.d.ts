@@ -20,6 +20,7 @@ export interface JobStatus {
         message?: string;
         done?: number;
         total?: number;
+        failed?: number;
     } | null;
     error?: string | null;
 }

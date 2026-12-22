@@ -19,7 +19,7 @@
  *   PUT    /catalog               { catalog }: items off for the LLM, the user's labels and hints
  */
 import { randomBytes } from 'crypto';
-import { LIMITS, characterOf, cleanText, defaultCharacter, editedFieldsOf, isDay, isSegmentId, toClassFile, sanitizeCatalog, sanitizeCharacter, sanitizeGuest, sanitizeSegments, } from '../core';
+import { LIMITS, characterOf, cleanText, defaultJunior, editedFieldsOf, isDay, isSegmentId, toClassFile, sanitizeCatalog, sanitizeCharacter, sanitizeGuest, sanitizeSegments, } from '../core';
 import { openClassFile, ownView, updateState } from './class';
 import { parseDraftParams } from './draft';
 import { Refusal, bodyOf, param, route } from './http';
@@ -138,8 +138,7 @@ export function mountClassRoutes(router, host) {
             if (s.cast.length >= LIMITS.cast)
                 return void (full = true);
             s.cast.push({ id, kind: 'junior', era, spans: [], song: null });
-            const c = defaultCharacter(id);
-            s.characters[id] = { ...c, instrument: 'rattle', look: { ...c.look, form: 'child', facialHair: 'none', layer: 'none', accessory: 'none' } };
+            s.characters[id] = defaultJunior(id);
         });
         if (full)
             throw new Refusal(400, `At most ${LIMITS.cast} of them.`);

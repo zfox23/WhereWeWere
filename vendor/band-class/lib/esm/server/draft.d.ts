@@ -17,9 +17,11 @@
  * back to be written again, and in the end cut.
  *
  * Runs as one of the host's background jobs. A field the user edited is theirs: a
- * redraft leaves it alone unless they ask for that field (`force`).
+ * draft leaves it alone unless they ask for that field (`force`), or for the
+ * student, or the whole class, to be started over (`fresh`): then the plan their
+ * story came from goes too, and only the margin note stays.
  */
-import { type BandLore, type BandState, type BandStats, type CatalogOverrides, type Character, type CharacterField } from '../core';
+import { type BandLore, type LoreEntry, type BandState, type BandStats, type CatalogOverrides, type Character, type CharacterField } from '../core';
 import { type MemberSpan } from './class';
 import { type Fact } from './facts';
 import type { BandHost, BandLlm, JobContext } from './host';
@@ -33,6 +35,8 @@ export interface DraftParams {
     force?: boolean;
     /** Only members never drafted. */
     onlyNew?: boolean;
+    /** Start over: every field, the user's edits and the plan behind the story included. Only margin notes stay. */
+    fresh?: boolean;
 }
 export declare function parseDraftParams(raw: Record<string, unknown>): DraftParams;
 export declare function systemPrompt(state: BandState): string;
@@ -74,10 +78,17 @@ export interface LoreSource {
     /** Their name is settled (the user's, or already written and not being redone). */
     keepName: boolean;
 }
-/** What the universe is made from: what each era was like, the landmarks, and the music. */
-export declare function loreMessage(sources: LoreSource[]): string;
+/** What the universe is made from: what each era was like, the landmarks, and the music. (`old`: the one it replaces.) */
+export declare function loreMessage(sources: LoreSource[], old?: BandLore | null): string;
 /** The model's universe, with its numbered students put back to member ids, and what their eras were like. */
 export declare function loreFromReply(raw: unknown, sources: LoreSource[]): BandLore | null;
+export declare const PLAN_SYSTEM = "You look after the universe of \"Band Class\": one school band whose students all live in the same invented world. One student is being started over. Their old story is gone. Invent a new person for their era, with a story nobody has told yet, in the universe as it stands.\n\nWHAT THIS IS\nReally good fan fiction of a life. The students are NOT the listener. They are different people, versions of the listener from a parallel universe: other names, other work, other troubles, the same heart. Someone who knows the listener should feel a tug of recognition they can't quite place. A stranger should simply get a good story.\n\n- INVENT freely: events, jobs, journeys, friends, loves, rivals, creatures, laws of nature. Nothing has to have happened. What must be true is the feeling.\n- METAPHOR, always. What an era was like becomes something in the world: a kind of work, a place, a machine, a weather. Never explain the metaphor, wink at it, or say what it stands for.\n- ONE UNIVERSE, with its own logic. A place, a rule or a person that turns up twice is the same one.\n- NOTHING REAL but the music. No real cities, countries, venues, employers, brands, films, books, games or people. No years or dates; seasons and months are fine. Nothing that sounds like a diary, a list of activities or a summary of a period.\n- Hard times appear only as weather, distance, silence or a long repair. Never illness (of body or mind), treatment, self-harm, a fight or its cause, a breakup or a death as something that happened to them.\n- Children are welcome as child characters, with made-up names or nicknames. Nothing about a child should sound like information.\n- All characters are your own: nobody from existing books, films or games, or from anybody else's Band Class.\n- Don't make it about sleep or sleeplessness.\n\nTHE UNIVERSE and the other students stay exactly as they are. Tie the new student to one or two of the others, by name.\n\nTHE LANDMARKS are what mattered in this student's era. One that already has a counterpart in the universe keeps it. Every other one needs a counterpart (its \"guise\") that does in the universe what the real one did in life, and feels the same to be in. Work from what it was for and what it meant, never from how it looks or a play on its name. If there are none, you may invent a place or two that suit what the era was like.\n\nReply with ONE JSON object and nothing else:\n{\n  \"student\": { \"name\": \"an invented first and last name\", \"setting\": \"where in the universe: 1 sentence\", \"role\": \"their work, and what everyone knows about them: 1 sentence\", \"want\": \"1 sentence\", \"secret\": \"1 sentence\", \"arc\": \"what happens, start to end: 2-3 sentences\", \"ties\": \"to one or two others, by name: 1-2 sentences\" },\n  \"places\": [{ \"real\": \"the landmark's real name, copied exactly (empty if invented)\", \"guise\": \"its name in the universe\", \"about\": \"what it is and what goes on there, with one odd rule: 1-2 sentences\" }, ...]\n}\n\"places\" holds only new ones. Use a landmark's real name only under \"real\".";
+/** The universe without one student: their plan goes, and so do the places only they had. */
+export declare function loreWithout(lore: BandLore, id: string): BandLore;
+/** What a new student is planned from. `lore` is the universe without them. */
+export declare function planMessage(source: LoreSource, lore: BandLore, old: LoreEntry | undefined): string;
+/** The universe with its new student in it; null when the reply has no story to tell. */
+export declare function loreWithPlan(raw: unknown, source: LoreSource, lore: BandLore, old: LoreEntry | undefined): BandLore | null;
 /** A drafted choice the user switched off in the catalog doesn't count: the current one stays. */
 export declare function respectCatalog(drafted: Character, current: Character, catalog: CatalogOverrides): Character;
 /** Take the drafted fields into the character, leaving the user's (unless forced) and those not asked for. */

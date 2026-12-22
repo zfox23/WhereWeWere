@@ -26,6 +26,8 @@ export interface DraftRequest {
     fields?: CharacterField[];
     force?: boolean;
     onlyNew?: boolean;
+    /** Start over: everything goes, but the margin notes. */
+    fresh?: boolean;
 }
 export declare const bandApi: {
     get: () => Promise<BandView>;

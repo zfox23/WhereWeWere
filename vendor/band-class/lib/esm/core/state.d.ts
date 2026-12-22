@@ -195,6 +195,22 @@ export declare function cleanText(v: unknown, max: number, multiline?: boolean):
 export declare function hashString(s: string): number;
 /** Before the LLM (or the user) has said otherwise: a look and room chosen from the id. */
 export declare function defaultCharacter(id: string): Character;
+/** A junior before anything is known of them: small, with a rattle. */
+export declare function defaultJunior(id: string): Character;
+/** Someone started over: nothing left of who they were but the margin note. */
+export declare function startedOver(current: Character, id: string, kind: string): Character;
+/**
+ * Whether redrafting the whole class takes this member too. Someone put in by
+ * hand is written only when asked for, so not before they've been; and what
+ * came whole in a class file is somebody's finished writing (each can still be
+ * redrafted from their own page).
+ */
+export declare function inClassRedraft(m: {
+    cast?: unknown;
+    character: Character;
+}): boolean;
+/** The parts of a story each kind of member has. */
+export declare const storyPartsOf: (kind: string) => StorySectionId[];
 /**
  * A character from anywhere (the database, a backup, a PATCH merged over
  * the stored one, the LLM): every field present and valid, falling back to

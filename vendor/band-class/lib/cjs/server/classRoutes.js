@@ -141,8 +141,7 @@ function mountClassRoutes(router, host) {
             if (s.cast.length >= core_1.LIMITS.cast)
                 return void (full = true);
             s.cast.push({ id, kind: 'junior', era, spans: [], song: null });
-            const c = (0, core_1.defaultCharacter)(id);
-            s.characters[id] = { ...c, instrument: 'rattle', look: { ...c.look, form: 'child', facialHair: 'none', layer: 'none', accessory: 'none' } };
+            s.characters[id] = (0, core_1.defaultJunior)(id);
         });
         if (full)
             throw new http_1.Refusal(400, `At most ${core_1.LIMITS.cast} of them.`);

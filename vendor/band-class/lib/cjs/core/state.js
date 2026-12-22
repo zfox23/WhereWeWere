@@ -9,10 +9,13 @@
  * statistics are worked out from the plays whenever the class is opened.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.characterOf = exports.isSegmentId = exports.isDay = exports.isMonth = exports.LIMITS = exports.EMPTY_STATE = exports.CHARACTER_FIELDS = void 0;
+exports.characterOf = exports.storyPartsOf = exports.isSegmentId = exports.isDay = exports.isMonth = exports.LIMITS = exports.EMPTY_STATE = exports.CHARACTER_FIELDS = void 0;
 exports.cleanText = cleanText;
 exports.hashString = hashString;
 exports.defaultCharacter = defaultCharacter;
+exports.defaultJunior = defaultJunior;
+exports.startedOver = startedOver;
+exports.inClassRedraft = inClassRedraft;
 exports.sanitizeCharacter = sanitizeCharacter;
 exports.editedFieldsOf = editedFieldsOf;
 exports.sanitizeSegments = sanitizeSegments;
@@ -137,6 +140,27 @@ function defaultCharacter(id) {
         draft_error: null,
     };
 }
+/** A junior before anything is known of them: small, with a rattle. */
+function defaultJunior(id) {
+    const c = defaultCharacter(id);
+    return { ...c, instrument: 'rattle', look: { ...c.look, form: 'child', facialHair: 'none', layer: 'none', accessory: 'none' } };
+}
+/** Someone started over: nothing left of who they were but the margin note. */
+function startedOver(current, id, kind) {
+    return { ...(kind === 'junior' ? defaultJunior(id) : defaultCharacter(id)), note: current.note };
+}
+/**
+ * Whether redrafting the whole class takes this member too. Someone put in by
+ * hand is written only when asked for, so not before they've been; and what
+ * came whole in a class file is somebody's finished writing (each can still be
+ * redrafted from their own page).
+ */
+function inClassRedraft(m) {
+    return !m.cast || (!!m.character.drafted_at && !exports.CHARACTER_FIELDS.every((f) => m.character.edited.includes(f)));
+}
+/** The parts of a story each kind of member has. */
+const storyPartsOf = (kind) => kind === 'junior' ? ['who'] : kind === 'interlude' ? ['who', 'ending'] : catalog_1.STORY_SECTIONS.map((s) => s.id);
+exports.storyPartsOf = storyPartsOf;
 function cleanMoods(v) {
     if (!Array.isArray(v))
         return [];
