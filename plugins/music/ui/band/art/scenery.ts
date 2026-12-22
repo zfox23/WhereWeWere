@@ -142,7 +142,7 @@ export function water(p: Px, x: number, w: number, y0: number, y1: number, near:
 }
 export function ripples(p: Px, x: number, w: number, y0: number, y1: number, m: Music, col: RGB, glint: { x: number; col: RGB } | null = null) {
   const n = Math.round((w * (y1 - y0)) / 260);
-  const roll = m.on ? m.t * 2.2 : m.clock * 1.4;
+  const roll = m.roll * 2.2;
   for (let k = 0; k < n; k++) {
     const v = ((k * 37) % 100) / 100;
     const y = y0 + 3 + v * v * (y1 - y0 - 4);
@@ -193,11 +193,11 @@ export function curtains(c: Ctx, id: string, x: number, y: number, w: number, h:
   const r = ramp(col.map((v, i) => Math.min(255, (v * (amb[i] + 50)) / 255)) as unknown as RGB);
   c.touch.push({ id, kind: 'flip', x: x - 14, y: y - 12, w: 26, h: h + 26 }, { id, kind: 'flip', x: x + w - 12, y: y - 12, w: 26, h: h + 26 });
   c.live.push((p, m) => {
-    // Swing across when touched, and stir with the bass.
+    // Swing across when touched, and stir with the song.
     const s = Math.min(1, m.since(id) / 0.5);
     const k = open ? 1 - s : s;
     const cover = (0.2 + 0.32 * (Number.isFinite(k) ? k : open ? 0 : 1)) * w;
-    const stir = Math.sin(m.clock * 0.9) + (m.on ? Math.sin(Math.PI * m.t) * 1.6 * m.bass : 0);
+    const stir = Math.sin(m.clock * 0.9) + (m.on ? Math.sin(Math.PI * m.t) * 1.6 * m.energy : 0);
     for (const q of [-1, 1]) {
       const e = q < 0 ? x - 10 : x + w + 10;
       const d = -q;
@@ -281,10 +281,13 @@ export function cat(c: Ctx, id: string, x: number, y: number, col: RGB, d: -1 | 
   c.touch.push({ id, kind: 'poke', x: x - 18, y: y - 28, w: 34, h: 32 });
   const amb = c.figure.ambient;
   const k = ramp(col.map((v, i) => (v * amb[i]) / 255) as unknown as RGB);
+  // (Once woken it takes a quieter part to settle again, so it isn't up and down at the threshold.)
+  let up = false;
   c[layer].push((p, m) => {
     const s = m.since(id);
+    up = m.energy > (up ? 0.22 : 0.35);
     const hop = s < 0.45 ? Math.round(12 * Math.sin((s / 0.45) * Math.PI)) : 0;
-    const awake = m.energy > 0.35 || s < 6;
+    const awake = up || s < 6;
     const yy = y - hop;
     const tail = Math.sin(Math.PI * m.t) * (m.on ? 4 : 1.5);
     for (let i = -11; i <= 11; i++) p.set(x + i, y + 1, [14, 8, 28], 0.3);
@@ -317,9 +320,11 @@ export function dog(c: Ctx, id: string, x: number, y: number, col: RGB, collar: 
   const tint = (v: RGB) => v.map((q, i) => (q * amb[i]) / 255) as unknown as RGB;
   const d = ramp(tint(col));
   const ear = ramp(tint(mix(col, [90, 50, 36], 0.55)));
+  let up = false;
   c.live.push((p, m) => {
     const s = m.since(id);
-    const awake = m.energy > 0.5 || s < 5;
+    up = m.energy > (up ? 0.36 : 0.5);
+    const awake = up || s < 5;
     const hop = s < 0.5 ? Math.round(8 * Math.sin((s / 0.5) * Math.PI)) : 0;
     const wag = s < 5 ? Math.sin(m.clock * 18) * 5 : awake ? Math.sin(Math.PI * 2 * m.t) * 5 : 0;
     const yy = y - hop;
@@ -353,6 +358,12 @@ export function steam(p: Px, x: number, y: number, m: Music, a: number) {
     const cy = Math.round(y - age * 28);
     for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (i * i + j * j <= r * r && (1 - age) * 0.8 > bayer(Math.round(cx + i), Math.round(cy + j))) p.set(cx + i, cy + j, [236, 232, 244], a);
   }
+}
+
+/** A sleeper's Z, floating up and away. */
+export function snooze(p: Px, x: number, y: number, clock: number) {
+  const a = mod(clock * 0.45, 1);
+  p.text(Math.round(x + a * 8), Math.round(y - a * 14), 'Z', [240, 236, 246], 0.9 * (1 - a));
 }
 
 /** Words big enough to read, in the 3×5 font at `k` times. */

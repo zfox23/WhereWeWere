@@ -49,23 +49,24 @@ export function beach(c: Ctx) {
     ripples(p, L, R - L, 150, 226, m, mix(wf, [255, 255, 255], 0.5), time === 'day' ? null : { x: sun[0], col: h.rim });
     // Sails; a surfer picking up speed with the song.
     for (let k = 0; k < 2; k++) {
-      const x = L + mod(k * 230 + 70 + m.clock * 3, R - L + 40) - 20;
+      const x = Math.round(L + mod(k * 230 + 70 + m.clock * 3, R - L + 40) - 20);
       paint(p, poly([[x, 128], [x + 14, 152], [x, 152]]), ramp(t(k ? pal.accent : hex('#f6f1ea'))), { sh: 2, hi: 0 });
       paint(p, poly([[x - 2, 134], [x - 10, 152], [x - 2, 152]]), ramp(t(pal.secondary)), { sh: 1, hi: 0 });
       p.rect(x - 9, 153, 20, 3, t(hex('#7a4f40')));
     }
     if (time !== 'night') {
-      const x = L + mod(m.clock * (12 + 14 * m.energy), R - L + 120) - 60;
-      const y = 196 + Math.sin(m.clock * 1.5) * 3;
+      // (Whole pixels, so the board, the wave and whoever's on it move as one.)
+      const x = Math.round(L + mod(m.clock * 12 + m.ran.energy * 14, R - L + 120) - 60);
+      const y = Math.round(196 + Math.sin(m.clock * 1.5) * 3);
       for (let q = 0; q < 46; q++) {
-        const hh = 13 * Math.exp(-(((q - 20) / 14) ** 2)) * (0.7 + 0.3 * m.bass);
+        const hh = 13 * Math.exp(-(((q - 20) / 14) ** 2)) * (0.7 + 0.3 * m.energy);
         for (let j = 0; j < hh; j++) p.set(x - q, y + 6 - j, j > hh - 3 ? [246, 252, 255] : mix(near, wf, j / 13));
       }
       paint(p, poly([[x - 26, y - 5], [x - 6, y - 1], [x - 8, y + 2], [x - 27, y - 2]]), ramp(t(pal.accent)), { sh: 1, hi: 0 });
       extra(p, x - 16, y - 2, { top: '#e2574c', bottom: '#4f86b8', skin: '#b97a52', hair: '#e0bd6a', hairStyle: 'long', arms: 'up', shade: lit(c) }, m.t, 0.4);
     }
   });
-  // Sand, dampening to the sea; the surf runs up on the beat.
+  // Sand, dampening to the sea; the surf runs up and back, highest on every other beat.
   const sand = ramp('#ecd2a0');
   const shore = (x: number) => 226 + 4 * Math.sin(x * 0.017 + 1) + 2 * Math.sin(x * 0.05);
   for (let x = L; x < R; x++) for (let y = Math.round(shore(x)); y < B; y++) {
@@ -74,10 +75,10 @@ export function beach(c: Ctx) {
     fg.set(x, y, d < 9 ? mix(sand[1], hex('#a98a6a'), 0.35 - d * 0.03) : bayer(x, y) < 0.18 + 0.12 * n ? sand[3] : bayer(x + 1, y + 3) < 0.1 - 0.07 * n ? sand[1] : sand[2]);
   }
   c.live.push((p, m) => {
-    const run = m.on ? 9 * m.pulse * (0.4 + 0.6 * m.bass) + 2 : 4 + 3 * Math.sin(m.clock * 0.9);
+    const run = m.on ? 2 + 8 * Math.cos((Math.PI * m.t) / 2) ** 2 * (0.4 + 0.6 * m.energy) : 4 + 3 * Math.sin(m.clock * 0.9);
     const foam = t([250, 252, 255]);
     for (let x = L; x < R; x++) {
-      const y = shore(x) + run * (0.7 + 0.3 * Math.sin(x * 0.06 + Math.floor(m.t))) - 2;
+      const y = shore(x) + run * (0.7 + 0.3 * Math.sin(x * 0.06 + m.roll * 0.5)) - 2;
       for (let j = Math.round(shore(x)) - 1; j < y; j++) p.set(x, j, wf, 0.6);
       p.rect(x, y, 1, 2, foam);
       if ((x * 7) % 5 < 2) p.set(x, y - 3, foam, 0.7);
@@ -243,9 +244,10 @@ export function forest(c: Ctx) {
   }
   c.live.push((p, m) => {
     for (let k = 0; k < 40; k++) {
-      const y = 220 + mod(k * 17.3 + (m.on ? m.t * 8 : m.clock * 6), 80);
+      const y = 220 + mod(k * 17.3 + m.roll * 8, 80);
       const { x, w } = bank(y);
-      p.rect(x - w + ((k * 37) % Math.max(1, Math.round(w * 2 - 6))), y, 3 + (y - 218) * 0.06, 1, [226, 244, 255], 0.55 + 0.35 * m.highs);
+      // Each keeps its place across the stream as it widens.
+      p.rect(x - w + (((k * 37) % 40) / 40) * Math.max(1, w * 2 - 6), y, 3 + (y - 218) * 0.06, 1, [226, 244, 255], 0.55 + 0.35 * m.highs);
     }
   });
   for (let y = 236; y < c.B; y += 17) {
@@ -324,19 +326,24 @@ export function forest(c: Ctx) {
     } else {
       // A deer at the water, ears up; it bounds off if you reach for it.
       const s = m.since('deer');
-      const x = 340 - (s < 6 ? s * 130 : 0);
-      const y = 236 - (s < 6 ? Math.abs(Math.sin(s * 7)) * 14 : 0);
+      // Off to the right the way it faces, then it walks back.
+      const off = R - 310;
+      const running = s < 6;
+      const walking = !running && s < 12;
+      const f = walking ? -1 : 1;
+      const x = Math.round(340 + (running ? s * Math.max(130, off / 3) : walking ? off * (1 - (s - 6) / 6) : 0));
+      const y = Math.round(236 - (running ? Math.abs(Math.sin(s * 7)) * 14 : 0));
       const d = ramp(t(hex('#b07a4c')));
-      const down = Math.sin(m.clock * 0.5) > 0.2 && s > 6;
-      for (const u of [-9, -5, 6, 10]) paint(p, limb([[x + u, y - 14], [x + u + (s < 6 ? 5 : 0), y]], [1.5, 1]), d, { sh: 0 });
-      paint(p, blob([[x - 12, y - 13], [x - 10, y - 21], [x + 8, y - 21], [x + 13, y - 15], [x + 9, y - 11], [x - 9, y - 11]]), d, { sh: 3, hi: 1 });
-      const hd: Pt = down ? [x + 20, y - 8] : [x + 18, y - 32];
-      paint(p, limb([[x + 10, y - 17], hd], [3.4, 2.6]), d, { sh: 1 });
-      paint(p, blob([[hd[0] - 4, hd[1] - 3], [hd[0] + 3, hd[1] - 4], [hd[0] + 10, hd[1] + 1], [hd[0] + 8, hd[1] + 4], [hd[0] - 3, hd[1] + 3]]), d, { sh: 1, hi: 1 });
-      for (const e of [-3, 1]) paint(p, poly([[hd[0] + e, hd[1] - 3], [hd[0] + e - 3, hd[1] - 9], [hd[0] + e + 2, hd[1] - 5]]), d, { sh: 0, hi: 0 });
-      p.rect(hd[0] + 3, hd[1] - 1, 1, 2, INK);
-      p.rect(x - 14, y - 19, 3, 3, t([250, 246, 240]));
-      for (const e of [-4, 0, 3]) p.set(x + e, y - 18 + (e & 1), t([240, 220, 190]));
+      const down = Math.sin(m.clock * 0.5) > 0.2 && s > 12;
+      [-9, -5, 6, 10].forEach((u, k) => paint(p, limb([[x + u * f, y - 14], [x + u * f + (running ? 5 : walking ? Math.round(3 * Math.sin(s * 8 + k * 1.6)) : 0), y]], [1.5, 1]), d, { sh: 0 }));
+      paint(p, blob([[x - 12 * f, y - 13], [x - 10 * f, y - 21], [x + 8 * f, y - 21], [x + 13 * f, y - 15], [x + 9 * f, y - 11], [x - 9 * f, y - 11]]), d, { sh: 3, hi: 1 });
+      const hd: Pt = down ? [x + 20 * f, y - 8] : [x + 18 * f, y - 32];
+      paint(p, limb([[x + 10 * f, y - 17], hd], [3.4, 2.6]), d, { sh: 1 });
+      paint(p, blob([[hd[0] - 4 * f, hd[1] - 3], [hd[0] + 3 * f, hd[1] - 4], [hd[0] + 10 * f, hd[1] + 1], [hd[0] + 8 * f, hd[1] + 4], [hd[0] - 3 * f, hd[1] + 3]]), d, { sh: 1, hi: 1 });
+      for (const e of [-3, 1]) paint(p, poly([[hd[0] + e * f, hd[1] - 3], [hd[0] + (e - 3) * f, hd[1] - 9], [hd[0] + (e + 2) * f, hd[1] - 5]]), d, { sh: 0, hi: 0 });
+      p.rect(hd[0] + 3 * f, hd[1] - 1, 1, 2, INK);
+      p.rect(f > 0 ? x - 14 : x + 12, y - 19, 3, 3, t([250, 246, 240]));
+      for (const e of [-4, 0, 3]) p.set(x + e * f, y - 18 + (e & 1), t([240, 220, 190]));
     }
     // Shafts of light between the trunks.
     if (time === 'day' || time === 'dawn') for (let k = 0; k < 3; k++) {
@@ -486,7 +493,7 @@ export function garden(c: Ctx) {
     }
     if (time === 'night') for (let k = 0; k < 16; k++) {
       const a = Math.sin(m.clock * 1.5 + k * 2);
-      if (a > 0) glowAt(p, 30 + mod(k * 67 + Math.sin(m.clock * 0.5 + k) * 20, 420), 200 + ((k * 29) % 70), 6, 6, [220, 255, 120], a);
+      if (a > 0) glowAt(p, 30 + mod(k * 67, 420) + Math.sin(m.clock * 0.5 + k) * 20, 200 + ((k * 29) % 70), 6, 6, [220, 255, 120], a);
     }
   });
   if (time === 'day') dog(c, 'garden-dog', 420, 282, hex('#e8d8c4'), pal.accent);
@@ -536,12 +543,16 @@ export function observatory(c: Ctx) {
   c.touch.push({ id: 'stars', kind: 'poke', x: 150, y: 10, w: 320, h: 110 });
   c.liveBg.push((p, m) => {
     figures.forEach((f, i) => {
-      const s = m.since('stars') < 6 ? 1 : m.on ? Math.max(0, Math.sin(m.t * 0.2 + i * 1.6)) * (0.3 + 0.7 * m.mids) : 0.25 * Math.max(0, Math.sin(m.clock * 0.3 + i * 1.6));
+      // How much of it is drawn follows the beat; only its brightness follows the levels.
+      const slow = Math.max(0, Math.sin(m.roll * 0.2 + i * 1.6));
+      const shown = Math.max(0, Math.min(1, m.since('stars') * 2, 6 - m.since('stars')));
+      const drawn = Math.max(slow, shown);
+      const s = Math.max(slow * (m.on ? 0.3 + 0.7 * m.mids : 0.25), shown);
       f.forEach(([x, y], k) => {
         if (k && s > 0.05) {
           const [a, b] = f[k - 1];
           const n = Math.max(1, Math.round(Math.hypot(x - a, y - b)));
-          const upto = Math.min(1, s * f.length * 1.4 - k * 0.8);
+          const upto = Math.min(1, drawn * f.length * 1.4 - k * 0.8);
           for (let j = 0; j < n * upto; j += 2) p.set(a + ((x - a) * j) / n, b + ((y - b) * j) / n, [170, 200, 255], 0.75 * s * starry);
         }
         const big = m.on && mod(Math.floor(m.t) + k + i, 3) === 0 ? m.pulse : 0;

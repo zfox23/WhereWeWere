@@ -273,7 +273,7 @@ export default function StudentPage() {
   const lookRef = useRef<-1 | 0 | 1>(0);
   const draw = useCallback(
     (_tick: number, still: boolean) =>
-      drawRoom(room!, { character: character!, pal: palette, look: still ? 0 : lookRef.current }, still ? musicOf(null, 0) : musicOf(mix.hearing(), performance.now() / 1000, visit.poked)),
+      drawRoom(room!, { character: character!, pal: palette, look: still ? 0 : lookRef.current }, still ? musicOf(null, 0) : musicOf(mix.hearing(), performance.now() / 1000, visit.poked, visit.flow)),
     [room, character, palette, mix, visit],
   );
   // Things in the room answer a touch: lamps, curtains, pets, the sun and moon, and the student.

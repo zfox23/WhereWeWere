@@ -338,7 +338,7 @@ function weather(c: Ctx, id: string) {
       c.ambient = c.outdoors ? [c.ambient[0] * 0.82, c.ambient[1] * 0.88, c.ambient[2] * 0.96] : c.ambient;
       const n = many(170);
       where.push((p, m) => {
-        const k = m.clock * (1 + 0.4 * m.energy);
+        const k = m.clock + 0.4 * m.ran.energy;
         for (let i = 0; i < n; i++) {
           const y = c.T + mod(i * 71.3 + k * 330 * (1 + (i % 3) * 0.2), H);
           const x = c.L + mod(i * 47.9 - k * 60, W);
@@ -360,7 +360,7 @@ function weather(c: Ctx, id: string) {
       where.push((p, m) => {
         for (let i = 0; i < n; i++) {
           const y = c.T + mod(i * 61.7 + m.clock * (13 + (i % 4) * 6), H);
-          const x = c.L + mod(i * 43.3 + Math.sin(m.clock * 0.8 + i) * 9, W);
+          const x = c.L + mod(i * 43.3, W) + Math.sin(m.clock * 0.8 + i) * 9;
           const s = i % 6 === 0 ? 2 : 1;
           p.rect(x, y, s, s, [250, 250, 255], 0.95);
         }
@@ -382,8 +382,8 @@ function weather(c: Ctx, id: string) {
         for (let i = 0; i < many(34); i++) {
           const a = Math.sin(m.clock * 1.4 + i * 2.1);
           if (a < 0) continue;
-          const x = c.L + mod(i * 57.1 + Math.sin(m.clock * 0.6 + i) * 16, W);
-          const y = c.outdoors ? 130 + mod(i * 37.9 + Math.cos(m.clock * 0.5 + i) * 12, 150) : 40 + mod(i * 37.9 + Math.cos(m.clock * 0.5 + i) * 12, 110);
+          const x = c.L + mod(i * 57.1, W) + Math.sin(m.clock * 0.6 + i) * 16;
+          const y = c.outdoors ? 130 + mod(i * 37.9, 150) + Math.cos(m.clock * 0.5 + i) * 12 : 40 + mod(i * 37.9, 110) + Math.cos(m.clock * 0.5 + i) * 12;
           p.rect(x, y, 2, 1, [236, 255, 140], a);
           if (i % 2 === 0) glowAt(p, x, y, 7, 7, [220, 255, 120], 0.5 * a * (0.6 + 0.4 * m.highs));
         }
@@ -395,7 +395,7 @@ function weather(c: Ctx, id: string) {
       where.push((p, m) => {
         for (let i = 0; i < many(44); i++) {
           const y = c.T + mod(i * 67.7 + m.clock * (15 + (i % 3) * 7), H);
-          const x = c.L + mod(i * 51.9 + m.clock * 11 + Math.sin(m.clock * 1.6 + i) * 11, W);
+          const x = c.L + mod(i * 51.9 + m.clock * 11, W) + Math.sin(m.clock * 1.6 + i) * 11;
           const turn = Math.floor(m.clock * 4 + i) % 3;
           const col = cols[i % 3].map((v, q) => (v * Math.min(255, c.figure.ambient[q] + 20)) / 255) as unknown as RGB;
           p.rect(x, y, turn === 0 ? 3 : 2, turn === 1 ? 3 : turn === 0 ? 1 : 2, col);

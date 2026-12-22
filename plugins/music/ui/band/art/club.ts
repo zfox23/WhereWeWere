@@ -291,11 +291,13 @@ export function club(c: Ctx) {
     });
     // The mirror ball turns; flecks cross the room.
     const by = 48;
+    // (Its pattern repeats every 1.8 radians: a push ends where it would have been.)
+    const push = m.since('ball') < 3 ? 5.4 * (1 - (1 - m.since('ball') / 3) ** 2) : 0;
     p.rect(240, 27, 1, by - 38, INK);
     for (let j = -13; j <= 13; j++) for (let i = -13; i <= 13; i++) {
       if (i * i + j * j > 176) continue;
       const lat = Math.floor((j + 14) / 3);
-      const lon = Math.floor((Math.asin(Math.max(-1, Math.min(1, i / Math.sqrt(Math.max(1, 177 - j * j))))) + m.clock * (m.since('ball') < 3 ? 3.5 - m.since('ball') : 0.5)) * 5);
+      const lon = Math.floor((Math.asin(Math.max(-1, Math.min(1, i / Math.sqrt(Math.max(1, 177 - j * j))))) + m.clock * 0.5 + push) * 5);
       const h = mod(lat * 7 + lon * 11, 9);
       const light = 0.35 + 0.4 * ((-i - j + 14) / 28);
       let col = mix([40, 36, 66], [226, 230, 250], light + (h - 4) * 0.045);
@@ -340,10 +342,11 @@ export function club(c: Ctx) {
     const n = Math.floor(m.t);
     const beat = 0.35 + 0.65 * m.pulse;
     // From either end of the truss, fanning down and crossing over the floor.
-    const fan = 5 + Math.round(4 * m.energy);
+    // (More of them as it builds: the fan closes up and the newest fades in.)
+    const fan = 5 + 4 * m.energy;
     for (const [x, d] of [[20, 1], [460, -1]] as const) for (let q = 0; q < fan; q++) {
       const g = 0.32 + (q / fan) * 0.95 + 0.12 * Math.sin((Math.PI * m.t) / 2);
-      ray(x, 32, d > 0 ? g : Math.PI - g, 320, neon[mod(n, 4)], 0.68 * s * beat);
+      ray(x, 32, d > 0 ? g : Math.PI - g, 320, neon[mod(n, 4)], 0.68 * s * beat * Math.min(1, fan - q));
     }
     // Up from the floor behind the dancers, swapping sides each beat.
     const side = n & 1;

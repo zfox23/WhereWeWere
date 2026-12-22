@@ -108,12 +108,12 @@ export function cabin(c: Ctx) {
       p.rect(x, y - 2, 1, 2, INK);
       p.rect(x + 2, y - 2, 1, 2, INK);
     }
-    // Snow, thicker with the highs.
-    const n = time === 'day' ? 26 : 40 + Math.round(40 * m.highs);
+    // Snow, thicker as the song builds (flakes fade in, not blink).
+    const n = time === 'day' ? 26 : 40 + 40 * m.energy;
     for (let q = 0; q < n; q++) {
       const y = WY - 4 + mod(q * 29.3 + m.clock * (9 + (q % 4) * 4), WH + 8);
-      const x = x0 + mod(q * 41.7 + Math.sin(m.clock * 0.7 + q) * 7, x1 - x0);
-      p.rect(x, y, q % 5 ? 1 : 2, q % 5 ? 1 : 2, [250, 250, 255], 0.9);
+      const x = x0 + mod(q * 41.7, x1 - x0) + Math.sin(m.clock * 0.7 + q) * 7;
+      p.rect(x, y, q % 5 ? 1 : 2, q % 5 ? 1 : 2, [250, 250, 255], 0.9 * Math.min(1, n - q));
     }
   });
 

@@ -7,7 +7,7 @@ import { CATALOG, INSTRUMENTS, INSTRUMENT_FINISHES, INSTRUMENT_MODELS, KITS, LOO
 import { defaultCharacter } from '../band/state';
 import { Px, hex } from '../ui/band/pixel';
 import { BODY_H, FIG_H, FIG_W, drawFigure, feelOf, figureFrame, poseOf } from '../ui/band/art/figure';
-import { CORE_H, CORE_W, STAND, drawRoom, musicOf, newVisit, timeOf, touch, type Time } from '../ui/band/art/stage';
+import { CORE_H, CORE_W, STAND, drawRoom, musicOf, newFlow, newVisit, passing, timeOf, touch, type Time } from '../ui/band/art/stage';
 import { ROOMS, roomFor } from '../ui/band/art/rooms';
 import {
   CORE_FRAME,
@@ -197,6 +197,76 @@ describe('the music as a room feels it', () => {
     expect(m.on).toBe(false);
     expect(m.pulse).toBe(0);
     expect(m.energy).toBeCloseTo(0.8);
+  });
+});
+
+describe('things that travel through a room', () => {
+  const student = (kit: string, ...modifiers: string[]) => ({ ...defaultCharacter(kit), scene: { kit, modifiers } });
+  const hear = (phase: number | null, energy: number) => ({ phase, amount: 1, bass: energy, mids: energy, highs: 0.5, energy });
+  /** How many pixels are plainly different. */
+  const moved = (a: Px, b: Px) => {
+    let k = 0;
+    for (let i = 0; i < a.data.length; i += 4) if (Math.abs(a.data[i] - b.data[i]) + Math.abs(a.data[i + 1] - b.data[i + 1]) + Math.abs(a.data[i + 2] - b.data[i + 2]) > 90) k++;
+    return k;
+  };
+
+  it('speeds up with the song without jumping, however long the page has been open', () => {
+    const flow = newFlow();
+    let last = musicOf(hear(0, 0.5), 5000, {}, flow);
+    for (let i = 1; i < 200; i++) {
+      const m = musicOf(hear(i / 12, i % 2 ? 0.9 : 0.1), 5000 + i / 24, {}, flow);
+      expect(m.ran.energy - last.ran.energy).toBeGreaterThan(0);
+      expect(m.ran.energy - last.ran.energy).toBeLessThan(0.05);
+      expect(m.roll - last.roll).toBeCloseTo(1 / 12);
+      last = m;
+    }
+  });
+
+  it('rolls on across a change of song, a stop, and a while hidden', () => {
+    const flow = newFlow();
+    let roll = 0;
+    let clock = 100;
+    for (const phase of [40, 40.1, -0.3, -0.2, null, null, 12, 12.1]) {
+      const m = musicOf(phase === null ? null : hear(phase, 0.5), (clock += 0.05), {}, flow);
+      expect(m.roll - roll).toBeGreaterThanOrEqual(0);
+      expect(m.roll - roll).toBeLessThan(0.2);
+      roll = m.roll;
+    }
+    expect(musicOf(hear(90, 0.5), clock + 600, {}, flow).roll - roll).toBeLessThanOrEqual(1);
+  });
+
+  it('keeps everything in its place when only the energy flickers', () => {
+    for (const [kit, ...mods] of [['beach', 'day'], ['beach', 'day', 'rain'], ['train', 'day'], ['rooftop', 'day'], ['space', 'day'], ['bedroom', 'day'], ['diner', 'day']]) {
+      const room = roomFor(student(kit, ...mods), pal, 1);
+      const at = (energy: number) => drawRoom(room, null, { ...musicOf(hear(8.7, energy), 5000), bass: 0.5, mids: 0.5, highs: 0.5 });
+      expect(moved(at(0.52), at(0.55)), `${kit} ${mods}`).toBeLessThan(150);
+    }
+  });
+
+  it('draws every room before a song’s first beat', () => {
+    for (const kit of KITS) for (const time of ['day', 'night']) {
+      const room = roomFor(student(kit.id, time), pal, 1);
+      for (const phase of [-0.4, -1.7, -3.2]) expect(() => drawRoom(room, null, loud(phase)), `${kit.id} ${time} ${phase}`).not.toThrow();
+    }
+  });
+
+  it('ends a touch where things would have been anyway', () => {
+    for (const [kit, id, lasts] of [['carnival', 'wheel', 8], ['club', 'ball', 3], ['library', 'globe', 3], ['rooftop', 'fan', 2], ['harbor', 'gull', 8], ['arcade', 'claw', 6]] as [string, string, number][]) {
+      const room = roomFor(student(kit, 'day'), pal, 1);
+      const at = (since: number) => drawRoom(room, null, musicOf(null, 500, { [id]: 500 - since }));
+      expect(moved(at(lasts / 2), at(lasts + 0.001)), `${kit} ${id} moves`).toBeGreaterThan(5);
+      expect(moved(at(lasts - 0.001), at(lasts + 0.001)), `${kit} ${id} ends`).toBeLessThan(kit === 'arcade' ? 250 : 40);
+    }
+  });
+
+  it('sends one train through at a time', () => {
+    const own = (clock: number, touched?: number) => passing(musicOf(null, clock, touched === undefined ? {} : { board: touched }), 'board', 34, 8);
+    expect(own(36)).toBe(2);
+    expect(own(50)).toBe(Infinity);
+    expect(own(50, 49)).toBe(1);
+    // The touched one leaves at 38; the one that would be half way by then doesn't appear.
+    expect(own(39, 30)).toBe(Infinity);
+    expect(own(70, 30)).toBe(2);
   });
 });
 

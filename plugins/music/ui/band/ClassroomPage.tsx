@@ -273,7 +273,7 @@ export default function ClassroomPage() {
   const draw = useCallback(
     (_tick: number, still: boolean) => {
       const now = audio.nowPlaying();
-      const m = still ? musicOf(null, 0) : musicOf(audio.hearing(), performance.now() / 1000, classVisit.poked);
+      const m = still ? musicOf(null, 0) : musicOf(audio.hearing(), performance.now() / 1000, classVisit.poked, classVisit.flow);
       return drawClassroom(room, title, now ? (songInfo.get(now.key) ?? null) : null, classStudents, seats, m, hoveredRef.current, cursorRef.current);
     },
     [title, classStudents, seats, audio, songInfo, room],

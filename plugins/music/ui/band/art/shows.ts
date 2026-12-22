@@ -282,8 +282,9 @@ export function arcade(c: Ctx) {
             at(u + (n % 2 ? 0 : 1), 6 + r * 6, 1, 1, neon[r]);
             at(u + (n % 2 ? 3 : 2), 6 + r * 6, 1, 1, neon[r]);
           }
-          at(6 + mod(m.t * 5, 22), 27, 5, 2, [255, 255, 255]);
-          at(8 + mod(m.t * 5, 22), 24 - mod(m.clock * 30, 22), 1, 3, [255, 240, 120]);
+          // The ship goes back and forth.
+          at(6 + 22 - Math.abs(mod(m.t * 5, 44) - 22), 27, 5, 2, [255, 255, 255]);
+          at(8 + 22 - Math.abs(mod(m.t * 5, 44) - 22), 24 - mod(m.clock * 30, 22), 1, 3, [255, 240, 120]);
           break;
         case 1: {
           for (let i = 0; i < 34; i += 6) for (let j = 0; j < 30; j += 6) if ((i * 5 + j * 3) % 4) at(i + 1, j + 1, 4, 1, [70, 90, 220]);
@@ -344,12 +345,15 @@ export function arcade(c: Ctx) {
     // Soft toys, and the claw going for one.
     const s = m.since('claw');
     const toys: [number, number, string][] = [[210, 156, '#f2a7c3'], [224, 158, '#7fc4e0'], [238, 155, '#f0c653'], [252, 158, '#a98ae0'], [268, 156, '#8fd6a0'], [217, 146, '#e8875a'], [246, 146, '#f4efe6'], [260, 147, '#e2657a']];
-    const got = s < 6 && s > 1.6;
-    const cx = s < 6 ? 246 + (s > 3 ? Math.min(1, (s - 3) / 1.4) * 24 : 0) : 240 + Math.sin(m.clock * 0.6) * 26;
-    const cy = s < 6 ? 92 + 40 * Math.sin(Math.min(1, s / 3) * Math.PI) : 94;
+    // Over to it, down, up, across, let go; then back to drifting.
+    const drift = 240 + Math.sin(m.clock * 0.6) * 26;
+    const going = s < 6 ? Math.min(1, s / 0.6, (6 - s) / 0.7) : 0;
+    const got = s > 1.6 && s < 4.4;
+    const cx = drift + (246 + Math.max(0, Math.min(1, (s - 3) / 1.4)) * 24 - drift) * going;
+    const cy = 94 + (s < 3 ? 38 * Math.sin((s / 3) * Math.PI) : 0);
     toys.forEach(([x, y, col], i) => {
-      const held = got && i === 6;
-      const [a, b] = held ? [cx, Math.min(cy + 15, s > 4.4 ? 146 + (s - 4.4) * 40 : 200)] : [x, y - (m.on && mod(Math.floor(m.t) + i, 2) ? m.pulse * 1.5 : 0)];
+      const held = s > 1.6 && s < 6 && i === 6;
+      const [a, b] = held ? (got ? [cx, cy + 15] : [270, 109 + (s - 4.4) * 65]) : [x, y - (m.on && mod(Math.floor(m.t) + i, 2) ? m.pulse * 1.5 : 0)];
       if (b > 162) return;
       const r = ramp(hex(col));
       for (const e of [-5, 5]) paint(p, ell(Math.round(a + e), Math.round(b - 7), 3), r, { sh: 0, hi: 0 });
@@ -433,7 +437,7 @@ export function festival(c: Ctx) {
     if (dark && k % 3 === 0) bg.rect(x - 1, y - 3, 3, 3, [255, 220, 140]);
   }
   c.liveBg.push((p, m) => {
-    const a0 = m.on ? m.t * 0.1 : m.clock * 0.08;
+    const a0 = m.roll * 0.1;
     const [cx, cy] = [438, 118];
     const st = t(hex('#e8e4ee'));
     p.line(cx, cy, cx - 14, 172, st);
@@ -608,8 +612,9 @@ export function carnival(c: Ctx) {
   c.touch.push({ id: 'wheel', kind: 'poke', x: 258, y: 22, w: 160, h: 160 }, { id: 'fair-lights', kind: 'flip', x: 100, y: 40, w: 130, h: 30 });
   const [cx, cy, RR] = [338, 104, 78];
   c.liveBg.push((p, m) => {
-    const push = m.since('wheel') < 8 ? 2.4 * (1 - (1 - m.since('wheel') / 8) ** 2) : 0;
-    const turn = m.clock * 0.05 + (m.on ? m.t * 0.05 : 0) + push;
+    // (A whole turn, so it ends where it would have been.)
+    const push = m.since('wheel') < 8 ? Math.PI * 2 * (1 - (1 - m.since('wheel') / 8) ** 2) : 0;
+    const turn = m.clock * 0.05 + m.roll * 0.05 + push;
     const st = ramp(t(hex('#e8e2ec')));
     for (const e of [-1, 1]) paint(p, limb([[cx, cy], [cx + e * 40, 214]], [2.6, 3.2]), ramp(t(pal.primary)), { sh: 1, hi: 1 });
     for (const r of [RR, RR - 7]) for (let k = 0; k < r * 7; k++) p.set(cx + Math.cos((k / (r * 7)) * 6.2832) * r, cy + Math.sin((k / (r * 7)) * 6.2832) * r, st[r === RR ? 2 : 1]);
@@ -644,7 +649,7 @@ export function carnival(c: Ctx) {
     if (x % 9 === 0) bg.rect(x, track(x) + 2, 1, 212 - track(x), t(hex('#b9b0c0')));
   }
   c.liveBg.push((p, m) => {
-    const u = mod(m.clock * 60, 520);
+    const u = mod(m.clock * 60, Math.max(520, R - 392 + 60));
     for (let k = 0; k < 4; k++) {
       const x = 392 + u - k * 11;
       if (x > 394 && x < R) paint(p, box(Math.round(x), Math.round(track(x)) - 7, 9, 7), ramp(t(pal.accent)), { sh: 1, hi: 1 });
@@ -766,11 +771,11 @@ export function carnival(c: Ctx) {
     // Fireworks when it gets loud.
     c.liveBg.push((p, m) => {
       const k = Math.floor(m.t / 2);
-      const u = (m.t / 2) % 1;
+      const u = mod(m.t / 2, 1);
       if (!m.on || m.energy < 0.4) return;
-      const x = 90 + ((k * 83) % 170);
-      const y = 40 + ((k * 37) % 36);
-      const col = [vivid(pal.accent), vivid(pal.primary), [255, 226, 140] as RGB][k % 3];
+      const x = 90 + mod(k * 83, 170);
+      const y = 40 + mod(k * 37, 36);
+      const col = [vivid(pal.accent), vivid(pal.primary), [255, 226, 140] as RGB][mod(k, 3)];
       for (let i = 0; i < 26; i++) {
         const a = (i / 26) * Math.PI * 2;
         for (let s = 0; s < 4; s++) {
@@ -844,15 +849,15 @@ export function space(c: Ctx) {
     const go = m.on ? m.energy : 0;
     for (let k = 0; k < 44; k++) {
       const a = k * 2.39;
-      const d = mod(k * 31 + m.clock * (6 + 90 * go), 170);
+      const d = mod(k * 31 + m.clock * 6 + m.ran.energy * 90, 170);
       const x = 240 + Math.cos(a) * d;
       const y = 92 + Math.sin(a) * d * 0.55;
       const len = 1 + 12 * go * (d / 170) * (0.5 + 0.5 * m.pulse);
       const top = 124 + RR - Math.sqrt(Math.max(0, RR * RR - (x - 240) ** 2));
       if (y < top - 2 && x > 88 && x < 392) for (let j = 0; j < len; j++) p.set(x + Math.cos(a) * j, y + Math.sin(a) * j * 0.55, [240, 246, 255], (d / 170) * (1 - j / (len + 1)));
     }
-    const ship = mod(m.clock * 15, 480) + 10;
-    const sy = 50 + ship * 0.07;
+    const ship = Math.round(mod(m.clock * 15, 480) + 10);
+    const sy = Math.round(50 + ship * 0.07);
     paint(p, poly([[ship, sy], [ship + 13, sy + 3], [ship, sy + 7], [ship + 3, sy + 3.5]]), ramp('#c9d0e0'), { sh: 1, hi: 1 });
     for (let j = 0; j < 14; j++) p.set(ship - j, sy + 4, [120, 220, 255], 1 - j / 14);
   });
@@ -961,7 +966,7 @@ export function space(c: Ctx) {
     paint(p, box(Math.round(112 + ax), Math.round(66 + ay), 9, 9), ramp(t(pal.accent)), { sh: 2, hi: 1 });
     p.rect(121 + ax, 68 + ay, 2, 4, t(pal.accent));
     for (let k = 0; k < 4; k++) flat(p, ell(Math.round(117 + ax + Math.sin(m.clock + k) * 4), Math.round(58 + ay - k * 4), 1 + (k % 2)), t(hex('#8a5a3c')));
-    const [bx, by] = w(4);
+    const [bx, by] = w(4).map(Math.round);
     const dk = ramp(t(hex('#f5c83a')));
     paint(p, blob([[356 + bx, 104 + by], [360 + bx, 97 + by], [370 + bx, 98 + by], [374 + bx, 103 + by], [368 + bx, 108 + by]]), dk, { sh: 2, hi: 1 });
     paint(p, ell(Math.round(359 + bx), Math.round(94 + by), 4), dk, { sh: 1, hi: 1 });

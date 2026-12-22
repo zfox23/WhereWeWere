@@ -38,14 +38,60 @@ export interface Music {
   clock: number;
   /** Seconds since something in the room was touched (Infinity: never). */
   since: (id: string) => number;
+  /**
+   * Beats gone by, on and on: unlike `t` it never jumps when a song starts,
+   * stops or changes. For wheels, water, and whatever travels with the beat.
+   */
+  roll: number;
+  /**
+   * How much energy, bass and mids there has been, added up (1 for each
+   * second at full strength). Something that speeds up with the song goes
+   * `clock * a + ran.energy * b`, never `clock * (a + b * energy)`: that
+   * moves everything already travelled each time the energy changes.
+   */
+  ran: { energy: number; bass: number; mids: number };
 }
 
-/** What's heard, as the room feels it. `poked`: when each thing was last touched (clock seconds). */
-export function musicOf(h: Hearing | null, clock: number, poked: Record<string, number> = {}): Music {
+/** What a room carries from frame to frame, so what travels in it never jumps. */
+export interface Flow {
+  clock: number | null;
+  /** The beat it was at, when there was one. */
+  t: number | null;
+  roll: number;
+  energy: number;
+  bass: number;
+  mids: number;
+}
+export const newFlow = (): Flow => ({ clock: null, t: null, roll: 0, energy: 0, bass: 0, mids: 0 });
+
+function carryOn(flow: Flow, m: Pick<Music, 'on' | 't' | 'clock' | 'energy' | 'bass' | 'mids'>): Pick<Music, 'roll' | 'ran'> {
+  // (After a while hidden, carry on from where it was.)
+  const dt = Math.min(0.5, Math.max(0, m.clock - (flow.clock ?? m.clock)));
+  const beats = m.on && flow.t !== null ? m.t - flow.t : NaN;
+  // Follow the song's beat; across a change of song, keep going at about its pace.
+  flow.roll += beats > -0.1 && beats < 2 ? beats : dt * (m.on ? 2 : IDLE_BEATS);
+  flow.energy += m.energy * dt;
+  flow.bass += m.bass * dt;
+  flow.mids += m.mids * dt;
+  flow.clock = m.clock;
+  flow.t = m.on ? m.t : null;
+  return { roll: flow.roll, ran: { energy: flow.energy, bass: flow.bass, mids: flow.mids } };
+}
+
+/** Beats a second with nothing playing. */
+const IDLE_BEATS = 0.55;
+
+/** What's heard, as the room feels it. `poked`: when each thing was last touched (clock seconds). `flow`: what the room carries from its last frame. */
+export function musicOf(h: Hearing | null, clock: number, poked: Record<string, number> = {}, flow?: Flow): Music {
+  const m = feltNow(h, clock, poked);
+  return { ...m, ...(flow ? carryOn(flow, m) : { roll: m.t, ran: { energy: 0, bass: 0, mids: 0 } }) };
+}
+
+function feltNow(h: Hearing | null, clock: number, poked: Record<string, number>): Omit<Music, 'roll' | 'ran'> {
   const since = (id: string) => (id in poked ? clock - poked[id] : Infinity);
-  if (!h) return { on: false, t: clock * 0.55, pulse: 0, bass: 0, mids: 0, highs: 0, energy: 0, clock, since };
+  if (!h) return { on: false, t: clock * IDLE_BEATS, pulse: 0, bass: 0, mids: 0, highs: 0, energy: 0, clock, since };
   const on = h.phase !== null;
-  const t = h.phase ?? clock * 0.55;
+  const t = h.phase ?? clock * IDLE_BEATS;
   const f = t - Math.floor(t);
   const k = Math.min(1, h.amount * 1.6);
   return {
@@ -64,11 +110,12 @@ export interface Visit {
   /** Things switched from how they were. */
   flipped: Record<string, boolean>;
   poked: Record<string, number>;
+  flow: Flow;
   time: Time | null;
   /** Counts changes that need the room painted again. */
   rev: number;
 }
-export const newVisit = (): Visit => ({ flipped: {}, poked: {}, time: null, rev: 0 });
+export const newVisit = (): Visit => ({ flipped: {}, poked: {}, flow: newFlow(), time: null, rev: 0 });
 
 export const TIMES: Time[] = ['dawn', 'day', 'dusk', 'night'];
 
@@ -235,6 +282,18 @@ export function drawRoom(room: Room, who: { character: Character; pal: Palette; 
 export const mod = (a: number, n: number) => ((a % n) + n) % n;
 export const INK: RGB = [28, 20, 38];
 
+/**
+ * Something that comes through by itself `every` so many seconds, or when `id`
+ * is touched: seconds into its pass, or Infinity when it isn't there. One that
+ * would already be half way when the touched one has gone waits its next turn.
+ */
+export function passing(m: Music, id: string, every: number, lasts: number, offset = 0): number {
+  const touched = m.since(id);
+  if (touched < lasts) return touched;
+  const own = mod(m.clock + offset, every);
+  return own < lasts && touched - lasts >= own ? own : Infinity;
+}
+
 export function shadow(p: Px, x: number, y: number, r: number, a = 0.34) {
   for (let j = -3; j <= 3; j++) for (let i = -r; i <= r; i++) if ((i / r) ** 2 + (j / 3.4) ** 2 <= 1) p.set(x + i, y + j, [14, 8, 28], a);
 }
@@ -391,7 +450,8 @@ function person(l: ExtraLook, step: number, amp: number): Px {
 /** Dust or sparks drifting in a box. */
 export function motes(p: Px, x: number, y: number, w: number, h: number, n: number, clock: number, col: RGB, a: number, rise = 3) {
   for (let k = 0; k < n; k++) {
-    const mx = x + mod(k * 47.3 + Math.sin(clock * 0.4 + k) * 9, w);
+    // (The sway is outside the wrap, or one near the edge would flick from side to side.)
+    const mx = x + mod(k * 47.3, w) + Math.sin(clock * 0.4 + k) * 9;
     const my = y + mod(k * 31.7 - clock * rise * (1 + (k % 3) * 0.4), h);
     const tw = 0.5 + 0.5 * Math.sin(clock * 1.7 + k * 2.1);
     if (tw > 0.25) screen(p, mx, my, col, a * tw);

@@ -2,8 +2,8 @@
 
 import { hex, mix, rng, type RGB } from '../pixel';
 import { bayer, vivid } from './canvas';
-import { INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, limb, mod, paint, poly, ramp, screen, shadow, type Ctx, type Pt } from './stage';
-import { HOURS, bigText, birds, daylight, hills, indoorLight, isDark, ripples, sky, steam, water, window_ } from './scenery';
+import { INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow, type Ctx, type Pt } from './stage';
+import { HOURS, bigText, birds, daylight, hills, indoorLight, isDark, ripples, sky, snooze, steam, water, window_ } from './scenery';
 
 const tintOf = (c: Ctx) => (v: RGB) => v.map((q, i) => (q * Math.min(255, c.figure.ambient[i])) / 255) as unknown as RGB;
 
@@ -19,7 +19,7 @@ export function train(c: Ctx) {
   sky(c, L, 40, R - L, 110, { sun: [392, 76], r: 9, clouds: 4 });
   // The land going by: far hills slowly, fields, then trees and poles in a rush.
   c.liveBg.push((p, m) => {
-    const go = m.clock * (1 + 0.5 * m.energy);
+    const go = m.clock + 0.5 * m.ran.energy;
     for (let x = L; x < R; x++) {
       const a = x + go * 9;
       const y1 = Math.round(112 - 9 * Math.sin(a * 0.018) - 5 * Math.sin(a * 0.047));
@@ -41,8 +41,8 @@ export function train(c: Ctx) {
       } else paint(p, ell(Math.round(x), 136, 12, 14), ramp(col), { sh: 4, hi: 1 });
     }
     // A farmhouse now and then; lit windows at night.
-    const fx = R + 60 - mod(go * 34, R - L + 420);
-    paint(p, box(Math.round(fx), 112, 22, 14), ramp(mix(hex('#c8483f'), far, 0.35)), { sh: 3 });
+    const fx = Math.round(R + 60 - mod(go * 34, R - L + 420));
+    paint(p, box(fx, 112, 22, 14), ramp(mix(hex('#c8483f'), far, 0.35)), { sh: 3 });
     paint(p, poly([[fx - 3, 113], [fx + 11, 102], [fx + 25, 113]]), ramp(mix(hex('#6a5a68'), far, 0.3)), { sh: 2 });
     p.rect(fx + 5, 117, 4, 4, isDark(time) ? [255, 214, 130] : [220, 236, 246]);
   });
@@ -106,7 +106,7 @@ export function train(c: Ctx) {
       p.rect(x + 33, 214, 2, 16, cs[0], 0.5);
       paint(p, box(x + 2, 232, 64, 8), ramp(t(hex('#6a6880'))), { sh: 2 });
     }
-    if (time === 'night') p.text(438 + mod(m.clock * 4, 8), 176 - mod(m.clock * 6, 14), 'Z', [240, 236, 246], 0.8);
+    if (time === 'night') snooze(p, 438, 176, m.clock);
   });
   // The door in the middle: a map of the line above it, its stops lighting up in turn.
   paint(fg, box(186, 44, 108, 172), ramp('#c3c8d6'), { sh: 3, hi: 1 });
@@ -247,8 +247,7 @@ export function subway(c: Ctx) {
   });
   // A train comes through, its wind and lights: every so often, or when the timetable's touched.
   c.live.push((p, m) => {
-    const since = m.since('board');
-    const at = since < 8 ? since : mod(m.clock, 34);
+    const at = passing(m, 'board', 34, 8);
     if (at > 8) return;
     const len = 620;
     const speed = at < 2.4 ? 1 - (1 - at / 2.4) ** 2 : at < 5.4 ? 1 : 1 + ((at - 5.4) / 2.6) ** 2 * 1.9;
@@ -257,9 +256,9 @@ export function subway(c: Ctx) {
     const top = edge + 1;
     if (top + 3 >= B) return;
     for (let y = top; y < B; y++) p.rect(x0, y, len, 1, y - top < 3 ? body[3] : y - top < 6 ? tintOf(c)(pal.primary) : body[2]);
-    for (let x = x0 + 14; x < x0 + len - 20; x += 46) {
+    for (let x = x0 + 14, k = 0; x < x0 + len - 20; x += 46, k++) {
       p.rect(x, top + 9, 34, Math.max(0, Math.min(18, B - top - 10)), [255, 240, 200]);
-      if (Math.floor(x / 46) % 3) p.rect(x + 10, top + 14, 9, Math.max(0, Math.min(13, B - top - 15)), tintOf(c)(hex('#4a4460')));
+      if (k % 3) p.rect(x + 10, top + 14, 9, Math.max(0, Math.min(13, B - top - 15)), tintOf(c)(hex('#4a4460')));
     }
     glowAt(p, x0 + len, top + 14, 90, 30, [255, 250, 220], 0.7);
   });
@@ -322,7 +321,7 @@ export function harbor(c: Ctx) {
   c.liveBg.push((p, m) => {
     // Far sails, a ferry, then the fishing boat and the yacht at their moorings.
     for (let k = 0; k < 3; k++) {
-      const x = L + mod(k * 190 + m.clock * 2.2, R - L);
+      const x = Math.round(L + mod(k * 190 + m.clock * 2.2, R - L + 40) - 20);
       const s = ramp(t(k % 2 ? hex('#f4efe6') : pal.secondary));
       paint(p, poly([[x, 132], [x + 11, 154], [x, 154]]), s, { sh: 2, hi: 0 });
       paint(p, poly([[x - 2, 137], [x - 9, 154], [x - 2, 154]]), s, { sh: 1, hi: 0 });
@@ -400,9 +399,11 @@ export function harbor(c: Ctx) {
     if (time !== 'night') {
       // A gull on the bollard, unimpressed (until touched).
       const s = m.since('gull');
-      const up = s < 5 ? s * 40 : 0;
+      // Up and away to the right, then back down to it from the left.
+      const away = s < 3 ? s / 3 : s < 5 ? 1 : s < 8 ? ((8 - s) / 3) ** 2 : 0;
+      const up = Math.round(away * (240 - T));
       const g = ramp(t(hex('#f4f2f0')));
-      const x = 92 + (s < 5 ? s * 30 : 0);
+      const x = Math.round(92 + away * (s < 4 ? 160 : -160));
       const y = 218 - up;
       paint(p, blob([[x - 9, y - 4], [x - 2, y - 9], [x + 6, y - 8], [x + 7, y - 3], [x, y]]), g, { sh: 2, hi: 1 });
       if (up) p.line(x - 2, y - 8, x - 9, y - 16 + (Math.floor(m.clock * 10) % 2) * 12, t(hex('#8a90a8')));
@@ -505,13 +506,13 @@ export function lighthouse(c: Ctx) {
   for (const x of [tx - 11, tx - 4, tx + 4, tx + 11]) fg.rect(x, 46, 1, 26, hex('#4a4460'));
   paint(fg, blob([[tx - 15, 47], [tx - 10, 37], [tx, 31], [tx + 10, 37], [tx + 15, 47]]), ramp('#d8404a'), { sh: 3, hi: 2 });
   fg.rect(tx, 22, 1, 10, INK);
-  // The lamp and its beams, round once every four beats.
+  // The lamp and its beams, round once every eight beats.
   c.touch.push({ id: 'beam', kind: 'flip', x: tx - 22, y: 28, w: 44, h: 50 });
   c.live.push((p, m) => {
     if (!c.is('beam', time !== 'day')) return;
     flat(p, ell(tx, 58, 5), [255, 250, 214]);
     glowAt(p, tx, 58, 50, 42, [255, 240, 170], 0.7 + 0.2 * m.pulse);
-    const a = m.on ? (Math.PI * m.t) / 4 : m.clock * 0.6;
+    const a = (Math.PI * m.roll) / 4;
     const k = isDark(time) ? 0.42 + 0.2 * m.energy : 0.16;
     for (const s of [0, Math.PI]) {
       const dx = Math.cos(a + s);
@@ -527,7 +528,9 @@ export function lighthouse(c: Ctx) {
           for (let y = Math.round(58 - hh); y <= 58 + hh; y++) if (f > bayer(x, y) * 0.7) screen(p, x, y, [255, 244, 190], 0.42);
         }
       }
-      if (Math.sin(a + s) > 0.9) glowAt(p, tx, 58, 160, 110, [255, 246, 200], 0.55 * k);
+      // Swelling as it comes round to face us.
+      const facing = (Math.sin(a + s) - 0.8) / 0.2;
+      if (facing > 0) glowAt(p, tx, 58, 160, 110, [255, 246, 200], 0.55 * k * facing);
     }
   });
   // Surf at the foot of the cliffs; a fence, a bench, sheep or a seal.
@@ -601,7 +604,7 @@ export function desert(c: Ctx) {
   c.touch.push({ id: 'road', kind: 'poke', x: 190, y: 172, w: 100, h: 30 });
   c.live.push((p, m) => {
     // The centre line comes on, a dash a beat.
-    const roll = (m.on ? m.t * 0.5 : m.clock * 0.25) % 1;
+    const roll = mod(m.roll * 0.5, 1);
     for (let k = 0; k < 9; k++) {
       const z = (k - roll + 1) / 1.2;
       const y1 = 158 + 130 / z / 1.05;
@@ -609,12 +612,14 @@ export function desert(c: Ctx) {
       for (let y = Math.round(y2); y < Math.min(B, y1); y++) if (y > 172) p.rect(240 - (y - 158) * 0.018, y, Math.max(1, (y - 158) * 0.036), 1, mix(hex('#f2cf5a'), INK, time === 'night' ? 0.45 : 0));
     }
     // Headlights now and then (or when the road's touched).
-    const s = m.since('road') < 7 ? m.since('road') : mod(m.clock + 9, 26);
+    const s = passing(m, 'road', 26, 7, 9);
     if (s < 7) {
+      // All the way past us, growing as it comes.
       const z = s / 7;
-      const y = 172 + z * z * 40;
-      const w = 1 + z * z * 9;
-      const x = 240 + 4 + z * z * 40;
+      const near = z ** 3 * (B - 171) * 1.4;
+      const y = 172 + near;
+      const w = 1 + near * 0.225;
+      const x = 244 + near;
       paint(p, box(Math.round(x - w), Math.round(y - w * 1.1), Math.round(w * 2), Math.max(2, Math.round(w * 1.1))), ramp(mix(pal.accent, INK, time === 'night' ? 0.5 : 0.1)), { sh: 1, hi: 1, line: w > 4 });
       for (const q of [-0.7, 0.7]) glowAt(p, x + w * q, y - w * 0.3, 6 + 22 * z, 5 + 14 * z, [255, 246, 206], 0.9);
     }

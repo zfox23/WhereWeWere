@@ -391,7 +391,7 @@ export function buildClassroom(f: ClassFrame, hour: Time, accents: RGB[], visit?
       const now = new Date();
       const spin = m.since('clock') < 1.5 ? (1 - (1 - m.since('clock') / 1.5) ** 2) * Math.PI * 4 : 0;
       const mm = ((now.getMinutes() + now.getSeconds() / 60) / 60) * Math.PI * 2 + spin;
-      const hh = ((now.getHours() % 12) / 12 + now.getMinutes() / 720) * Math.PI * 2 + spin / 12;
+      const hh = ((now.getHours() % 12) / 12 + now.getMinutes() / 720) * Math.PI * 2 + spin / 2;
       const ss = (now.getSeconds() / 60) * Math.PI * 2;
       q2.line(x + 12, 40, x + 12 + Math.sin(hh) * 4.5, 40 - Math.cos(hh) * 4.5, INK);
       q2.line(x + 12, 40, x + 12 + Math.sin(mm) * 7.5, 40 - Math.cos(mm) * 7.5, INK);
@@ -517,7 +517,7 @@ export function buildClassroom(f: ClassFrame, hour: Time, accents: RGB[], visit?
       zone(gl, 'poke', x + 6, 66 - up, 24, 24);
       lowLive((q2, m) => {
         const s = m.since(gl);
-        const sp = m.clock * 3 + (s < 3 ? 70 * (1 - (1 - s / 3) ** 2) : 70);
+        const sp = m.clock * 3 + (s < 3 ? 84 * (1 - (1 - s / 3) ** 2) : 0);
         const g = ell(x + 18, 78, 9);
         const am = k.fig;
         paint(q2, g, ramp(hex('#5a9ad0').map((v, i) => (v * am[i]) / 255) as unknown as RGB), { sh: 3, hi: 2 });
@@ -647,9 +647,9 @@ export function drawClassroom(
     p.rect(x - 1, y, 3, 3, mix(hex('#a89a94'), cols[q % 3], on));
     if (k.lamps) glowAt(p, x, y + 1, 9, 9, cols[q % 3], 0.4 * on);
   });
-  // Pendant lamps swing a little with the bass.
+  // Pendant lamps swing a little, wider as the song builds.
   r.lamps.forEach(({ x, on }, q) => {
-    const s = Math.round((m.on ? Math.sin((Math.PI * m.t) / 2 + q) : Math.sin(m.clock + q)) * (0.6 + 2 * m.bass * m.energy) + (m.since(`lamp-${q}`) < 2 ? 4 * Math.sin(m.since(`lamp-${q}`) * 7) * (1 - m.since(`lamp-${q}`) / 2) : 0));
+    const s = Math.round((m.on ? Math.sin((Math.PI * m.t) / 2 + q) : Math.sin(m.clock + q)) * (0.6 + 1.6 * m.energy) + (m.since(`lamp-${q}`) < 2 ? 4 * Math.sin(m.since(`lamp-${q}`) * 7) * (1 - m.since(`lamp-${q}`) / 2) : 0));
     p.line(x, -f.top, x + s, 2, INK);
     paint(p, poly([[x - 12 + s, 10], [x - 5 + s, 2], [x + 5 + s, 2], [x + 12 + s, 10]]), ramp(mix(hex('#3f7a78'), k.amb, 0.15)), { sh: 3, hi: 1 });
     p.rect(x - 8 + s, 10, 17, 2, on ? [255, 244, 204] : hex('#cfc6b8'));

@@ -131,8 +131,8 @@ export function rooftop(c: Ctx) {
   bg.line(262, 56, 240, 62, mix(mid, INK, 0.3));
   bg.line(262, 56, 280, 62, mix(mid, INK, 0.3));
   c.liveBg.push((p, m) => {
-    const x = L + mod(m.clock * 3.2 + 90, R - L + 90) - 45;
-    const y = 84 + Math.sin(m.clock * 0.4) * 3;
+    const x = Math.round(L + mod(m.clock * 3.2 + 90, R - L + 90) - 45);
+    const y = Math.round(84 + Math.sin(m.clock * 0.4) * 3);
     const hull = ramp(mix(pal.primary, k.sky.length ? hex(k.sky[1]) : mid, 0.3));
     paint(p, ell(Math.round(x), Math.round(y), 19, 7), hull, { sh: 3, hi: 1 });
     paint(p, poly([[x - 18, y], [x - 26, y - 7], [x - 25, y + 7]]), hull, { sh: 1 });
@@ -240,7 +240,7 @@ export function rooftop(c: Ctx) {
   flat(fg, ell(128, 207, 11), hex('#3a3548'));
   for (let y = 196; y < 218; y += 3) fg.rect(144, y, 9, 1, hex('#5d5870'));
   c.live.push((p, m) => {
-    const a = m.clock * (2 + 9 * m.energy) + (m.since('fan') < 2 ? m.since('fan') * 22 : 0);
+    const a = m.clock * 2 + m.ran.energy * 9 + (m.since('fan') < 2 ? Math.PI * 6 * (1 - (1 - m.since('fan') / 2) ** 2) : 0);
     for (let q = 0; q < 3; q++) for (let d = 2; d < 10; d++) {
       const g = a + (q * Math.PI * 2) / 3 + d * 0.06;
       p.set(128 + Math.cos(g) * d, 207 + Math.sin(g) * d, mix(hex('#8d89a6'), k.amb, 0.2), dark ? 0.6 : 1);
@@ -335,7 +335,7 @@ export function rooftop(c: Ctx) {
     const ln = wire(fg, [242, 142], [378, 138], 6, 1000);
     void ln;
     c.live.push((p, m) => {
-      const w = Math.sin(m.clock * 1.3) * 1.5 + (m.on ? Math.sin(Math.PI * m.t) * 2 * m.mids : 0);
+      const w = Math.sin(m.clock * 1.3) * 1.5 + (m.on ? Math.sin(Math.PI * m.t) * 2 * m.energy : 0);
       const items: [number, string, 'shirt' | 'sheet' | 'sock'][] = [[256, '#f2efe6', 'sheet'], [296, '#e2657a', 'shirt'], [322, '#5a9ad0', 'shirt'], [346, '#f0c653', 'sock'], [356, '#f0c653', 'sock']];
       for (const [x, col, kind] of items) {
         const tn = (x - 242) / 136;
@@ -351,18 +351,20 @@ export function rooftop(c: Ctx) {
     c.touch.push({ id: 'pigeons', kind: 'poke', x: 186, y: 184, w: 36, h: 16 });
     c.live.push((p, m) => {
       const flew = m.since('pigeons');
-      if (flew < 5) {
-        // Shooed: off they go.
+      const perches = [62, 196, 212, 270, 432];
+      if (flew < 9) {
+        // Shooed: off they go, each from its perch, and back to it.
+        const off = flew < 5 ? flew : 9 - flew;
         for (let q = 0; q < 5; q++) {
-          const fx = 200 + q * 9 + flew * (70 + q * 18) * (q % 2 ? 1 : -1);
-          const fy = 190 - flew * (60 + q * 12);
+          const fx = perches[q] + off * (70 + q * 18) * (q % 2 ? 1 : -1);
+          const fy = (perches[q] < 100 ? 90 : 192) - off * (80 + q * 12);
           const f = Math.floor(m.clock * 12 + q) % 2;
           p.line(fx - 5, fy - (f ? 4 : -2), fx, fy, [110, 118, 150]);
           p.line(fx, fy, fx + 5, fy - (f ? 4 : -2), [110, 118, 150]);
         }
         return;
       }
-      [62, 196, 212, 270, 432].forEach((x, q) => {
+      perches.forEach((x, q) => {
         const peck = m.on ? (mod(Math.floor(m.t) + q, 2) ? 2 * m.pulse : 0) : Math.sin(m.clock * 2 + q * 3) > 0.8 ? 3 : 0;
         const d = q % 2 ? 1 : -1;
         const y = x < 100 ? 95 : 197;
