@@ -229,6 +229,8 @@ export declare function sanitizeCastMember(v: unknown): CastMember | null;
 export declare function sanitizeCatalog(v: unknown): CatalogOverrides;
 /** The universe, from the LLM or the database; null when there's nothing usable in it. */
 export declare function sanitizeLore(v: unknown): BandLore | null;
+/** The universe with someone called something else, wherever they're mentioned: the others' ties are to them. */
+export declare function renamedIn(lore: BandLore, id: string, name: string): BandLore;
 /** The whole document, from the database or a backup. */
 export declare function sanitizeState(v: unknown): BandState;
 /** A character's stored state, or its defaults. */

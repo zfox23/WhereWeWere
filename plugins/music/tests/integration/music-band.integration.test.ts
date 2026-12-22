@@ -79,6 +79,9 @@ const loreReply = (...names: string[]) =>
     students: names.map((name, i) => ({ n: i + 1, name, setting: `Island ${i + 1}`, role: `Keeper of bell ${i + 1}.`, want: 'A boat.', secret: 'Hates bells.', arc: 'Learns to row.', ties: 'Owes the others a song.' })),
   });
 
+/** The editor, with nothing to ask for. */
+const FINE = '{"fixes":[]}';
+
 describe('music: band class', () => {
   beforeAll(setupIntegrationDatabase);
   beforeEach(async () => {
@@ -146,13 +149,15 @@ describe('music: band class', () => {
       loreReply('Ignored', 'Ash Vale'),
       studentReply('Drafted One'),
       studentReply('Drafted Two'),
+      FINE,
     ];
     const res = await request(app).post('/api/v1/music/band/draft').send({});
     expect(res.status).toBe(202);
     expect((await waitForJob(res.body.job.id)).status).toBe('completed');
     // The note is read once; from there on it's a landmark, then a place that never was.
-    const [reading, world, first, second] = llm.prompts;
-    expect(llm.prompts).toHaveLength(4);
+    const [reading, world, first, second, edited] = llm.prompts;
+    expect(llm.prompts).toHaveLength(5);
+    expect(edited).toContain('Ash Vale, the quiet one');
     expect(reading).toContain('The year I started at Farpoint Labs.');
     expect(world).toContain('Name (keep it): Mine.');
     expect(world).toContain('Farpoint Labs: Work that felt like play.');
@@ -167,13 +172,17 @@ describe('music: band class', () => {
     expect(first).toContain('Where: Island 1');
     expect(first).toContain('Ash Vale: Keeper of bell 2.');
     expect(second).toContain('Mine: Keeper of bell 1.');
+    // What's told already is there to agree with.
+    expect(first).not.toContain('THE STORIES SO FAR (');
+    expect(second).toMatch(/THE STORIES SO FAR[^]*Mine, the quiet one\nSits by the window\.\nLong walks\./);
     let view = (await request(app).get('/api/v1/music/band')).body;
     const [a, b] = view.members;
     expect(a.character.name).toBe('Mine');
     expect(a.character.instrument).toBe('cello');
     expect(a.character.scene).toEqual({ kit: 'library', modifiers: ['night', 'rain', 'warm', 'books', 'cat'] });
     expect(a.character.sections.who).toBe('Sits by the window.');
-    expect(b.character.name).toBe('Drafted Two');
+    // The universe's name for them wins: the others' ties are to it.
+    expect(b.character.name).toBe('Ash Vale');
 
     // Redraft one section, forced: the name the user wrote is replaced only when asked.
     llm.replies = [studentReply('Forced')];
@@ -182,6 +191,10 @@ describe('music: band class', () => {
     view = (await request(app).get('/api/v1/music/band')).body;
     expect(view.members[0].character.name).toBe('Forced');
     expect(view.members[0].character.edited).not.toContain('name');
+    expect(view.state.lore.members['e-2020-01'].name).toBe('Forced');
+    // A name typed by hand is theirs in the universe, too.
+    await request(app).patch('/api/v1/music/band/characters/e-2020-01').send({ name: 'Typed' });
+    expect((await request(app).get('/api/v1/music/band')).body.state.lore.members['e-2020-01'].name).toBe('Typed');
   });
 
   it('invents the universe once, and again only when the whole class is rewritten', async () => {
@@ -207,9 +220,9 @@ describe('music: band class', () => {
     await request(app).patch('/api/v1/music/band/characters/e-2020-07').send({ note: '' });
     // Everyone again: a new one.
     llm.prompts = [];
-    llm.replies = [loreReply('Ada Reef', 'Bo Tarn'), studentReply('Ada Reef'), studentReply('Bo Tarn')];
+    llm.replies = [loreReply('Ada Reef', 'Bo Tarn'), studentReply('Ada Reef'), studentReply('Bo Tarn'), FINE];
     await draft({});
-    expect(llm.prompts).toHaveLength(3);
+    expect(llm.prompts).toHaveLength(4);
     view = (await request(app).get('/api/v1/music/band')).body;
     expect(view.state.lore.members['e-2020-01'].name).toBe('Ada Reef');
   });
@@ -268,6 +281,42 @@ describe('music: band class', () => {
     llm.replies = [readerReply('Going back.'), piece, piece, piece, piece];
     expect(await draft({ fresh: true })).toMatchObject({ status: 'failed', error: expect.stringContaining('nothing was changed') });
     expect((await request(app).get(B)).body.members).toEqual(before.members);
+    // A universe, but not one story: the same.
+    llm.replies = [readerReply('Going back.'), loreReply('Ada Reef', 'Bo Tarn')];
+    expect(await draft({ fresh: true })).toMatchObject({ status: 'failed', error: expect.stringContaining('nothing was changed') });
+    let now = (await request(app).get(B)).body;
+    expect([now.members, now.state.lore]).toEqual([before.members, before.state.lore]);
+
+    // Read together at the end; the one the editor sends back is written again, in the look they had.
+    const mended = JSON.stringify({ ...JSON.parse(studentReply('Bo Tarn')), instrument: 'flute', sections: { who: 'Mended.', life: 'Mended.', music: 'Mended.', ending: 'Mended.' } });
+    llm.prompts = [];
+    llm.replies = [readerReply('Going back.'), loreReply('Ada Reef', 'Bo Tarn'), studentReply('Ada Reef'), studentReply('Bo Tarn'), JSON.stringify({ fixes: [{ n: 2, ask: 'Find the tuning fork.' }] }), mended];
+    await draft({ fresh: true });
+    expect(llm.prompts).toHaveLength(6);
+    expect(llm.prompts[4]).toMatch(/1\. Ada Reef, the quiet one[^]*2\. Bo Tarn/);
+    expect(llm.prompts[5]).toContain('THE EDITOR ASKS: Find the tuning fork.');
+    now = (await request(app).get(B)).body;
+    expect(now.members[1].character).toMatchObject({ name: 'Bo Tarn', instrument: 'cello', sections: { life: 'Mended.' } });
+
+    // One who can't be written, twice, isn't left with a story from the universe before.
+    llm.replies = [readerReply('Going back.'), loreReply('Cy Fen', 'Di Holm'), studentReply('Cy Fen')];
+    await draft({ fresh: true });
+    now = (await request(app).get(B)).body;
+    expect(now.members[0].character).toMatchObject({ name: 'Cy Fen', draft_error: null });
+    expect(now.members[1].character).toMatchObject({ name: 'Di Holm', drafted_at: null, sections: { life: '' }, draft_error: expect.stringContaining('couldn’t be written') });
+    // "Write 1 new" writes them into the same universe.
+    llm.replies = [studentReply('Somebody Else')];
+    await draft({ onlyNew: true });
+    now = (await request(app).get(B)).body;
+    expect(now.members[1].character).toMatchObject({ name: 'Di Holm', sections: { life: 'Long walks.' }, draft_error: null });
+    expect(now.state.lore.members['e-2020-01'].name).toBe('Cy Fen');
+
+    // An era that can't be read: tried twice, and said so on their page.
+    llm.replies = [...Array(6).fill('{}'), loreReply('Ada Reef', 'Bo Tarn'), studentReply('Ada Reef'), studentReply('Bo Tarn')];
+    await draft({ fresh: true });
+    now = (await request(app).get(B)).body;
+    expect(now.members[0].character).toMatchObject({ name: 'Ada Reef', sections: { life: 'Long walks.' }, draft_error: expect.stringContaining('Written from the music alone') });
+    expect(now.members[1].character.draft_error).toBeNull();
 
     llm.prompts = [];
     llm.replies = [readerReply('Going back.'), loreReply('Ada Reef', 'Bo Tarn'), studentReply('Ada Reef'), studentReply('Bo Tarn')];
@@ -310,21 +359,44 @@ describe('music: band class', () => {
 
     await query(`INSERT INTO mood_checkins (user_id, mood, note, checked_in_at) VALUES ($1, 1, 'The worst of it, in full.', '2020-08-20')`, [DEFAULT_USER_ID]);
 
+    const spoken = (await query(`INSERT INTO note_checkins (user_id, title, checked_in_at) VALUES ($1, 'Voice memo', '2020-10-20') RETURNING id`, [DEFAULT_USER_ID])).rows[0].id;
+    await query(`INSERT INTO note_audio (user_id, note_id, filename, mime, bytes, sha256, status, transcript_text) VALUES ($1, $2, 'a.m4a', 'audio/mp4', 1, repeat('a', 64), 'done', 'I miss the pier. I miss all of it, really.')`, [DEFAULT_USER_ID, spoken]);
+    await query(`UPDATE media_checkins SET notes = 'Watched it twice.' WHERE media_item_id = $1`, [film]);
+    const films = (await query(`INSERT INTO media_lists (user_id, name) VALUES ($1, 'Comfort films') RETURNING id`, [DEFAULT_USER_ID])).rows[0].id;
+    await query(`INSERT INTO media_list_items (list_id, media_item_id, rank) VALUES ($1, $2, 2)`, [films, film]);
+    await query(`INSERT INTO venue_ratings (user_id, venue_id, rating) VALUES ($1, $2, 4)`, [DEFAULT_USER_ID, wall]);
+    const best = (await query(`INSERT INTO music_lists (user_id, name) VALUES ($1, 'Best') RETURNING id`, [DEFAULT_USER_ID])).rows[0].id;
+    await query(`INSERT INTO music_list_items (list_id, item_key, kind, title, artists, rank) SELECT $1, 'song:' || song_key, 'song', title, artists, 1 FROM music_scrobbles WHERE title = 'Neon Hour' LIMIT 1`, [best]);
+    await query(`INSERT INTO plugin_checkins (user_id, plugin_id, checked_in_at, data) VALUES ($1, 'scuba', '2020-09-13', $2)`, [DEFAULT_USER_ID, JSON.stringify({ place: 'Pinnacle Reef', depth: 18, bottom_time: 40, buddy: 'Buddy Person', comments: 'saw an octopus' })]);
+    await query(`INSERT INTO food_checkins (user_id, meal_type, recipe_name, notes, checked_in_at) VALUES ($1, 'dinner', 'Soup', 'far too much garlic', '2020-08-21')`, [DEFAULT_USER_ID]);
+    await query(`INSERT INTO health_daily_totals (user_id, date, steps) SELECT $1, d::date, 9000 FROM generate_series('2020-08-01'::date, '2020-08-20', '1 day') d`, [DEFAULT_USER_ID]);
+
     const leaky = JSON.parse(studentReply('Two'));
     leaky.sections.life = 'She mends bells. She thinks: I should build the boat before I am old. She rows to Lisbon.';
-    llm.replies = [readerReply('Settled.'), readerReply('Restless.'), loreReply('One', 'Two'), studentReply('One'), ...Array(3).fill(JSON.stringify(leaky))];
+    llm.replies = [readerReply('Settled.'), readerReply('Restless.'), loreReply('One', 'Two'), studentReply('One'), ...Array(3).fill(JSON.stringify(leaky)), FINE];
     await waitForJob((await request(app).post('/api/v1/music/band/draft').send({})).body.job.id);
-    const [early, late, world, ...stories] = llm.prompts;
+    const [early, late, world, ...stories] = llm.prompts.slice(0, -1);
     expect(late).toContain('Lisbon, Portugal, September 2020 (for the first time): 1 day; went to Belem Tower.');
-    expect(late).toContain('At Belem Tower, September 2020: Climbed it in the rain');
+    expect(late).toContain('At Belem Tower, morning, September 2020: Climbed it in the rain');
     expect(late).toContain('A new regular place: Climbing Wall');
     expect(late).toContain('Stopped going to Old Cafe');
     expect(late).toContain('Finished the film "The Long Swim" and loved it, November 2020.');
     expect(late).toContain('running: 6 times, 30 km in all; new since the era before.');
     expect(late).toContain('painting');
     for (let i = 1; i <= 9; i++) expect(late).toContain(`Thought number ${i}:`);
-    // The next town over isn't a trip; sleep, and the worst days, are left out.
-    expect(late).not.toMatch(/Bradford|sleep early|The worst of it/);
+    // The next town over isn't a trip, and sleep is left out; the worst days aren't.
+    expect(late).not.toMatch(/Bradford|sleep early/);
+    expect(late).toContain('Felt 1/5 in August 2020: The worst of it, in full.');
+    // The music and how they listened, and what they said, liked, ate and saw.
+    expect(late).toContain('[music] Listened on 6 days, about 10 songs each, most of all in the afternoon.');
+    expect(late).toContain('Said aloud in October 2020: Voice memo: I miss the pier.');
+    expect(late).toContain('On their list Comfort films, #2. Noted: Watched it twice.');
+    expect(late).toContain('Climbing Wall, rated 4/4.');
+    expect(late).toContain('Music of the era on their lists: "Neon Hour" by Synth Club (Best, #1).');
+    expect(late).toContain('Dived at Pinnacle Reef, September 2020: 18 m deep; 40 minutes; saw an octopus');
+    expect(late).not.toContain('Buddy Person');
+    expect(late).toContain('Soup, August 2020: far too much garlic');
+    expect(late).toContain('About 9000 steps a day');
     // Nothing was recorded before the first era, so nothing in it is "new".
     expect(early).toContain('Regular places: Old Cafe');
     expect(early).not.toContain('A new regular place');
@@ -499,7 +571,7 @@ describe('music: band class', () => {
     await waitForJob(job.body.job.id);
     expect(llm.prompts[0]).toContain('GUEST PERFORMER');
     let view = (await request(app).get('/api/v1/music/band')).body;
-    expect(view.members.find((m: any) => m.id === res.body.id).character.name).toBe('Guest Star');
+    expect(view.members.find((m: any) => m.id === res.body.id).character.name).toBe('C');
 
     // Widen them to the artist, all year.
     view = (await request(app).patch(`/api/v1/music/band/guests/${res.body.id}`).send({ from: '2020-01-01', to: '2020-12-31', songs: [], artists: ['synth club'] })).body;

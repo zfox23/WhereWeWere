@@ -119,6 +119,8 @@ export interface LlmCallOptions {
   stream?: boolean;
   /** Called when the last attempt ran into its token limit (what there is of the reply is still returned). */
   onCut?: () => void;
+  /** Called with the tokens each request took, hidden thinking included, when the service says. */
+  onUsage?: (usage: { input: number; output: number }) => void;
 }
 
 /** Ask the configured LLM and return its text. Only this one is tried: a failure is the caller's to show. */
@@ -142,7 +144,7 @@ async function ask(
   systemPrompt: string,
   userContent: string | LlmContentPart[],
   maxTokens: number,
-  { stream = false, onCut }: LlmCallOptions
+  { stream = false, onCut, onUsage }: LlmCallOptions
 ): Promise<string> {
   if (isCloud(llm) && !llm.api_key) throw new Error('It has no API key. Add one in Data › LLM.');
   // Reasoning models can spend their entire output budget on hidden thinking
@@ -152,7 +154,8 @@ async function ask(
   // an identical request.)
   const attempts = [...new Set([maxTokens, Math.max(maxTokens, Math.min(maxTokens * 4, 16384))])];
   for (let i = 0; i < attempts.length; i++) {
-    const { content, cut } = await attemptLlmCall(llm, systemPrompt, userContent, attempts[i], stream);
+    const { content, cut, usage } = await attemptLlmCall(llm, systemPrompt, userContent, attempts[i], stream);
+    if (usage) onUsage?.(usage);
     if (cut && (content || i === attempts.length - 1)) onCut?.();
     if (content) return content;
     if (i < attempts.length - 1) {
@@ -164,13 +167,19 @@ async function ask(
   throw new Error('LLM returned an empty response.');
 }
 
+interface Attempt {
+  content: string | null;
+  cut: boolean;
+  usage?: { input: number; output: number };
+}
+
 async function attemptLlmCall(
   llm: LlmSettings,
   systemPrompt: string,
   userContent: string | LlmContentPart[],
   maxTokens: number,
   streamAsked: boolean
-): Promise<{ content: string | null; cut: boolean }> {
+): Promise<Attempt> {
   // Anthropic is always streamed: long replies would time out otherwise.
   const stream = streamAsked || llm.provider === 'anthropic';
   // Streamed, the clock is for silence rather than for the whole reply.
@@ -212,7 +221,7 @@ async function requestAnthropic(
   maxTokens: number,
   signal: AbortSignal,
   heard: () => void
-): Promise<{ content: string | null; cut: boolean }> {
+): Promise<Attempt> {
   const content = anthropicContent(userContent);
   let message: Anthropic.Message;
   try {
@@ -242,7 +251,7 @@ async function requestAnthropic(
   if (!text) {
     console.error('LLM returned empty content.', JSON.stringify({ model: message.model, stop_reason: message.stop_reason, usage: message.usage, max_tokens: maxTokens }));
   }
-  return { content: text || null, cut };
+  return { content: text || null, cut, usage: { input: message.usage?.input_tokens ?? 0, output: message.usage?.output_tokens ?? 0 } };
 }
 
 interface Completion {
@@ -258,6 +267,7 @@ async function readStream(body: AsyncIterable<Uint8Array>, heard: () => void): P
   let content = '';
   let finish: string | undefined;
   let model: string | undefined;
+  let usage: Completion['usage'];
   const line = (l: string) => {
     if (!l.startsWith('data:')) return;
     const data = l.slice(5).trim();
@@ -265,10 +275,12 @@ async function readStream(body: AsyncIterable<Uint8Array>, heard: () => void): P
     const part = JSON.parse(data) as {
       error?: { message?: string } | string;
       model?: string;
+      usage?: Completion['usage'] | null;
       choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[];
     };
     if (part.error) throw new Error(`LLM request failed: ${(typeof part.error === 'string' ? part.error : part.error.message) ?? 'unknown error'}`);
     model = part.model ?? model;
+    usage = part.usage ?? usage;
     content += part.choices?.[0]?.delta?.content ?? '';
     finish = part.choices?.[0]?.finish_reason ?? finish;
   };
@@ -281,7 +293,7 @@ async function readStream(body: AsyncIterable<Uint8Array>, heard: () => void): P
   line(pending);
   // Without an ending, the connection was lost partway.
   if (!finish) throw new Error('The LLM’s reply stopped partway.');
-  return { model, choices: [{ message: { content }, finish_reason: finish }] };
+  return { model, usage, choices: [{ message: { content }, finish_reason: finish }] };
 }
 
 async function requestCompletion(
@@ -292,7 +304,7 @@ async function requestCompletion(
   stream: boolean,
   signal: AbortSignal,
   heard: () => void
-): Promise<{ content: string | null; cut: boolean }> {
+): Promise<Attempt> {
   const llmResponse = await fetch(`${llm.api_url}/chat/completions`, {
     // Generation on a local model can legitimately take minutes; the cap only
     // keeps a dead endpoint from holding the request open indefinitely.
@@ -307,7 +319,7 @@ async function requestCompletion(
       ],
       // OpenAI's reasoning models refuse the older name.
       [llm.provider === 'openai' ? 'max_completion_tokens' : 'max_tokens']: maxTokens,
-      ...(stream ? { stream: true } : {}),
+      ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
       ...reasoningFields(llm.reasoning_level ?? '', llm.provider),
     }),
   });
@@ -325,6 +337,7 @@ async function requestCompletion(
   const choice = llmData.choices?.[0];
   const content = choice?.message?.content ? stripThinking(choice.message.content) : '';
   const cut = choice?.finish_reason === 'length';
+  const usage = llmData.usage && { input: llmData.usage.prompt_tokens ?? 0, output: llmData.usage.completion_tokens ?? 0 };
   if (!content) {
     // Empty content usually means a reasoning model spent its entire output
     // budget on hidden reasoning (finish_reason 'length'), or the response
@@ -334,9 +347,9 @@ async function requestCompletion(
       'LLM returned empty content.',
       JSON.stringify({ model: llmData.model, finish_reason: choice?.finish_reason, usage: llmData.usage, max_tokens: maxTokens, body: JSON.stringify(llmData).slice(0, 2000) })
     );
-    return { content: null, cut };
+    return { content: null, cut, usage };
   }
-  return { content, cut };
+  return { content, cut, usage };
 }
 
 /** Char budget for a final call's text input, given an image token reserve. */

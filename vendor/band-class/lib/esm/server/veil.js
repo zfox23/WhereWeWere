@@ -1,38 +1,26 @@
 /**
  * The veil between someone's life and the stories made from it.
  *
- *   gentleLife   the life with its hardest entries taken out, before any LLM reads it
  *   makeVeil     finds the real things (places, events, names, dates, phrases from
  *                notes) in what the LLM wrote, and can cut the sentences they're in
+ *
+ * It finds what no story says, too: illness of the mind, by any name, and
+ * wanting to die. Hard times are read by the reader and told as fiction, so a
+ * low moment gets through; a diagnosis doesn't, whoever's it is.
  *
  * The prompts ask for all this too, but a prompt is a request. This is what
  * holds: stories are read by visitors, by link, and out loud at Band Camp.
  */
-/** Entries about these are never sent, whatever else they say. */
-const HARD = /\b(depress\w*|anxi\w*|panic\w*|therap\w*|psychi\w*|psycholog\w*|suicid\w*|self[- ]?harm\w*|medicat\w*|antidepress\w*|bipolar|ptsd|trauma\w*|diagnos\w*|mental\w*|rehab|overdos\w*|addict\w*|alcoholi\w*|abus\w*|assault\w*|divorc\w*|funerals?|died|dying|deaths?|miscarr\w*|cancer|hospital\w*|argu(?:ed|ing|ments?)|fights?|fighting|fought|screamed|yelled|hopeless\w*|worthless\w*|hate myself)\b/i;
-/** Words that have no place in a story, though they may be meant kindly. */
-const CLINICAL = /\b(depression|depressed|anxiety|therapists?|therapy|psychiatr\w*|suicid\w*|self[- ]?harm\w*|panic attacks?|medications?|antidepressants?|bipolar|ptsd|diagnos\w*|mental (?:illness|health))\b/i;
+/** What has no place in a story, though it may be meant kindly. */
+const CLINICAL = new RegExp([
+    String.raw `\b(?:depression|depressed|depressive|anxiety|therapists?|(?:in|to|of|with|from|started|her|his|their) therapy|psychiatr\w*|psychos[ei]s|psychotic|schizo\w*|panic (?:attack|disorder)s?`,
+    String.raw `medications?|antidepressants?|bipolar|ptsd|diagnos\w*|(?:anorexi|bulimi)\w*|(?:eating|personality) disorders?|(?:mental|nervous) (?:illness|health|breakdown|hospital)s?|overdos\w*`,
+    String.raw `suicid\w*|self[- ]?harm\w*|(?:kill|hurt|harm)(?:s|ed|ing)? (?:himself|herself|themsel(?:f|ves)|myself|yourself)`,
+    String.raw `(?:takes?|taking|took) (?:his|her|their|my) own li(?:fe|ves)|end(?:s|ed|ing)? (?:his|her|their|my) (?:own )?li(?:fe|ves)`,
+    String.raw `(?:want|wish|long)(?:s|es|ed|ing)? (?:(?:he|she|they|I) (?:was|were) dead|to (?:die|be dead|stop existing|not exist|never wake up)))\b`,
+].join('|'), 'i');
 const MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December';
 const DATE = new RegExp(`\\b(?:19|20)\\d\\d\\b|\\b(?:${MONTHS}) \\d{1,2}(?:st|nd|rd|th)?\\b`);
-export function gentleLife(l) {
-    const ok = (...texts) => !texts.some((t) => t && HARD.test(t));
-    return {
-        ...l,
-        trips: l.trips.map((t) => ({ ...t, venues: t.venues.filter((v) => ok(v)) })),
-        regulars: l.regulars.filter((r) => ok(r.name, r.category)),
-        stopped: l.stopped.filter((s) => ok(s)),
-        events: l.events.filter((e) => ok(e.title, e.location)),
-        routines: l.routines.filter((r) => ok(r.title)),
-        notes: l.notes.filter((n) => ok(n.text)),
-        moods: {
-            ...l.moods,
-            activities: l.moods.activities.filter((a) => ok(a.name)),
-            // What was written on the worst days stays there.
-            notes: l.moods.notes.filter((n) => n.mood > 2 && ok(n.text)),
-        },
-        checkinNotes: l.checkinNotes.filter((n) => ok(n.text, n.place)),
-    };
-}
 // --- finding what's real --------------------------------------------------------
 /** Names made only of these could be anywhere's. */
 const GENERIC = new Set(`a an and at by for from in my of on our the to with new old big little north south east west
@@ -58,7 +46,7 @@ function* phrasesOf(text) {
             yield run.join(' ');
     }
 }
-export function makeVeil({ lives, notes, reals, music }) {
+export function makeVeil({ lives, notes, reals, music, own = [] }) {
     const titles = music.flatMap((s) => [
         ...s.top_songs.flatMap((t) => [t.title, ...t.artists]),
         ...s.top_artists.map((a) => a.name),
@@ -84,8 +72,10 @@ export function makeVeil({ lives, notes, reals, music }) {
         add(l.movedFrom);
         for (const t of l.trips)
             [t.place, ...t.venues].forEach((x) => add(x));
-        for (const r of l.regulars)
+        for (const r of [...l.regulars, ...l.loved])
             add(r.name);
+        for (const d of l.dives)
+            add(d.place);
         for (const s of l.stopped)
             add(s);
         for (const n of l.checkinNotes)
@@ -102,11 +92,20 @@ export function makeVeil({ lives, notes, reals, music }) {
         for (const m of l.movement)
             add(m.longest?.name, 2);
     }
-    for (const r of reals)
-        add(r);
-    const written = [...notes, ...lives.flatMap((l) => [...l.notes, ...l.moods.notes, ...l.checkinNotes].map((n) => n.text))].map(plain);
+    const written = [
+        ...notes,
+        ...lives.flatMap((l) => [
+            ...[...l.notes, ...l.moods.notes, ...l.checkinNotes, ...l.meals.notes, ...l.dives].map((n) => n.text),
+            ...l.media.map((m) => m.note ?? ''),
+            ...l.events.map((e) => e.details ?? ''),
+        ]),
+    ].map(plain);
     // People, employers, products: whatever is capitalised mid-sentence, and never otherwise.
     const lower = new Set(written.flatMap((t) => t.match(/(?<![\p{L}\p{N}'])\p{Ll}[\p{L}'-]*/gu) ?? []));
+    // A landmark can be an ordinary word ("running"), which a story may need.
+    for (const r of reals)
+        if (wordsOf(r).length > 2 || (/\p{Lu}/u.test(r) && !(wordsOf(r).length === 1 && lower.has(r.toLowerCase()))))
+            add(r);
     for (const t of written) {
         for (const [, run] of t.matchAll(/(?<=[\p{Ll}\p{N},] )(\p{Lu}[\p{L}\p{N}'-]+(?: \p{Lu}[\p{L}\p{N}'-]+)*)/gu)) {
             for (const w of run.split(' ').map((x) => x.replace(/'s$/, ''))) {
@@ -116,6 +115,10 @@ export function makeVeil({ lives, notes, reals, music }) {
             }
         }
     }
+    const ours = new Set(own.flatMap((t) => plain(t).match(/[\p{L}\p{N}'-]+/gu) ?? []).map((w) => w.replace(/'s$/, '')));
+    for (const n of names)
+        if (ours.has(n))
+            names.delete(n);
     const phrases = new Set(written.flatMap((t) => [...phrasesOf(t)]));
     const edge = (s) => `(?<![\\p{L}\\p{N}])(?:${s})(?![\\p{L}\\p{N}])`;
     // Short names count only as written ("the wall" isn't Wall); long ones however they're written.

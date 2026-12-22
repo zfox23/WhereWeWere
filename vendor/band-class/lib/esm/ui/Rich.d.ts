@@ -12,8 +12,9 @@ export declare function Rich({ text, members, self, className, style }: {
     style?: React.CSSProperties;
 }): import("react").JSX.Element;
 /** The same in the middle of a line. */
-export declare const RichLine: ({ text, members, self }: {
+export declare const RichLine: ({ text, members, self, up }: {
     text: string;
     members: BandMember[];
     self?: string;
+    up?: string;
 }) => import("react").JSX.Element;

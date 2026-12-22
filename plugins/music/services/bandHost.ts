@@ -57,7 +57,7 @@ export const band: Band = createBand({
     const settings = await getLlmSettings(personId, 'band_class');
     return settings && { 
       // Long replies from a model that may think first: streamed, so that the wait isn't taken for a dead server.
-      ask: (system, user, maxTokens, onCut) => callLlm(settings, system, user, Math.min(maxTokens, Math.floor(settings.context_window / 2)), { stream: true, onCut }),
+      ask: (system, user, maxTokens, onCut, onUsage) => callLlm(settings, system, user, Math.min(maxTokens, Math.floor(settings.context_window / 2)), { stream: true, onCut, onUsage }),
       room: (reserve) => finalCharBudget(settings, reserve) };
   },
   jobs: {

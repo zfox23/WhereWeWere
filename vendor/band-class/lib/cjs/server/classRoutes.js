@@ -71,6 +71,9 @@ function mountClassRoutes(router, host) {
             const next = (0, core_1.sanitizeCharacter)({ ...current, ...pick(patch), look, scene, sections, edited: current.edited }, current);
             next.edited = [...new Set([...current.edited, ...(0, core_1.editedFieldsOf)(patch)])];
             s.characters[id] = next;
+            // The universe calls them what their page does.
+            if (s.lore)
+                s.lore = (0, core_1.renamedIn)(s.lore, id, next.name);
         });
         return state.characters[id];
     }));

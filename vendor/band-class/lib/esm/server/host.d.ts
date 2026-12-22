@@ -32,9 +32,13 @@ export interface Db extends Queryable {
 export interface BandLlm {
     /**
      * The reply. `maxTokens` has to hold the model's thinking too, if it thinks.
-     * `onCut` is called when the reply (or the thinking) ran into it.
+     * `onCut` is called when the reply (or the thinking) ran into it, and
+     * `onUsage` with what each request took, thinking included, if the app knows.
      */
-    ask: (system: string, user: string, maxTokens: number, onCut?: () => void) => Promise<string>;
+    ask: (system: string, user: string, maxTokens: number, onCut?: () => void, onUsage?: (u: {
+        input: number;
+        output: number;
+    }) => void) => Promise<string>;
     /** How many characters of input fit, keeping `reserveTokens` back. */
     room: (reserveTokens: number) => number;
 }

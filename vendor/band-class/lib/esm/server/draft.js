@@ -5,27 +5,36 @@
  * fiction of a life: the students aren't the user but versions of them from a
  * parallel universe, and nobody else's class is any part of it.
  *
- *   1. The READER sees an era's private record (facts.ts, less what veil.ts
- *      takes out) and the user's margin note. It passes on what the era was
- *      like, and which landmarks the note names; never what happened.
- *   2. The WORLD: from those, one universe for the whole class (BandLore), in
+ *   1. The READER sees an era's private record (facts.ts), its music and the
+ *      user's margin note. It passes on what the era was like, its hard times
+ *      included, and its landmarks (from the note, or from the record when
+ *      there's no note); never what happened.
+ *   2. The ARCS: one look across all the readings, for what fades, returns
+ *      and builds over a life.
+ *   3. The WORLD: from those, one universe for the whole class (BandLore), in
  *      which each landmark is always the same invented place.
- *   3. The WRITER tells each student's story from the universe and the music.
- *      It never sees the record, the note, or a landmark's real name.
+ *   4. The WRITER tells each student's story from the universe, the music and
+ *      the stories already told. It never sees the record, the note, or a
+ *      landmark's real name.
+ *   5. The EDITOR reads the finished class, and has the stories that don't
+ *      fit it written once more.
  *
  * What each of them writes goes through the veil: anything real in it is sent
  * back to be written again, and in the end cut.
+ *
+ * A class written as a whole is saved as a whole, at the end: the new
+ * universe and everyone in it, or nothing. (docs/story-pipeline.md has it all.)
  *
  * Runs as one of the host's background jobs. A field the user edited is theirs: a
  * draft leaves it alone unless they ask for that field (`force`), or for the
  * student, or the whole class, to be started over (`fresh`): then the plan their
  * story came from goes too, and only the margin note stays.
  */
-import { CHARACTER_FIELDS, LIMITS, LOOK_KINDS, MAX_EXTRAS, MODIFIER_GROUPS, STORY_SECTIONS, characterOf, cleanText, plainText, effectiveItems, inClassRedraft, sanitizeCharacter, sanitizeLore, startedOver, storyPartsOf, } from '../core';
+import { CHARACTER_FIELDS, LIMITS, LOOK_KINDS, MAX_EXTRAS, MODIFIER_GROUPS, STORY_SECTIONS, characterOf, cleanText, plainText, renamedIn, effectiveItems, inClassRedraft, sanitizeCharacter, sanitizeLore, startedOver, storyPartsOf, } from '../core';
 import { loadState, memberSpans, noStats, updateState } from './class';
-import { fitFacts, lifeFacts, sharedArtists } from './facts';
+import { fitFacts, lifeFacts, musicFacts, sharedArtists } from './facts';
 import { extractJson } from './json';
-import { gentleLife, makeVeil } from './veil';
+import { makeVeil } from './veil';
 export function parseDraftParams(raw) {
     const ids = Array.isArray(raw.ids) ? raw.ids.filter((x) => typeof x === 'string').slice(0, 200) : undefined;
     const fields = Array.isArray(raw.fields) ? CHARACTER_FIELDS.filter((f) => raw.fields.includes(f)) : undefined;
@@ -84,7 +93,9 @@ Really good fan fiction of a life. The students are NOT the listener. They are d
 - METAPHOR, always. What an era was like becomes something in the world: a kind of work, a place, a machine, a weather. Never explain the metaphor, wink at it, or say what it stands for.
 - ONE UNIVERSE, with its own logic. A place, a rule or a person that turns up twice is the same one.
 - NOTHING REAL but the music. No real cities, countries, venues, employers, brands, films, books, games or people. No years or dates; seasons and months are fine. Nothing that sounds like a diary, a list of activities or a summary of a period.
-- Hard times appear only as weather, distance, silence or a long repair. Never illness (of body or mind), treatment, self-harm, a fight or its cause, a breakup or a death as something that happened to them.
+- WINK at life, never report it. If the real event behind a scene could be named from reading it, invent a different scene.
+- LOW MOMENTS BELONG HERE, at their full weight. A student may be lost, ashamed, lonely, furious, grieving, or stuck for a whole season, and the story may stay there a while before anything helps. Tell it in the universe's own terms (a tide that won't come back in, a lamp nobody has the heart to light) and through what they do. Don't hurry to cheer it up.
+- NEVER, in anyone, in any disguise: illness of the mind or treatment for it, self-harm, or wanting to die. Never somebody else's illness or suffering used as a story. Never a real fight, breakup, illness or death retold.
 - Children are welcome as child characters, with made-up names or nicknames. Nothing about a child should sound like information.
 - All characters are your own: nobody from existing books, films or games, or from anybody else's Band Class.
 - Don't make it about sleep or sleeplessness.`;
@@ -106,7 +117,9 @@ ${FICTION}
 
 ${CRAFT}
 
-You're given THE UNIVERSE and this student's part in it. Keep to it: use its places by the names they have there, and at least one tie to another student, by name. WHAT IT WAS LIKE is the feeling to write from. It isn't a plot: don't retell it, find a story that feels that way.
+You're given THE UNIVERSE and this student's part in it. Keep to it: use its places by the names they have there, and at least one tie to another student, by name. Their name is settled: use it exactly.
+
+THE STORIES SO FAR are finished. Agree with them: an object, a debt or a meeting they mention is the same one here, seen from the other side. Don't retell them, and don't reuse their images, jokes, turns of phrase or way of ending. WHAT IT WAS LIKE is the feeling to write from. It isn't a plot: don't retell it, find a story that feels that way, its low places included.
 
 The room ("scene") is the nearest thing the band room has to their setting: choose the room id, then the hour, weather, light and props. The lists below may mention real places; your story may not. Instrument and outfit should suit the music and their work.
 
@@ -152,7 +165,7 @@ function musicText(s, before) {
         .join('\n');
 }
 export function userMessage(args) {
-    const { span, stats, before, character, keep, others, looks, neighbours, lore, essence } = args;
+    const { span, stats, before, character, keep, others, looks, neighbours, lore, essence, written } = args;
     const what = span.kind === 'guest'
         ? 'a GUEST PERFORMER who visits the class, with a repertoire of their own'
         : span.kind === 'interlude'
@@ -178,6 +191,7 @@ export function userMessage(args) {
     return [
         `This is ${what}.`,
         lore ? `\nTHE UNIVERSE\n${loreText(lore, span.id)}` : '\nThere’s no universe written down yet: invent a corner of one.',
+        written ? `\nTHE STORIES SO FAR (finished; agree with them, don't repeat them)\n${written}` : '',
         essence ? `\nWHAT IT WAS LIKE (a feeling to write from, not a plot)\n${essence}` : '',
         `\nTHE MUSIC (real)\n${musicText(stats, before)}`,
         kept ? `\nALREADY DECIDED (keep consistent with these; repeat them unchanged)\n${kept}` : '',
@@ -213,26 +227,34 @@ function loreText(lore, id) {
 export const READER_SYSTEM = `You are the only one who reads a person's private record of one era of their life. A novelist is going to invent a character with the same heart, and must never learn what is in the record. Tell the novelist what the era was LIKE. Never tell them what happened.
 
 - Write in feelings, pressures, textures and turns: what pulled, what weighed, what was new, what was being left, what was funny.
-- Name nothing: no people, places, employers, brands, titles, dates, numbers or events, and no quotes or near-quotes from what they wrote. If a sentence would let someone guess an entry in the record, make it vaguer.
+- Name nothing: no people, places, employers, brands, artists, titles, dates, numbers or events, and no quotes or near-quotes from what they wrote. If a sentence would let someone guess an entry in the record, make it vaguer.
 - Kinds are fine: "a new city", "work that asked too much", "a small child in the house", "a long-distance habit they were proud of".
-- If the record touches illness (of body or mind), treatment, a fight, a breakup, a death or despair, leave it out. You may say that the season was heavy, and no more.
+- HARD TIMES MATTER. If the era had a low stretch, say so plainly and give it its real weight: roughly when it came, what it was like from the inside, whether and how it lifted. Say it as weight, weather, distance, silence, effort. Not its cause, and not its name: never write the words for an illness, a treatment, a fight, a breakup or a death.
+- If the record speaks of wanting to die or of self-harm, say only that this was as heavy as it got, and what still held. Nothing more.
+- What other people went through is theirs. Someone else's illness, crisis or trouble is left out altogether, even if it filled the era; you may say that the person was carrying more than their own share.
 - Say nothing about sleep.
-- Choose. Three things that made this era unlike any other are worth more than everything in it.
+- The [music] lines are what they listened to and how. Hear them with the rest: a song on repeat, a sound given up, hours that changed.
+- Choose. A few things that made this era unlike any other are worth more than everything in it.
 
 Too close: "Moved to Leeds, joined a climbing gym and worried about rent."
 Right: "Starting again where nobody knew them. They found somewhere to put their restlessness before they found anywhere to sit down. Counting coins, and proud of it."
 
-THE MARGIN NOTE, if there is one, is the person's own word on what mattered: let it lead. The places, jobs, communities and obsessions it names are their LANDMARKS. List each with its real name under "real" (that part is kept from the novelist), and under "about" what sort of thing it was and what it meant to them, with no names. Landmarks come only from the margin note; without one, the list is empty.
+THE LANDMARKS are the places, jobs, communities and obsessions the era stood on. List each with its real name under "real" (that part is kept from the novelist), and under "about" what sort of thing it was and what it meant to them, with no names.
+- If there is a MARGIN NOTE, it is the person's own word on what mattered: let it lead everything you write, and take the landmarks only from it.
+- If there is none, choose one to three from the record yourself: what they kept going back to, made, or wrote about with the most feeling. Never a person, an illness, or somewhere they went to be treated. If nothing stands out, the list is empty.
 
 Reply with ONE JSON object and nothing else:
 {
   "stage": "where in life they were: 1-2 sentences",
-  "light": "what gave joy or energy: 1-2 sentences",
-  "weight": "what pressed on them, gently put: 1 sentence",
+  "light": "what gave joy or energy: 2-3 sentences",
+  "weight": "what pressed on them: 1-2 sentences",
+  "low": "the lowest stretch, as it felt from the inside, and what held: 2-4 sentences. Leave this out if there was none",
   "company": "who was around, by kind only (alone, a partner, a crowd of friends, a small child): 1 sentence",
+  "sound": "what the music was doing for them: 1-2 sentences",
+  "voice": "how they talk when nobody is listening: what they joke about, what they circle, how long their sentences run. No quotes: 1-2 sentences",
   "turn": "what was different by the end: 1-2 sentences",
-  "textures": ["a sensory image or two that catches it, invented rather than taken from the record", ...],
-  "landmarks": [{ "real": "its real name", "about": "what sort of thing, and what it meant: 1 sentence" }, ...]
+  "textures": ["three to five sensory images that catch it, invented rather than taken from the record", ...],
+  "landmarks": [{ "real": "its real name", "about": "what sort of thing, and what it meant: 1-2 sentences" }, ...]
 }`;
 export function readerMessage(facts, note) {
     return [
@@ -244,11 +266,21 @@ export function readerMessage(facts, note) {
 export function readingFrom(raw) {
     const r = (raw && typeof raw === 'object' ? raw : {});
     const line = (label, v) => {
-        const t = cleanText(Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x).join(' ') : v, 600);
+        const t = cleanText(Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x).join(' ') : v, 900);
         return t ? `${label}: ${t}` : '';
     };
     return {
-        essence: [line('Stage', r.stage), line('Light', r.light), line('Weight', r.weight), line('Company', r.company), line('Turn', r.turn), line('Textures', r.textures)]
+        essence: [
+            line('Stage', r.stage),
+            line('Light', r.light),
+            line('Weight', r.weight),
+            line('Low', r.low),
+            line('Company', r.company),
+            line('Music', r.sound),
+            line('Voice', r.voice),
+            line('Turn', r.turn),
+            line('Textures', r.textures),
+        ]
             .filter(Boolean)
             .join('\n'),
         landmarks: (Array.isArray(r.landmarks) ? r.landmarks : [])
@@ -257,7 +289,36 @@ export function readingFrom(raw) {
             .slice(0, 8),
     };
 }
-// --- step 2: the world ----------------------------------------------------------
+// --- step 2: the arcs -----------------------------------------------------------
+export const ARCS_SYSTEM = `You are given what each era of one person's life was like, in order, as told by someone who read their private record and named nothing. A novelist will invent a universe from them, with one student for each era. Find what runs ACROSS the eras, which nobody has yet looked for.
+
+- Look for what fades and comes back, what is carried too long, what is slowly learned, a question asked in one era and answered in another, a low stretch and its echo, a joy that changes its shape.
+- An arc joins two eras or more. Say what it does in each, and where it is left.
+- Two or three true ones are better than eight clever ones. Don't make a life tidier than it was: something may stay unfinished.
+- Name nothing real, and add no facts. Never name an illness, a treatment, a fight, a breakup or a death.
+
+Reply with ONE JSON object and nothing else:
+{
+  "shape": "the whole of it, first era to last: 2-3 sentences",
+  "arcs": [{ "arc": "what runs through, and what it does in each era: 2-3 sentences", "eras": [1, 4, 9] }, ... 2 to 6]
+}`;
+/** What the eras were like, one after another. */
+export function arcsMessage(sources) {
+    return [
+        'THE ERAS, IN ORDER',
+        ...sources.map(({ essence, landmarks }, i) => [`\n${i + 1}.`, essence || '(Nothing is known of it but its music.)', landmarks.length ? `What it stood on:\n${landmarks.map((l) => `- ${l.about}`).join('\n')}` : ''].filter(Boolean).join('\n')),
+    ].join('\n');
+}
+/** The arcs as the world's maker is given them ('' when there's nothing in the reply). */
+export function arcsText(raw) {
+    const r = (raw && typeof raw === 'object' ? raw : {});
+    const arcs = (Array.isArray(r.arcs) ? r.arcs : [])
+        .map((a) => ({ text: cleanText(a?.arc, LIMITS.lore), eras: (Array.isArray(a?.eras) ? a.eras : []).filter((n) => Number.isInteger(n)) }))
+        .filter((a) => a.text)
+        .slice(0, 8);
+    return [cleanText(r.shape, LIMITS.lore), ...arcs.map((a) => `- ${a.text}${a.eras.length ? ` (Students ${a.eras.join(', ')}.)` : ''}`)].filter(Boolean).join('\n');
+}
+// --- step 3: the world ----------------------------------------------------------
 export const LORE_SYSTEM = `You are inventing the universe of "Band Class": one school band whose students all live in the same invented world, and whose stories will be written from your plan.
 
 ${FICTION}
@@ -266,7 +327,9 @@ THE UNIVERSE. Choose ONE kind of world that suits this person's music and landma
 
 THE LANDMARKS are the bones of it. Each gets ONE counterpart (its "guise") that does in the universe what the real one did in life, and feels the same to be in. Work from what it was for and what it meant, never from how it looks or a play on its name. A tax office might be the house where the tides are weighed. A landmark in two eras is the same place in both stories, seen at different times. If there are few or none, invent places that suit what the eras were like.
 
-THE STUDENTS. Each gets work to do, a want, a secret, something that happens to them, and ties to one or two others by name. Move about the universe: no two in a row in the same place or the same mood. Let objects travel from one to the next, and let something build.
+WHAT RUNS THROUGH is the shape of the life behind the class. Give each of its arcs something in the universe that carries it from student to student, and let your threads grow out of them.
+
+THE STUDENTS. Each gets work to do, a want, a secret, something that happens to them, and ties to one or two others by name. Where an era was heavy, so is its student's chapter: let it cost them something, and don't mend it by the last line unless it mended. Move about the universe: no two in a row in the same place or the same mood. Let objects travel from one to the next, and let something build.
 
 Reply with ONE JSON object and nothing else:
 {
@@ -285,7 +348,7 @@ function notAgain(lines) {
     return said.length ? `\nTHROWN AWAY (invent something else: not these names, this work, or anything like them)\n${said.map((l) => `- ${l}`).join('\n')}` : '';
 }
 /** What the universe is made from: what each era was like, the landmarks, and the music. (`old`: the one it replaces.) */
-export function loreMessage(sources, old = null) {
+export function loreMessage(sources, old = null, arcs = '') {
     const kinds = { era: '', interlude: ' (an INTERLUDE: a passing figure)', guest: ' (a GUEST PERFORMER)', junior: ' (a JUNIOR: a small child)' };
     const shared = sharedArtists(sources);
     return [
@@ -299,6 +362,7 @@ export function loreMessage(sources, old = null) {
         ]
             .filter(Boolean)
             .join('\n')),
+        arcs ? `\nWHAT RUNS THROUGH\n${arcs}` : '',
         shared.length ? `\nARTISTS WHO STAY\n${shared.map((c) => `- ${c}`).join('\n')}` : '',
         old ? notAgain([old.premise, ...sources.filter((s) => !s.keepName).map((s) => old.members[s.span.id]).filter((m) => m?.name).map((m) => `${m.name}: ${m.role}`)]) : '',
     ]
@@ -396,6 +460,82 @@ export function loreWithPlan(raw, source, lore, old) {
         members: { [id]: { ...r.student, essence: source.essence, heard: source.character.note }, ...renamed(lore.members) },
     });
 }
+/** The most stories the editor may send back. */
+const MOST_FIXES = 6;
+// --- the stories together ----------------------------------------------------------
+/** One finished story, as another writer or the editor reads it. */
+const storyText = (c) => [`${c.name}${c.title ? `, ${c.title}` : ''}`, ...STORY_SECTIONS.map((s) => plainText(c.sections[s.id]).trim()).filter(Boolean)].join('\n');
+/** The others' stories, in class order; those farthest from `at` go first when they don't all fit. */
+export function storiesText(stories, at, chars) {
+    const told = stories.filter((s) => s.character.name && STORY_SECTIONS.some((x) => s.character.sections[x.id].trim())).map((s) => ({ at: s.at, text: storyText(s.character) }));
+    const kept = new Set();
+    let used = 0;
+    for (const s of [...told].sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))) {
+        if (used + s.text.length > chars)
+            break;
+        used += s.text.length + 2;
+        kept.add(s.at);
+    }
+    return told.filter((s) => kept.has(s.at)).sort((a, b) => a.at - b.at).map((s) => s.text).join('\n\n');
+}
+export const EDITOR_SYSTEM = `You are the editor of "Band Class": stories about the students of one school band, who all live in the same invented universe. They were written one after another. You are the first to read them all together.
+
+Find what only shows when they're read together:
+- Stories that contradict each other or the universe: an object in two places, a meeting only one of them had, a name that changed, a rule of the world that was forgotten.
+- Things set up and dropped: an object left for somebody who never finds it, a debt nobody mentions again.
+- The same image, joke, sentence shape or kind of ending in several stories. Keep the best one; change the others.
+- A chapter that should be heavy, by its plan, told as if nothing much were the matter.
+- Anything that reads like a real person's diary, or names an illness of the mind, a treatment, self-harm or wanting to die, however it's put.
+
+Ask for as little as will mend it. A good story with a small flaw is better left alone, and an empty list is a fine answer. At most ${MOST_FIXES} students. When two stories disagree, change one of them.
+
+Reply with ONE JSON object and nothing else:
+{ "fixes": [{ "n": 3, "ask": "what to change in this student's story, and what to keep: 1-3 sentences" }, ...] }`;
+export function editorMessage(lore, finished) {
+    return [
+        `THE UNIVERSE\n${lore.premise}`,
+        lore.places.length ? `\nIts places:\n${lore.places.map((p) => `- ${p.guise}: ${p.about}`).join('\n')}` : '',
+        lore.threads.length ? `\nWhat should pass from story to story:\n${lore.threads.map((t) => `- ${t}`).join('\n')}` : '',
+        '\nTHE STORIES, IN ORDER',
+        ...finished.map(({ span, character }, i) => {
+            const plan = lore.members[span.id];
+            return `\n${i + 1}. ${storyText(character)}${plan?.arc ? `\n(The plan: ${plan.arc} ${plan.ties})` : ''}`;
+        }),
+    ]
+        .filter(Boolean)
+        .join('\n');
+}
+/** What the editor asks of whom, by member id. */
+export function fixesFrom(raw, finished) {
+    const out = new Map();
+    const list = raw?.fixes;
+    for (const f of Array.isArray(list) ? list : []) {
+        const id = finished[Number(f?.n) - 1]?.span.id;
+        const ask = cleanText(f?.ask, 1000);
+        if (!id || !ask || (!out.has(id) && out.size >= MOST_FIXES))
+            continue;
+        out.set(id, [out.get(id), ask].filter(Boolean).join(' '));
+    }
+    return out;
+}
+/** A reply in which the student is called what the universe calls them, whatever the writer did. */
+export function calledRight(raw, name) {
+    const wrote = cleanText(raw?.name, LIMITS.name);
+    if (!name || !raw || typeof raw !== 'object')
+        return raw;
+    if (!wrote || wrote === name)
+        return { ...raw, name };
+    const first = (n) => n.split(' ')[0];
+    const edge = (n) => new RegExp(`(?<![\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu');
+    const swap = (t) => {
+        const whole = t.replace(edge(wrote), () => name);
+        // A first name of its own ("Ivo"), not a word that starts a nickname ("the", "Old").
+        return wrote.includes(' ') && first(wrote).length >= 3 && !/^(?:the|old|big|little|miss|mrs|captain|doctor)$/i.test(first(wrote)) ? whole.replace(edge(first(wrote)), () => first(name)) : whole;
+    };
+    const walk = (v) => typeof v === 'string' ? swap(v) : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v;
+    const { sections, details, blurb } = raw;
+    return { ...raw, name, sections: walk(sections), details: walk(details), blurb: walk(blurb) };
+}
 /** A drafted choice the user switched off in the catalog doesn't count: the current one stays. */
 export function respectCatalog(drafted, current, catalog) {
     const off = (kind, id) => catalog[kind]?.[id]?.off === true;
@@ -492,8 +632,10 @@ export async function askForJson(llm, system, user, tokens = 3500, want = { what
 /** Whether there's any text under one of these keys. */
 const says = (raw, ...keys) => keys.some((k) => (Array.isArray(raw?.[k]) ? raw[k].length > 0 : typeof raw?.[k] === 'string' && raw[k].trim() !== ''));
 const WANTED = {
-    reading: { what: 'the feel of an era', lacks: (r) => (says(r, 'stage', 'light', 'weight', 'company', 'turn', 'textures') ? '' : 'nothing of the era in it') },
+    reading: { what: 'the feel of an era', lacks: (r) => (says(r, 'stage', 'light', 'weight', 'low', 'company', 'turn', 'textures') ? '' : 'nothing of the era in it') },
     universe: { what: 'the universe', lacks: (r) => (!says(r, 'premise') ? 'no premise in it' : Array.isArray(r.students) && r.students.length ? '' : 'no students in it') },
+    arcs: { what: 'what runs through the eras', lacks: (r) => (says(r, 'shape', 'arcs') ? '' : 'no arcs in it') },
+    editor: { what: 'the editor’s list', lacks: (r) => (Array.isArray(r.fixes) ? '' : 'no list in it') },
     plan: { what: 'a new student’s plan', lacks: (r) => (says(r.student, 'name') && says(r.student, 'role') && says(r.student, 'arc') ? '' : 'no new student in it') },
     story: { what: 'a story', lacks: (r) => (['name', 'title', 'instrument', 'look', 'scene', 'moods', 'details', 'blurb', 'sections'].some((k) => k in r) ? '' : 'nothing of a student in it') },
 };
@@ -518,12 +660,45 @@ export async function askVeiled(llm, veil, system, user, tokens, want, seen = (r
     console.warn(`Band Class: cut ${found.length} real detail(s) the model kept using.`);
     return veil.strip(raw);
 }
-/** The job: draft each asked-for member in class order, saving each as it's done. */
+/** The LLM, counting what each step sends and gets. (Tokens stay 0 when the app doesn't know them; only they have the thinking in them.) */
+function counted(llm, sizes) {
+    return (step) => ({
+        room: llm.room,
+        ask: async (system, user, maxTokens, onCut) => {
+            const s = (sizes[step] ??= { calls: 0, chars_in: 0, chars_out: 0, tokens_in: 0, tokens_out: 0 });
+            s.calls++;
+            s.chars_in += system.length + user.length;
+            const reply = await llm.ask(system, user, maxTokens, onCut, (u) => {
+                s.tokens_in += u.input;
+                s.tokens_out += u.output;
+            });
+            s.chars_out += reply.length;
+            return reply;
+        },
+    });
+}
+/** The most of one era's record to send, in characters: about 120,000 tokens. */
+const MOST_RECORD = 480_000;
+/** The most of the others' stories to send. */
+const MOST_STORIES = 160_000;
+const NOT_READ = (why) => `Written from the music alone: their era couldn’t be read (${why}) Redraft them to try again.`;
+const reason = (err) => err?.message || String(err);
+/**
+ * The job: draft each asked-for member in class order.
+ *
+ * Someone written by themselves is saved when they're done. A whole class is
+ * saved at the end, with its new universe, so that there's never an old story
+ * in a new universe: cancelled or failed before then, nothing has changed.
+ * Anyone who couldn't be written by then (they're tried twice) is left
+ * unwritten in it, with the reason on their page.
+ */
 export async function runDraft(host, userId, ctx) {
     const params = parseDraftParams(ctx.params);
-    const llm = await host.llm(userId);
-    if (!llm)
+    const model = await host.llm(userId);
+    if (!model)
         throw new Error('Set up the LLM first.');
+    const sizes = {};
+    const llm = counted(model, sizes);
     // The class as it is now: later edits to the boundaries don't move this run.
     const state = await loadState(host, userId);
     const { spans } = await memberSpans(host, userId, state);
@@ -537,11 +712,19 @@ export async function runDraft(host, userId, ctx) {
         if (!stats.has(s.id))
             stats.set(s.id, noStats());
     const system = systemPrompt(state);
+    const stop = () => {
+        if (ctx.isCancelled())
+            throw new Error('cancelled');
+    };
     /** What eras were like, when there's no universe to keep it in. */
     const essences = new Map();
+    const recordRoom = Math.max(6000, Math.min(MOST_RECORD, model.room(12_000)));
     // Each era is compared with the student before (guests visit; they aren't an era).
-    const room = Math.max(6000, Math.min(240_000, llm.room(12_000)));
     const eraBefore = (span) => spans.filter((s) => s.kind !== 'guest' && !!s.to && s.to < span.from).at(-1) ?? null;
+    const statsBefore = (span) => {
+        const before = eraBefore(span);
+        return before ? stats.get(before.id) : null;
+    };
     const lives = new Map();
     const lifeOf = async (span) => {
         const life = lives.get(span.id) ?? (await host.life(userId, span.range, eraBefore(span)?.range ?? null));
@@ -550,116 +733,160 @@ export async function runDraft(host, userId, ctx) {
     };
     // Everything real that's known of so far; it's made again as more is.
     const reals = new Set((state.lore?.places ?? []).map((p) => p.real).filter(Boolean));
-    const veilOf = () => makeVeil({ lives: [...lives.values()], notes: spans.map((s) => characterOf(state, s.id).note), reals: [...reals], music: [...stats.values()] });
+    let veil = null;
+    const veilOf = () => {
+        // (An old universe has no say in the one that replaces it.)
+        const world = whole ? invented : lore;
+        const own = world ? [world.premise, ...world.threads, ...world.places.map((p) => p.guise), ...Object.values(world.members).map((m) => m.name)] : [];
+        const knows = `${lives.size}|${reals.size}|${own.join('|')}`;
+        if (veil?.knows !== knows)
+            veil = { knows, is: makeVeil({ lives: [...lives.values()], notes: spans.map((s) => characterOf(state, s.id).note), reals: [...reals], music: [...stats.values()], own }) };
+        return veil.is;
+    };
     const read = async (span) => {
-        // A junior has no era to read: only what's in the margin.
-        const life = span.ranges.length ? await lifeOf(span) : null;
-        const { note } = characterOf(state, span.id);
-        const facts = life ? fitFacts(lifeFacts(gentleLife(life)), room) : [];
-        if (!facts.length && !note.trim())
-            return { essence: '', landmarks: [] };
         try {
-            const reading = readingFrom(await askVeiled(llm, veilOf(), READER_SYSTEM, readerMessage(facts, note), 8000, WANTED.reading));
+            // A junior has no era to read: only what's in the margin.
+            const life = span.ranges.length ? await lifeOf(span) : null;
+            const { note } = characterOf(state, span.id);
+            const lived = life ? lifeFacts(life) : [];
+            // (The writer has the music anyway.)
+            if (!lived.length && !note.trim())
+                return { essence: '', landmarks: [] };
+            const facts = fitFacts([...lived, ...musicFacts(stats.get(span.id), statsBefore(span))], recordRoom);
+            const reading = readingFrom(await askVeiled(llm('reader'), veilOf(), READER_SYSTEM, readerMessage(facts, note), 10_000, WANTED.reading));
             for (const l of reading.landmarks)
                 if (l.real)
                     reals.add(l.real);
             return reading;
         }
         catch (err) {
-            console.error('Band Class: an era went unread; its story comes from the music:', err);
-            return { essence: '', landmarks: [] };
+            console.error('Band Class: an era went unread:', reason(err));
+            return { essence: '', landmarks: [], unread: reason(err) };
         }
     };
+    /** Whose story is told from the music alone, and why. */
+    const unread = new Map();
     // The universe comes before the stories: made afresh when the whole class is
     // written, and otherwise only when there's none yet (one from before it was
     // a universe has nowhere in it for anyone to live).
     let lore = state.lore && Object.values(state.lore.members).some((m) => m.role) ? state.lore : null;
     const telling = fields.some((f) => f === 'scene' || STORY_SECTIONS.some((s) => s.id === f));
     const everyone = !params.ids && !params.onlyNew;
+    /** Saved together at the end, or not at all. */
+    const whole = everyone && telling;
+    let invented = null;
     /** One student started over in a universe that stays: they're planned again, by themselves. */
     const replan = params.fresh === true && !everyone && !!lore;
     if (telling && wanted.length > 0 && (everyone || !lore)) {
         const redone = new Set(fields.includes('name') ? wanted.map((s) => s.id) : []);
         const sources = [];
         for (const [i, span] of spans.entries()) {
-            if (ctx.isCancelled())
-                throw new Error('cancelled');
+            stop();
             await ctx.updateProgress({ phase: 'writing', message: `Getting a feel for ${fmtMonth(span.from)} – ${fmtMonth(span.to)} (${i + 1} of ${spans.length})`, done: 0, total: wanted.length });
+            let reading = await read(span);
+            if (reading.unread) {
+                stop();
+                reading = await read(span);
+            }
+            if (reading.unread)
+                unread.set(span.id, reading.unread);
             const now = characterOf(state, span.id);
             const character = params.fresh && redone.has(span.id) ? startedOver(now, span.id, span.kind) : now;
             sources.push({
                 span,
                 stats: stats.get(span.id),
-                ...(await read(span)),
+                essence: reading.essence,
+                landmarks: reading.landmarks,
                 character,
                 keepName: !redone.has(span.id) || (character.edited.includes('name') && !params.force),
             });
         }
-        if (ctx.isCancelled())
-            throw new Error('cancelled');
+        let arcs = '';
+        if (sources.filter((s) => s.essence).length >= 3) {
+            stop();
+            await ctx.updateProgress({ phase: 'writing', message: 'Looking for what runs through them all', done: 0, total: wanted.length });
+            try {
+                arcs = arcsText(await askVeiled(llm('arcs'), veilOf(), ARCS_SYSTEM, arcsMessage(sources), 10_000, WANTED.arcs));
+            }
+            catch (err) {
+                console.error('Band Class: no arcs this time:', reason(err));
+            }
+        }
+        stop();
         await ctx.updateProgress({ phase: 'writing', message: 'Inventing their universe', done: 0, total: wanted.length });
         try {
-            const raw = await askVeiled(llm, veilOf(), LORE_SYSTEM, loreMessage(sources, params.fresh ? state.lore : null), Math.min(MOST_TOKENS, 10_000 + 600 * sources.length), WANTED.universe);
+            const raw = await askVeiled(llm('world'), veilOf(), LORE_SYSTEM, loreMessage(sources, params.fresh ? state.lore : null, arcs), Math.min(MOST_TOKENS, 10_000 + 600 * sources.length), WANTED.universe);
             const next = loreFromReply(raw, sources);
             if (!next)
                 throw new Error('The model’s reply had no universe in it.');
-            lore = next;
+            lore = invented = next;
             for (const p of next.places)
                 if (p.real)
                     reals.add(p.real);
-            await updateState(host, userId, (s) => {
-                s.lore = next;
-            });
+            if (!whole)
+                await updateState(host, userId, (s) => {
+                    s.lore = next;
+                });
         }
         catch (err) {
             // Starting over in the old universe would only tell the old stories again.
             if (params.fresh)
-                throw new Error(`No new universe came of it, so nothing was changed. ${err.message || String(err)}`);
+                throw new Error(`No new universe came of it, so nothing was changed. ${reason(err)}`);
             // Without it the stories are still written, each in a corner of its own.
-            console.error('Band Class: no universe this time:', err);
+            console.error('Band Class: no universe this time:', reason(err));
         }
         if (!lore)
             for (const s of sources)
                 essences.set(s.span.id, s.essence);
     }
+    /** What a reply makes of someone. */
+    const draftOf = (now, span, raw, name) => {
+        const next = mergeDraft(params.fresh ? { ...startedOver(now, span.id, span.kind), name } : now, raw, fields, params.force === true, state.catalog);
+        const why = unread.get(span.id);
+        return why ? { ...next, draft_error: NOT_READ(why).slice(0, 300) } : next;
+    };
+    /** Of a class saved at the end: what everybody's reply was, and who that makes them. */
+    const replies = new Map();
+    const finished = new Map();
+    let latest = state;
     let done = 0;
-    let failed = 0;
-    for (const span of wanted) {
-        if (ctx.isCancelled())
-            throw new Error('cancelled');
-        const latest = await loadState(host, userId);
+    /** Ask for one member's story (or whatever part of them is wanted). `edit`: their first version, and what to change in it. */
+    const compose = async (span, edit) => {
         const existing = characterOf(latest, span.id);
         const character = params.fresh ? startedOver(existing, span.id, span.kind) : existing;
-        const label = existing.name || `${fmtMonth(span.from)} – ${fmtMonth(span.to)}`;
-        await ctx.updateProgress({ phase: 'writing', message: `Writing ${label} (${done + failed + 1} of ${wanted.length})`, done, total: wanted.length });
         const take = fields.filter((f) => params.force || !character.edited.includes(f));
-        if (take.length === 0) {
-            done++;
-            continue;
-        }
+        if (take.length === 0)
+            return null;
         const i = spans.indexOf(span);
-        const nameOf = (s) => (s ? (everyone && lore?.members[s.id]?.name) || characterOf(latest, s.id).name || null : null);
         const onlyLook = take.length === 1 && take[0] === 'look';
         let planned = null;
-        try {
-            if (replan && lore) {
-                await ctx.updateProgress({ phase: 'writing', message: `Starting ${label} over`, done, total: wanted.length });
-                const source = { span, stats: stats.get(span.id), ...(await read(span)), character, keepName: false };
-                const old = lore.members[span.id];
-                const rest = loreWithout(lore, span.id);
-                const raw = await askVeiled(llm, veilOf(), PLAN_SYSTEM, planMessage(source, rest, old), 10_000, WANTED.plan);
-                const next = loreWithPlan(raw, source, rest, old);
-                if (!next)
-                    throw new Error('No new story was planned.');
-                // Kept once the story is written: until then the old one stands, and its plan with it.
-                planned = next;
-                for (const p of next.places)
-                    if (p.real)
-                        reals.add(p.real);
-            }
-            // Someone new to the universe, or whose margin note has changed since: read their era again.
-            if (!planned && lore && telling && lore.members[span.id]?.heard !== characterOf(state, span.id).note.trim()) {
-                const { essence, landmarks } = await read(span);
+        if (replan && lore) {
+            await ctx.updateProgress({ phase: 'writing', message: `Starting ${existing.name || 'them'} over`, done, total: wanted.length });
+            const reading = await read(span);
+            if (reading.unread)
+                throw new Error(`Their era couldn’t be read. ${reading.unread}`);
+            const source = { span, stats: stats.get(span.id), essence: reading.essence, landmarks: reading.landmarks, character, keepName: false };
+            const old = lore.members[span.id];
+            const rest = loreWithout(lore, span.id);
+            const raw = await askVeiled(llm('planner'), veilOf(), PLAN_SYSTEM, planMessage(source, rest, old), 10_000, WANTED.plan);
+            // Kept once the story is written: until then the old one stands, and its plan with it.
+            planned = loreWithPlan(raw, source, rest, old);
+            if (!planned)
+                throw new Error('No new story was planned.');
+            for (const p of planned.places)
+                if (p.real)
+                    reals.add(p.real);
+        }
+        // Someone new to the universe, or whose margin note has changed since: read their era again.
+        if (!planned && !whole && lore && telling && lore.members[span.id]?.heard !== characterOf(state, span.id).note.trim()) {
+            const { essence, landmarks, unread: why } = await read(span);
+            // What's known of them already is better than nothing.
+            if (why && lore.members[span.id]?.essence)
+                throw new Error(`Their era couldn’t be read again. ${why}`);
+            if (why)
+                unread.set(span.id, why);
+            else {
+                unread.delete(span.id);
                 // Landmarks it has no place for yet still count for something.
                 const known = new Set(lore.places.map((p) => p.real.toLowerCase()));
                 const fresh = landmarks.filter((l) => l.about && !known.has(l.real.toLowerCase())).map((l) => l.about);
@@ -680,74 +907,174 @@ export async function runDraft(host, userId, ctx) {
                     s.lore = next;
                 });
             }
-            if (!onlyLook && span.ranges.length)
-                await lifeOf(span);
-            const veil = veilOf();
-            // What an earlier draft said is kept to, less anything real; what the user wrote is theirs.
-            const sections = { ...character.sections };
-            for (const { id } of STORY_SECTIONS)
-                if (!character.edited.includes(id))
-                    sections[id] = veil.strip(sections[id]);
-            const before = eraBefore(span);
-            const user = userMessage({
-                span,
-                stats: stats.get(span.id),
-                before: before ? stats.get(before.id) : null,
-                character: { ...character, sections },
-                keep: CHARACTER_FIELDS.filter((f) => !take.includes(f) && (character.edited.includes(f) || character.drafted_at)),
-                others: spans.filter((s) => s.id !== span.id).map((s) => (everyone && lore?.members[s.id]?.name) || characterOf(latest, s.id).name).filter(Boolean),
-                ...(onlyLook
-                    ? {
-                        looks: spans
-                            .filter((s) => s.id !== span.id && latest.characters[s.id])
-                            .map((s) => {
-                            const l = characterOf(latest, s.id).look;
-                            return `- ${[l.build, l.height, l.hairColor, l.hair, l.pattern, l.outfit, l.layer, l.bottom, l.shoes, l.accessory, ...l.extras].filter((x) => x !== 'none' && x !== 'plain').join(', ')}`;
-                        }),
-                    }
-                    : {}),
-                neighbours: { before: nameOf(spans[i - 1]), after: nameOf(spans[i + 1]) },
-                lore: planned ?? lore,
-                essence: (planned ?? lore)?.members[span.id]?.essence ?? essences.get(span.id) ?? '',
-            });
-            const ask = (more) => askVeiled(llm, veil, system, user + more, 12_000, WANTED.story, (r) => ({
-                ...(take.includes('name') ? { name: r.name } : {}),
-                ...(take.includes('title') ? { title: r.title } : {}),
-                ...(take.includes('moods') ? { moods: r.moods } : {}),
-                ...(take.includes('details') ? { details: r.details, blurb: r.blurb } : {}),
-                sections: Object.fromEntries(STORY_SECTIONS.filter((x) => take.includes(x.id)).map((x) => [x.id, r.sections?.[x.id]])),
-            }));
-            // A part left out would leave the old one standing, and nobody told.
-            const parts = storyPartsOf(span.kind).filter((x) => take.includes(x));
-            const missing = (r) => parts.filter((x) => !cleanText(r.sections?.[x], LIMITS.section, true));
-            let raw = await ask('');
-            if (missing(raw).length)
-                raw = await ask(`\n\nYOUR LAST ANSWER LEFT OUT ${missing(raw).map((x) => `"sections.${x}"`).join(', ')}. Answer again in full.`);
-            if (missing(raw).length) {
-                const labels = STORY_SECTIONS.filter((x) => missing(raw).includes(x.id)).map((x) => `“${x.label}”`);
-                throw new Error(`The model left out ${labels.join(', ')}.`);
+        }
+        if (!onlyLook && span.ranges.length)
+            await lifeOf(span);
+        const veil = veilOf();
+        const world = planned ?? lore;
+        // Their name was settled with the universe: the others' stories have it. (Asked for another by itself, the writer finds one.)
+        const settled = world?.members[span.id]?.name ?? '';
+        const name = !take.includes('name') ? character.name : whole || planned || !character.drafted_at ? settled : '';
+        // What an earlier draft said is kept to, less anything real; what the user wrote is theirs.
+        const sections = { ...character.sections };
+        for (const { id } of STORY_SECTIONS)
+            if (!character.edited.includes(id))
+                sections[id] = veil.strip(sections[id]);
+        const nameOf = (s) => (s ? (everyone && lore?.members[s.id]?.name) || characterOf(latest, s.id).name || null : null);
+        // The others as they now are: in a class being written, those already written.
+        const others = spans.flatMap((s, at) => {
+            const c = s.id === span.id ? undefined : whole && wanted.includes(s) ? finished.get(s.id) : latest.characters[s.id];
+            return c ? [{ at, character: { ...c, sections: veil.strip(c.sections) } }] : [];
+        });
+        const user = userMessage({
+            span,
+            stats: stats.get(span.id),
+            before: statsBefore(span),
+            character: { ...character, sections },
+            keep: CHARACTER_FIELDS.filter((f) => !take.includes(f) && (character.edited.includes(f) || character.drafted_at)),
+            others: spans.filter((s) => s.id !== span.id).map((s) => (everyone && lore?.members[s.id]?.name) || characterOf(latest, s.id).name).filter(Boolean),
+            written: take.some((f) => f === 'details' || STORY_SECTIONS.some((s) => s.id === f)) ? storiesText(others, i, Math.max(0, Math.min(MOST_STORIES, model.room(12_000) - system.length - 13_000))) : '',
+            ...(onlyLook
+                ? {
+                    looks: spans
+                        .filter((s) => s.id !== span.id && latest.characters[s.id])
+                        .map((s) => {
+                        const l = characterOf(latest, s.id).look;
+                        return `- ${[l.build, l.height, l.hairColor, l.hair, l.pattern, l.outfit, l.layer, l.bottom, l.shoes, l.accessory, ...l.extras].filter((x) => x !== 'none' && x !== 'plain').join(', ')}`;
+                    }),
+                }
+                : {}),
+            neighbours: { before: nameOf(spans[i - 1]), after: nameOf(spans[i + 1]) },
+            lore: world,
+            essence: world?.members[span.id]?.essence ?? essences.get(span.id) ?? '',
+        });
+        const again = edit
+            ? `\n\nYOU WROTE THIS STUDENT ONCE ALREADY:\n${JSON.stringify({ title: edit.was.title, details: Object.fromEntries(edit.was.details), blurb: edit.was.blurb, sections: edit.was.sections })}\n\nTHE EDITOR ASKS: ${edit.ask}\nWrite it again in full, changing what was asked and keeping what was good.`
+            : '';
+        const ask = (more) => askVeiled(llm(edit ? 'rewrites' : 'writer'), veil, system, user + again + more, 12_000, WANTED.story, (r) => ({
+            ...(take.includes('name') ? { name: r.name } : {}),
+            ...(take.includes('title') ? { title: r.title } : {}),
+            ...(take.includes('moods') ? { moods: r.moods } : {}),
+            ...(take.includes('details') ? { details: r.details, blurb: r.blurb } : {}),
+            sections: Object.fromEntries(STORY_SECTIONS.filter((x) => take.includes(x.id)).map((x) => [x.id, r.sections?.[x.id]])),
+        }));
+        // A part left out would leave the old one standing, and nobody told.
+        const parts = storyPartsOf(span.kind).filter((x) => take.includes(x));
+        const missing = (r) => parts.filter((x) => !cleanText(r.sections?.[x], LIMITS.section, true));
+        let raw = await ask('');
+        if (missing(raw).length)
+            raw = await ask(`\n\nYOUR LAST ANSWER LEFT OUT ${missing(raw).map((x) => `"sections.${x}"`).join(', ')}. Answer again in full.`);
+        if (missing(raw).length) {
+            const labels = STORY_SECTIONS.filter((x) => missing(raw).includes(x.id)).map((x) => `“${x.label}”`);
+            throw new Error(`The model left out ${labels.join(', ')}.`);
+        }
+        return { raw: calledRight(raw, name), name: name || settled, planned };
+    };
+    const labelOf = (span) => (whole && lore?.members[span.id]?.name) || characterOf(latest, span.id).name || `${fmtMonth(span.from)} – ${fmtMonth(span.to)}`;
+    const failed = new Map();
+    const finish = async (span) => {
+        try {
+            const reply = await compose(span);
+            if (reply && whole) {
+                replies.set(span.id, reply);
+                finished.set(span.id, draftOf(characterOf(latest, span.id), span, reply.raw, reply.name));
             }
-            await updateState(host, userId, (s) => {
-                const now = characterOf(s, span.id);
-                s.characters[span.id] = mergeDraft(params.fresh ? { ...startedOver(now, span.id, span.kind), name: (planned ?? lore)?.members[span.id]?.name ?? '' } : now, raw, take, params.force === true, s.catalog);
-                if (planned)
-                    s.lore = planned;
-            });
-            if (planned)
-                lore = planned;
+            else if (reply) {
+                const next = await updateState(host, userId, (s) => {
+                    s.characters[span.id] = draftOf(characterOf(s, span.id), span, reply.raw, reply.name);
+                    if (reply.planned)
+                        s.lore = reply.planned;
+                    // Given another name, they have it in the universe too.
+                    if (s.lore)
+                        s.lore = renamedIn(s.lore, span.id, s.characters[span.id].name);
+                });
+                if (lore)
+                    lore = next.lore ?? lore;
+            }
+            failed.delete(span.id);
             done++;
         }
         catch (err) {
-            if (err.message === 'cancelled')
+            if (reason(err) === 'cancelled')
                 throw err;
-            failed++;
-            const message = `${err.message || String(err)}${params.fresh ? ' So nothing was changed.' : ''}`;
-            await updateState(host, userId, (s) => {
-                s.characters[span.id] = { ...characterOf(s, span.id), draft_error: message.slice(0, 300) };
-            });
+            failed.set(span.id, reason(err));
         }
+    };
+    for (const span of wanted) {
+        stop();
+        latest = await loadState(host, userId);
+        await ctx.updateProgress({ phase: 'writing', message: `Writing ${labelOf(span)} (${done + failed.size + 1} of ${wanted.length})`, done, total: wanted.length });
+        await finish(span);
+        const why = failed.get(span.id);
+        if (why && !whole)
+            await updateState(host, userId, (s) => {
+                s.characters[span.id] = { ...characterOf(s, span.id), draft_error: `The last draft didn’t work: ${why}${params.fresh ? ' So nothing was changed.' : ''}`.slice(0, 300) };
+            });
     }
-    const summary = `Wrote ${done} of ${wanted.length}${failed ? `; ${failed} failed (see their pages)` : ''}.`;
-    await ctx.updateProgress({ phase: 'done', message: summary, done, total: wanted.length, failed });
-    return { done, failed, total: wanted.length };
+    if (whole && wanted.length > 0) {
+        for (const span of wanted.filter((s) => failed.has(s.id))) {
+            stop();
+            await ctx.updateProgress({ phase: 'writing', message: `Trying ${labelOf(span)} again`, done, total: wanted.length });
+            await finish(span);
+        }
+        if (done === 0)
+            throw new Error(`No story came of it, so nothing was changed. ${[...failed.values()][0]}`);
+        // The class read as one, and mended where it doesn't hold together. What the editor can't do is left as it was.
+        if (lore && replies.size > 1) {
+            stop();
+            await ctx.updateProgress({ phase: 'writing', message: 'Reading the class through', done, total: wanted.length });
+            const all = spans.flatMap((span) => (finished.has(span.id) ? [{ span, character: finished.get(span.id) }] : []));
+            let fixes = new Map();
+            try {
+                fixes = fixesFrom(await askVeiled(llm('editor'), veilOf(), EDITOR_SYSTEM, editorMessage(lore, all), 12_000, WANTED.editor), all);
+            }
+            catch (err) {
+                console.error('Band Class: no editing this time:', reason(err));
+            }
+            let n = 0;
+            for (const [id, ask] of fixes) {
+                stop();
+                const span = spans.find((s) => s.id === id);
+                await ctx.updateProgress({ phase: 'writing', message: `Mending ${labelOf(span)} (${++n} of ${fixes.size})`, done, total: wanted.length });
+                try {
+                    const first = replies.get(id);
+                    const better = await compose(span, { was: finished.get(id), ask });
+                    if (!better)
+                        continue;
+                    // The words only: they keep the look and the room they were given.
+                    const { sections, details, blurb } = better.raw;
+                    const reply = { ...first, raw: { ...first.raw, sections, ...(details ? { details } : {}), ...(blurb ? { blurb } : {}) } };
+                    replies.set(id, reply);
+                    finished.set(id, draftOf(characterOf(latest, id), span, reply.raw, reply.name));
+                }
+                catch (err) {
+                    console.error('Band Class: a story is left as it was before the editor:', reason(err));
+                }
+            }
+        }
+        stop();
+        // All of it at once. (Margin notes, and edits made meanwhile that aren't being replaced, are taken as they are now.)
+        await updateState(host, userId, (s) => {
+            if (invented)
+                s.lore = invented;
+            for (const span of wanted) {
+                const now = characterOf(s, span.id);
+                const reply = replies.get(span.id);
+                if (reply)
+                    s.characters[span.id] = draftOf(now, span, reply.raw, reply.name);
+                const why = failed.get(span.id);
+                if (!why)
+                    continue;
+                // Their old story belongs to a universe that's gone.
+                const blank = invented ? mergeDraft(now, { ...startedOver(now, span.id, span.kind), name: invented.members[span.id]?.name ?? '' }, fields, params.force === true) : now;
+                s.characters[span.id] = { ...blank, drafted_at: invented ? null : now.drafted_at, draft_error: `They couldn’t be written: ${why}`.slice(0, 300) };
+            }
+        });
+    }
+    const fromMusic = wanted.filter((s) => unread.has(s.id) && !failed.has(s.id)).length;
+    console.info(`Band Class: ${Object.entries(sizes).map(([step, x]) => `${step} ${x.calls} calls, ${x.chars_in} characters in, ${x.chars_out} out${x.tokens_in ? ` (${x.tokens_in} tokens in, ${x.tokens_out} out with thinking)` : ''}`).join('; ') || 'nothing asked'}.`);
+    const notes = [failed.size ? `${failed.size} failed` : '', fromMusic ? `${fromMusic} from the music alone, because their era couldn’t be read` : ''].filter(Boolean);
+    const summary = `Wrote ${done} of ${wanted.length}${notes.length ? `; ${notes.join('; ')} (see their pages)` : ''}.`;
+    await ctx.updateProgress({ phase: 'done', message: summary, done, total: wanted.length, failed: failed.size + fromMusic });
+    return { done, failed: failed.size, unread: fromMusic, total: wanted.length, sizes };
 }

@@ -76,6 +76,16 @@ describe('callLlm', () => {
     expect(onCut).not.toHaveBeenCalled();
   });
 
+  it('passes on what a request took, when the service says', async () => {
+    const usage = `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 120, completion_tokens: 45 } })}\n\n`;
+    const fetchMock = vi.fn().mockResolvedValue(sse(delta({ content: 'Hi.' }, 'stop') + usage + 'data: [DONE]\n\n'));
+    vi.stubGlobal('fetch', fetchMock);
+    const onUsage = vi.fn();
+    expect(await callLlm(llm, 'sys', 'user', 1024, { stream: true, onUsage })).toBe('Hi.');
+    expect(onUsage.mock.calls).toEqual([[{ input: 120, output: 45 }]]);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toMatchObject({ stream_options: { include_usage: true } });
+  });
+
   it('says when a reply was cut off, and never takes a lost connection for the end', async () => {
     const onCut = vi.fn();
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sse(delta({ content: '{"a":' }), delta({}, 'length'))));

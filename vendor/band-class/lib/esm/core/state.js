@@ -40,7 +40,7 @@ export const LIMITS = {
     threads: 8,
     thread: 400,
     lore: 700,
-    essence: 3000,
+    essence: 6000,
     places: 30,
 };
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -355,6 +355,16 @@ export function sanitizeLore(v) {
         };
     }
     return { premise, places, threads, members };
+}
+/** The universe with someone called something else, wherever they're mentioned: the others' ties are to them. */
+export function renamedIn(lore, id, name) {
+    const mine = lore.members[id];
+    if (!mine || !name || mine.name === name)
+        return lore;
+    const was = mine.name;
+    const swap = (v) => was ? JSON.parse(JSON.stringify(v), (k, x) => (typeof x === 'string' && k !== 'real' && k !== 'heard' ? x.split(was).join(name) : x)) : v;
+    const next = swap(lore);
+    return { ...next, members: { ...next.members, [id]: { ...next.members[id], name } } };
 }
 /** The whole document, from the database or a backup. */
 export function sanitizeState(v) {

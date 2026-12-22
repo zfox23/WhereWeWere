@@ -19,7 +19,7 @@
  *   PUT    /catalog               { catalog }: items off for the LLM, the user's labels and hints
  */
 import { randomBytes } from 'crypto';
-import { LIMITS, characterOf, cleanText, defaultJunior, editedFieldsOf, isDay, isSegmentId, toClassFile, sanitizeCatalog, sanitizeCharacter, sanitizeGuest, sanitizeSegments, } from '../core';
+import { LIMITS, characterOf, cleanText, defaultJunior, editedFieldsOf, isDay, isSegmentId, renamedIn, toClassFile, sanitizeCatalog, sanitizeCharacter, sanitizeGuest, sanitizeSegments, } from '../core';
 import { openClassFile, ownView, updateState } from './class';
 import { parseDraftParams } from './draft';
 import { Refusal, bodyOf, param, route } from './http';
@@ -68,6 +68,9 @@ export function mountClassRoutes(router, host) {
             const next = sanitizeCharacter({ ...current, ...pick(patch), look, scene, sections, edited: current.edited }, current);
             next.edited = [...new Set([...current.edited, ...editedFieldsOf(patch)])];
             s.characters[id] = next;
+            // The universe calls them what their page does.
+            if (s.lore)
+                s.lore = renamedIn(s.lore, id, next.name);
         });
         return state.characters[id];
     }));
