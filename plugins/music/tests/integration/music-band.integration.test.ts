@@ -224,10 +224,10 @@ describe('music: band class', () => {
     const before = (await request(app).get(B)).body;
 
     // No plan: nothing changes, and it says so.
-    llm.replies = [readerReply('Going back.'), '{"student":{}}'];
+    llm.replies = [readerReply('Going back.'), '{"student":{}}', '{"student":{}}', '{"student":{}}'];
     await draft({ ids: ['e-2020-01'], fresh: true });
     let view = (await request(app).get(B)).body;
-    expect(view.members[0].character).toMatchObject({ name: 'One', draft_error: expect.stringContaining('nothing was changed'), sections: { who: 'My own words.' } });
+    expect(view.members[0].character).toMatchObject({ name: 'One', draft_error: expect.stringMatching(/no new student in it.*nothing was changed/), sections: { who: 'My own words.' } });
     expect(view.state.lore).toEqual(before.state.lore);
 
     // A story with a part left out, twice: the same.
@@ -263,7 +263,9 @@ describe('music: band class', () => {
     await request(app).patch(`${B}/characters/e-2020-01`).send({ name: 'Mine', note: 'The Farpoint year.', sections: { life: 'My own words.' }, scene: { kit: 'lighthouse' } });
     const before = (await request(app).get(B)).body;
     // No universe: the old one isn't used again.
-    llm.replies = [readerReply('Going back.'), 'no', 'no'];
+    // (A piece of one, as when a reply is cut off, isn't one.)
+    const piece = loreReply('Ada Reef', 'Bo Tarn').slice(0, -20);
+    llm.replies = [readerReply('Going back.'), piece, piece, piece, piece];
     expect(await draft({ fresh: true })).toMatchObject({ status: 'failed', error: expect.stringContaining('nothing was changed') });
     expect((await request(app).get(B)).body.members).toEqual(before.members);
 
@@ -411,7 +413,7 @@ describe('music: band class', () => {
 
   it('records a bad reply on the student and refuses without an LLM', async () => {
     // The plan doesn't come out either: the stories are written without it.
-    llm.replies = ['no', 'no', 'not json', 'still not json', studentReply('Fine')];
+    llm.replies = ['no', 'no', 'no', 'no', 'not json', 'still not json', 'nor this', 'nor this', studentReply('Fine')];
     const res = await request(app).post('/api/v1/music/band/draft').send({});
     const job = await waitForJob(res.body.job.id);
     expect(job.status).toBe('completed');

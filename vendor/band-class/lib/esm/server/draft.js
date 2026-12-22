@@ -441,30 +441,76 @@ export function mergeDraft(current, raw, fields, force, catalog = {}) {
     next.draft_error = null;
     return next;
 }
-export async function askForJson(llm, system, user, tokens = 3500) {
-    const reply = await llm.ask(system, user, tokens);
-    const parsed = extractJson(reply);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
-        return parsed;
-    const repaired = extractJson(await llm.ask('Turn the text below into ONE valid JSON object with the same content. Reply with the JSON only.', reply.slice(0, 40_000), tokens));
-    if (repaired && typeof repaired === 'object' && !Array.isArray(repaired))
-        return repaired;
-    throw new Error('The model did not reply in the expected format.');
+/** A reply is asked for this often, with more room each time it was cut off. */
+const TRIES = 3;
+/** Room for one reply, thinking included. Only what's used costs time. */
+const MOST_TOKENS = 40_000;
+const REPAIR_SYSTEM = 'Turn the text below into ONE valid JSON object with the same content. Reply with the JSON only.';
+export async function askForJson(llm, system, user, tokens = 3500, want = { what: 'a reply', lacks: () => '' }) {
+    let room = tokens;
+    let repaired = false;
+    let wrong = '';
+    for (let i = 1; i <= TRIES; i++) {
+        let cut = false;
+        const ask = async (sys, text) => {
+            cut = false;
+            try {
+                return await llm.ask(sys, text, room, () => {
+                    cut = true;
+                });
+            }
+            catch (err) {
+                // All of it went on thinking: more room may do.
+                if (cut)
+                    return '';
+                throw err;
+            }
+        };
+        const check = (reply) => {
+            const found = cut ? null : extractJson(reply);
+            wrong = cut ? `cut off at ${room} tokens` : found ? want.lacks(found) : 'not whole JSON';
+            // What was wrong, for whoever runs this; never what it said.
+            if (wrong)
+                console.warn(`Band Class: ${want.what} couldn’t be used (try ${i} of ${TRIES}): ${wrong}; ${reply.length} characters.`);
+            return wrong ? null : found;
+        };
+        const reply = await ask(system, user);
+        const found = check(reply);
+        if (found)
+            return found;
+        if (cut)
+            room = Math.min(MOST_TOKENS, room * 2);
+        else if (!repaired && !extractJson(reply)) {
+            repaired = true;
+            const mended = check(await ask(REPAIR_SYSTEM, reply.slice(0, 80_000)));
+            if (mended)
+                return mended;
+        }
+    }
+    throw new Error(`The model did not reply in the expected format (${wrong}).`);
 }
+/** Whether there's any text under one of these keys. */
+const says = (raw, ...keys) => keys.some((k) => (Array.isArray(raw?.[k]) ? raw[k].length > 0 : typeof raw?.[k] === 'string' && raw[k].trim() !== ''));
+const WANTED = {
+    reading: { what: 'the feel of an era', lacks: (r) => (says(r, 'stage', 'light', 'weight', 'company', 'turn', 'textures') ? '' : 'nothing of the era in it') },
+    universe: { what: 'the universe', lacks: (r) => (!says(r, 'premise') ? 'no premise in it' : Array.isArray(r.students) && r.students.length ? '' : 'no students in it') },
+    plan: { what: 'a new student’s plan', lacks: (r) => (says(r.student, 'name') && says(r.student, 'role') && says(r.student, 'arc') ? '' : 'no new student in it') },
+    story: { what: 'a story', lacks: (r) => (['name', 'title', 'instrument', 'look', 'scene', 'moods', 'details', 'blurb', 'sections'].some((k) => k in r) ? '' : 'nothing of a student in it') },
+};
 /** How often a reply with something real in it is sent back before the sentences are cut. */
 const SEND_BACK = 2;
 /**
  * Ask, and let nothing real through: `seen` is the part of the reply that will
  * be used. (What was found is only ever told to the user's own LLM.)
  */
-export async function askVeiled(llm, veil, system, user, tokens, seen = (raw) => raw) {
+export async function askVeiled(llm, veil, system, user, tokens, want, seen = (raw) => raw) {
     let raw;
     let found = [];
     for (let i = 0; i <= SEND_BACK; i++) {
         const again = found.length
             ? `\n\nYOUR LAST ANSWER USED REAL DETAILS, WHICH MAY NOT APPEAR: ${found.slice(0, 30).map((f) => `"${f}"`).join(', ')}. Answer again in full, with something invented (and not merely renamed) in place of each.`
             : '';
-        raw = await askForJson(llm, system, user + again, tokens);
+        raw = await askForJson(llm, system, user + again, tokens, want);
         found = veil.find(seen(raw));
         if (!found.length)
             return raw;
@@ -494,7 +540,7 @@ export async function runDraft(host, userId, ctx) {
     /** What eras were like, when there's no universe to keep it in. */
     const essences = new Map();
     // Each era is compared with the student before (guests visit; they aren't an era).
-    const room = Math.max(6000, Math.min(240_000, llm.room(6000)));
+    const room = Math.max(6000, Math.min(240_000, llm.room(12_000)));
     const eraBefore = (span) => spans.filter((s) => s.kind !== 'guest' && !!s.to && s.to < span.from).at(-1) ?? null;
     const lives = new Map();
     const lifeOf = async (span) => {
@@ -513,7 +559,7 @@ export async function runDraft(host, userId, ctx) {
         if (!facts.length && !note.trim())
             return { essence: '', landmarks: [] };
         try {
-            const reading = readingFrom(await askVeiled(llm, veilOf(), READER_SYSTEM, readerMessage(facts, note), 1800));
+            const reading = readingFrom(await askVeiled(llm, veilOf(), READER_SYSTEM, readerMessage(facts, note), 8000, WANTED.reading));
             for (const l of reading.landmarks)
                 if (l.real)
                     reals.add(l.real);
@@ -553,7 +599,7 @@ export async function runDraft(host, userId, ctx) {
             throw new Error('cancelled');
         await ctx.updateProgress({ phase: 'writing', message: 'Inventing their universe', done: 0, total: wanted.length });
         try {
-            const raw = await askVeiled(llm, veilOf(), LORE_SYSTEM, loreMessage(sources, params.fresh ? state.lore : null), Math.min(16_000, 2500 + 450 * sources.length));
+            const raw = await askVeiled(llm, veilOf(), LORE_SYSTEM, loreMessage(sources, params.fresh ? state.lore : null), Math.min(MOST_TOKENS, 10_000 + 600 * sources.length), WANTED.universe);
             const next = loreFromReply(raw, sources);
             if (!next)
                 throw new Error('The model’s reply had no universe in it.');
@@ -568,7 +614,7 @@ export async function runDraft(host, userId, ctx) {
         catch (err) {
             // Starting over in the old universe would only tell the old stories again.
             if (params.fresh)
-                throw new Error(`No new universe came of it, so nothing was changed. Try again. (${err.message || String(err)})`);
+                throw new Error(`No new universe came of it, so nothing was changed. ${err.message || String(err)}`);
             // Without it the stories are still written, each in a corner of its own.
             console.error('Band Class: no universe this time:', err);
         }
@@ -601,10 +647,10 @@ export async function runDraft(host, userId, ctx) {
                 const source = { span, stats: stats.get(span.id), ...(await read(span)), character, keepName: false };
                 const old = lore.members[span.id];
                 const rest = loreWithout(lore, span.id);
-                const raw = await askVeiled(llm, veilOf(), PLAN_SYSTEM, planMessage(source, rest, old), 2500);
+                const raw = await askVeiled(llm, veilOf(), PLAN_SYSTEM, planMessage(source, rest, old), 10_000, WANTED.plan);
                 const next = loreWithPlan(raw, source, rest, old);
                 if (!next)
-                    throw new Error('No new story was planned, so nothing was changed.');
+                    throw new Error('No new story was planned.');
                 // Kept once the story is written: until then the old one stands, and its plan with it.
                 planned = next;
                 for (const p of next.places)
@@ -664,7 +710,7 @@ export async function runDraft(host, userId, ctx) {
                 lore: planned ?? lore,
                 essence: (planned ?? lore)?.members[span.id]?.essence ?? essences.get(span.id) ?? '',
             });
-            const ask = (more) => askVeiled(llm, veil, system, user + more, 4500, (r) => ({
+            const ask = (more) => askVeiled(llm, veil, system, user + more, 12_000, WANTED.story, (r) => ({
                 ...(take.includes('name') ? { name: r.name } : {}),
                 ...(take.includes('title') ? { title: r.title } : {}),
                 ...(take.includes('moods') ? { moods: r.moods } : {}),
@@ -679,7 +725,7 @@ export async function runDraft(host, userId, ctx) {
                 raw = await ask(`\n\nYOUR LAST ANSWER LEFT OUT ${missing(raw).map((x) => `"sections.${x}"`).join(', ')}. Answer again in full.`);
             if (missing(raw).length) {
                 const labels = STORY_SECTIONS.filter((x) => missing(raw).includes(x.id)).map((x) => `“${x.label}”`);
-                throw new Error(`The model left out ${labels.join(', ')}, so nothing was changed.`);
+                throw new Error(`The model left out ${labels.join(', ')}.`);
             }
             await updateState(host, userId, (s) => {
                 const now = characterOf(s, span.id);
@@ -695,7 +741,7 @@ export async function runDraft(host, userId, ctx) {
             if (err.message === 'cancelled')
                 throw err;
             failed++;
-            const message = err.message || String(err);
+            const message = `${err.message || String(err)}${params.fresh ? ' So nothing was changed.' : ''}`;
             await updateState(host, userId, (s) => {
                 s.characters[span.id] = { ...characterOf(s, span.id), draft_error: message.slice(0, 300) };
             });

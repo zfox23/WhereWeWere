@@ -307,7 +307,7 @@ class Camps {
             const raw = await (0, draft_1.askForJson)(llm, talk_1.TALK_SYSTEM, (0, talk_1.talkMessage)(speaker(a), speaker(b), common, {
                 spot: (0, core_1.spotById)(talk.spot ?? '')?.label ?? null,
                 before: before.rows.reverse().map((r) => ({ a: r.a_name, b: r.b_name, lines: r.lines })),
-            }), 1800);
+            }), 6000, { what: 'a conversation', lacks: (r) => (Array.isArray(r.lines) && r.lines.length ? '' : 'no lines in it') });
             row = (await this.db.query(`UPDATE band_talks SET status = 'done', lines = $2::jsonb, told_at = NOW() WHERE id = $1 RETURNING ${TALK_COLUMNS}`, [talk.id, JSON.stringify((0, talk_1.linesFromReply)(raw))])).rows[0];
         }
         catch (err) {

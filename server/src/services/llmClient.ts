@@ -91,21 +91,33 @@ export interface LlmContentPart {
 
 const LLM_REQUEST_TIMEOUT_MS = 15 * 60 * 1000;
 
+export interface LlmCallOptions {
+  /**
+   * Take the reply as it's written. Node's fetch gives up when nothing arrives
+   * for five minutes, which a long reply that comes all at once can exceed.
+   */
+  stream?: boolean;
+  /** Called when the last attempt ran into its token limit (what there is of the reply is still returned). */
+  onCut?: () => void;
+}
+
 /** Call the configured chat-completions endpoint and return the text. */
 export async function callLlm(
   llm: LlmSettings,
   systemPrompt: string,
   userContent: string | LlmContentPart[],
-  maxTokens: number
+  maxTokens: number,
+  { stream = false, onCut }: LlmCallOptions = {}
 ): Promise<string> {
   // Reasoning models can spend their entire output budget on hidden thinking
   // and return empty visible content. If that happens with finish_reason
   // 'length', retry once with a larger budget before giving up.
   // (De-duplicated: when the budget is already at the cap the "retry" would be
   // an identical request.)
-  const attempts = [...new Set([maxTokens, Math.min(maxTokens * 4, 16384)])];
+  const attempts = [...new Set([maxTokens, Math.max(maxTokens, Math.min(maxTokens * 4, 16384))])];
   for (let i = 0; i < attempts.length; i++) {
-    const content = await attemptLlmCall(llm, systemPrompt, userContent, attempts[i]);
+    const { content, cut } = await attemptLlmCall(llm, systemPrompt, userContent, attempts[i], stream);
+    if (cut && (content || i === attempts.length - 1)) onCut?.();
     if (content) return content;
     if (i < attempts.length - 1) {
       console.log(
@@ -120,12 +132,76 @@ async function attemptLlmCall(
   llm: LlmSettings,
   systemPrompt: string,
   userContent: string | LlmContentPart[],
-  maxTokens: number
-): Promise<string | null> {
+  maxTokens: number,
+  stream: boolean
+): Promise<{ content: string | null; cut: boolean }> {
+  // Streamed, the clock is for silence rather than for the whole reply.
+  const silence = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const heard = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => silence.abort(new Error('The LLM stopped responding.')), LLM_REQUEST_TIMEOUT_MS);
+  };
+  if (stream) heard();
+  try {
+    return await requestCompletion(llm, systemPrompt, userContent, maxTokens, stream, stream ? silence.signal : AbortSignal.timeout(LLM_REQUEST_TIMEOUT_MS), heard);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface Completion {
+  choices?: { message?: { content?: string }; finish_reason?: string }[];
+  model?: string;
+  usage?: Record<string, number>;
+}
+
+/** A streamed reply put back together. (Thinking comes in fields of its own, and isn't kept.) */
+async function readStream(body: AsyncIterable<Uint8Array>, heard: () => void): Promise<Completion> {
+  const decoder = new TextDecoder();
+  let pending = '';
+  let content = '';
+  let finish: string | undefined;
+  let model: string | undefined;
+  const line = (l: string) => {
+    if (!l.startsWith('data:')) return;
+    const data = l.slice(5).trim();
+    if (!data || data === '[DONE]') return;
+    const part = JSON.parse(data) as {
+      error?: { message?: string } | string;
+      model?: string;
+      choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[];
+    };
+    if (part.error) throw new Error(`LLM request failed: ${(typeof part.error === 'string' ? part.error : part.error.message) ?? 'unknown error'}`);
+    model = part.model ?? model;
+    content += part.choices?.[0]?.delta?.content ?? '';
+    finish = part.choices?.[0]?.finish_reason ?? finish;
+  };
+  for await (const chunk of body) {
+    heard();
+    const lines = (pending + decoder.decode(chunk, { stream: true })).split(/\r?\n/);
+    pending = lines.pop() ?? '';
+    lines.forEach(line);
+  }
+  line(pending);
+  // Without an ending, the connection was lost partway.
+  if (!finish) throw new Error('The LLM’s reply stopped partway.');
+  return { model, choices: [{ message: { content }, finish_reason: finish }] };
+}
+
+async function requestCompletion(
+  llm: LlmSettings,
+  systemPrompt: string,
+  userContent: string | LlmContentPart[],
+  maxTokens: number,
+  stream: boolean,
+  signal: AbortSignal,
+  heard: () => void
+): Promise<{ content: string | null; cut: boolean }> {
   const llmResponse = await fetch(`${llm.api_url}/chat/completions`, {
     // Generation on a local model can legitimately take minutes; the cap only
     // keeps a dead endpoint from holding the request open indefinitely.
-    signal: AbortSignal.timeout(LLM_REQUEST_TIMEOUT_MS),
+    signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -135,6 +211,7 @@ async function attemptLlmCall(
         { role: 'user', content: userContent },
       ],
       max_tokens: maxTokens,
+      ...(stream ? { stream: true } : {}),
       ...reasoningFields(llm.reasoning_level ?? ''),
     }),
   });
@@ -153,13 +230,12 @@ async function attemptLlmCall(
     throw new Error(message);
   }
 
-  const llmData = await llmResponse.json() as {
-    choices?: { message?: { content?: string }; finish_reason?: string }[];
-    model?: string;
-    usage?: Record<string, number>;
-  };
+  // A server that doesn't stream answers in one piece all the same.
+  const streamed = stream && !!llmResponse.body && !!llmResponse.headers.get('content-type')?.includes('text/event-stream');
+  const llmData = streamed ? await readStream(llmResponse.body!, heard) : ((await llmResponse.json()) as Completion);
   const choice = llmData.choices?.[0];
   const content = choice?.message?.content ? stripThinking(choice.message.content) : '';
+  const cut = choice?.finish_reason === 'length';
   if (!content) {
     // Empty content usually means a reasoning model spent its entire output
     // budget on hidden reasoning (finish_reason 'length'), or the response
@@ -169,9 +245,9 @@ async function attemptLlmCall(
       'LLM returned empty content.',
       JSON.stringify({ model: llmData.model, finish_reason: choice?.finish_reason, usage: llmData.usage, max_tokens: maxTokens, body: JSON.stringify(llmData).slice(0, 2000) })
     );
-    return null;
+    return { content: null, cut };
   }
-  return content;
+  return { content, cut };
 }
 
 /** Char budget for a final call's text input, given an image token reserve. */

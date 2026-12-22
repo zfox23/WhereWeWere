@@ -59,6 +59,41 @@ describe('callLlm', () => {
     expect(secondBody.max_tokens).toBe(16384);
   });
 
+  const sse = (...parts: string[]) => {
+    const bytes = new TextEncoder();
+    return new Response(new ReadableStream({ start: (c) => { for (const p of parts) c.enqueue(bytes.encode(p)); c.close(); } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+  };
+  const delta = (d: object, finish_reason: string | null = null) => `data: ${JSON.stringify({ choices: [{ delta: d, finish_reason }] })}\n\n`;
+
+  it('puts a streamed reply back together, without the thinking', async () => {
+    const text = delta({ reasoning_content: 'Hmm.' }) + delta({ content: 'Hello' }) + delta({ content: ' thère.' }) + delta({}, 'stop') + 'data: [DONE]\n\n';
+    // Broken anywhere, even inside a line.
+    const fetchMock = vi.fn().mockResolvedValue(sse(text.slice(0, 40), text.slice(40, 121), text.slice(121)));
+    vi.stubGlobal('fetch', fetchMock);
+    const onCut = vi.fn();
+    expect(await callLlm(llm, 'sys', 'user', 1024, { stream: true, onCut })).toBe('Hello thère.');
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toMatchObject({ stream: true });
+    expect(onCut).not.toHaveBeenCalled();
+  });
+
+  it('says when a reply was cut off, and never takes a lost connection for the end', async () => {
+    const onCut = vi.fn();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sse(delta({ content: '{"a":' }), delta({}, 'length'))));
+    expect(await callLlm(llm, 'sys', 'user', 20_000, { stream: true, onCut })).toBe('{"a":');
+    expect(onCut).toHaveBeenCalledTimes(1);
+    // All thinking, and already past the retry's cap: asked once.
+    const all = vi.fn().mockImplementation(async () => sse(delta({ reasoning_content: 'Hmm.' }), delta({}, 'length')));
+    vi.stubGlobal('fetch', all);
+    await expect(callLlm(llm, 'sys', 'user', 20_000, { stream: true, onCut })).rejects.toThrow('empty response');
+    expect(all).toHaveBeenCalledTimes(1);
+    expect(onCut).toHaveBeenCalledTimes(2);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sse(delta({ content: 'Hel' }))));
+    await expect(callLlm(llm, 'sys', 'user', 1024, { stream: true })).rejects.toThrow('stopped partway');
+    // A server that ignores `stream`.
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockCompletion('Whole.')));
+    expect(await callLlm(llm, 'sys', 'user', 1024, { stream: true })).toBe('Whole.');
+  });
+
   it('throws when the response is empty on every attempt', async () => {
     // Fresh Response per call: a Response body can only be read once.
     vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Promise.resolve(mockCompletion(null, 'length'))));

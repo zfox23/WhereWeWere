@@ -55,7 +55,10 @@ export const band: Band = createBand({
   life: lifeContext,
   llm: async (personId) => {
     const settings = await getLlmSettings(personId);
-    return settings && { ask: (system, user, maxTokens) => callLlm(settings, system, user, maxTokens), room: (reserve) => finalCharBudget(settings, reserve) };
+    return settings && { 
+      // Long replies from a model that may think first: streamed, so that the wait isn't taken for a dead server.
+      ask: (system, user, maxTokens, onCut) => callLlm(settings, system, user, Math.min(maxTokens, Math.floor(settings.context_window / 2)), { stream: true, onCut }),
+      room: (reserve) => finalCharBudget(settings, reserve) };
   },
   jobs: {
     startDraft: (personId, params) => startJob(personId, BAND_DRAFT_JOB_DEFINITION, params),

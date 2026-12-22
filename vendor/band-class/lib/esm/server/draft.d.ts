@@ -93,11 +93,16 @@ export declare function loreWithPlan(raw: unknown, source: LoreSource, lore: Ban
 export declare function respectCatalog(drafted: Character, current: Character, catalog: CatalogOverrides): Character;
 /** Take the drafted fields into the character, leaving the user's (unless forced) and those not asked for. */
 export declare function mergeDraft(current: Character, raw: unknown, fields: CharacterField[], force: boolean, catalog?: CatalogOverrides): Character;
-export declare function askForJson(llm: BandLlm, system: string, user: string, tokens?: number): Promise<unknown>;
+/** What a reply is for, and what it lacks to be of use ('' when nothing): a piece of a reply can be good JSON too. */
+export interface Wanted {
+    what: string;
+    lacks: (raw: any) => string;
+}
+export declare function askForJson(llm: BandLlm, system: string, user: string, tokens?: number, want?: Wanted): Promise<unknown>;
 /**
  * Ask, and let nothing real through: `seen` is the part of the reply that will
  * be used. (What was found is only ever told to the user's own LLM.)
  */
-export declare function askVeiled(llm: BandLlm, veil: Veil, system: string, user: string, tokens: number, seen?: (raw: any) => unknown): Promise<unknown>;
+export declare function askVeiled(llm: BandLlm, veil: Veil, system: string, user: string, tokens: number, want?: Wanted, seen?: (raw: any) => unknown): Promise<unknown>;
 /** The job: draft each asked-for member in class order, saving each as it's done. */
 export declare function runDraft(host: BandHost, userId: string, ctx: JobContext): Promise<Record<string, unknown>>;

@@ -30,7 +30,11 @@ export interface Db extends Queryable {
 }
 /** A language model someone has set up. */
 export interface BandLlm {
-    ask: (system: string, user: string, maxTokens: number) => Promise<string>;
+    /**
+     * The reply. `maxTokens` has to hold the model's thinking too, if it thinks.
+     * `onCut` is called when the reply (or the thinking) ran into it.
+     */
+    ask: (system: string, user: string, maxTokens: number, onCut?: () => void) => Promise<string>;
     /** How many characters of input fit, keeping `reserveTokens` back. */
     room: (reserveTokens: number) => number;
 }
