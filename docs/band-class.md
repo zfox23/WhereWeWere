@@ -9,12 +9,12 @@ Band Class (**Data Toys → Band Class**, with its classroom visits, open links 
 - **It isn't the focus.** Work goes into the toys and apps inside WhereWeWere. Don't start on the standalone app unless asked.
 - **It stays current by being used.** The repo is the source of the toy WhereWeWere shows, not a fork of it, so improving Band Class here means changing it there. The one way it goes stale is by editing the built copy, or by rebuilding the toy inside `plugins/`.
 
-The repo is on Zach's machine at `~/code/band-class`, with no remote. If it isn't there, say so and ask; don't carry on in `vendor/`.
+The repo is on Zach's machine at `~/code/band-class`, and backed up to a private GitHub repo, `zfox23/band-class`. If it isn't on the machine, clone it from there; without access, say so and ask. Don't carry on in `vendor/`.
 
 ## Changing Band Class
 
 1. Edit `~/code/band-class/src`, then run `npm test` and `npm run typecheck` there. Its `README.md` explains the design and who may see what.
-2. Commit there first: the built copy records which commit it came from.
+2. Commit there first (the built copy records which commit it came from), and push, or the backup falls behind.
 3. Still there, run `npm run vendor -- ~/WhereWeWere`. It builds, and replaces `vendor/band-class`.
 4. In WhereWeWere, run the tests of the join, then commit `vendor/band-class` with whatever else changed:
 
