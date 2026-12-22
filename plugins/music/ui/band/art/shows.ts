@@ -4,8 +4,12 @@ import { hex, mix, rng, type RGB } from '../pixel';
 import { beam, bayer, vivid } from './canvas';
 import { INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, limb, mod, motes, paint, poly, ramp, screen, shadow, type Ctx, type ExtraLook, type Time } from './stage';
 import { bigText, daylight, hills, isDark, sky } from './scenery';
+import { balloon, clouds, dye, leafy, tones } from './land';
 
 const tintOf = (c: Ctx) => (v: RGB) => v.map((q, i) => (q * Math.min(255, c.figure.ambient[i])) / 255) as unknown as RGB;
+const DECK: Record<Time, readonly [string, string, string]> = {
+  dawn: ['#8a80aa', '#d09ab0', '#ffd8bc'], day: ['#a8b8cc', '#dfe6ec', '#ffffff'], dusk: ['#7a4478', '#d0607c', '#ffb87a'], night: ['#12153a', '#20244e', '#363a70'],
+};
 const TOPS = ['#e2657a', '#5a9ad0', '#f0c653', '#7a4fd0', '#3fae7a', '#e8e2f0', '#e27a3a', '#d8344e'];
 const SKINS = ['#f0c8a8', '#8d5636', '#d9a07a', '#5e3a26', '#b97a52'];
 const HAIRS = ['#2b2333', '#c8662c', '#e0bd6a', '#4a2f22', '#ec7fb2'];
@@ -423,7 +427,8 @@ export function festival(c: Ctx) {
   const t = tintOf(c);
   const far = hex(h.far);
   const dark = isDark(time);
-  sky(c, L, T, R - L, 176 - T, { sun: time === 'day' ? [70, 40] : [60, 128], r: 15 });
+  sky(c, L, T, R - L, 176 - T, { sun: time === 'day' ? [70, 40] : [60, 128], r: 15, clouds: 0 });
+  clouds(c, { cols: DECK[time], cover: time === 'night' ? 0.1 : 0.45, to: 150, low: time === 'dawn' || time === 'dusk', hole: time === 'day' ? { x: 70, y: 40, r: 15 } : { x: 60, y: 128, r: 21 } });
   hills(bg, L, R, 146, 206, 14, mix(hex('#5f9a5a'), far, time === 'day' ? 0.35 : 0.7), 5, h.side);
   hills(bg, L, R, 170, 220, 7, mix(hex('#6fae5a'), far, time === 'day' ? 0.12 : 0.55), 8, h.side);
   const neon = [vivid(pal.accent), vivid(pal.primary), vivid(pal.secondary), [255, 230, 150] as RGB];
@@ -605,8 +610,22 @@ export function carnival(c: Ctx) {
   const far = hex(h.far);
   const dark = isDark(time);
   const lights = c.is('fair-lights', time !== 'day');
-  sky(c, L, T, R - L, 190 - T, { sun: time === 'day' ? [40, 36] : [46, 118], r: 15 });
-  for (let x = L; x < R; x += 34) paint(bg, ell(x + 10, 190, 24, 17 + (Math.abs(x) % 9)), ramp(mix(hex('#5f8f5a'), far, time === 'day' ? 0.4 : 0.75)), { sh: 6, hi: 1, line: false });
+  sky(c, L, T, R - L, 190 - T, { sun: time === 'day' ? [40, 36] : [46, 118], r: 15, clouds: 0 });
+  clouds(c, { cols: DECK[time], cover: time === 'night' ? 0.1 : 0.45, to: 160, low: time === 'dawn' || time === 'dusk', hole: time === 'day' ? { x: 40, y: 36, r: 15 } : { x: 46, y: 118, r: 21 } });
+  for (let x = L; x < R; x += 15) leafy(bg, x, 206, 38 + (Math.abs(x * 7) % 19), dye(tones('#26401f', '#3c6030', '#5c8a44', '#8ab45c', '#c0dc88'), h.amb, far, time === 'day' ? 0.16 : 0.3), h.side, 40 + x, { full: 0.5 });
+  // Balloons tethered behind the tents, glowing in turn when their burners go.
+  const envelopes = [[hex('#e8482c'), hex('#f0b42c'), hex('#e87a2c'), hex('#8a8a34')], [vivid(pal.accent, 0.56), hex('#f4e8d0')], [vivid(pal.primary, 0.5), hex('#f0c43c'), hex('#d8402c')]];
+  c.touch.push({ id: 'balloons', kind: 'poke', x: 150, y: 40, w: 100, h: 90 });
+  c.liveBg.push((p, m) => {
+    for (const [k, x, y, r] of [[2, 132, 66, 15], [1, 226, 104, 20], [0, 178, 82, 30]] as const) {
+      const s = m.since('balloons');
+      const own = m.on ? Math.max(0, 1 - mod(m.t - k * 1.4, 4) / 1.5) : Math.max(0, Math.sin(m.clock * 0.7 + k * 2) - 0.6) * 2.4;
+      const fire = Math.max(own * (dark ? 1 : 0.5), dark ? 0.4 : 0, s < 2.5 ? 1 - s / 2.5 : 0);
+      const sway = Math.round(Math.sin(m.clock * 0.4 + k * 2) * 2);
+      p.line(x + sway, y + r * 1.6, x, 210, t(INK), 0.5);
+      balloon(p, x + sway, y, r, envelopes[k], fire, t, h.side, k !== 2);
+    }
+  });
   const bulbs: RGB[] = [[255, 226, 140], [255, 130, 150], [130, 230, 255], [255, 255, 240]];
   // The wheel: big, slow, lit; its spokes chase on the beat. Touch it to send it round.
   c.touch.push({ id: 'wheel', kind: 'poke', x: 258, y: 22, w: 160, h: 160 }, { id: 'fair-lights', kind: 'flip', x: 100, y: 40, w: 130, h: 30 });
@@ -627,6 +646,19 @@ export function carnival(c: Ctx) {
         const on = m.on ? mod(Math.floor(d / 9) - Math.floor(m.t * 2) + k, 4) < 2 : mod(k + Math.floor(m.clock), 2);
         const col = bulbs[mod(k + Math.floor(m.t / 4), 4)];
         p.rect(cx + dx * d - 1, cy + dy * d - 1, 2, 2, on ? col : mix(col, [40, 36, 70], 0.6));
+      }
+    }
+    // Going round with its lights on, it draws itself in rings.
+    if (lights && dark) for (let d = 13; d < RR + 9; d++) {
+      const ring = Math.floor(d / 3.2);
+      const col = [hex('#ffe08a'), hex('#ff9a3c'), hex('#ff5a3c'), hex('#ffc23c'), hex('#b8e05a'), hex('#ff7a4c')][ring % 6];
+      const v = (d > RR - 3 ? 0.62 : 0.5) * (0.45 + 0.4 * m.energy + 0.3 * m.pulse) * (d % 3.2 < 2 ? 1 : 0.3);
+      const n = Math.round(d * 6.3);
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        // The outer rim's a braid of two.
+        const w = d > RR - 3 ? d + 2.6 * Math.sin(a * 22 + (d % 2 ? 0 : Math.PI) - m.roll) : d;
+        if (v * 1.6 > bayer(Math.round(cx + Math.cos(a) * w), Math.round(cy + Math.sin(a) * w))) screen(p, cx + Math.cos(a) * w, cy + Math.sin(a) * w, col, 0.5);
       }
     }
     if (lights) glowAt(p, cx, cy, 118, 118, bulbs[mod(Math.floor(m.t / 4), 4)], (dark ? 0.26 : 0.1) + 0.14 * m.pulse);

@@ -80,7 +80,8 @@ describe('band figures', () => {
   });
 });
 
-describe('band rooms', () => {
+// (Every room is painted several times over: more than the usual five seconds on a slow machine.)
+describe('band rooms', { timeout: 60_000 }, () => {
   const student = (kit: string, ...modifiers: string[]) => ({ ...defaultCharacter(kit), scene: { kit, modifiers } });
   const TIMES: Time[] = ['dawn', 'day', 'dusk', 'night'];
 
@@ -200,7 +201,7 @@ describe('the music as a room feels it', () => {
   });
 });
 
-describe('things that travel through a room', () => {
+describe('things that travel through a room', { timeout: 60_000 }, () => {
   const student = (kit: string, ...modifiers: string[]) => ({ ...defaultCharacter(kit), scene: { kit, modifiers } });
   const hear = (phase: number | null, energy: number) => ({ phase, amount: 1, bass: energy, mids: energy, highs: 0.5, energy });
   /** How many pixels are plainly different. */
@@ -236,7 +237,7 @@ describe('things that travel through a room', () => {
   });
 
   it('keeps everything in its place when only the energy flickers', () => {
-    for (const [kit, ...mods] of [['beach', 'day'], ['beach', 'day', 'rain'], ['train', 'day'], ['rooftop', 'day'], ['space', 'day'], ['bedroom', 'day'], ['diner', 'day']]) {
+    for (const [kit, ...mods] of [['beach', 'day'], ['beach', 'day', 'rain'], ['train', 'day'], ['rooftop', 'day'], ['space', 'day'], ['bedroom', 'day'], ['diner', 'day'], ['rink', 'day'], ['square', 'day'], ['harbor', 'day'], ['reef', 'day'], ['hills', 'day'], ['waterfall', 'day']]) {
       const room = roomFor(student(kit, ...mods), pal, 1);
       const at = (energy: number) => drawRoom(room, null, { ...musicOf(hear(8.7, energy), 5000), bass: 0.5, mids: 0.5, highs: 0.5 });
       expect(moved(at(0.52), at(0.55)), `${kit} ${mods}`).toBeLessThan(150);

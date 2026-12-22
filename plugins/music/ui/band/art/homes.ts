@@ -1,8 +1,9 @@
 /** Band Class art — rooms to stay in: the bedroom studio, the café, the library, the recording studio and the diner. */
 
 import { hex, mix, rng, type RGB } from '../pixel';
-import { beam, stroke, vivid } from './canvas';
+import { beam, speck, stroke, vivid } from './canvas';
 import { INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, limb, mod, motes, paint, plant, poly, ramp, screen, shadow, type Ctx, type Time } from './stage';
+import { hang, type Print } from './prints';
 import { BOOKS, HOURS, bigText, cat, curtains, hills, indoorLight, isDark, lamp, shelves, sky, snooze, steam, table, tree, window_ } from './scenery';
 
 const INDOOR: Record<Time, RGB> = { dawn: [184, 162, 186], day: [242, 232, 220], dusk: [150, 114, 134], night: [84, 76, 122] };
@@ -61,13 +62,12 @@ export function bedroom(c: Ctx) {
     p.rect(L, 5, R - L, 2, mix(col, [255, 255, 255], 0.3 + 0.5 * m.pulse));
     for (let y = 7; y < 34; y++) for (let x = L; x < R; x += 1) if ((1 - (y - 7) / 27) * (0.28 + 0.4 * m.pulse + 0.2 * m.highs) * (time === 'day' ? 0.4 : 1) > ((x * 7 + y * 13) % 17) / 17) screen(p, x, y, col, 0.35);
   });
-  for (let k = 0; k < 9; k++) {
-    const x = 176 + (k % 3) * 17;
-    const y = 84 + Math.floor(k / 3) * 17;
-    paint(fg, box(x, y, 14, 14), ramp([BOOKS[k % 7], pal.accent, pal.primary][k % 3]), { sh: 0, hi: 0 });
-    fg.rect(x + 3, y + 8, 8, 4, mix(hex('#5a8a5c'), pal.secondary, k / 9));
-    fg.rect(x + 9, y + 3, 2, 2, [255, 244, 200]);
-  }
+  // Places they've been, pinned up.
+  (['fuji', 'bridge', 'gate', 'stars', 'kirkjufell', 'balloon', 'cove', 'lanterns', 'titmouse'] as Print[]).forEach((id, k) => {
+    const [x, y] = [174 + (k % 3) * 20, 82 + Math.floor(k / 3) * 18];
+    hang(fg, x, y, id, null, 2);
+    fg.rect(x + 7, y - 2, 2, 2, [pal.accent, pal.primary, hex('#f0c653')][k % 3]);
+  });
   // A guitar on a hook, fairy-lit polaroids on a string, a corkboard of plans.
   paint(fg, box(296, 60, 5, 34), ramp('#7a4a34'), { sh: 1 });
   paint(fg, box(294, 52, 9, 9), ramp('#5d3a2c'), { sh: 1 });
@@ -167,19 +167,36 @@ export function cafe(c: Ctx) {
   const { bg, fg, L, R, T, pal, time } = c;
   indoorLight(c, { ...INDOOR, day: [248, 236, 218], night: [104, 80, 92] });
   c.floor = [[190, 262], [58, 294], [364, 292], [146, 292]];
-  c.wall = [[238, 40], [212, 92], [262, 96]];
+  c.wall = [[300, 34], [238, 134]];
   // The street outside, with people going by.
   sky(c, 20, 40, 156, 60, { sun: [142, 62], r: 7, clouds: 2 });
   const far = hex(HOURS[time].far);
-  for (let k = 0; k < 7; k++) {
-    const x = 18 + k * 23;
-    const w = 22;
-    const h = 44 + ((k * 13) % 22);
-    const col = mix(hex(['#b56a5a', '#d9b27a', '#7f9ab8', '#a9808f'][k % 4]), far, time === 'day' ? 0.12 : 0.5);
-    paint(bg, box(x, 130 - h, w, h + 20), ramp(col), { sh: 3 });
-    for (let j = 0; j < 3; j++) for (const u of [4, 13]) bg.rect(x + u, 136 - h + j * 13, 5, 7, isDark(time) && (k + j + u) % 3 ? hex('#ffd27a') : mix(col, [214, 232, 244], 0.55));
-    paint(bg, box(x + 1, 122, w - 2, 5), ramp([pal.primary, pal.accent, pal.secondary][k % 3]), { sh: 1 });
+  const dim = (v: RGB) => mix(v.map((q, i) => (q * Math.min(255, HOURS[time].amb[i] + 24)) / 255) as unknown as RGB, far, 0.08);
+  const shop = isDark(time) || time === 'dawn';
+  for (let y = 40; y < 141; y++) for (let x = 16; x < 182; x++) {
+    const [row, j] = [Math.floor(y / 4), y % 4];
+    const red = x > 48 && x < 158;
+    const seam = j === 0 || mod(x + (row % 2) * 4, 8) === 0;
+    bg.set(x, y, dim(mix(hex(red ? '#c42a2e' : x < 49 ? '#4a4450' : '#b0503e'), INK, (seam ? 0.3 : 0) + speck(Math.floor((x + (row % 2) * 4) / 8), row, 5) * 0.2)));
   }
+  paint(bg, box(54, 44, 98, 21), ramp(dim(hex('#f4eee0'))), { sh: 1, hi: 1 });
+  bigText(bg, 60, 47, 'PORTO RICO', dim(hex('#5a2c2c')), 2);
+  for (let i = 0; i < 74; i++) if (i % 9 < 7) bg.rect(66 + i, 60, 1, 1, dim(hex('#a84438')));
+  for (let j = 0; j < 17; j++) for (let i = -j * 0.35; i < 98 + j * 0.35; i++) bg.set(54 + i, 68 + j, dim(mix(hex('#b8262c'), INK, (mod(i, 14) < 1 ? 0.24 : 0) + (j > 13 ? 0.18 : 0) - (j < 2 ? 0.1 : 0))));
+  bigText(bg, 71, 74, 'COFFEE TEA', dim(hex('#fff2dc')), 1);
+  // Lamps, sacks and shelves of it through the glass.
+  bg.rect(56, 87, 62, 42, dim(hex('#6a2024')));
+  for (let y = 89; y < 127; y++) for (let x = 58; x < 116; x++) bg.set(x, y, mix(hex('#ffc85a'), hex('#8a4a20'), (y - 89) / 60 + (y % 7 < 1 ? 0.4 : 0) + speck(Math.floor(x / 3), Math.floor(y / 7), 4) * 0.34));
+  for (const x of [70, 90, 104]) {
+    glowAt(bg, x, 95, 12, 10, [255, 240, 180], shop ? 0.8 : 0.5);
+    bg.rect(x - 2, 93, 5, 3, [255, 252, 230]);
+  }
+  for (let k = 0; k < 6; k++) paint(bg, ell(63 + k * 10, 124, 5, 6), ramp(hex(k % 2 ? '#c8a06a' : '#a88050')), { sh: 1, hi: 1, line: false });
+  bg.rect(121, 87, 27, 54, dim(hex('#8a1c22')));
+  bg.rect(124, 90, 21, 34, mix(hex('#ffc050'), hex('#8a5a30'), 0.3));
+  bg.rect(134, 90, 1, 50, dim(hex('#6a1418')));
+  bg.rect(58, 133, 52, 2, dim(hex('#d83034')));
+  for (const x of [60, 106]) bg.rect(x, 135, 2, 6, dim(hex('#a02024')));
   bg.rect(16, 140, 166, 20, mix(hex('#8d8796'), far, 0.25));
   c.liveBg.push((p, m) => {
     for (let k = 0; k < 4; k++) {
@@ -197,8 +214,9 @@ export function cafe(c: Ctx) {
   }
   paint(fg, box(L - 2, 106, R - L + 4, 6), ramp('#8a5a3c'), { sh: 1, hi: 1 });
   window_(c, 20, 40, 156, 116, hex('#4a3f4a'), { bars: [2, 0] });
-  bigText(fg, 58, 46, 'CAFE', hex('#f6e7c8'), 4, 0.85);
   shaft(c, 24, 44, 150, 80, 0.2);
+  hang(fg, 196, 92, 'titmouse', hex('#6a4430'));
+  hang(fg, 246, 92, 'castle', hex('#c89a4a'));
   paint(fg, box(206, 26, 82, 58), ramp('#7a4d34'), { sh: 2, hi: 1 });
   fg.rect(210, 30, 74, 50, hex('#26342f'));
   bigText(fg, 217, 33, 'MENU', hex('#f4efe0'), 2);
@@ -448,6 +466,8 @@ export function studio(c: Ctx) {
     flat(fg, ell(x + 1, 156, 3), pal.primary);
     fg.rect(x - 5, 170, 12, 2, hex('#e9d9a8'));
   }
+  hang(fg, 338, 60, 'jelly', hex('#2c2834'));
+  hang(fg, 376, 60, 'stars', hex('#2c2834'));
   for (let k = 0; k < 7; k++) stroke(fg, [[290 + (k % 2), 106], [286 + k * 2, 134], [292, 160 + k * 3]], hex(['#d8344e', '#3f86d8', '#f0c653', '#3fae7a'][k % 4]));
   paint(fg, box(424, 90, 44, 126), ramp('#3a3448'), { sh: 3, hi: 1 });
   c.live.push((p, m) => {
@@ -552,7 +572,8 @@ export function diner(c: Ctx) {
       const d = k % 2 ? 1 : -1;
       const x = Math.round(-20 + mod(d * m.clock * (34 + k * 9) + k * 83, 240));
       const y = d > 0 ? 146 : 132;
-      const col = ramp([pal.accent, hex('#e8e2ee'), hex('#4f86b8')][k]);
+      const col = ramp([hex('#d8282c'), hex('#e8e2ee'), hex('#4f86b8')][k]);
+      if (isDark(time)) for (let i = 0; i < 90; i++) for (const e of [0, 2]) screen(p, x - d * (14 + i), y - 4 - e, d > 0 ? [255, 60, 50] : [255, 70, 60], 0.75 * (1 - i / 90));
       paint(p, blob([[x - 14, y], [x - 14, y - 5], [x - 7, y - 6], [x - 4, y - 11], [x + 6, y - 11], [x + 9, y - 6], [x + 14, y - 5], [x + 14, y]]), col, { sh: 2, hi: 1 });
       p.rect(x - 3, y - 10, 8, 4, hex('#bfe0ee'));
       for (const u of [-8, 8]) p.circle(x + u, y, 2, INK);

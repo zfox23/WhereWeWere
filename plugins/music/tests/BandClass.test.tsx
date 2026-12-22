@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import BandToy from '../ui/band/BandToy';
 import { defaultCharacter } from '../band/state';
+import { KITS } from '../band/catalog';
 import type { BandMember, BandStats, BandView } from '../band/types';
 import { ToyContext } from '../../../client/src/toyExport/ToyContext';
 import { viewForExport } from '../ui/band/snapshot';
@@ -338,7 +339,7 @@ describe('Band Class', () => {
     renderAt('/toys/band');
     await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     await userEvent.click(screen.getByRole('button', { name: /Kits/ }));
-    expect(screen.getByText('22 of 22 on for the LLM. You can still pick any of them by hand on a student’s page.')).toBeInTheDocument();
+    expect(screen.getByText(`${KITS.length} of ${KITS.length} on for the LLM. You can still pick any of them by hand on a student’s page.`)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('checkbox', { name: 'Let the LLM choose Beach' }));
     expect(catalogMock).toHaveBeenLastCalledWith({ kits: { beach: { off: true } } });
     await userEvent.click(screen.getByRole('tab', { name: 'Instruments' }));

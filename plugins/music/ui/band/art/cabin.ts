@@ -3,6 +3,7 @@
 import { Px, hex, mix, rng, type RGB } from '../pixel';
 import { beam, bayer, ditherSky } from './canvas';
 import { INK, blob, boards, box, ell, flat, glowAt, limb, mod, motes, paint, plant, poly, ramp, screen, type Ctx, type Music, type Pt, type Time } from './stage';
+import { hang } from './prints';
 import { curtains, dog, steam } from './scenery';
 
 const LOOK: Record<Time, { sky: string[]; mtn: string; snow: string; pine: string; amb: RGB; fig: RGB; rim: RGB; rimA: number; side: -1 | 1; win: RGB; winA: number; fire: number; lamp: number }> = {
@@ -57,6 +58,8 @@ export function cabin(c: Ctx) {
   range(130, 56, hex(k.mtn), hex(k.snow), 1.2);
   range(142, 30, mix(hex(k.mtn), hex(k.pine), 0.4), mix(hex(k.snow), hex(k.mtn), 0.2), 4.1);
   bg.rect(x0, 134, x1 - x0, 30, hex(k.snow));
+  // Sun breaks through a storm over the ridge.
+  if (time !== 'night') for (let q = 0; q < 5; q++) for (let y = WY - 4; y < 118; y++) for (let i = 0; i < 7 + (y - WY) * 0.08; i++) if (bayer(Math.round(x0 + 60 + q * 15 + i - (y - WY) * 0.35), y) < 0.34 * (1 - (y - WY) / 90)) bg.set(x0 + 60 + q * 15 + i - (y - WY) * 0.35, y, [255, 250, 226], 0.5);
   for (let x = x0; x < x1; x++) for (let y = 134; y < 154; y++) if (Math.sin(x * 0.07 + y * 0.6) > 0.55 && bayer(x, y) > 0.4) bg.set(x, y, mix(hex(k.snow), hex(k.mtn), 0.45));
   const pine = (x: number, y: number, h: number) => {
     const g = ramp(k.pine);
@@ -101,7 +104,7 @@ export function cabin(c: Ctx) {
       const u = mod(m.clock * 0.06, 1);
       const x = x0 + u * 150;
       const y = 134 + u * 14 + Math.sin(u * 20) * 2;
-      p.rect(x, y - 6, 3, 4, pal.primary);
+      p.rect(x, y - 6, 3, 4, hex('#d83034'));
       p.rect(x, y - 9, 3, 3, hex('#e9c2a2'));
       p.rect(x, y - 10, 3, 1, pal.accent);
       p.line(x - 4, y - 1, x + 6, y, INK);
@@ -156,6 +159,17 @@ export function cabin(c: Ctx) {
   paint(fg, box(WX - 13, WY + WH + 5, WW + 26, 7), ramp('#8f5a3c'), { sh: 2, hi: 1 });
   // Frost in the corners and snow on the bars.
   for (const cx of [WX, WX + 50, WX + 97]) for (const cy of [WY + 49, WY + WH - 2]) for (let x = 0; x < 43; x++) fg.rect(cx + x, cy - Math.round(1.6 + 1.2 * Math.sin(x * 0.3 + cx) + (x < 6 ? (6 - x) * 0.6 : 0)), 1, 4, hex('#eef4fc'));
+  // Needles of frost, growing in from the edges of each pane.
+  const nd = rng(c.seed + 88);
+  for (const cx of [WX, WX + 50, WX + 97]) for (const cy of [WY, WY + 54]) for (let q = 0; q < 26; q++) {
+    const [a, b] = nd() > 0.5 ? [cx + nd() * 43, cy + (nd() > 0.5 ? 0 : 47)] : [cx + (nd() > 0.5 ? 0 : 43), cy + nd() * 47];
+    const g = Math.atan2(cy + 24 - b, cx + 22 - a) + (nd() - 0.5) * 1.6;
+    const len = 3 + nd() * 8;
+    for (let i = 0; i < len; i++) {
+      const [px, py] = [a + Math.cos(g) * i, b + Math.sin(g) * i];
+      if (px > cx && px < cx + 44 && py > cy && py < cy + 48) fg.set(px, py, hex('#e8f2fc'), 1);
+    }
+  }
   // Curtains in the student's colour, and the sky beyond them.
   curtains(c, 'curtains', WX, WY, WW, WH, pal.primary);
   c.touch.push({ id: 'sky', kind: 'sky', x: WX + 20, y: WY, w: WW - 40, h: 60 });
@@ -177,22 +191,8 @@ export function cabin(c: Ctx) {
     paint(fg, limb([[a, 34], [b, 128]], [2.1, 2.1]), ramp(col), { sh: 1, hi: 1 });
     fg.rect((a + b) / 2 - 2, 84, 5, 6, INK);
   }
-  const frame = (x: number, y: number, w: number, h: number, f: (p: Px) => void) => {
-    paint(fg, box(x, y, w, h), ramp('#d9a94e'), { sh: 1, hi: 1 });
-    fg.rect(x + 3, y + 3, w - 6, h - 6, hex('#efe4cf'));
-    f(fg);
-  };
-  frame(256, 38, 34, 28, (p) => {
-    ditherSky(p, 259, 41, 28, 14, [hex('#7db5e0'), hex('#f6d5b0')], 5);
-    paint(p, poly([[259, 58], [267, 46], [274, 55], [280, 48], [287, 58]]), ramp('#6b7aa8'), { sh: 3, line: false });
-    p.rect(259, 57, 28, 6, hex('#5a8a5c'));
-  });
-  frame(264, 74, 22, 26, (p) => {
-    p.rect(267, 77, 16, 20, pal.secondary);
-    paint(p, ell(275, 85, 4), ramp('#eec1a0'), { sh: 1 });
-    p.rect(269, 90, 12, 7, pal.primary);
-    p.rect(271, 80, 8, 3, hex('#5a3322'));
-  });
+  hang(fg, 258, 40, 'kirkjufell', hex('#d9a94e'));
+  hang(fg, 258, 78, 'titmouse', hex('#7d4d34'));
   // Bookshelf below, with records.
   const sh = ramp('#7d4d34');
   paint(fg, box(196, 146, 100, 70), sh, { sh: 3, hi: 1 });

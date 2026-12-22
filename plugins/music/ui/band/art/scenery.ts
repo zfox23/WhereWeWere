@@ -142,7 +142,7 @@ export function water(p: Px, x: number, w: number, y0: number, y1: number, near:
   ditherSky(p, x, y0, w, y1 - y0, [far, mix(far, near, 0.6), near], 8);
   p.rect(x, y0, w, 1, mix(far, [255, 255, 255], 0.35));
 }
-export function ripples(p: Px, x: number, w: number, y0: number, y1: number, m: Music, col: RGB, glint: { x: number; col: RGB } | null = null) {
+export function ripples(p: Px, x: number, w: number, y0: number, y1: number, m: Music, col: RGB, glint: { x: number; col: RGB } | null = null, at?: (x: number, y: number) => boolean) {
   const n = Math.round((w * (y1 - y0)) / 260);
   const roll = m.roll * 2.2;
   for (let k = 0; k < n; k++) {
@@ -150,6 +150,7 @@ export function ripples(p: Px, x: number, w: number, y0: number, y1: number, m: 
     const y = y0 + 3 + v * v * (y1 - y0 - 4);
     const len = 3 + v * 9;
     const xx = x + mod(k * 53.7 + roll * (1 + v * 3) * (k % 2 ? 1 : -1), w);
+    if (at && !at(xx + len, y)) continue;
     p.rect(xx, y, len, 1, col, 0.35 + 0.35 * v);
   }
   if (glint) for (let k = 0; k < 46; k++) {

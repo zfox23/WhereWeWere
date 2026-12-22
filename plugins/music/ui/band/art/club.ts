@@ -1,7 +1,8 @@
 /** Band Class art — the dance club: mopped and sunlit by day, a sound check at dusk, everything at night, the last two dancers at dawn. */
 
 import { Px, hex, mix, rng, type RGB } from '../pixel';
-import { beam, bayer, vivid } from './canvas';
+import { beam, bayer, speck, vivid } from './canvas';
+import { bigText } from './scenery';
 import { INK, blob, box, ell, extra, flat, floor3d, glowAt, limb, mod, motes, paint, poly, ramp, screen, shadow, type Ctx, type ExtraLook, type Music, type Time } from './stage';
 
 const LOOK: Record<Time, { amb: RGB; fig: RGB; rim: RGB; rimA: number; side: -1 | 1; show: number }> = {
@@ -114,6 +115,32 @@ export function club(c: Ctx) {
       p.text(SX + 87, SY + 58, 'OPEN AT TEN', [120, 110, 160]);
     }
     if (time !== 'day') glowAt(p, 240, 116, 190, 110, neon[mod(n + 1, 4)], 0.1 + 0.18 * s * (0.4 + 0.6 * m.pulse));
+  });
+
+  // The great neon A over the booth, tube within tube, thatched between.
+  const straw = [hex('#5a4a34'), hex('#8a744c'), hex('#b89c68')];
+  c.touch.push({ id: 'neon-a', kind: 'flip', x: 206, y: 34, w: 68, h: 30 });
+  c.live.push((p, m) => {
+    const on = c.is('neon-a', time !== 'day');
+    const s = Math.max(0.4, show(m));
+    const side = (k: number, y: number) => ((y - 40) / 170) * (74 - k * 15);
+    for (let y = 44; y < 212; y++) for (const e of [-1, 1]) {
+      const [a, b] = [side(1, y), side(0, y)];
+      for (let x = a; x < b; x++) if (speck(Math.round(x * 2), y, 5) > 0.2) p.set(240 + e * x, y, mix(straw[Math.floor(speck(Math.round(x), y, 6) * 3)], on ? [70, 60, 220] : k.amb, 0.5));
+    }
+    for (const [k0, col] of [[0, [96, 110, 255]], [1, PINK]] as [number, RGB][]) {
+      const v = on ? 0.55 + 0.45 * (m.on ? m.pulse : 0.6) : 0.12;
+      for (const e of [-1, 1]) for (let y = 40 + k0 * 12; y < 212; y++) {
+        const x = 240 + e * side(k0, y);
+        p.rect(x - 1, y, 2, 1, mix(hex('#4a4460'), mix(col, [255, 255, 255], 0.35), v));
+        if (on && y % 6 === 0) glowAt(p, x, y, 10, 8, col, 0.36 * v * s);
+      }
+    }
+    // Its crossbar has the word on it.
+    p.rect(206, 118, 69, 15, hex('#17122a'));
+    bigText(p, 217, 121, 'ENCORE', mix(hex('#5a4a6a'), PINK, on ? 0.6 + 0.4 * m.pulse : 0.15), 2);
+    for (let x = 206; x < 275; x++) for (const y of [117, 133]) p.set(x, y, mix(hex('#4a4460'), CYAN, on ? 0.8 : 0.1));
+    if (on) glowAt(p, 240, 125, 50, 20, PINK, 0.4 * s);
   });
 
   // --- speaker stacks ---
@@ -341,6 +368,15 @@ export function club(c: Ctx) {
     };
     const n = Math.floor(m.t);
     const beat = 0.35 + 0.65 * m.pulse;
+    // Two sprays of every colour, low either side, crossing overhead.
+    const HUES: RGB[] = [[255, 60, 60], [255, 150, 40], [255, 236, 70], [90, 255, 110], [60, 230, 255], [90, 120, 255], [230, 80, 255]];
+    for (const [x, d] of [[128, 1], [352, -1]] as const) {
+      for (let q = 0; q < 15; q++) {
+        const g = -Math.PI / 2 + ((q - 7) / 7) * (1.15 + 0.2 * Math.sin((Math.PI * m.t) / 4)) + d * 0.12 * Math.sin((Math.PI * m.t) / 2);
+        ray(x, 178, g, 230, HUES[mod(q + (d > 0 ? n : -n), 7)], 0.72 * s * (0.4 + 0.6 * (mod(q + n, 3) === 0 ? m.pulse : 0.45)));
+      }
+      glowAt(p, x, 178, 15, 11, [255, 255, 255], 0.5 * s * beat);
+    }
     // From either end of the truss, fanning down and crossing over the floor.
     // (More of them as it builds: the fan closes up and the newest fades in.)
     const fan = 5 + 4 * m.energy;

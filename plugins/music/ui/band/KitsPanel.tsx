@@ -38,14 +38,37 @@ const TABS: { id: string; label: string; kind: CatalogKind; group?: string }[] =
 
 const PREVIEW_PAL = { primary: hex('#5b7fbf'), secondary: hex('#e8c547'), accent: hex('#d94f70') };
 
+// A room takes a moment to paint, and there are dozens: one at a time, with a breath between.
+const toDraw: (() => void)[] = [];
+let drawing = false;
+function whenFree(f: () => void): () => void {
+  toDraw.push(f);
+  const next = () => {
+    const job = toDraw.shift();
+    if (!job) return void (drawing = false);
+    job();
+    setTimeout(next, 0);
+  };
+  if (!drawing) {
+    drawing = true;
+    setTimeout(next, 0);
+  }
+  return () => {
+    const i = toDraw.indexOf(f);
+    if (i >= 0) toDraw.splice(i, 1);
+  };
+}
+
 /** A still pixel picture. */
 function Still({ draw, w, h, scale }: { draw: () => Px; w: number; h: number; scale: number }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
     const ctx = ref.current?.getContext('2d');
     if (!ctx) return;
-    const px = draw();
-    ctx.putImageData(new ImageData(px.data, px.w, px.h), 0, 0);
+    return whenFree(() => {
+      const px = draw();
+      ctx.putImageData(new ImageData(px.data, px.w, px.h), 0, 0);
+    });
   }, [draw]);
   return <canvas ref={ref} width={w} height={h} aria-hidden style={{ width: w * scale, height: h * scale, imageRendering: 'pixelated' }} className="rounded" />;
 }

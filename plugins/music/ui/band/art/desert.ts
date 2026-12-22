@@ -6,8 +6,9 @@
  */
 
 import { hex, mix, rng, type Px, type RGB } from '../pixel';
-import { beam, bayer, noise, rough, speck, tone, vivid, type Shape } from './canvas';
+import { beam, bayer, noise, rough, speck, tone, vivid } from './canvas';
 import { INK, blob, box, cast, ell, extra, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow, type Ctx, type Music, type Pt, type Time } from './stage';
+import { along, clouds, inside, milkyWay, onlooker, walker } from './land';
 import { daylight, isDark, sky, type Hour } from './scenery';
 
 /** Where the plain meets the mountains. */
@@ -20,18 +21,6 @@ const LOOK: Record<Time, { hour: Partial<Hour>; sun: Pt; r: number; hi: string; 
   night: { hour: { sky: ['#050716', '#0e1132', '#201f4c', '#45335e'] }, sun: [262, 48], r: 11, hi: '#47528c', mid: '#2b3166', lo: '#171a40', foot: '#22264f', far: '#262a58', dust: [170, 160, 220], cloud: ['#14163a', '#20224a', '#34366a'], cover: 0.3, throws: [0, 0] },
 };
 
-/** A height along x through these points. */
-const along = (pts: readonly Pt[]) => (x: number) => {
-  if (x <= pts[0][0]) return pts[0][1];
-  for (let i = 1; i < pts.length; i++) {
-    const [x1, y1] = pts[i];
-    if (x > x1) continue;
-    const [x0, y0] = pts[i - 1];
-    return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
-  }
-  return pts[pts.length - 1][1];
-};
-
 // The near walls stand high on either side and step down to a gap; plateaus further off close it.
 const WALLS = along([[-420, 100], [-190, 101], [-182, 106], [-40, 107], [58, 108], [66, 113], [76, 116], [84, 122], [104, 133], [134, 149], [170, 164], [212, 174], [262, 175], [290, 168], [314, 157], [334, 146], [350, 137], [360, 130], [366, 127], [378, 124], [390, 117], [397, 111], [401, 111], [408, 117], [420, 122], [438, 126], [470, 124], [520, 116], [560, 112], [600, 106], [900, 104]]);
 /** The foot of the cliffs: ledges above, loose slopes below. */
@@ -39,7 +28,7 @@ const LEDGES = 128;
 const PLATEAUS = along([[-420, 130], [120, 130], [150, 133], [158, 142], [184, 145], [192, 138], [232, 138], [240, 146], [262, 147], [270, 141], [330, 141], [900, 132]]);
 
 export function desert(c: Ctx) {
-  const { bg, fg, L, R, T, B, pal, time, seed } = c;
+  const { fg, L, R, T, B, pal, time } = c;
   const k = LOOK[time];
   const h = daylight(c, k.hour);
   const dark = isDark(time);
@@ -51,8 +40,9 @@ export function desert(c: Ctx) {
   const lit = { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side };
 
   sky(c, L, T, R - L, HORIZON - T, { sun: k.sun, r: k.r, hour: h, stars: 1.7, clouds: 0 });
-  if (time === 'night') milkyWay(bg, L, R, T, seed);
-  clouds(c, k);
+  if (time === 'night') milkyWay(c, 112, 212, HORIZON);
+  const high = time === 'day' || time === 'night';
+  clouds(c, { cols: k.cloud, cover: k.cover, to: HORIZON - 8, low: !high, hole: { x: k.sun[0], y: k.sun[1], r: k.r * (high ? 1 : 1.35) + 1 } });
   mountains(c, k, h);
 
   // --- the plain ---
@@ -132,49 +122,6 @@ export function desert(c: Ctx) {
 
 type Look = (typeof LOOK)[Time];
 type Thrown = (pts: Iterable<Pt>, x: number, y: number, a?: number) => void;
-
-function* inside(s: Shape): Generator<Pt> {
-  for (let j = 0; j < s.h; j++) for (let i = 0; i < s.w; i++) if (s.bits[j * s.w + i]) yield [s.x + i, s.y + j];
-}
-
-/** The Milky Way, up out of the gap: a glow with dark lanes through it, thick with stars. */
-function milkyWay(p: Px, L: number, R: number, T: number, seed: number) {
-  for (let y = T; y < HORIZON; y++) for (let x = L; x < R; x++) {
-    const v = (y - T) / (HORIZON - T);
-    const mid = 112 + v * 100;
-    const d = Math.abs(x - mid) / (44 + 22 * noise(y / 30, 3, seed));
-    if (d > 1.3) continue;
-    const n = rough(x / 26, y / 26, seed + 9);
-    const lane = Math.abs(rough((x - v * 90) / 20, y / 60, seed + 4) - 0.5) < 0.045 && d < 0.6;
-    const a = Math.max(0, 1 - d / 1.3) * (0.3 + 1.1 * (n - 0.25)) * (lane ? 0.25 : 1);
-    if (a > bayer(x, y) * 0.75) p.set(x, y, mix([92, 84, 170], [214, 160, 196], Math.max(0, 1 - d * 1.5) * n * 1.4), 0.34);
-    if (speck(x, y, seed) < a * 0.09) p.set(x, y, speck(x, y, 7) < 0.3 ? [255, 220, 190] : [232, 230, 255], 0.35 + 0.65 * speck(y, x, 3));
-  }
-}
-
-/** A deck of broken cloud, seen from under it: big overhead, thin streaks toward the horizon. */
-function clouds(c: Ctx, k: Look) {
-  const { bg, L, R, T, time, seed } = c;
-  const [shade, body, bright] = k.cloud.map(hex);
-  const tones = [shade, mix(shade, body, 0.55), body, mix(body, bright, 0.5), bright];
-  // Lit from above by day; from underneath when the sun's down at the edge.
-  const toSun = time === 'day' || time === 'night' ? -0.3 : 0.3;
-  for (let y = T; y < HORIZON - 8; y++) {
-    const far = 216 / (HORIZON - y + 40);
-    for (let x = L; x < R; x++) {
-      if (Math.hypot(x - k.sun[0], y - k.sun[1]) < k.r * (time === 'day' || time === 'night' ? 1 : 1.35) + 1) continue;
-      const u = ((x - 240) * far) / 62 + 7;
-      const v = far * 9;
-      const n = rough(u, v, seed + 31, 5);
-      // Whole regions of the sky are clearer, or thicker.
-      const dense = n + (noise(u * 0.4, v * 0.35, seed + 77) - 0.5) * 0.34 - (0.62 - k.cover * 0.2);
-      if (dense * 9 < bayer(x, y)) continue;
-      const lit = (n - rough(u, v + toSun, seed + 31, 5)) * 3.2;
-      const c1 = tone(tones, 0.5 + lit - dense * 1.1, x, y);
-      bg.set(x, y, c1, Math.min(1, 0.55 + dense * 5));
-    }
-  }
-}
 
 /** The valley's walls: beds of rock, hard and soft, over slopes the weather has cut into spurs. */
 function mountains(c: Ctx, k: Look, h: Hour) {
@@ -580,48 +527,6 @@ function dustDevil(c: Ctx, dust: RGB) {
       }
     }
   });
-}
-
-interface Onlooker {
-  coat: RGB;
-  legs: RGB;
-  hair: RGB;
-  hat?: RGB;
-  fur?: boolean;
-  tutu?: RGB;
-}
-/** Someone with their back to us, `s` px tall, shifting from foot to foot. */
-function onlooker(p: Px, x: number, y: number, s: number, l: Onlooker, sway: number, rim: RGB) {
-  shadow(p, x, y, 6, 0.26);
-  const head = y - s + 4;
-  for (const e of [-1, 1]) p.rect(x + e * 2 - 1, y - 8, 2, 8, l.legs);
-  for (const e of [-1, 1]) p.rect(x + e * 2 - 1, y - 1, 3, 2, INK);
-  const coat = ramp(l.coat);
-  paint(p, blob([[x - 3 + sway, y - s + 9], [x + 3 + sway, y - s + 9], [x + 5, y - 13], [x + 5, y - 7], [x - 5, y - 7], [x - 5, y - 13]]), coat, { sh: 2, hi: 1 });
-  if (l.fur) for (let i = 0; i < 16; i++) p.set(x - 4 + ((i * 5) % 9), y - s + 10 + ((i * 7) % 11), i % 2 ? coat[4] : coat[1]);
-  else p.line(x + sway, y - s + 10, x, y - 8, coat[1]);
-  if (l.tutu) for (let j = 0; j < 6; j++) for (let i = -4 - j * 0.7; i <= 4 + j * 0.7; i++) if (speck(Math.round(i), j, 3) > 0.12) p.set(x + i, y - 14 + j, mix(l.tutu, [255, 255, 255], j > 3 ? 0.3 : 0));
-  paint(p, ell(x + sway, head, 4), ramp(l.hair), { sh: 1, hi: 1 });
-  p.rect(x - 3 + sway, head + 2, 7, 3, ramp(l.hair)[2]);
-  if (l.hat) {
-    p.rect(x - 6 + sway, head - 2, 13, 1, l.hat);
-    p.rect(x - 3 + sway, head - 6, 7, 4, l.hat);
-    p.rect(x - 3 + sway, head - 3, 7, 1, INK);
-  }
-  p.rect(x + 4 + sway, head - 1, 1, 3, rim, 0.7);
-}
-
-/** Someone far off: `s` px tall, in a coat or a wide skirt. */
-function walker(p: Px, x: number, y: number, s: number, coat: RGB, skin: RGB, step: number, skirt: RGB | null) {
-  const head = Math.round(s * 0.3);
-  p.rect(x - 1, y - s, 3, head, skin);
-  p.rect(x - 1, y - s - 1, 3, 2, mix(coat, INK, 0.6));
-  p.rect(x - 2, y - s + head, 5, Math.round(s * 0.4), coat);
-  if (skirt) for (let j = 0; j < s * 0.42; j++) p.rect(x - 2 - j * 0.4, y - s * 0.42 + j, 5 + j * 0.8, 1, skirt);
-  else {
-    p.rect(x - 2 + step, y - s * 0.32, 2, s * 0.32, coat);
-    p.rect(x + 1 - step, y - s * 0.32, 2, s * 0.32, coat);
-  }
 }
 
 /** People crossing the plain: far off, so behind the thorns and the lattice. */
