@@ -91,7 +91,7 @@ Migrations run automatically on server startup; no manual migration step is need
 
 ## Backup and restore
 
-The app has a built-in **Data → Manage → Backup & Restore** feature that exports everything (all check-in types, settings, uploaded files) to a single ZIP, and can restore from it.
+The app has a built-in **Data → Manage → Backup & Restore** feature that exports everything (all check-in types, settings, uploaded files) to a single ZIP, and can restore from it. API keys, tokens and calendars' secret addresses are left out, so enter them again after restoring onto a new server; restoring over an existing account keeps the ones it has.
 
 For a database-only backup:
 

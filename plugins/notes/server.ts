@@ -617,7 +617,7 @@ router.get('/stats', async (req: Request, res: Response) => {
 router.get('/analysis/status', async (_req: Request, res: Response) => {
   try {
     const userId = currentUserId();
-    const [config, llm] = await Promise.all([getEmbeddingConfig(userId), getLlmSettings(userId)]);
+    const [config, llm] = await Promise.all([getEmbeddingConfig(userId), getLlmSettings(userId, 'note_themes')]);
     const includeMood = await includesMoodEntries(userId);
     const [counts, moodCounts, themes, lastRun, active] = await Promise.all([
       query(
@@ -1120,11 +1120,13 @@ export const server: CheckinTypeServerPlugin = {
 
   settingsKeys: [
     { name: 'embedding_api_url', type: 'string', label: 'Embedding API URL' },
+    // Use a Data › LLM configuration's server instead of a URL of its own.
+    { name: 'embedding_llm_config_id', type: 'string', label: 'Embedding server (LLM configuration)' },
     { name: 'embedding_model', type: 'string', label: 'Embedding model' },
-    { name: 'embedding_api_key', type: 'string', label: 'Embedding API key' },
+    { name: 'embedding_api_key', type: 'string', label: 'Embedding API key', secret: true },
     { name: 'transcription_api_url', type: 'string', label: 'Transcription API URL' },
     { name: 'transcription_model', type: 'string', label: 'Transcription model (optional)' },
-    { name: 'transcription_api_key', type: 'string', label: 'Transcription API key' },
+    { name: 'transcription_api_key', type: 'string', label: 'Transcription API key', secret: true },
     { name: 'transcription_language', type: 'string', label: 'Transcription language hint' },
     { name: 'diarization_api_url', type: 'string', label: 'Speaker identification service URL' },
     { name: 'diarization_min_speakers', type: 'number', label: 'Speaker identification: fewest speakers' },

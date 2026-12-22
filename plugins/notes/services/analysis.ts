@@ -229,7 +229,7 @@ export async function runSimilarityAnalysis(userId: string, ctx: AnalysisContext
   const reused = matchPreviousThemes(clusterMembers, previousMembers);
 
   // ---- 4. name -----------------------------------------------------------
-  const llm = await getLlmSettings(userId);
+  const llm = await getLlmSettings(userId, 'note_themes');
   const names: ({ label: string; description: string | null } | null)[] = [];
   const newCount = reused.filter((r) => !r).length;
   let named = 0;

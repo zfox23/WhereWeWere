@@ -73,13 +73,13 @@ export async function exportPluginData(user_id: string): Promise<PluginBackupPay
       const entry: PluginBackupEntry = Object.keys(extra).length > 0
         ? { checkins, extra }
         : { checkins };
-      const settings = await exportPluginSettings(user_id, plugin.id);
+      const settings = await exportPluginSettings(user_id, plugin);
       if (settings) entry.settings = settings;
       out[plugin.id] = entry;
     } else {
       const checkins = await exportGenericCheckins(user_id, plugin.id);
       const entry: PluginBackupEntry = { checkins };
-      const settings = await exportPluginSettings(user_id, plugin.id);
+      const settings = await exportPluginSettings(user_id, plugin);
       if (settings) entry.settings = settings;
       out[plugin.id] = entry;
     }
@@ -119,18 +119,21 @@ export async function exportPluginFiles(
 /**
  * Read the user's stored rows for a plugin from plugin_settings as a
  * key -> value map, or `undefined` when the plugin has no stored settings.
+ * API keys and other secrets are left out.
  */
 async function exportPluginSettings(
   user_id: string,
-  pluginId: string,
+  plugin: ReturnType<typeof allPlugins>[number],
 ): Promise<Record<string, unknown> | undefined> {
   const result = await query(
     `SELECT key, value FROM plugin_settings WHERE user_id = $1 AND plugin_id = $2`,
-    [user_id, pluginId],
+    [user_id, plugin.id],
   );
-  if (result.rows.length === 0) return undefined;
+  const secret = new Set(pluginSettingsKeys(plugin).filter((k) => k.secret).map((k) => k.name));
+  const rows = result.rows.filter((row) => !secret.has(row.key));
+  if (rows.length === 0) return undefined;
   const out: Record<string, unknown> = {};
-  for (const row of result.rows) out[row.key] = row.value;
+  for (const row of rows) out[row.key] = row.value;
   return out;
 }
 

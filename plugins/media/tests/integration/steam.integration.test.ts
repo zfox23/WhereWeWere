@@ -144,7 +144,7 @@ describe('Steam integration', () => {
         .send({ steam_api_key: 'good-key', steam_id: STEAM_ID, steam_auto_sync: false });
       expect(ok.status).toBe(200);
       const got = await request(app).get('/api/v1/plugins/media/settings');
-      expect(got.body).toMatchObject({ steam_api_key: 'good-key', steam_id: STEAM_ID, steam_auto_sync: false });
+      expect(got.body).toMatchObject({ steam_api_key: '••••', steam_id: STEAM_ID, steam_auto_sync: false });
     });
   });
 

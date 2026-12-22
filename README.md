@@ -29,7 +29,7 @@ It helps you record where you were, how you felt, and how you slept, then browse
 - Unified timeline across all check-in types
 - Data import flows (Swarm, Google Timeline / Location History, Daylio, Sleep as Android, Yamtrack, notes from text files, audio, and a LinkedIn data export) and a Plex scrobble webhook
 - Notes with markdown, tags, audio (transcribed), and file attachments of any type
-- Optional integrations with Immich, Dawarich, and a local OpenAI-compatible LLM such as llama.cpp's llama-server ([LLM](docs/llm.md)); music scrobbles arrive from [multi-scrobbler](docs/music.md); watch and phone health data (steps, heart rate, workouts) arrives from Android Health Connect ([Health](docs/health.md))
+- Optional integrations with Immich, Dawarich, and LLMs: your own OpenAI-compatible server such as llama.cpp's llama-server, Anthropic, Google or OpenAI ([LLM](docs/llm.md)); music scrobbles arrive from [multi-scrobbler](docs/music.md); watch and phone health data (steps, heart rate, workouts) arrives from Android Health Connect ([Health](docs/health.md))
 - Installable PWA for mobile and desktop
 - Full backup & restore (JSON and ZIP bundles, including uploaded files)
 

@@ -8,7 +8,7 @@
  */
 
 import type { CheckinTypeServer, PluginSettingsKey, PluginTimelineContext } from 'wwp-shared';
-import { validatePluginData, isValidTimeZone, NOTIFICATIONS_ENABLED_KEY } from 'wwp-shared';
+import { isMaskedSecret, isValidTimeZone, maskSecret, NOTIFICATIONS_ENABLED_KEY, validatePluginData } from 'wwp-shared';
 
 /** A stored zone must be one Postgres' AT TIME ZONE accepts; a bad label poisons every date query. */
 function validZoneOrNull(value: unknown): string | null {
@@ -407,7 +407,8 @@ export async function setPluginSettings(
       throw err;
     }
   }
-  const entries = Object.entries(updates);
+  // A masked secret is one the form didn't change.
+  const entries = Object.entries(updates).filter(([key, value]) => !(declared.get(key)?.secret && isMaskedSecret(value)));
   const client = await pool.connect();
   try {
     for (const [key, value] of entries) {
@@ -427,4 +428,16 @@ export async function setPluginSettings(
     client.release();
   }
   return getPluginSettings(user_id, plugin);
+}
+
+/** Settings as a browser may see them: secrets are masked. */
+export function maskPluginSettings(
+  plugin: CheckinTypeServer,
+  settings: Record<string, unknown>,
+): Record<string, unknown> {
+  const out = { ...settings };
+  for (const key of pluginSettingsKeys(plugin)) {
+    if (key.secret) out[key.name] = maskSecret(out[key.name]);
+  }
+  return out;
 }

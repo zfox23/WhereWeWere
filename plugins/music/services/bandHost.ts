@@ -54,7 +54,7 @@ export const band: Band = createBand({
   music: { months: monthlyFeatures, stats: rangeStats, pick: pickCandidates, find: findSongs, warm: warmPreviews, common: musicInCommon },
   life: lifeContext,
   llm: async (personId) => {
-    const settings = await getLlmSettings(personId);
+    const settings = await getLlmSettings(personId, 'band_class');
     return settings && { 
       // Long replies from a model that may think first: streamed, so that the wait isn't taken for a dead server.
       ask: (system, user, maxTokens, onCut) => callLlm(settings, system, user, Math.min(maxTokens, Math.floor(settings.context_window / 2)), { stream: true, onCut }),

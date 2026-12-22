@@ -316,7 +316,7 @@ export const server: CheckinTypeServerPlugin = {
   onServerStart: () => cleanupStaleStages(),
 
   settingsKeys: [
-    { name: 'coasterpedia_api_key', type: 'string', label: 'Coasterpedia API key' },
+    { name: 'coasterpedia_api_key', type: 'string', label: 'Coasterpedia API key', secret: true },
     { name: 'weather_enabled', type: 'boolean', label: 'Show daily weather (Open-Meteo)', default: false },
   ],
 };

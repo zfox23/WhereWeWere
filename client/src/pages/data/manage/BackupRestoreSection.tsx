@@ -78,6 +78,10 @@ export function BackupRestoreSection({ files, onImported }: { files?: File[]; on
           Download Backup
         </button>
       </div>
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        API keys, tokens and calendars&rsquo; secret addresses stay out of backups. Restoring here keeps the ones you have; on a new
+        server, enter them again.
+      </p>
 
       {exporting && progress && <ExportProgressMeter progress={progress} />}
 

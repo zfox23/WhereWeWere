@@ -33,7 +33,7 @@ import { AudioImportSection } from './ui/AudioImportSection';
 import { LinkedInImportSection } from './ui/LinkedInImportSection';
 import { AUDIO_FILE_ACCEPT, audioMimeForName } from './audioTypes';
 import { plugins as pluginApi } from '../../client/src/plugins/api';
-import { settings as userSettingsApi } from '../../client/src/api/client';
+import { llm as llmApi } from '../../client/src/api/client';
 
 const CARD = 'bg-white/60 dark:bg-gray-900/60 rounded-2xl border border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3 p-6';
 
@@ -73,11 +73,11 @@ export const client: CheckinTypeClientPlugin = {
       icon: Waypoints,
       keywords: ['Embedding model', 'Similarity Web', 'Note similarity', 'AI'],
       component: () => <div className={CARD}><EmbeddingSettings /></div>,
-      // A blank URL uses the LLM server's /embeddings.
       status: async () => {
-        if ((await urlStatus('embedding_api_url')) === 'connected') return 'connected';
-        const llm = (await userSettingsApi.get()).llm_api_url;
-        return typeof llm === 'string' && llm.trim() ? 'connected' : 'off';
+        if ((await urlStatus('embedding_llm_config_id')) === 'off') return urlStatus('embedding_api_url');
+        // Off when that configuration has been removed.
+        const [settings, { configs }] = await Promise.all([pluginApi.settings.get('notes'), llmApi.configs()]);
+        return configs.some((c) => c.id === settings.embedding_llm_config_id) ? 'connected' : 'off';
       },
     },
     {

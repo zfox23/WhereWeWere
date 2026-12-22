@@ -148,7 +148,7 @@ describe('Postcard From Your Past (integration)', () => {
     vi.spyOn(llmClient, 'getLlmSettings').mockResolvedValue(null);
     const res = await request(app).post('/api/v1/llm/postcard').send({});
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/not configured/i);
+    expect(res.body.error).toMatch(/set up an LLM/i);
   });
 
   it('returns 400 when there is not enough check-in data', async () => {

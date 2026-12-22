@@ -171,13 +171,9 @@ describe('Food plugin (integration)', () => {
 
   it('generates a list of library picks plus brand-new dishes from history and the library', async () => {
     await configureMealie();
-    await query(
-      `UPDATE user_settings SET llm_api_url = 'http://llm.test/v1', llm_model = 'test', llm_context_window = 32768 WHERE user_id = $1`,
-      [DEFAULT_USER_ID],
-    );
-    await query(`INSERT INTO user_settings (user_id, llm_api_url, llm_model, llm_context_window)
-                 SELECT $1, 'http://llm.test/v1', 'test', 32768
-                 WHERE NOT EXISTS (SELECT 1 FROM user_settings WHERE user_id = $1)`, [DEFAULT_USER_ID]);
+    await query(`INSERT INTO llm_configs (user_id, name, provider, api_url, model, context_window, is_default)
+                 VALUES ($1, 'Test', 'openai_compatible', 'http://llm.test/v1', 'test', 32768, TRUE)
+                 ON CONFLICT DO NOTHING`, [DEFAULT_USER_ID]);
     const fetchMock = stubExternal(JSON.stringify({
       suggestions: [
         { meal_type: 'dinner', recipe_id: 'r1', title: 'Black Bean Soup', reason: 'Warming.' },

@@ -131,8 +131,9 @@ describe('food: one user never sees or touches another user’s meals', () => {
 
   it("doesn't let the other user poll the owner's suggestion task", async () => {
     await query(
-      `INSERT INTO user_settings (user_id, llm_api_url, llm_model, llm_context_window) VALUES ($1, 'http://llm.test/v1', 'test', 32768)
-       ON CONFLICT (user_id) DO UPDATE SET llm_api_url = EXCLUDED.llm_api_url, llm_model = EXCLUDED.llm_model`,
+      `INSERT INTO llm_configs (user_id, name, provider, api_url, model, context_window, is_default)
+       VALUES ($1, 'Test', 'openai_compatible', 'http://llm.test/v1', 'test', 32768, TRUE)
+       ON CONFLICT DO NOTHING`,
       [DEFAULT_USER_ID],
     );
     vi.stubGlobal('fetch', vi.fn(async () => json({ choices: [{ message: { content: '{"suggestions": []}' } }] })));

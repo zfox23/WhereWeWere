@@ -7,7 +7,8 @@
  */
 
 import { query } from '../../../server/src/db';
-import { getLlmSettings } from '../../../server/src/services/llmClient';
+import { getLlmConfig } from '../../../server/src/services/llmConfigs';
+import { baseUrlFor, providerInfo } from '../../../server/src/services/llmProviders';
 
 export interface EmbeddingConfig {
   apiUrl: string;
@@ -26,26 +27,32 @@ function normalizeUrl(url: string): string {
 }
 
 /**
- * The embedding endpoint from Data › Connections › Note embeddings. The URL may be left
- * blank to reuse the LLM integration's server; the model is required.
+ * The embedding endpoint from Data › Connections › Note embeddings: either the
+ * server of a chosen LLM configuration (with its key), or a URL and key of its
+ * own. The model is required. Which LLM is the default doesn't matter here.
  */
 export async function getEmbeddingConfig(userId: string): Promise<EmbeddingConfig | null> {
   const result = await query(
     `SELECT key, value FROM plugin_settings
       WHERE user_id = $1 AND plugin_id = 'notes'
-        AND key IN ('embedding_api_url', 'embedding_model', 'embedding_api_key')`,
+        AND key IN ('embedding_api_url', 'embedding_model', 'embedding_api_key', 'embedding_llm_config_id')`,
     [userId],
   );
   const values: Record<string, unknown> = {};
   for (const row of result.rows) values[row.key] = row.value;
   const model = typeof values.embedding_model === 'string' ? values.embedding_model.trim() : '';
   if (!model) return null;
-  let apiUrl = typeof values.embedding_api_url === 'string' ? normalizeUrl(values.embedding_api_url) : '';
-  if (!apiUrl) apiUrl = (await getLlmSettings(userId))?.api_url ?? '';
-  if (!apiUrl) return null;
   const apiKey = typeof values.embedding_api_key === 'string' && values.embedding_api_key.trim()
     ? values.embedding_api_key.trim()
     : null;
+  if (typeof values.embedding_llm_config_id === 'string' && values.embedding_llm_config_id) {
+    const config = await getLlmConfig(userId, values.embedding_llm_config_id);
+    // Removed since, or a service without embeddings.
+    if (!config || !providerInfo(config.provider)?.embeddings) return null;
+    return { apiUrl: baseUrlFor(config.provider, config.api_url), model, apiKey: config.api_key ?? apiKey };
+  }
+  const apiUrl = typeof values.embedding_api_url === 'string' ? normalizeUrl(values.embedding_api_url) : '';
+  if (!apiUrl) return null;
   return { apiUrl, model, apiKey };
 }
 

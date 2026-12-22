@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, Check, ChefHat } from 'lucide-react';
 import { plugins } from '../../../client/src/plugins/api';
+import { SecretInput, savedSecret } from '../../../client/src/components/SecretInput';
 import { food } from './api';
 
 export function FoodSettings() {
@@ -36,10 +37,11 @@ export function FoodSettings() {
     setSaving(true);
     setMsg(null);
     try {
-      await plugins.settings.set('food', {
+      const saved = await plugins.settings.set('food', {
         mealie_url: url.trim().replace(/\/+$/, '') || null,
         mealie_api_token: token.trim() || null,
       });
+      setToken(savedSecret(saved, 'mealie_api_token', token));
       if (!url.trim() || !token.trim()) {
         setMsg({ type: 'success', text: 'Saved. Add both the URL and a token to connect Mealie.' });
         return;
@@ -85,12 +87,10 @@ export function FoodSettings() {
       </div>
       <div>
         <label htmlFor="mealie-token" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">API token</label>
-        <input
+        <SecretInput
           id="mealie-token"
-          type="password"
           value={token}
-          onChange={(e) => setToken(e.target.value)}
-          autoComplete="off"
+          onChange={setToken}
           className={inputClass}
         />
       </div>

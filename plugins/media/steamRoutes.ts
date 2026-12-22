@@ -13,6 +13,7 @@
  */
 
 import type { Request, Response, Router } from 'express';
+import { isMaskedSecret } from 'wwp-shared';
 import { query } from '../../server/src/db';
 import { currentUserId } from '../../server/src/auth/context';
 import { isUuid } from '../../server/src/services/batching';
@@ -49,7 +50,9 @@ function parseAppid(raw: unknown): number | null {
 
 export function mountSteamRoutes(router: Router, deps: SteamRouteDeps): void {
   router.post('/steam/verify', async (req: Request, res: Response) => {
-    const apiKey = typeof req.body?.api_key === 'string' ? req.body.api_key.trim() : '';
+    const entered = typeof req.body?.api_key === 'string' ? req.body.api_key.trim() : '';
+    // The form only has the saved key masked.
+    const apiKey = isMaskedSecret(entered) ? ((await getSteamSettings(currentUserId())).apiKey ?? '') : entered;
     const steamIdInput = typeof req.body?.steam_id === 'string' ? req.body.steam_id.trim() : '';
     if (!apiKey || !steamIdInput) {
       return res.status(400).json({ error: 'api_key and steam_id are required' });

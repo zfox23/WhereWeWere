@@ -8,7 +8,7 @@
  *   GET    /api/v1/plugins/:pluginId/checkins/:id
  *   PUT    /api/v1/plugins/:pluginId/checkins/:id
  *   DELETE /api/v1/plugins/:pluginId/checkins/:id
- *   GET    /api/v1/plugins/:pluginId/settings   -> effective settings
+ *   GET    /api/v1/plugins/:pluginId/settings   -> effective settings (secrets masked)
  *   PUT    /api/v1/plugins/:pluginId/settings   -> upsert declared keys
  *
  * Plugins with custom storage do NOT use the check-ins endpoints; they own
@@ -23,6 +23,7 @@ import {
   deleteGenericCheckin,
   getGenericCheckin,
   listGenericCheckins,
+  maskPluginSettings,
   getPluginSettings,
   setPluginSettings,
   updateGenericCheckin,
@@ -168,7 +169,7 @@ router.get('/:pluginId/settings', async (req: Request, res: Response) => {
   if (!plugin) return res.status(404).json({ error: 'Unknown plugin' });
   try {
     const settings = await getPluginSettings(currentUserId(), plugin);
-    res.json(settings);
+    res.json(maskPluginSettings(plugin, settings));
   } catch (err) {
     console.error('Error getting plugin settings:', err);
     res.status(500).json({ error: 'Failed to get settings' });
@@ -182,7 +183,7 @@ router.put('/:pluginId/settings', async (req: Request, res: Response) => {
   try {
     const updates = (req.body ?? {}) as Record<string, unknown>;
     const settings = await setPluginSettings(currentUserId(), plugin, updates);
-    res.json(settings);
+    res.json(maskPluginSettings(plugin, settings));
   } catch (err) {
     const status = (err as { status?: number })?.status ?? 500;
     console.error('Error setting plugin settings:', err);

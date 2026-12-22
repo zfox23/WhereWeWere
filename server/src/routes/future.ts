@@ -50,7 +50,7 @@ function startInBackground(userId: string, fn: () => Promise<void>): void {
 }
 
 async function readinessError(userId: string): Promise<string | null> {
-  if (!(await getLlmSettings(userId))) return 'Set up the LLM in Data › LLM first.';
+  if (!(await getLlmSettings(userId, 'future'))) return 'Set up the LLM in Data › LLM first.';
   if (!(await hasPlannedSources(userId, { forecast: true }))) {
     return 'Add a calendar (with "Use in forecast" on) in Data › Calendars first.';
   }
@@ -61,7 +61,7 @@ router.get('/status', async (_req: Request, res: Response) => {
   try {
     const userId = currentUserId();
     const [llm, calendars, running] = await Promise.all([
-      getLlmSettings(userId),
+      getLlmSettings(userId, 'future'),
       hasPlannedSources(userId, { forecast: true }),
       query(
         `SELECT

@@ -157,7 +157,9 @@ export const server: CheckinTypeServerPlugin = {
   restoreLegacyBackup?: (ctx, data) => Promise<...>,    // ONLY when migrating a built-in
   resetSettings?: (ctx) => Promise<number>,  // start-over: clear user-scoped auxiliary
                                              // tables (never touch plugin_settings)
-  settingsKeys?: PluginSettingsKey[],      // keys in plugin_settings: { name, type, label, default? }
+  settingsKeys?: PluginSettingsKey[],      // keys in plugin_settings: { name, type, label, default?, secret? }
+                                           // secret: true for API keys/tokens: returned masked, left out of backups;
+                                           // edit them with client/src/components/SecretInput
 
   // ---- Cross-cutting service hooks (all optional, opt-in) ----
   resolveTimestamps?: () => { sql },    // (id, checked_in_at) for $1 uuid[] — photo/scrobble anchoring

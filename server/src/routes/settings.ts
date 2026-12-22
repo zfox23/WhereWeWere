@@ -7,7 +7,7 @@ import {
   type TimestampReconciliationUpdate,
 } from '../services/timestampReconciliation';
 
-import { validateAppearancePatch, validateLaneColors, normalizeLaneColors } from 'wwp-shared';
+import { isMaskedSecret, maskSecret, normalizeLaneColors, validateAppearancePatch, validateLaneColors } from 'wwp-shared';
 import { normalizeServiceUrl } from '../services/serviceUrl';
 import { currentUserId, preserveUserContext } from '../auth/context';
 import {
@@ -36,8 +36,6 @@ router.get('/', async (_req: Request, res: Response) => {
       `SELECT u.username, u.email, u.display_name,
               us.dawarich_url, us.dawarich_api_key,
               us.immich_url, us.immich_api_key,
-              us.llm_api_url, us.llm_model, us.llm_reasoning_level,
-              us.llm_context_window, us.llm_image_support,
               COALESCE(us.theme, 'system') AS theme,
                     COALESCE(us.system_light_theme, $2) AS system_light_theme,
                     COALESCE(us.system_dark_theme, $3) AS system_dark_theme,
@@ -55,7 +53,7 @@ router.get('/', async (_req: Request, res: Response) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    res.json({ ...result.rows[0], lane_colors: normalizeLaneColors(result.rows[0].lane_colors) });
+    res.json(settingsView(result.rows[0]));
   } catch (err) {
     console.error('Error getting settings:', err);
     res.status(500).json({ error: 'Failed to get settings' });
@@ -73,11 +71,20 @@ router.get('/timestamp-reconciliation', async (_req: Request, res: Response) => 
 });
 
 // PUT / - update integration settings
-// Order matches the $18.. flag parameters in the settings upsert below.
+// Order matches the $13.. flag parameters in the settings upsert below.
 const CLEARABLE_SETTINGS = [
   'dawarich_url', 'dawarich_api_key', 'immich_url', 'immich_api_key',
-  'llm_api_url', 'llm_model',
 ] as const;
+
+/** Settings as a browser may see them: API keys are masked. */
+function settingsView(row: Record<string, unknown>) {
+  return {
+    ...row,
+    dawarich_api_key: maskSecret(row.dawarich_api_key),
+    immich_api_key: maskSecret(row.immich_api_key),
+    lane_colors: normalizeLaneColors(row.lane_colors),
+  };
+}
 
 router.put('/', async (req: Request, res: Response) => {
   try {
@@ -87,7 +94,6 @@ router.put('/', async (req: Request, res: Response) => {
       theme, system_light_theme, system_dark_theme,
       distance_unit,
       timeline_density,
-      llm_api_url, llm_model, llm_reasoning_level, llm_context_window, llm_image_support,
       appearance,
       lane_colors,
     } = req.body;
@@ -132,17 +138,6 @@ router.put('/', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'timeline_density must be either "comfortable" or "compact"' });
     }
 
-    if (typeof llm_context_window !== 'undefined' && llm_context_window !== null) {
-      const parsed = Number(llm_context_window);
-      if (!Number.isInteger(parsed) || parsed <= 0) {
-        return res.status(400).json({ error: 'llm_context_window must be a positive integer' });
-      }
-    }
-
-    if (typeof llm_image_support !== 'undefined' && llm_image_support !== null && typeof llm_image_support !== 'boolean') {
-      return res.status(400).json({ error: 'llm_image_support must be a boolean' });
-    }
-
     const result = await query(
       `INSERT INTO user_settings (
         user_id,
@@ -155,65 +150,51 @@ router.put('/', async (req: Request, res: Response) => {
         system_dark_theme,
         distance_unit,
         timeline_density,
-        llm_api_url,
-        llm_model,
-        llm_reasoning_level,
-        llm_context_window,
-        llm_image_support,
         appearance,
         lane_colors)
        VALUES ($1, $2, $3, $4, $5,
-               $6, COALESCE($7, $16), COALESCE($8, $17), $9,
-               $10, $11, $12, $13, $14, $15,
-               COALESCE($24::jsonb, '{}'::jsonb), $25::jsonb)
+               $6, COALESCE($7, $11), COALESCE($8, $12), $9,
+               $10,
+               COALESCE($17::jsonb, '{}'::jsonb), $18::jsonb)
        ON CONFLICT (user_id) DO UPDATE SET
-         dawarich_url = CASE WHEN $18::boolean THEN $2 ELSE user_settings.dawarich_url END,
-         dawarich_api_key = CASE WHEN $19::boolean THEN $3 ELSE user_settings.dawarich_api_key END,
-         immich_url = CASE WHEN $20::boolean THEN $4 ELSE user_settings.immich_url END,
-         immich_api_key = CASE WHEN $21::boolean THEN $5 ELSE user_settings.immich_api_key END,
+         dawarich_url = CASE WHEN $13::boolean THEN $2 ELSE user_settings.dawarich_url END,
+         dawarich_api_key = CASE WHEN $14::boolean THEN $3 ELSE user_settings.dawarich_api_key END,
+         immich_url = CASE WHEN $15::boolean THEN $4 ELSE user_settings.immich_url END,
+         immich_api_key = CASE WHEN $16::boolean THEN $5 ELSE user_settings.immich_api_key END,
          theme = COALESCE($6, user_settings.theme),
-         system_light_theme = COALESCE($7, user_settings.system_light_theme, $16),
-         system_dark_theme = COALESCE($8, user_settings.system_dark_theme, $17),
+         system_light_theme = COALESCE($7, user_settings.system_light_theme, $11),
+         system_dark_theme = COALESCE($8, user_settings.system_dark_theme, $12),
          distance_unit = COALESCE($9, user_settings.distance_unit),
          timeline_density = COALESCE($10, user_settings.timeline_density),
-         llm_api_url = CASE WHEN $22::boolean THEN $11 ELSE user_settings.llm_api_url END,
-         llm_model = CASE WHEN $23::boolean THEN $12 ELSE user_settings.llm_model END,
-         llm_reasoning_level = COALESCE($13, user_settings.llm_reasoning_level),
-         llm_context_window = COALESCE($14, user_settings.llm_context_window),
-         llm_image_support = COALESCE($15, user_settings.llm_image_support),
-         appearance = COALESCE(user_settings.appearance, '{}'::jsonb) || COALESCE($24::jsonb, '{}'::jsonb),
-         lane_colors = COALESCE($25::jsonb, user_settings.lane_colors),
+         appearance = COALESCE(user_settings.appearance, '{}'::jsonb) || COALESCE($17::jsonb, '{}'::jsonb),
+         lane_colors = COALESCE($18::jsonb, user_settings.lane_colors),
          updated_at = NOW()
        RETURNING *`,
       [
         currentUserId(),
         dawarich_url ?? null,
-        dawarich_api_key ?? null,
+        isMaskedSecret(dawarich_api_key) ? null : dawarich_api_key ?? null,
         immichUrl,
-        immich_api_key ?? null,
+        isMaskedSecret(immich_api_key) ? null : immich_api_key ?? null,
         theme ?? null,
         system_light_theme ?? null,
         system_dark_theme ?? null,
         distance_unit ?? null,
         timeline_density ?? null,
-        llm_api_url ?? null,
-        llm_model ?? null,
-        llm_reasoning_level ?? null,
-        llm_context_window ?? null,
-        llm_image_support ?? null,
         DEFAULT_SYSTEM_LIGHT_THEME,
         DEFAULT_SYSTEM_DARK_THEME,
-        // $18..$23: for the integration text fields an explicit null/'' in the
-        // body clears the stored value; an absent key keeps it.
-        ...CLEARABLE_SETTINGS.map((key) => key in req.body),
-        // $24: validated appearance patch (JSON) or null to leave it alone.
+        // $13..$16: for the integration text fields an explicit null/'' in the
+        // body clears the stored value; an absent key keeps it, and so does a
+        // masked API key (the form didn't change it).
+        ...CLEARABLE_SETTINGS.map((key) => key in req.body && !isMaskedSecret(req.body[key])),
+        // $17: validated appearance patch (JSON) or null to leave it alone.
         appearancePatch,
-        // $25: validated lane colours (JSON) or null to leave them alone.
+        // $18: validated lane colours (JSON) or null to leave them alone.
         laneColors,
       ]
     );
 
-    res.json({ ...result.rows[0], lane_colors: normalizeLaneColors(result.rows[0].lane_colors) });
+    res.json(settingsView(result.rows[0]));
   } catch (err) {
     console.error('Error updating settings:', err);
     res.status(500).json({ error: 'Failed to update settings' });

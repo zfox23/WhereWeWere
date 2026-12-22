@@ -395,7 +395,14 @@ export function CalendarSettings() {
                       <Trash2 size={15} />
                     </button>
                   </div>
-                  <p className="truncate font-mono text-xs text-gray-400 dark:text-gray-500">{source.url_masked}</p>
+                  {source.url_masked ? (
+                    <p className="truncate font-mono text-xs text-gray-400 dark:text-gray-500">{source.url_masked}</p>
+                  ) : (
+                    <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+                      <AlertCircle size={14} className="mt-px shrink-0" />
+                      Restored from a backup, which leaves out its secret address. Edit it and paste the address to sync again.
+                    </p>
+                  )}
                   <p className="text-xs text-gray-500 dark:text-gray-400">
                     {source.event_count.toLocaleString()} events · synced {relativeTime(source.last_synced_at)}
                     {!source.show_on_timeline && ' · hidden from Home'}

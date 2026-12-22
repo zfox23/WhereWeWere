@@ -47,7 +47,8 @@ export interface CalendarSourceRow {
   id: string;
   user_id: string;
   name: string;
-  url: string;
+  /** Null after a restore, until it's entered again. */
+  url: string | null;
   color: string;
   show_on_timeline: boolean;
   use_in_forecast: boolean;
@@ -270,6 +271,9 @@ export async function syncSource(
 ): Promise<SourceSyncResult> {
   const source = await loadSource(userId, sourceId);
   if (!source) throw new CalendarError('Calendar not found', 404);
+  if (!source.url) {
+    return { source_id: sourceId, name: source.name, ok: false, error: 'Paste its secret address again to sync it.' };
+  }
   await query(`UPDATE calendar_sources SET last_attempt_at = NOW() WHERE id = $1`, [sourceId]);
   try {
     const text = await fetchIcs(source.url);
@@ -310,7 +314,7 @@ export async function syncUserSources(
     ? [opts.sourceId]
     : (
         await query(
-          `SELECT id FROM calendar_sources WHERE user_id = $1
+          `SELECT id FROM calendar_sources WHERE user_id = $1 AND url IS NOT NULL
              ${opts.dueOnly ? `AND (last_attempt_at IS NULL OR last_attempt_at < NOW() - INTERVAL '${AUTO_SYNC_EVERY}')` : ''}
            ORDER BY created_at`,
           [userId],
@@ -352,7 +356,7 @@ async function dueUserIds(): Promise<string[]> {
   const r = await query(
     `SELECT DISTINCT s.user_id FROM calendar_sources s
      JOIN users u ON u.id = s.user_id AND u.disabled_at IS NULL
-     WHERE (s.last_attempt_at IS NULL OR s.last_attempt_at < NOW() - INTERVAL '${AUTO_SYNC_EVERY}')
+     WHERE s.url IS NOT NULL AND (s.last_attempt_at IS NULL OR s.last_attempt_at < NOW() - INTERVAL '${AUTO_SYNC_EVERY}')
        AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.user_id = s.user_id AND j.type = $1 AND j.status IN ('pending', 'running'))`,
     [CALENDAR_SYNC_JOB],
   );

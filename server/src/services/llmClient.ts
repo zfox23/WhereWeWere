@@ -1,11 +1,12 @@
 /**
- * Shared LLM client for chat-completions calls (llama.cpp's llama-server,
- * vLLM, or any OpenAI-compatible endpoint; see docs/llm.md). Extracted from routes/llm.ts so both the
- * life-summary route and the postcard route share one code path, and so
- * tests can mock a single module.
+ * Shared LLM client: every feature gets its configuration from
+ * getLlmSettings and its reply from callLlm, whichever service that is
+ * (services/llmProviders.ts, docs/llm.md). One module, so tests can mock it.
  */
 
-import { query } from '../db';
+import type Anthropic from '@anthropic-ai/sdk';
+import { llmConfigFor, type LlmFeature } from './llmConfigs';
+import { anthropicClient, anthropicErrorMessage, baseUrlFor, errorDetail, providerInfo, type LlmProvider } from './llmProviders';
 import {
   DEFAULT_TOKEN_CONFIG,
   chunkByBudget,
@@ -15,9 +16,6 @@ import {
   type LifeEntry,
 } from './llmCompaction';
 
-/** Default context window: llama-server's default CTX in the LLM machine's start.sh. */
-export const DEFAULT_LLM_CONTEXT_WINDOW = 262144;
-
 /** Reasoning levels that switch the model's thinking off entirely. */
 const THINKING_OFF_LEVELS = new Set(['none', 'off', 'false', 'no']);
 
@@ -26,12 +24,12 @@ const THINKING_OFF_LEVELS = new Set(['none', 'off', 'false', 'no']);
  * honoured by vLLM and reasoning-effort models (gpt-oss); Qwen on llama-server
  * ignores it, but its chat template reads `enable_thinking`, so "none"/"off"
  * turns thinking off there through `chat_template_kwargs` (llama-server needs
- * --jinja, which start.sh passes).
+ * --jinja, which start.sh passes). OpenAI and Google take "none" as an effort.
  */
-export function reasoningFields(level: string): Record<string, unknown> {
+export function reasoningFields(level: string, provider: LlmProvider = 'openai_compatible'): Record<string, unknown> {
   const normalized = level.trim().toLowerCase();
   if (!normalized) return {};
-  if (THINKING_OFF_LEVELS.has(normalized)) {
+  if (provider === 'openai_compatible' && THINKING_OFF_LEVELS.has(normalized)) {
     return { chat_template_kwargs: { enable_thinking: false } };
   }
   return { reasoning_effort: normalized };
@@ -49,9 +47,17 @@ export function stripThinking(content: string): string {
 }
 
 export interface LlmSettings {
+  /** The configuration's name, to say which one failed. */
+  name?: string;
+  /** Default: an OpenAI-compatible server. */
+  provider?: LlmProvider;
   api_url: string;
+  api_key?: string | null;
   model: string;
+  /** '' = the model's own default. */
   reasoning_level: string;
+  /** The longest reply the model can give, when known. */
+  max_output_tokens?: number | null;
   context_window: number;
   image_support: boolean;
 }
@@ -63,24 +69,23 @@ export const TOKEN_CONFIG = {
 };
 
 /**
- * Read the user's LLM integration settings. Null (rather than throw) when the
- * integration is not configured, so callers can return a friendly 400.
+ * The LLM the user has set up for a feature: the configuration it's routed
+ * to, else their default. Null (rather than throw) when there is none, so
+ * callers can return a friendly 400.
  */
-export async function getLlmSettings(userId: string): Promise<LlmSettings | null> {
-  const result = await query(
-    `SELECT llm_api_url, llm_model, llm_reasoning_level, llm_context_window, llm_image_support
-     FROM user_settings WHERE user_id = $1`,
-    [userId]
-  );
-  const row = result.rows[0];
-  if (!row?.llm_api_url || !row?.llm_model) return null;
+export async function getLlmSettings(userId: string, feature: LlmFeature): Promise<LlmSettings | null> {
+  const config = await llmConfigFor(userId, feature);
+  if (!config) return null;
   return {
-    api_url: String(row.llm_api_url).replace(/\/+$/, ''),
-    model: String(row.llm_model),
-    reasoning_level: row.llm_reasoning_level ? String(row.llm_reasoning_level) : 'medium',
-    // Matches the default context of the LLM machine's llama-server (start.sh CTX).
-    context_window: row.llm_context_window ? Number(row.llm_context_window) : DEFAULT_LLM_CONTEXT_WINDOW,
-    image_support: row.llm_image_support !== false,
+    name: config.name,
+    provider: config.provider,
+    api_url: baseUrlFor(config.provider, config.api_url),
+    api_key: config.api_key,
+    model: config.model,
+    reasoning_level: config.reasoning_level ?? '',
+    context_window: config.context_window,
+    max_output_tokens: config.max_output_tokens,
+    image_support: config.image_support,
   };
 }
 
@@ -90,6 +95,21 @@ export interface LlmContentPart {
 }
 
 const LLM_REQUEST_TIMEOUT_MS = 15 * 60 * 1000;
+
+/**
+ * Cloud models count their hidden thinking towards the token limit, and some
+ * can't switch it off. Room for it comes on top of what the reply itself
+ * needs; only tokens actually used are billed.
+ */
+const THINKING_ROOM_TOKENS = 16_000;
+
+const isCloud = (llm: LlmSettings) => providerInfo(llm.provider)?.cloud ?? false;
+
+/** The token limit to send for a reply of up to `maxTokens`. */
+function tokenLimit(llm: LlmSettings, maxTokens: number): number {
+  const thinks = isCloud(llm) && llm.reasoning_level !== 'none';
+  return Math.min(maxTokens + (thinks ? THINKING_ROOM_TOKENS : 0), llm.max_output_tokens ?? Infinity);
+}
 
 export interface LlmCallOptions {
   /**
@@ -101,14 +121,30 @@ export interface LlmCallOptions {
   onCut?: () => void;
 }
 
-/** Call the configured chat-completions endpoint and return the text. */
+/** Ask the configured LLM and return its text. Only this one is tried: a failure is the caller's to show. */
 export async function callLlm(
   llm: LlmSettings,
   systemPrompt: string,
   userContent: string | LlmContentPart[],
   maxTokens: number,
-  { stream = false, onCut }: LlmCallOptions = {}
+  options: LlmCallOptions = {}
 ): Promise<string> {
+  try {
+    return await ask(llm, systemPrompt, userContent, maxTokens, options);
+  } catch (err) {
+    if (!llm.name) throw err;
+    throw new Error(`${llm.name}: ${err instanceof Error ? err.message : 'LLM request failed'}`, { cause: err });
+  }
+}
+
+async function ask(
+  llm: LlmSettings,
+  systemPrompt: string,
+  userContent: string | LlmContentPart[],
+  maxTokens: number,
+  { stream = false, onCut }: LlmCallOptions
+): Promise<string> {
+  if (isCloud(llm) && !llm.api_key) throw new Error('It has no API key. Add one in Data › LLM.');
   // Reasoning models can spend their entire output budget on hidden thinking
   // and return empty visible content. If that happens with finish_reason
   // 'length', retry once with a larger budget before giving up.
@@ -133,8 +169,10 @@ async function attemptLlmCall(
   systemPrompt: string,
   userContent: string | LlmContentPart[],
   maxTokens: number,
-  stream: boolean
+  streamAsked: boolean
 ): Promise<{ content: string | null; cut: boolean }> {
+  // Anthropic is always streamed: long replies would time out otherwise.
+  const stream = streamAsked || llm.provider === 'anthropic';
   // Streamed, the clock is for silence rather than for the whole reply.
   const silence = new AbortController();
   let timer: NodeJS.Timeout | undefined;
@@ -143,11 +181,68 @@ async function attemptLlmCall(
     timer = setTimeout(() => silence.abort(new Error('The LLM stopped responding.')), LLM_REQUEST_TIMEOUT_MS);
   };
   if (stream) heard();
+  const limit = tokenLimit(llm, maxTokens);
   try {
-    return await requestCompletion(llm, systemPrompt, userContent, maxTokens, stream, stream ? silence.signal : AbortSignal.timeout(LLM_REQUEST_TIMEOUT_MS), heard);
+    if (llm.provider === 'anthropic') return await requestAnthropic(llm, systemPrompt, userContent, limit, silence.signal, heard);
+    return await requestCompletion(llm, systemPrompt, userContent, limit, stream, stream ? silence.signal : AbortSignal.timeout(LLM_REQUEST_TIMEOUT_MS), heard);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The same content for Anthropic, whose image parts have another shape. */
+function anthropicContent(content: string | LlmContentPart[]): string | Anthropic.ContentBlockParam[] {
+  if (typeof content === 'string') return content;
+  return content.map((part): Anthropic.ContentBlockParam => {
+    if (part.type === 'text') return { type: 'text', text: String(part.text) };
+    const url = (part.image_url as { url?: string } | undefined)?.url ?? '';
+    const data = /^data:(image\/(?:jpeg|png|gif|webp));base64,(.+)$/s.exec(url);
+    if (!data) throw new Error('A photo isn’t in a format this LLM takes.');
+    return {
+      type: 'image',
+      source: { type: 'base64', media_type: data[1] as Anthropic.Base64ImageSource['media_type'], data: data[2] },
+    };
+  });
+}
+
+async function requestAnthropic(
+  llm: LlmSettings,
+  systemPrompt: string,
+  userContent: string | LlmContentPart[],
+  maxTokens: number,
+  signal: AbortSignal,
+  heard: () => void
+): Promise<{ content: string | null; cut: boolean }> {
+  const content = anthropicContent(userContent);
+  let message: Anthropic.Message;
+  try {
+    const stream = anthropicClient(llm.api_key!).messages.stream(
+      {
+        model: llm.model,
+        max_tokens: maxTokens,
+        system: systemPrompt,
+        messages: [{ role: 'user', content }],
+        ...(llm.reasoning_level ? { output_config: { effort: llm.reasoning_level as Anthropic.OutputConfig['effort'] } } : {}),
+      },
+      { signal, timeout: LLM_REQUEST_TIMEOUT_MS }
+    );
+    stream.on('streamEvent', heard);
+    message = await stream.finalMessage();
+  } catch (err) {
+    if (signal.aborted && signal.reason instanceof Error) throw signal.reason;
+    console.error('LLM request failed:', err instanceof Error ? err.message : err);
+    throw new Error(anthropicErrorMessage(err), { cause: err });
+  }
+  if (message.stop_reason === 'refusal') {
+    const why = message.stop_details?.explanation;
+    throw new Error(`The model declined to answer${why ? `: ${why}` : '.'}`);
+  }
+  const text = message.content.map((block) => (block.type === 'text' ? block.text : '')).join('').trim();
+  const cut = message.stop_reason === 'max_tokens';
+  if (!text) {
+    console.error('LLM returned empty content.', JSON.stringify({ model: message.model, stop_reason: message.stop_reason, usage: message.usage, max_tokens: maxTokens }));
+  }
+  return { content: text || null, cut };
 }
 
 interface Completion {
@@ -203,31 +298,25 @@ async function requestCompletion(
     // keeps a dead endpoint from holding the request open indefinitely.
     signal,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(llm.api_key ? { Authorization: `Bearer ${llm.api_key}` } : {}) },
     body: JSON.stringify({
       model: llm.model,
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userContent },
       ],
-      max_tokens: maxTokens,
+      // OpenAI's reasoning models refuse the older name.
+      [llm.provider === 'openai' ? 'max_completion_tokens' : 'max_tokens']: maxTokens,
       ...(stream ? { stream: true } : {}),
-      ...reasoningFields(llm.reasoning_level ?? ''),
+      ...reasoningFields(llm.reasoning_level ?? '', llm.provider),
     }),
   });
 
   if (!llmResponse.ok) {
     const body = await llmResponse.text();
     console.error('LLM request failed:', llmResponse.status, body);
-    let message = `LLM request failed (${llmResponse.status})`;
-    try {
-      const parsed = JSON.parse(body) as { error?: { message?: string } | string };
-      const errMsg = typeof parsed.error === 'string' ? parsed.error : parsed.error?.message;
-      if (errMsg) message = `LLM request failed: ${errMsg}`;
-    } catch {
-      if (body) message = `LLM request failed: ${body.slice(0, 300)}`;
-    }
-    throw new Error(message);
+    const detail = errorDetail(body);
+    throw new Error(detail ? `LLM request failed: ${detail}` : `LLM request failed (${llmResponse.status})`);
   }
 
   // A server that doesn't stream answers in one piece all the same.

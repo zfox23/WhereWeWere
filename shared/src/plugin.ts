@@ -71,6 +71,11 @@ export interface PluginSettingsKey {
    */
   uniquePerUser?: boolean;
   /**
+   * An API key, token or client secret: the settings API returns it masked
+   * (shared/src/secrets.ts) and backups leave it out.
+   */
+  secret?: boolean;
+  /**
    * Optional value check run before the value is stored (settings API and
    * backup restore). Return an error message to reject it (400).
    */

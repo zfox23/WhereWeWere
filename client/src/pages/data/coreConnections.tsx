@@ -1,14 +1,17 @@
 /**
  * Connections that belong to the app rather than a check-in plugin:
- * Dawarich (location history), Immich (photos) and the LLM. Each saves only
- * its own fields of the user's settings (the endpoint takes partial updates).
+ * Dawarich (location history), Immich (photos) and the LLM (LlmConnection.tsx).
+ * The first two save only their own fields of the user's settings (the
+ * endpoint takes partial updates).
  */
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { AlertCircle, Check, Image, Loader2, MapPinned, Sparkles } from 'lucide-react';
 import type { ConnectionStatus, PluginConnection } from 'wwp-shared';
-import { settings } from '../../api/client';
+import { SecretInput } from '../../components/SecretInput';
+import { llm, settings } from '../../api/client';
 import type { UserSettings } from '../../types';
+import { LlmConnection } from './LlmConnection';
 
 const CARD =
   'bg-white/60 dark:bg-gray-900/60 rounded-2xl border border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3 p-6 space-y-4';
@@ -21,6 +24,8 @@ function useUserSettings() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
+  /** Bumped by each save: the form starts over from what was stored (keys masked). */
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     settings.get().then(setData).catch((err) => setError(err instanceof Error ? err.message : 'Failed to load settings'));
@@ -30,8 +35,9 @@ function useUserSettings() {
     setSaving(true);
     setMsg(null);
     try {
-      await settings.update(patch);
-      setData((prev) => (prev ? { ...prev, ...patch } : prev));
+      const saved = await settings.update(patch);
+      setData((prev) => (prev ? { ...prev, ...patch, ...saved } : prev));
+      setVersion((v) => v + 1);
       setMsg({ type: 'success', text: 'Saved.' });
     } catch (err) {
       setMsg({ type: 'error', text: err instanceof Error ? err.message : 'Failed to save.' });
@@ -40,7 +46,7 @@ function useUserSettings() {
     }
   };
 
-  return { data, error, saving, msg, save };
+  return { data, error, saving, msg, save, version };
 }
 
 function Card({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
@@ -105,7 +111,7 @@ function UrlAndKeyForm({ initialUrl, initialKey, urlPlaceholder, saving, msg, on
           <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} className="input" placeholder={urlPlaceholder} />
         </Field>
         <Field label="API Key">
-          <input type="password" value={key} onChange={(e) => setKey(e.target.value)} className="input" placeholder="Enter API key" />
+          <SecretInput value={key} onChange={setKey} placeholder="Enter API key" />
         </Field>
         {children}
       </div>
@@ -115,7 +121,7 @@ function UrlAndKeyForm({ initialUrl, initialKey, urlPlaceholder, saving, msg, on
 }
 
 export function DawarichConnection() {
-  const { data, error, saving, msg, save } = useUserSettings();
+  const { data, error, saving, msg, save, version } = useUserSettings();
   return (
     <Card icon={<MapPinned size={20} className="text-emerald-600" />} title="Dawarich">
       <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -123,6 +129,7 @@ export function DawarichConnection() {
       </p>
       {data ? (
         <UrlAndKeyForm
+          key={version}
           initialUrl={data.dawarich_url || ''}
           initialKey={data.dawarich_api_key || ''}
           urlPlaceholder="https://dawarich.example.com"
@@ -136,7 +143,7 @@ export function DawarichConnection() {
 }
 
 export function ImmichConnection() {
-  const { data, error, saving, msg, save } = useUserSettings();
+  const { data, error, saving, msg, save, version } = useUserSettings();
   return (
     <Card icon={<Image size={20} className="text-sky-500" />} title="Immich">
       <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -144,6 +151,7 @@ export function ImmichConnection() {
       </p>
       {data ? (
         <UrlAndKeyForm
+          key={version}
           initialUrl={data.immich_url || ''}
           initialKey={data.immich_api_key || ''}
           urlPlaceholder="https://immich.example.com"
@@ -154,88 +162,6 @@ export function ImmichConnection() {
           <ImmichPermissionsHelp />
         </UrlAndKeyForm>
       ) : <Loading error={error} />}
-    </Card>
-  );
-}
-
-function LlmForm({ data, saving, msg, onSave }: {
-  data: UserSettings;
-  saving: boolean;
-  msg: Msg;
-  onSave: (patch: Partial<UserSettings>) => void;
-}) {
-  const [apiUrl, setApiUrl] = useState(data.llm_api_url || '');
-  const [model, setModel] = useState(data.llm_model || '');
-  const [reasoning, setReasoning] = useState(data.llm_reasoning_level || 'medium');
-  const [contextWindow, setContextWindow] = useState(data.llm_context_window ? String(data.llm_context_window) : '262144');
-  const [imageSupport, setImageSupport] = useState(data.llm_image_support !== false);
-
-  const submit = () => {
-    const contextWindowNum = parseInt(contextWindow, 10);
-    onSave({
-      llm_api_url: apiUrl || null,
-      llm_model: model || null,
-      llm_reasoning_level: reasoning || null,
-      llm_context_window: Number.isFinite(contextWindowNum) && contextWindowNum > 0 ? contextWindowNum : null,
-      llm_image_support: imageSupport,
-    });
-  };
-
-  return (
-    <>
-      <div className="space-y-2">
-        <Field label="OpenAI-Compatible API URL">
-          <input type="url" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} className="input" placeholder="http://llm-machine.lan:8000/v1" />
-        </Field>
-        <Field label="Model Name">
-          <input type="text" value={model} onChange={(e) => setModel(e.target.value)} className="input" placeholder="qwen4" />
-        </Field>
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <Field label="Reasoning Level">
-              <input type="text" value={reasoning} onChange={(e) => setReasoning(e.target.value)} className="input" placeholder="medium" />
-            </Field>
-            <p className="text-[11px] text-gray-400 mt-0.5">low / medium / high, or <code>none</code> to turn Qwen's thinking off</p>
-          </div>
-          <div>
-            <Field label="Context Window (tokens)">
-              <input
-                type="number"
-                value={contextWindow}
-                onChange={(e) => setContextWindow(e.target.value)}
-                className="input"
-                min={1000}
-                step={1000}
-                placeholder="262144"
-              />
-            </Field>
-            <p className="text-[11px] text-gray-400 mt-0.5">Match the server's context (start.sh CTX)</p>
-          </div>
-        </div>
-        <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300 cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={imageSupport}
-            onChange={(e) => setImageSupport(e.target.checked)}
-            className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-          />
-          Image support (send Immich photos from the selected period to the LLM; needs a vision-capable server; the LLM machine's start.sh has vision on unless it prints "Vision: OFF" or runs with VISION=0)
-        </label>
-      </div>
-      <SaveRow saving={saving} msg={msg} onSave={submit} />
-    </>
-  );
-}
-
-export function LlmConnection() {
-  const { data, error, saving, msg, save } = useUserSettings();
-  return (
-    <Card icon={<Sparkles size={20} className="text-purple-500" />} title="LLM">
-      <p className="text-xs text-gray-500 dark:text-gray-400">
-        Connect to an OpenAI-compatible LLM (e.g. llama.cpp's llama-server on your LLM machine) for life summaries, day narratives and forecasts.
-        For the LLM machine's start.sh: URL <code>http://&lt;llm-machine&gt;:8000/v1</code>, model <code>qwen4</code>. See docs/llm.md.
-      </p>
-      {data ? <LlmForm data={data} saving={saving} msg={msg} onSave={save} /> : <Loading error={error} />}
     </Card>
   );
 }
@@ -334,8 +260,12 @@ export const CORE_CONNECTIONS: PluginConnection[] = [
     id: 'llm',
     title: 'LLM',
     icon: Sparkles,
-    keywords: ['AI', 'Life Summary', 'Model', 'OpenAI', 'llama.cpp', 'Reasoning level', 'Context window', 'Image support'],
+    keywords: ['AI', 'Life Summary', 'Model', 'OpenAI', 'Anthropic', 'Claude', 'Google', 'Gemini', 'llama.cpp', 'vLLM', 'API key', 'Reasoning level', 'Context window', 'Image support'],
     component: LlmConnection,
-    status: async () => { const s = await cachedSettings(); return configured(s.llm_api_url); },
+    status: async () => {
+      const { configs, providers } = await llm.configs();
+      const usable = configs.some((c) => c.is_default && (c.api_key || !providers.find((p) => p.id === c.provider)?.cloud));
+      return usable ? 'connected' : 'off';
+    },
   },
 ];

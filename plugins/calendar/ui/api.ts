@@ -8,7 +8,8 @@ import { request } from '../../../client/src/api/client';
 export interface CalendarSource {
   id: string;
   name: string;
-  url_masked: string;
+  /** Null after a restore: backups leave the address out. */
+  url_masked: string | null;
   color: string;
   show_on_timeline: boolean;
   use_in_forecast: boolean;

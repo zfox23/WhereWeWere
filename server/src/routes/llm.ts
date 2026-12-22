@@ -12,6 +12,7 @@ import {
   type LlmSettings,
   type LlmContentPart,
 } from '../services/llmClient';
+import { llmConfigsRouter } from './llmConfigs';
 import { gatherLifeData as gatherLifeDataFor } from '../services/lifeData';
 import { isUuid } from '../services/batching';
 import { getImmichSettings } from '../services/immich';
@@ -32,6 +33,9 @@ const IMMICH_TIMEOUT_MS = 15_000;
 // Every summary and postcard is built from the signed-in user's own data,
 // LLM settings and Immich library.
 const router = Router();
+
+// Data › LLM: configurations, the default, and which feature goes where.
+router.use(llmConfigsRouter);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -225,9 +229,9 @@ async function generateSummary(reqBody: unknown): Promise<SummaryOutcome> {
     const fromStr = from as string;
     const toStr = to as string;
 
-    const llm = await getLlmSettings(currentUserId());
+    const llm = await getLlmSettings(currentUserId(), 'life_summary');
     if (!llm) {
-      return fail(400, 'LLM integration is not configured. Set an API URL and model name in Data → LLM.');
+      return fail(400, 'Set up an LLM in Data › LLM first.');
     }
 
     const imageIds = Array.isArray(image_asset_ids)
@@ -699,9 +703,9 @@ router.post('/postcard', async (_req: Request, res: Response) => {
   }
   postcardGenerating.add(userId);
   try {
-    const llm = await getLlmSettings(currentUserId());
+    const llm = await getLlmSettings(currentUserId(), 'postcards');
     if (!llm) {
-      return res.status(400).json({ error: 'LLM integration is not configured. Set an API URL and model name in Data → LLM.' });
+      return res.status(400).json({ error: 'Set up an LLM in Data › LLM first.' });
     }
 
     const period = await pickInterestingPeriod();

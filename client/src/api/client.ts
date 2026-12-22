@@ -757,8 +757,70 @@ export interface PostcardSummary {
   created_at: string;
 }
 
-// LLM (Life Summary)
+export interface LlmProviderInfo {
+  id: 'openai_compatible' | 'anthropic' | 'google' | 'openai';
+  label: string;
+  /** Someone else's servers: what features send leaves the user's network. */
+  cloud: boolean;
+  reasoning_levels: string[];
+  default_context_window: number;
+  embeddings: boolean;
+}
+
+/** An LLM the user set up in Data › LLM. The API key is masked (write-only). */
+export interface LlmConfig {
+  id: string;
+  name: string;
+  provider: LlmProviderInfo['id'];
+  api_url: string | null;
+  api_key: string | null;
+  model: string;
+  reasoning_level: string | null;
+  context_window: number;
+  max_output_tokens: number | null;
+  image_support: boolean;
+  is_default: boolean;
+}
+
+export interface LlmConfigsState {
+  configs: LlmConfig[];
+  /** Features sent somewhere other than the default: { feature: config id }. */
+  routes: Record<string, string>;
+  features: { id: string; label: string }[];
+  providers: LlmProviderInfo[];
+}
+
+export interface LlmModelInfo {
+  id: string;
+  name: string;
+  context_window: number | null;
+  max_output_tokens: number | null;
+  image_support: boolean | null;
+  reasoning_levels: string[] | null;
+}
+
+export type LlmConfigInput = Omit<LlmConfig, 'id' | 'is_default' | 'context_window'> & { context_window: number | null };
+
+/** The configuration a feature uses, or undefined when no LLM is set up. */
+export function llmConfigFor(state: LlmConfigsState, feature: string): LlmConfig | undefined {
+  return state.configs.find((c) => c.id === state.routes[feature]) ?? state.configs.find((c) => c.is_default);
+}
+
+// LLM: configurations (Data › LLM), Life Summary and postcards
 export const llm = {
+  configs: () => request<LlmConfigsState>('/llm/configs'),
+  createConfig: (data: LlmConfigInput) =>
+    request<LlmConfigsState>('/llm/configs', { method: 'POST', body: JSON.stringify(data) }),
+  updateConfig: (id: string, data: LlmConfigInput) =>
+    request<LlmConfigsState>(`/llm/configs/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteConfig: (id: string) => request<LlmConfigsState>(`/llm/configs/${id}`, { method: 'DELETE' }),
+  setDefaultConfig: (id: string) => request<LlmConfigsState>(`/llm/configs/${id}/default`, { method: 'PUT' }),
+  /** Send a feature to a configuration; null = the default. */
+  setRoute: (feature: string, configId: string | null) =>
+    request<LlmConfigsState>(`/llm/routes/${feature}`, { method: 'PUT', body: JSON.stringify({ config_id: configId }) }),
+  /** The models a service offers. A masked key uses the one saved for `config_id`. */
+  models: (data: { config_id?: string; provider: string; api_url: string | null; api_key: string | null }) =>
+    request<{ models: LlmModelInfo[] }>('/llm/models', { method: 'POST', body: JSON.stringify(data) }),
   /** "Postcard From Your Past" — one received postcard (front + back data). */
   postcard: () =>
     request<Postcard>('/llm/postcard', { method: 'POST', body: JSON.stringify({}) }),

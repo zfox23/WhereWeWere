@@ -118,7 +118,8 @@ export const server: CheckinTypeServerPlugin = {
     const run = executorFor(ctx);
     const [sources, events, geocodes] = await Promise.all([
       run.query(
-        `SELECT id, name, url, color, show_on_timeline, use_in_forecast, self_emails, calendar_timezone, created_at
+        // Not the secret address: it's the key to the calendar.
+        `SELECT id, name, color, show_on_timeline, use_in_forecast, self_emails, calendar_timezone, created_at
          FROM calendar_sources WHERE user_id = $1 ORDER BY created_at`,
         [ctx.user_id],
       ),
@@ -145,7 +146,7 @@ export const server: CheckinTypeServerPlugin = {
     try {
       // Calendars first; an event is only restored onto a calendar this user owns.
       for (const s of asRecords(data.sources)) {
-        if (!isUuid(s.id) || typeof s.url !== 'string' || typeof s.name !== 'string') {
+        if (!isUuid(s.id) || typeof s.name !== 'string') {
           ctx.errors?.push(`Skipped a calendar with missing fields (${String(s.id ?? 'no id')}).`);
           continue;
         }
@@ -155,7 +156,9 @@ export const server: CheckinTypeServerPlugin = {
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, NOW()))
            ON CONFLICT DO NOTHING`,
           [
-            s.id, ctx.user_id, s.name.slice(0, 100), s.url,
+            s.id, ctx.user_id, s.name.slice(0, 100),
+            // Only in backups from before the address was left out.
+            typeof s.url === 'string' ? s.url : null,
             typeof s.color === 'string' && COLOR_PATTERN.test(s.color) ? s.color : '#0ea5e9',
             s.show_on_timeline !== false, s.use_in_forecast !== false,
             Array.isArray(s.self_emails) ? s.self_emails.filter((e: unknown) => typeof e === 'string') : [],

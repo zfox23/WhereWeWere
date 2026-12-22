@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarDays, History, Loader2, Compass } from 'lucide-react';
-import { immich as immichApi, settings, stats } from '../api/client';
+import { immich as immichApi, llm as llmApi, llmConfigFor, settings, stats, type LlmConfigsState } from '../api/client';
 import { MoodYearInPixels } from '../../../plugins/mood/ui/MoodStats';
 import { moodStats } from '../../../plugins/mood/ui/api';
 import { SleepYearInPixels } from '../../../plugins/sleep/ui/SleepStats';
@@ -286,8 +286,7 @@ export function ReflectTab() {
   const [musicByYear, setMusicByYear] = useState<Record<number, ReflectTrack[]>>({});
   const [photosByYear, setPhotosByYear] = useState<Record<number, ImmichAsset[]>>({});
   const [moodIconPack, setMoodIconPack] = useState<'emoji' | 'lucide' | 'nature'>('emoji');
-  const [llmConfigured, setLlmConfigured] = useState(false);
-  const [llmImageSupport, setLlmImageSupport] = useState(true);
+  const [llmState, setLlmState] = useState<LlmConfigsState | null>(null);
   const [reflectionsLoading, setReflectionsLoading] = useState(true);
   const [locationLoading, setLocationLoading] = useState(true);
   const [moodLoading, setMoodLoading] = useState(true);
@@ -295,6 +294,8 @@ export function ReflectTab() {
   const [hasLoadedLocation, setHasLoadedLocation] = useState(false);
   const [hasLoadedMood, setHasLoadedMood] = useState(false);
   const [hasLoadedSleep, setHasLoadedSleep] = useState(false);
+  const summaryLlm = llmState ? llmConfigFor(llmState, 'life_summary') : undefined;
+  const postcardLlm = llmState ? llmConfigFor(llmState, 'postcards') : undefined;
   const currentYear = new Date().getFullYear();
   const heatmapsRefreshing = locationLoading || moodLoading || sleepLoading;
 
@@ -311,6 +312,19 @@ export function ReflectTab() {
       .catch(() => {});
   }, []);
 
+
+  useEffect(() => {
+    let cancelled = false;
+    llmApi
+      .configs()
+      .then((state) => {
+        if (!cancelled) setLlmState(state);
+      })
+      .catch((err) => console.error('Failed to load the LLM setup:', err));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -343,8 +357,6 @@ export function ReflectTab() {
         } else {
           setDawarichUrl(null);
         }
-        setLlmConfigured(Boolean(userSettings?.llm_api_url && userSettings?.llm_model));
-        setLlmImageSupport(userSettings?.llm_image_support !== false);
       })
       .catch((err) => {
         console.error('Failed to load reflect data:', err);
@@ -537,15 +549,15 @@ export function ReflectTab() {
 
       <LifeSummarySection
         llmConfig={{
-          configured: llmConfigured,
-          imageSupport: llmImageSupport,
+          configured: Boolean(summaryLlm),
+          imageSupport: summaryLlm?.image_support ?? false,
         }}
       />
 
       <PostcardSection
         llmConfig={{
-          configured: llmConfigured,
-          imageSupport: llmImageSupport,
+          configured: Boolean(postcardLlm),
+          imageSupport: postcardLlm?.image_support ?? false,
         }}
         immichUrl={immichUrl}
       />

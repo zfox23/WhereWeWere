@@ -2849,12 +2849,12 @@ export const server: CheckinTypeServerPlugin = {
   },
 
   settingsKeys: [
-    { name: 'tmdb_api_key', type: 'string', label: 'TMDB API key' },
-    { name: 'hardcover_api_key', type: 'string', label: 'Hardcover API key' },
+    { name: 'tmdb_api_key', type: 'string', label: 'TMDB API key', secret: true },
+    { name: 'hardcover_api_key', type: 'string', label: 'Hardcover API key', secret: true },
     { name: 'igdb_client_id', type: 'string', label: 'IGDB Client ID (Twitch app)' },
-    { name: 'igdb_client_secret', type: 'string', label: 'IGDB Client Secret (Twitch app)' },
+    { name: 'igdb_client_secret', type: 'string', label: 'IGDB Client Secret (Twitch app)', secret: true },
     { name: 'plex_usernames', type: 'string', label: 'Plex usernames to track' },
-    { name: 'steam_api_key', type: 'string', label: 'Steam Web API key' },
+    { name: 'steam_api_key', type: 'string', label: 'Steam Web API key', secret: true },
     {
       name: 'steam_id',
       type: 'string',

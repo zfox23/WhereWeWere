@@ -9,6 +9,7 @@ import { useState, useEffect, type ReactNode } from 'react';
 import { Check, Copy, Tv, Film, Gamepad2, BookOpen } from 'lucide-react';
 import type { ConnectionStatus } from 'wwp-shared';
 import { plugins } from '../../../client/src/plugins/api';
+import { SecretInput } from '../../../client/src/components/SecretInput';
 import { plexWebhook } from './api';
 import { copyText } from '../../../client/src/utils/clipboard';
 
@@ -51,7 +52,9 @@ function useMediaSettings(onLoad: (s: MediaPluginSettings) => void) {
     setSaving(true);
     setMsg(null);
     try {
-      await plugins.settings.set('media', patch as Record<string, unknown>);
+      const saved = await plugins.settings.set('media', patch as Record<string, unknown>);
+      // Keys come back masked.
+      onLoad({ ...patch, ...(saved as MediaPluginSettings | undefined) });
       setMsg({ type: 'success', text: 'Saved.' });
     } catch (err) {
       setMsg({ type: 'error', text: err instanceof Error ? err.message : 'Failed to save.' });
@@ -188,7 +191,7 @@ export function TmdbConnection() {
     <Card icon={<Film size={20} className="text-red-500" />} title="TMDB">
       <p className="text-xs text-gray-500 dark:text-gray-400">The Movie Database: movies & TV shows. {MEDIA_DB_INTRO}</p>
       <div>
-        <input type="password" value={key} onChange={(e) => setKey(e.target.value)} className="input" placeholder="TMDB API key" aria-label="TMDB API key" />
+        <SecretInput value={key} onChange={setKey} placeholder="TMDB API key" label="TMDB API key" />
         <p className="text-[11px] text-gray-400 mt-1">
           Get a key at <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noreferrer" className="underline hover:text-gray-600">themoviedb.org</a>
         </p>
@@ -209,9 +212,9 @@ export function IgdbConnection() {
     <Card icon={<Gamepad2 size={20} className="text-indigo-500" />} title="IGDB">
       <p className="text-xs text-gray-500 dark:text-gray-400">The Internet Game Database: video games. {MEDIA_DB_INTRO}</p>
       <div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid gap-2 sm:grid-cols-2">
           <input type="text" value={clientId} onChange={(e) => setClientId(e.target.value)} className="input" placeholder="Twitch Client ID" aria-label="Twitch Client ID" />
-          <input type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} className="input" placeholder="Twitch Client Secret" aria-label="Twitch Client Secret" />
+          <SecretInput value={clientSecret} onChange={setClientSecret} placeholder="Twitch Client Secret" label="Twitch Client Secret" />
         </div>
         <p className="text-[11px] text-gray-400 mt-1">
           Create a free application at{' '}
@@ -236,7 +239,7 @@ export function HardcoverConnection() {
     <Card icon={<BookOpen size={20} className="text-amber-600" />} title="Hardcover">
       <p className="text-xs text-gray-500 dark:text-gray-400">Books. {MEDIA_DB_INTRO}</p>
       <div>
-        <input type="password" value={key} onChange={(e) => setKey(e.target.value)} className="input" placeholder="Hardcover API key" aria-label="Hardcover API key" />
+        <SecretInput value={key} onChange={setKey} placeholder="Hardcover API key" label="Hardcover API key" />
         <p className="text-[11px] text-gray-400 mt-1">
           Get a key at <a href="https://hardcover.app/settings/api" target="_blank" rel="noreferrer" className="underline hover:text-gray-600">hardcover.app</a>
         </p>

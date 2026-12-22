@@ -147,3 +147,99 @@ describe('callLlm request body', () => {
     expect(out).toBe('Done.');
   });
 });
+
+describe('callLlm with cloud providers', () => {
+  const cloud = { ...llm, name: 'Mine', api_key: 'sk-test', reasoning_level: 'low' };
+  const sent = (mock: ReturnType<typeof vi.fn>) => ({
+    url: String(mock.mock.calls[0][0]),
+    headers: new Headers(mock.mock.calls[0][1].headers),
+    body: JSON.parse(String(mock.mock.calls[0][1].body)) as Record<string, any>,
+  });
+
+  /** A Messages API stream of one reply. */
+  const anthropicReply = (text: string, stop: string, extra: object = {}) => {
+    const events: [string, object][] = [
+      ['message_start', { message: { id: 'm', type: 'message', role: 'assistant', model: 'claude', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 0 } } }],
+      ...(text ? [
+        ['content_block_start', { index: 0, content_block: { type: 'text', text: '' } }],
+        ['content_block_delta', { index: 0, delta: { type: 'text_delta', text } }],
+        ['content_block_stop', { index: 0 }],
+      ] as [string, object][] : []),
+      ['message_delta', { delta: { stop_reason: stop, stop_sequence: null, ...extra }, usage: { output_tokens: 5 } }],
+      ['message_stop', {}],
+    ];
+    return new Response(events.map(([type, data]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`).join(''), {
+      status: 200, headers: { 'Content-Type': 'text/event-stream' },
+    });
+  };
+
+  it('sends OpenAI the key, the newer token limit with room to think, and "none" as an effort', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(mockCompletion('Hi.'));
+    vi.stubGlobal('fetch', fetchMock);
+    await callLlm({ ...cloud, provider: 'openai', api_url: 'https://api.openai.com/v1' }, 'sys', 'user', 400);
+    const { url, headers, body } = sent(fetchMock);
+    expect(url).toBe('https://api.openai.com/v1/chat/completions');
+    expect(headers.get('authorization')).toBe('Bearer sk-test');
+    expect(body).toMatchObject({ max_completion_tokens: 16400, reasoning_effort: 'low' });
+    expect(body.max_tokens).toBeUndefined();
+    expect(reasoningFields('none', 'openai')).toEqual({ reasoning_effort: 'none' });
+  });
+
+  it('stays within the longest reply the model can give', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(mockCompletion('Hi.'));
+    vi.stubGlobal('fetch', fetchMock);
+    await callLlm({ ...cloud, provider: 'google', max_output_tokens: 8192 }, 'sys', 'user', 400);
+    expect(sent(fetchMock).body.max_tokens).toBe(8192);
+  });
+
+  it('talks to Anthropic in its own format, photos included', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(anthropicReply('Hello.', 'end_turn'));
+    vi.stubGlobal('fetch', fetchMock);
+    const out = await callLlm({ ...cloud, provider: 'anthropic', model: 'claude-opus-5-5' }, 'sys', [
+      { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,QUJD' } },
+      { type: 'text', text: 'What is this?' },
+    ], 400);
+    expect(out).toBe('Hello.');
+    const { url, headers, body } = sent(fetchMock);
+    expect(url).toBe('https://api.anthropic.com/v1/messages');
+    expect(headers.get('authorization') ?? headers.get('x-api-key')).toMatch(/sk-test$/);
+    expect(body).toMatchObject({
+      model: 'claude-opus-5-5', system: 'sys', stream: true, max_tokens: 16400, output_config: { effort: 'low' },
+      messages: [{ role: 'user', content: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'QUJD' } },
+        { type: 'text', text: 'What is this?' },
+      ] }],
+    });
+  });
+
+  it('leaves the effort to the model by default, and says when a reply was cut', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(anthropicReply('Partly', 'max_tokens'));
+    vi.stubGlobal('fetch', fetchMock);
+    const onCut = vi.fn();
+    expect(await callLlm({ ...cloud, provider: 'anthropic', reasoning_level: '' }, 'sys', 'user', 400, { onCut })).toBe('Partly');
+    expect(onCut).toHaveBeenCalledOnce();
+    expect(sent(fetchMock).body.output_config).toBeUndefined();
+  });
+
+  it('names the configuration in errors', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => anthropicReply('', 'refusal')));
+    await expect(callLlm({ ...cloud, provider: 'anthropic' }, 's', 'u', 400)).rejects.toThrow('Mine: The model declined to answer.');
+
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(
+      JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }),
+      { status: 401, headers: { 'Content-Type': 'application/json' } },
+    )));
+    await expect(callLlm({ ...cloud, provider: 'anthropic' }, 's', 'u', 400)).rejects.toThrow('Mine: LLM request failed: invalid x-api-key');
+
+    // Google wraps its errors in an array.
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify([{ error: { message: 'Quota exceeded' } }]), { status: 429 })));
+    await expect(callLlm({ ...cloud, provider: 'google' }, 's', 'u', 400)).rejects.toThrow('Mine: LLM request failed: Quota exceeded');
+  });
+
+  it('asks for the key when it is missing (after a restore), without calling anyone', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(callLlm({ ...cloud, provider: 'openai', api_key: null }, 's', 'u', 400)).rejects.toThrow(/Mine: It has no API key/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

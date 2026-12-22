@@ -212,7 +212,7 @@ export async function computeLookback(id: string): Promise<void> {
 
     let reflection: string | null = null;
     let reflectionError: string | null = null;
-    const llm = await getLlmSettings(userId);
+    const llm = await getLlmSettings(userId, 'future');
     if (llm) {
       try {
         const text = await callLlm(llm, reflectionPrompt(row.tone, final), reflectionInput(forecast, score, through, final), 1200);

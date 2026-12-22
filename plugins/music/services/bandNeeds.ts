@@ -35,7 +35,7 @@ export async function bandNeeds(userId: string): Promise<Record<string, ToyNeedS
         : 'None yet',
       level: { value: plays.months, min: MIN_ERA_MONTHS, ideal: BAND_IDEAL_MONTHS, unit: 'months' },
     }),
-    llm: () => llmStatus(userId),
+    llm: () => llmStatus(userId, 'band_class'),
     places: () => checkinsStatus(userId),
     moods: () => moodsStatus(userId),
     notes: () => notesStatus(userId),

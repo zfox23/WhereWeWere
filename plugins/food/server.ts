@@ -598,7 +598,7 @@ async function loadRecipeHistory(): Promise<Map<string, { last_made: string; tim
 }
 
 async function runSuggestions(req: SuggestRequest): Promise<NonNullable<SuggestionTask['result']>> {
-  const llm = await getLlmSettings(currentUserId());
+  const llm = await getLlmSettings(currentUserId(), 'meals');
   if (!llm) throw new InputError('Set up the LLM in Data › LLM first.');
   const config = await getMealieConfig(currentUserId());
 
@@ -794,7 +794,7 @@ export const server: CheckinTypeServerPlugin = {
 
   settingsKeys: [
     { name: 'mealie_url', type: 'string', label: 'Mealie URL' },
-    { name: 'mealie_api_token', type: 'string', label: 'Mealie API token' },
+    { name: 'mealie_api_token', type: 'string', label: 'Mealie API token', secret: true },
   ],
 
   // ------------------------------------------------------------------

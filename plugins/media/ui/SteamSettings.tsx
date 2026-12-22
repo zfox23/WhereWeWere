@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, Gamepad2, RefreshCw } from 'lucide-react';
 import { plugins } from '../../../client/src/plugins/api';
 import { jobs } from '../../../client/src/api/client';
+import { SecretInput, savedSecret } from '../../../client/src/components/SecretInput';
 import { steam } from './api';
 import type { SteamStatus } from './types';
 import { SteamReview } from './SteamReview';
@@ -92,12 +93,13 @@ export function SteamSettings() {
         return;
       } else {
         const verified = await steam.verify(key, id);
-        await plugins.settings.set('media', {
+        const saved = await plugins.settings.set('media', {
           steam_api_key: key,
           steam_id: verified.steamid64,
           steam_auto_sync: autoSync,
           steam_sync_interval_minutes: minutes,
         });
+        setApiKey(savedSecret(saved, 'steam_api_key', key));
         setSteamId(verified.steamid64);
         setMsg({
           type: 'success',
@@ -169,15 +171,7 @@ export function SteamSettings() {
           <label htmlFor="steam-api-key" className="block text-xs text-gray-600 dark:text-gray-400 mb-1">
             Steam Web API key
           </label>
-          <input
-            id="steam-api-key"
-            type="password"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            className="input"
-            placeholder="Steam Web API key"
-            autoComplete="off"
-          />
+          <SecretInput id="steam-api-key" value={apiKey} onChange={setApiKey} placeholder="Steam Web API key" />
           <p className="text-[11px] text-gray-400 mt-1">
             Get a key at{' '}
             <a href="https://steamcommunity.com/dev/apikey" target="_blank" rel="noreferrer" className="underline hover:text-gray-600">

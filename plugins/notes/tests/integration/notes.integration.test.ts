@@ -235,10 +235,9 @@ describe('Notes plugin (integration)', () => {
       embedding_api_url: 'http://embed.test/v1/', embedding_model: 'fake-embed',
     });
     expect(put.status).toBe(200);
-    await query(`INSERT INTO user_settings (user_id, llm_api_url, llm_model, llm_context_window)
-                 VALUES ($1, 'http://llm.test/v1', 'test', 32768)
-                 ON CONFLICT (user_id) DO UPDATE SET llm_api_url = EXCLUDED.llm_api_url,
-                   llm_model = EXCLUDED.llm_model, llm_context_window = EXCLUDED.llm_context_window`, [DEFAULT_USER_ID]);
+    await query(`INSERT INTO llm_configs (user_id, name, provider, api_url, model, context_window, is_default)
+                 VALUES ($1, 'Test', 'openai_compatible', 'http://llm.test/v1', 'test', 32768, TRUE)
+                 ON CONFLICT DO NOTHING`, [DEFAULT_USER_ID]);
 
     const topics = ['mom', 'work', 'dream'];
     const notes: { id: string }[] = [];
@@ -319,10 +318,9 @@ describe('Notes plugin (integration)', () => {
     await request(app).put('/api/v1/plugins/notes/settings').send({
       embedding_api_url: 'http://embed.test/v1/', embedding_model: 'fake-embed',
     });
-    await query(`INSERT INTO user_settings (user_id, llm_api_url, llm_model, llm_context_window)
-                 VALUES ($1, 'http://llm.test/v1', 'test', 32768)
-                 ON CONFLICT (user_id) DO UPDATE SET llm_api_url = EXCLUDED.llm_api_url,
-                   llm_model = EXCLUDED.llm_model, llm_context_window = EXCLUDED.llm_context_window`, [DEFAULT_USER_ID]);
+    await query(`INSERT INTO llm_configs (user_id, name, provider, api_url, model, context_window, is_default)
+                 VALUES ($1, 'Test', 'openai_compatible', 'http://llm.test/v1', 'test', 32768, TRUE)
+                 ON CONFLICT DO NOTHING`, [DEFAULT_USER_ID]);
     const topics = ['mom', 'work', 'dream'];
     const notes: { id: string }[] = [];
     for (let i = 0; i < 9; i++) {

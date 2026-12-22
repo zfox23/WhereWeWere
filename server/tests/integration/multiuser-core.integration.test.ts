@@ -386,7 +386,7 @@ describe('Multi-user isolation (core)', () => {
         .send({ immich_url: null, immich_api_key: 'b-secret', theme: 'light' })
         .expect(200);
       const aGet = await request(app).get('/api/v1/settings');
-      expect(aGet.body).toMatchObject({ username: 'default', immich_url: 'http://a-immich', immich_api_key: 'a-secret', theme: 'dark' });
+      expect(aGet.body).toMatchObject({ username: 'default', immich_url: 'http://a-immich', immich_api_key: '••••', theme: 'dark' });
 
       const profile = await request(app).put('/api/v1/settings/profile').set('Cookie', b.cookie).send({ username: 'default' });
       expect(profile.status).toBe(404);
@@ -456,7 +456,8 @@ describe('Multi-user isolation (core)', () => {
         [A]
       );
       await query(
-        `INSERT INTO user_settings (user_id, llm_api_url, llm_model) VALUES ($1, 'http://llm.test/v1', 'm')`,
+        `INSERT INTO llm_configs (user_id, name, provider, api_url, model, context_window, is_default)
+         VALUES ($1, 'm', 'openai_compatible', 'http://llm.test/v1', 'm', 32768, TRUE)`,
         [b.id]
       );
       const res = await request(app).post('/api/v1/llm/postcard').set('Cookie', b.cookie);

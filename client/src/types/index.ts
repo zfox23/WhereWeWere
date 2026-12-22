@@ -342,16 +342,12 @@ export interface UserSettings {
   email: string;
   display_name: string | null;
   dawarich_url: string | null;
+  /** API keys are masked (shared/src/secrets.ts). */
   dawarich_api_key: string | null;
   immich_url: string | null;
   immich_api_key: string | null;
   // Media provider API keys + plex_usernames live in the media plugin's
   // plugin_settings (see plugins/media), not in user_settings.
-  llm_api_url: string | null;
-  llm_model: string | null;
-  llm_reasoning_level: string | null;
-  llm_context_window: number | null;
-  llm_image_support: boolean | null;
   theme: StoredThemePreference;
   system_light_theme: AppThemeId;
   system_dark_theme: AppThemeId;

@@ -1,14 +1,32 @@
 # LLM (life summaries, day narratives, forecasts)
 
-WhereWeWere's AI features call an OpenAI-compatible chat-completions API that you run yourself. They are configured per user in **Data → Connections → LLM**, not with environment variables. These features use it:
+WhereWeWere's AI features use language models you set up yourself: your own OpenAI-compatible server (llama.cpp, vLLM), Anthropic, Google Gemini or OpenAI. They are configured per user in **Data → Connections → LLM**, not with environment variables. These features use them:
 
 - **Reflect → Life Summary** and postcards from the past
 - **Day summary** narratives (`/summary/<date>`)
 - **Profile → My Future** forecasts and look-backs
+- **Data Toys → Band Class**
 - **Notes → Analysis** theme naming
 - **Food** meal suggestions (from your Mealie recipes)
 
-Embeddings (Notes analysis) and audio transcription use their own endpoints, set in their own settings sections; see [Audio notes](audio-notes.md).
+Audio transcription uses its own endpoint; see [Audio notes](audio-notes.md). Embeddings (Notes analysis) are set in **Data → Connections → Note embeddings**: pick one of your LLM configurations to use its server and key, or enter another address. Anthropic has no embeddings. Changing the default LLM never changes the embeddings server.
+
+## Several configurations
+
+Add as many as you like; one is the **default**. **Who writes what** lists the features: each uses the default unless you send it to another configuration. Removing a configuration returns its features to the default, and the default can only be removed last, so data never moves to another service without you choosing it.
+
+- **Only the chosen configuration is used.** If it fails, the feature shows the error with the configuration's name; nothing else is tried.
+- **Cloud providers get the same data a local model would**: notes, moods, places, health and so on. They're marked "Data leaves your network". Photos are only sent with **Image support** on, which starts off for them.
+- **API keys are write-only.** They're stored on the server and shown as their last four characters. Pointing a configuration at another provider or server forgets its key. Backups leave keys out, so enter them again after a restore on a new server.
+
+| Field | Notes |
+|---|---|
+| Model | Loaded from the provider once the address or key is in (which also checks the connection), or typed. |
+| Reasoning | "Model's default" sends nothing. Not every model takes every level; an error says so. Anthropic has no "none": use `low`. |
+| Context window | Filled in when the provider reports it (Anthropic, Google, vLLM, llama-server). OpenAI doesn't, so check the model's page. Decides whether a period fits in one request or is condensed in chunks first. |
+| Longest reply | The model's output limit, if reported. Cloud requests ask for 16,000 tokens more than the reply needs, because hidden thinking counts towards the limit; this caps that. Set it if a model refuses the request as too long. |
+
+OpenAI and Google are called through chat completions (Google's OpenAI-compatible endpoint), so OpenAI models that only work with its Responses API can't be used. The provider code is in `server/src/services/llmProviders.ts`, the requests in `llmClient.ts`.
 
 ## The LLM machine (llama.cpp)
 
@@ -41,13 +59,13 @@ curl http://<llm-machine-ip>:8000/health
 curl http://<llm-machine-ip>:8000/v1/models   # lists "qwen4"
 ```
 
-## Settings
+## Settings for the LLM machine
 
 | Field | For the LLM machine | Notes |
 |---|---|---|
-| OpenAI-Compatible API URL | `http://<llm-machine-ip>:8000/v1` | Include `/v1`; the app appends `/chat/completions`. |
-| Model Name | `qwen4` | The `--alias` in `start.sh`. |
-| Reasoning Level | `medium`, or `none` | `low`/`medium`/`high` are sent as `reasoning_effort`, which vLLM and gpt-oss-style models honour and llama-server ignores for Qwen (Qwen thinks as usual). `none` (or `off`) sends `chat_template_kwargs: {"enable_thinking": false}`, which turns Qwen's thinking off: faster, usually a little less thoughtful. |
+| API URL | `http://<llm-machine-ip>:8000/v1` | Include `/v1`; the app appends `/chat/completions`. |
+| Model | `qwen4` | The `--alias` in `start.sh`. |
+| Reasoning | `medium`, or `none` | `low`/`medium`/`high` are sent as `reasoning_effort`, which vLLM and gpt-oss-style models honour and llama-server ignores for Qwen (Qwen thinks as usual). `none` (or `off`) sends `chat_template_kwargs: {"enable_thinking": false}`, which turns Qwen's thinking off: faster, usually a little less thoughtful. |
 | Context Window (tokens) | `262144` | Must match the server's `CTX`. Used to decide whether a period fits in one request or is condensed in chunks first. |
 | Image support | on | Needs the server started with vision (`start.sh` prints `Vision: on`). Each photo reserves about 1,200 tokens of the context. |
 
@@ -55,4 +73,4 @@ Thinking is returned by llama-server separately from the answer, so it never sho
 
 ## Other servers
 
-Any OpenAI-compatible server works (vLLM, another llama-server, a hosted API without auth). Enter its URL, its model name, and its context window. With vLLM, the reasoning level is passed through as `reasoning_effort`.
+Any OpenAI-compatible server works (vLLM, another llama-server, a hosted API). Enter its URL, its key if it needs one, its model and its context window. With vLLM, the reasoning level is passed through as `reasoning_effort`.

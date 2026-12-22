@@ -8,6 +8,7 @@ import type { ToyNeedStatus } from 'wwp-shared';
 import { query } from '../db';
 import { getImmichSettings } from './immich';
 import { getLlmSettings } from './llmClient';
+import type { LlmFeature } from './llmConfigs';
 
 export const fmtCount = (n: number) => n.toLocaleString('en-US');
 
@@ -84,8 +85,8 @@ export async function immichStatus(userId: string): Promise<ToyNeedStatus> {
     : { met: false, summary: 'Not connected' };
 }
 
-export async function llmStatus(userId: string): Promise<ToyNeedStatus> {
-  return (await getLlmSettings(userId))
+export async function llmStatus(userId: string, feature: LlmFeature): Promise<ToyNeedStatus> {
+  return (await getLlmSettings(userId, feature))
     ? { met: true, summary: 'Connected' }
     : { met: false, summary: 'Not connected' };
 }

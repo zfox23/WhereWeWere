@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { exportLlmConfigs, restoreLlmConfigs } from '../services/llmConfigs';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -74,9 +75,10 @@ interface BackupUser {
 
 interface BackupSettings {
   dawarich_url: string | null;
-  dawarich_api_key: string | null;
+  /** Only in backups from before API keys were left out. */
+  dawarich_api_key?: string | null;
   immich_url: string | null;
-  immich_api_key: string | null;
+  immich_api_key?: string | null;
   theme: string | null;
   system_light_theme: string | null;
   system_dark_theme: string | null;
@@ -126,6 +128,8 @@ interface ParsedBackup {
   dayNarratives?: unknown[] | null;
   /** v2 only: Immich face links from face_links.json. */
   faceLinks?: unknown[] | null;
+  /** v2 only: LLM configurations (without keys) from llm_configs.json. */
+  llmConfigs?: unknown[] | null;
   /** v1 only: the full `data` object for legacy restore hooks. */
   raw: Record<string, unknown> | null;
   /**
@@ -236,6 +240,7 @@ function parseV2Backup(tempRoot: string): ParsedBackup {
     forecasts: readForecastsFile(tempRoot),
     dayNarratives: readArrayFile(tempRoot, 'day_narratives.json'),
     faceLinks: readArrayFile(tempRoot, 'face_links.json'),
+    llmConfigs: readArrayFile(tempRoot, 'llm_configs.json'),
     raw: null,
     tempRoot,
   };
@@ -478,6 +483,10 @@ async function runRestore(
     counts.face_links = await restoreFaceLinks(client, userId, backup.faceLinks);
   }
 
+  if (Array.isArray(backup.llmConfigs) && backup.llmConfigs.length > 0) {
+    counts.llm_configs = await restoreLlmConfigs(client, userId, backup.llmConfigs);
+  }
+
   return counts;
 }
 
@@ -632,6 +641,7 @@ async function buildExport(
       forecastsResult,
       narrativesResult,
       faceLinksResult,
+      llmConfigs,
       pluginsData,
     ] = await Promise.all([
         // Profile fields only: never the password hash, webhook token,
@@ -643,8 +653,9 @@ async function buildExport(
           [userId]
         ),
         query(
-          `SELECT dawarich_url, dawarich_api_key,
-                  immich_url, immich_api_key,
+          // API keys stay out of backups.
+          `SELECT dawarich_url,
+                  immich_url,
                   theme,
                   system_light_theme,
                   system_dark_theme,
@@ -702,6 +713,7 @@ async function buildExport(
            WHERE f.owner_id = $1 ORDER BY f.created_at`,
           [userId]
         ),
+        exportLlmConfigs(userId),
         exportPluginData(userId),
       ]);
 
@@ -733,6 +745,7 @@ async function buildExport(
       [
         { name: 'day_narratives.json', rows: narrativesResult.rows },
         { name: 'face_links.json', rows: faceLinksResult.rows },
+        { name: 'llm_configs.json', rows: llmConfigs },
       ],
     );
     const day = new Date().toISOString().slice(0, 10);
@@ -1046,6 +1059,8 @@ router.post('/start-over', async (req: Request, res: Response) => {
         [userId]
       );
       counts.user_settings_integrations_reset = integrationSettingsResult.rowCount ?? 0;
+      const llmResult = await client.query('DELETE FROM llm_configs WHERE user_id = $1', [userId]);
+      counts.llm_configs_deleted = llmResult.rowCount ?? 0;
     }
 
     if (resetAccountSettings) {

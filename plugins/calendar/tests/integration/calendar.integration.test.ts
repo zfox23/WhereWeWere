@@ -265,7 +265,8 @@ describe('Calendar plugin', () => {
     const row = (await query(`SELECT id FROM calendar_events`)).rows[0];
     await request(app).put(api(`/events/${row.id}/attendance`)).send({ attendance: 'attended' });
     const payload = await exportPluginData(DEFAULT_USER_ID);
-    expect((payload.calendar as any).checkins.sources[0].url).toBe(URL_A);
+    // The secret address stays out of it.
+    expect(JSON.stringify(payload.calendar)).not.toContain(URL_A);
 
     await query(`DELETE FROM calendar_sources`);
     const client = await pool.connect();
@@ -278,7 +279,11 @@ describe('Calendar plugin', () => {
     }
     const restored = (await query(`SELECT title, attendance, attendance_source FROM calendar_events`)).rows;
     expect(restored).toEqual([{ title: 'Dentist', attendance: 'attended', attendance_source: 'user' }]);
-    expect((await request(app).get(api('/sources'))).body[0].event_count).toBe(1);
+    // It waits for its address, and isn't synced until then.
+    const source = (await request(app).get(api('/sources'))).body[0];
+    expect(source).toMatchObject({ event_count: 1, url_masked: null });
+    await request(app).patch(api(`/sources/${source.id}`)).send({ url: URL_A }).expect(200);
+    expect((await request(app).get(api('/sources'))).body[0].url_masked).toMatch(/^https:/);
 
     const del = await pool.connect();
     try {

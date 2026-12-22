@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, Check, Mic } from 'lucide-react';
 import { plugins } from '../../../client/src/plugins/api';
+import { SecretInput, savedSecret } from '../../../client/src/components/SecretInput';
 import { notes } from './api';
 
 const DEFAULT_URL = 'http://transcription:8000/v1';
@@ -40,12 +41,13 @@ export function TranscriptionSettings() {
     setSaving(true);
     setMsg(null);
     try {
-      await plugins.settings.set('notes', {
+      const saved = await plugins.settings.set('notes', {
         transcription_api_url: url.trim().replace(/\/+$/, '') || null,
         transcription_model: model.trim() || null,
         transcription_api_key: apiKey.trim() || null,
         transcription_language: language.trim().toLowerCase() || null,
       });
+      setApiKey(savedSecret(saved, 'transcription_api_key', apiKey));
       setMsg({
         type: 'success',
         text: url.trim()
@@ -96,7 +98,7 @@ export function TranscriptionSettings() {
         </div>
         <div>
           <label htmlFor="tx-key" className={labelClass}>API key (optional)</label>
-          <input id="tx-key" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" className={inputClass} />
+          <SecretInput id="tx-key" value={apiKey} onChange={setApiKey} className={inputClass} />
         </div>
         <div>
           <label htmlFor="tx-lang" className={labelClass}>Language hint (optional, e.g. en)</label>

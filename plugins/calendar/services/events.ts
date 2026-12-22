@@ -13,7 +13,8 @@ import { maskUrl } from './ics';
 export interface CalendarSourceView {
   id: string;
   name: string;
-  url_masked: string;
+  /** Null after a restore: backups leave the address out. */
+  url_masked: string | null;
   color: string;
   show_on_timeline: boolean;
   use_in_forecast: boolean;
@@ -66,7 +67,7 @@ export function sourceView(row: Record<string, unknown>): CalendarSourceView {
   return {
     id: String(row.id),
     name: String(row.name),
-    url_masked: maskUrl(String(row.url)),
+    url_masked: row.url ? maskUrl(String(row.url)) : null,
     color: String(row.color),
     show_on_timeline: Boolean(row.show_on_timeline),
     use_in_forecast: Boolean(row.use_in_forecast),

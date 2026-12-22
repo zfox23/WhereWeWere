@@ -89,7 +89,7 @@ router.get('/:date', async (req: Request, res: Response) => {
       gatherDaySummaries(userId, [date], true),
       gatherDaySummaries(userId, window, false),
       narrativesFor(userId, [date]),
-      getLlmSettings(userId),
+      getLlmSettings(userId, 'day_summaries'),
     ]);
     const plugins = day[date] ?? {};
     res.json({
@@ -118,7 +118,7 @@ router.post('/:date/narrative', async (req: Request, res: Response) => {
     const date = String(req.params.date);
     if (!isValidDate(date)) return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
     const userId = currentUserId();
-    const llm = await getLlmSettings(userId);
+    const llm = await getLlmSettings(userId, 'day_summaries');
     if (!llm) return res.status(400).json({ error: 'Set up the LLM in Data › LLM first.' });
 
     const llmPlugins = allPlugins()

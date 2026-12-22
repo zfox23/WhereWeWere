@@ -23,6 +23,7 @@
     "test:integration:watch": "vitest -c vitest.integration.config.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "archiver": "^8.0.0",
     "band-class": "*",
     "cors": "^2.8.6",

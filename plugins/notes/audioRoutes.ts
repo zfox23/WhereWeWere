@@ -27,6 +27,7 @@ import path from 'path';
 import { Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 import type { Request, Response, Router } from 'express';
+import { isMaskedSecret } from 'wwp-shared';
 import { pool, query } from '../../server/src/db';
 import { isUuid } from '../../server/src/services/batching';
 import { currentUserId } from '../../server/src/auth/context';
@@ -477,8 +478,9 @@ export function registerAudioRoutes(router: Router): void {
       const apiUrl = str(req.body?.api_url) || saved?.apiUrl || '';
       const model = str(req.body?.model) || saved?.model || '';
       if (!apiUrl) return res.status(400).json({ ok: false, message: 'Enter the transcription API URL first.' });
-      // A blank key field means "use the saved one", mirroring the settings form.
-      const apiKey = str(req.body?.api_key) || saved?.apiKey || null;
+      // The form only has the saved key masked.
+      const entered = str(req.body?.api_key);
+      const apiKey = isMaskedSecret(entered) ? saved?.apiKey ?? null : entered || null;
       res.json(await testTranscriptionConfig({ apiUrl, model, apiKey }));
     } catch (err) {
       fail(res, err, 'Failed to test the transcription service');
