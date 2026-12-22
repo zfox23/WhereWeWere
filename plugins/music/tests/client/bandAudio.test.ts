@@ -56,6 +56,7 @@ describe('a student’s mix', () => {
     src: string;
     volume = 1;
     paused = true;
+    ended = false;
     currentTime = 0;
     duration = NaN;
     preload = '';
@@ -75,6 +76,7 @@ describe('a student’s mix', () => {
       this.listeners.set(type, [...(this.listeners.get(type) ?? []), f]);
     }
     fire(type: string) {
+      if (type === 'ended') this.ended = this.paused = true;
       for (const f of this.listeners.get(type) ?? []) f();
     }
   }
@@ -276,22 +278,87 @@ describe('a student’s mix', () => {
     expect(ann.src).toContain('song_key=a%7Cx');
     expect(ann.loop).toBe(false);
     expect(bo.loop).toBe(true); // only one song: it loops
+    // Its length never known: the next starts when it ends.
     ann.fire('ended');
-    expect(ann.src).toContain('song_key=b%7Cy');
-    expect(ann.paused).toBe(false);
-    ann.fire('ended');
-    expect(ann.src).toContain('song_key=a%7Cx'); // round again
+    const second = FakeAudio.made[2];
+    expect(second.src).toContain('song_key=b%7Cy');
+    expect(second.paused).toBe(false);
+    second.fire('ended');
+    expect(FakeAudio.made[3].src).toContain('song_key=a%7Cx'); // round again
     // A preview that won't load is skipped; when none will, the student goes quiet.
-    ann.fire('error');
-    expect(ann.src).toContain('song_key=b%7Cy');
-    ann.fire('error');
-    expect(ann.paused).toBe(true);
-    // A new list that still has Ann's song keeps her going on the same element.
+    FakeAudio.made[3].fire('error');
+    expect(FakeAudio.made[4].src).toContain('song_key=b%7Cy');
+    FakeAudio.made[4].fire('error');
+    vi.advanceTimersByTime(500);
+    expect(FakeAudio.made).toHaveLength(5);
+    // A new list gives Ann another go; Bo's song isn't in his, so he starts afresh.
     room.setSongs(new Map([['ann', ['b|y', 'd|w']], ['bo', ['e|v']]]));
-    expect(FakeAudio.made).toHaveLength(2);
     vi.advanceTimersByTime(100);
-    expect(FakeAudio.made).toHaveLength(3); // Bo's song changed: a new element
-    expect(FakeAudio.made[2].src).toContain('song_key=e%7Cv');
+    expect(FakeAudio.made.slice(5).map((x) => x.src.split('song_key=')[1])).toEqual(['b%7Cy', 'e%7Cv']);
+    // Still in a new list: it plays on.
+    room.setSongs(new Map([['ann', ['d|w', 'b|y']], ['bo', ['e|v']]]));
+    vi.advanceTimersByTime(100);
+    expect(FakeAudio.made).toHaveLength(7);
+    expect(FakeAudio.made[5].paused).toBe(false);
+    room.destroy();
+  });
+
+  it('crossfades each student’s songs in the classroom, within how loud they’re heard', async () => {
+    vi.resetModules();
+    const { ClassAudio, takeHandoff, setVolume: vol } = await import('../../ui/band/audio');
+    vol(1);
+    const room = new ClassAudio();
+    room.setSongs(new Map([['ann', ['a|x', 'b|y', 'c|z']]]));
+    room.start();
+    room.setTargets(new Map([['ann', 0.8]]));
+    vi.advanceTimersByTime(1000);
+    const [first] = FakeAudio.made;
+    first.duration = 30;
+    first.currentTime = 20;
+    vi.advanceTimersByTime(50);
+    expect(first.volume).toBeCloseTo(0.8);
+    expect(FakeAudio.made).toHaveLength(1);
+    // Four seconds from its end the next comes in under it; the board and the dance stay with the louder.
+    first.currentTime = 27;
+    vi.advanceTimersByTime(50);
+    const second = FakeAudio.made[1];
+    expect(second.src).toContain('song_key=b%7Cy');
+    second.duration = 30;
+    second.currentTime = 1;
+    vi.advanceTimersByTime(50);
+    expect(first.paused || second.paused).toBe(false);
+    expect(first.volume).toBeCloseTo(0.6);
+    expect(second.volume).toBeCloseTo(0.2);
+    expect(room.nowPlaying()).toEqual({ id: 'ann', key: 'a|x' });
+    first.currentTime = 29;
+    second.currentTime = 3;
+    vi.advanceTimersByTime(50);
+    expect(first.volume).toBeCloseTo(0.2);
+    expect(second.volume).toBeCloseTo(0.6);
+    expect(room.nowPlaying()).toEqual({ id: 'ann', key: 'b|y' });
+    first.fire('ended');
+    vi.advanceTimersByTime(50);
+    expect(FakeAudio.made).toHaveLength(2); // one follows it, not two
+    // Moving away mid-crossfade quiets both; coming back, only the new song plays.
+    second.currentTime = 27;
+    vi.advanceTimersByTime(50);
+    const third = FakeAudio.made[2];
+    third.duration = 30;
+    third.currentTime = 1;
+    room.setTargets(new Map());
+    vi.advanceTimersByTime(1500);
+    expect(second.paused && third.paused).toBe(true);
+    room.setTargets(new Map([['ann', 0.8]]));
+    vi.advanceTimersByTime(1000);
+    expect(second.paused).toBe(true);
+    expect(third.paused).toBe(false);
+    // Opening their page mid-crossfade gives it the louder song and leaves nothing playing here.
+    third.currentTime = 27;
+    vi.advanceTimersByTime(50);
+    room.handOff('ann');
+    expect(takeHandoff('ann')).toMatchObject({ key: 'c|z' });
+    expect(third.paused).toBe(false);
+    expect(FakeAudio.made[3].paused).toBe(true);
     room.destroy();
   });
 

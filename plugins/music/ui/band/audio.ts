@@ -5,7 +5,8 @@
  * order shuffled afresh on every visit; where the
  * cursor (or, on a touch screen, the finger) is sets the mix: the nearest few
  * students, louder the closer they are, and only one student when it's right
- * on them. Volumes glide, so moving around crossfades.
+ * on them. Volumes glide, so moving around crossfades; and each student's
+ * songs fade into one another as they do on their page.
  *
  * A student's page: their previews one after another, each fading into the
  * next (SongMix). A play button crossfades to its song, and the list carries
@@ -173,14 +174,27 @@ export function mixWeights(points: Point[], cursor: { x: number; y: number } | n
   return out;
 }
 
+/** One of a student's songs, playing in the classroom. */
+interface RoomVoice {
+  el: HTMLAudioElement;
+  key: string;
+  /** Seconds it fades in over from its start (0: it comes in with the student's own level). */
+  fadeIn: number;
+}
+
+const fadeInOf = (v: RoomVoice) => (v.fadeIn > 0 ? clamp01(v.el.currentTime / v.fadeIn) : 1);
+/** How far a song is faded up, within how loud its student is heard. (A lone song loops, so it doesn't fade.) */
+const fadeOf = (v: RoomVoice) => (v.el.loop ? 1 : Math.min(fadeInOf(v), fadeOutOf(v.el.currentTime, v.el.duration)));
+
 export class ClassAudio {
-  private els = new Map<string, HTMLAudioElement>();
+  /** The song each student is on. */
+  private voices = new Map<string, RoomVoice>();
+  /** The one before it, while it fades out. */
+  private leaving = new Map<string, RoomVoice>();
   private target = new Map<string, number>();
   private level = new Map<string, number>();
   /** Each student's playlist (song_keys; students without one stay silent). */
   private songs = new Map<string, string[]>();
-  /** The song each student's element is on now. */
-  private current = new Map<string, string>();
   /** Previews in a row that wouldn't load, per student (all of them: that student goes quiet). */
   private failures = new Map<string, number>();
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -189,23 +203,20 @@ export class ClassAudio {
 
   /**
    * Each student's playlist, played in this order, each song once through
-   * and then the next, round and round. A student whose song is still in
-   * the new list carries on with it.
+   * and fading into the next, round and round. A student whose song is still
+   * in the new list carries on with it.
    */
   setSongs(songs: Map<string, string[]>) {
+    for (const id of this.failures.keys()) if (songs.get(id)?.join('\n') !== this.songs.get(id)?.join('\n')) this.failures.delete(id);
     this.songs = songs;
-    for (const [id, el] of this.els) {
+    for (const [id, v] of this.voices) {
       const list = songs.get(id) ?? [];
-      const key = this.current.get(id);
-      if (!key || !list.includes(key)) {
-        el.pause();
-        el.src = '';
-        this.els.delete(id);
+      if (!list.includes(v.key)) {
+        this.silence(this.voices, id);
+        this.silence(this.leaving, id);
         this.level.delete(id);
-        this.current.delete(id);
-        this.failures.delete(id);
       } else {
-        el.loop = list.length === 1;
+        v.el.loop = list.length === 1;
       }
     }
   }
@@ -222,7 +233,8 @@ export class ClassAudio {
   stop() {
     this.on = false;
     this.leader = null;
-    for (const el of this.els.values()) el.pause();
+    for (const v of this.voices.values()) v.el.pause();
+    for (const id of [...this.leaving.keys()]) this.silence(this.leaving, id);
     this.level.clear();
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
@@ -239,44 +251,57 @@ export class ClassAudio {
    */
   groove(): Groove | null {
     const id = this.lead();
-    const key = id ? this.current.get(id) : undefined;
-    return id && key ? grooveOf(this.els.get(id)!, key, this.heard(id)) : null;
+    const v = this.front(id);
+    return v ? grooveOf(v.el, v.key, this.heard(id)) : null;
   }
 
   /** The song the class is following as it sounds now (its beat, its levels), for the room to move to. */
   hearing(): Hearing | null {
     const id = this.lead();
-    const key = id ? this.current.get(id) : undefined;
-    return id && key ? hearingOf(this.els.get(id)!, key, this.heard(id)) : null;
+    const v = this.front(id);
+    return v ? hearingOf(v.el, v.key, this.heard(id)) : null;
   }
 
   /** The song the class is following (the loudest heard; the chalkboard shows it), or null when nothing is heard. */
   nowPlaying(): { id: string; key: string } | null {
     const id = this.lead();
-    const key = id ? this.current.get(id) : undefined;
-    return id && key && this.heard(id) > 0.001 ? { id, key } : null;
+    const v = this.front(id);
+    return id && v && this.heard(id) > 0.001 ? { id, key: v.key } : null;
   }
 
   /**
    * Give up student `id`'s song, still playing, for their page to carry on
-   * (see takeHandoff). Nothing to give when they aren't being heard.
+   * (see takeHandoff). Nothing to give when they aren't being heard. Between
+   * two songs it's the louder; if that's the one ending, the page fades into
+   * the next itself.
    */
   handOff(id: string) {
-    const el = this.els.get(id);
-    const key = this.current.get(id);
+    const v = this.front(id);
     const level = this.heard(id);
-    if (!el || !key || level <= 0.001) return;
-    this.els.delete(id);
+    if (!v || level <= 0.001) return;
+    for (const from of [this.voices, this.leaving]) {
+      if (from.get(id) === v) from.delete(id);
+      else this.silence(from, id);
+    }
     this.level.delete(id);
-    this.current.delete(id);
     this.target = new Map([...this.target].filter(([k]) => k !== id));
-    el.loop = false;
-    setHandoff({ id, el, key, level, list: this.songs.get(id) ?? [key] });
+    v.el.loop = false;
+    // (The page works out the fade at the song's end for itself.)
+    setHandoff({ id, el: v.el, key: v.key, level: level * fadeInOf(v), list: this.songs.get(id) ?? [v.key] });
   }
 
+  /** The song mostly heard from a student: the one they're on or, early in a crossfade, the one before. */
+  private front(id: string | null): RoomVoice | undefined {
+    if (!id) return undefined;
+    const now = this.voices.get(id);
+    const last = this.leaving.get(id);
+    return last && (!now || fadeOf(last) > fadeOf(now)) ? last : now;
+  }
+
+  /** How loud a student is heard (steady through a crossfade, so the lead doesn't change for one). */
   private heard(id: string | null): number {
-    const el = id ? this.els.get(id) : undefined;
-    return el && !el.paused ? (this.level.get(id!) ?? 0) : 0;
+    const v = this.front(id);
+    return v && !v.el.paused ? (this.level.get(id!) ?? 0) : 0;
   }
 
   /** Who leads: the loudest heard, changing only when another is clearly louder. */
@@ -291,48 +316,60 @@ export class ClassAudio {
 
   destroy() {
     this.stop();
-    for (const el of this.els.values()) el.src = '';
-    this.els.clear();
-    this.current.clear();
+    for (const id of [...this.voices.keys()]) this.silence(this.voices, id);
   }
 
-  private element(id: string): HTMLAudioElement | null {
-    let el = this.els.get(id);
-    if (el) return el;
-    const list = this.songs.get(id);
-    if (!list?.length || (this.failures.get(id) ?? 0) >= list.length) return null;
-    const key = list[0];
-    const made = new Audio(previewAudioUrl(key));
-    el = made;
+  /** Stop a student's song and let it go. */
+  private silence(from: Map<string, RoomVoice>, id: string) {
+    const v = from.get(id);
+    if (!v) return;
+    // (Let go first: emptying it can raise an error, which mustn't count as a song failing.)
+    from.delete(id);
+    v.el.pause();
+    v.el.src = '';
+  }
+
+  /** The song a student is on, starting their playlist if they haven't begun. */
+  private voice(id: string): RoomVoice | null {
+    return this.voices.get(id) ?? this.begin(id, this.songs.get(id)?.[0], 0);
+  }
+
+  private begin(id: string, key: string | undefined, fadeIn: number): RoomVoice | null {
+    const list = this.songs.get(id) ?? [];
+    if (!key || (this.failures.get(id) ?? 0) >= list.length) return null;
+    const el = new Audio(previewAudioUrl(key));
+    const v: RoomVoice = { el, key, fadeIn };
     el.loop = list.length === 1;
     el.preload = 'auto';
     el.volume = 0;
     el.addEventListener('playing', () => this.failures.delete(id));
-    el.addEventListener('ended', () => this.advance(id, made));
-    el.addEventListener('error', () => {
-      if (this.els.get(id) !== made) return;
-      this.failures.set(id, (this.failures.get(id) ?? 0) + 1);
-      this.advance(id, made);
+    el.addEventListener('ended', () => {
+      if (this.leaving.get(id) === v) this.silence(this.leaving, id);
+      // (Its length was never known, so nothing had started to follow it.)
+      else if (this.voices.get(id) === v) this.advance(id, FADE);
     });
-    this.els.set(id, el);
-    this.current.set(id, key);
-    return el;
+    el.addEventListener('error', () => {
+      if (this.leaving.get(id) === v) this.silence(this.leaving, id);
+      if (this.voices.get(id) !== v) return;
+      this.failures.set(id, (this.failures.get(id) ?? 0) + 1);
+      this.silence(this.voices, id);
+      this.advance(id, v.fadeIn, key);
+    });
+    this.voices.set(id, v);
+    return v;
   }
 
-  /** On to the student's next song (on the same element, so its volume carries on). */
-  private advance(id: string, el: HTMLAudioElement) {
-    if (this.els.get(id) !== el) return;
+  /** On to the student's next song after `from`, fading in while the one they were on fades out. */
+  private advance(id: string, fadeIn: number, from = this.voices.get(id)?.key) {
     const list = this.songs.get(id) ?? [];
-    if (list.length === 0 || (this.failures.get(id) ?? 0) >= list.length) {
-      el.pause();
-      return;
+    const last = this.voices.get(id);
+    if (last) {
+      this.silence(this.leaving, id);
+      this.voices.delete(id);
+      if (!last.el.ended) this.leaving.set(id, last);
     }
-    const at = list.indexOf(this.current.get(id) ?? '');
-    const key = list[(at + 1) % list.length];
-    this.current.set(id, key);
-    el.loop = list.length === 1;
-    el.src = previewAudioUrl(key);
-    if (this.on && (this.level.get(id) ?? 0) > 0.001) el.play().catch(() => {});
+    const v = this.begin(id, list[(list.indexOf(from ?? '') + 1) % list.length], fadeIn);
+    if (v && this.on && (this.level.get(id) ?? 0) > 0.001) v.el.play().catch(() => {});
   }
 
   private step() {
@@ -342,15 +379,21 @@ export class ClassAudio {
       const goal = this.target.get(id) ?? 0;
       const now = this.level.get(id) ?? 0;
       const next = now + Math.sign(goal - now) * Math.min(Math.abs(goal - now), 0.06);
-      const el = next > 0.001 ? this.element(id) : this.els.get(id);
-      if (!el) continue;
-      el.volume = clamp01(next * volume);
-      if (next > 0.001) {
-        this.level.set(id, next);
-        if (el.paused) el.play().catch(() => {});
-      } else {
+      if (next <= 0.001) {
         this.level.delete(id);
-        if (!el.paused) el.pause();
+        this.silence(this.leaving, id);
+        this.voices.get(id)?.el.pause();
+        continue;
+      }
+      const v = this.voice(id);
+      if (!v) continue;
+      this.level.set(id, next);
+      const { currentTime: t, duration: d } = v.el;
+      if (!v.el.loop && Number.isFinite(d) && d > 0 && d - t <= FADE) this.advance(id, FADE);
+      for (const x of [this.voices.get(id), this.leaving.get(id)]) {
+        if (!x) continue;
+        x.el.volume = clamp01(next * fadeOf(x) * volume);
+        if (x.el.paused && !x.el.ended) x.el.play().catch(() => {});
       }
     }
   }
