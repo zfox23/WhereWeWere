@@ -6,7 +6,7 @@
 
 import { hashString } from '../../band/state';
 import { hex, luminance, mix, type RGB } from './pixel';
-import type { Palette } from './sprite';
+import type { Palette } from './art/figure';
 
 function hsl(h: number, s: number, l: number): RGB {
   const a = s * Math.min(l, 1 - l);

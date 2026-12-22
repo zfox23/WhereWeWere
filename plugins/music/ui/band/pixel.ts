@@ -132,7 +132,25 @@ export class Px {
   }
 
   rect(x: number, y: number, w: number, h: number, c: RGB, a = 1): void {
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.set(x + i, y + j, c, a);
+    if (a < 1) {
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.set(x + i, y + j, c, a);
+      return;
+    }
+    // Opaque: whole rows at once.
+    const x0 = Math.round(x + this.ox);
+    const y0 = Math.round(y + this.oy);
+    const from = Math.max(0, x0);
+    const to = Math.min(this.w, x0 + Math.ceil(w));
+    const end = Math.min(this.h, y0 + Math.ceil(h));
+    const d = this.data;
+    for (let j = Math.max(0, y0); j < end; j++) {
+      for (let i = from, k = (j * this.w + from) * 4; i < to; i++, k += 4) {
+        d[k] = c[0];
+        d[k + 1] = c[1];
+        d[k + 2] = c[2];
+        d[k + 3] = 255;
+      }
+    }
   }
 
   /** A vertical gradient from `top` to `bottom`. */
@@ -193,6 +211,33 @@ export class Px {
 
   /** Draw another buffer onto this one (transparent pixels skipped). */
   blit(src: Px, x: number, y: number, flip = false): void {
+    if (!flip) {
+      const x0 = Math.round(x + this.ox);
+      const y0 = Math.round(y + this.oy);
+      const d = this.data;
+      const s = src.data;
+      for (let j = Math.max(0, -y0); j < src.h && y0 + j < this.h; j++) {
+        for (let i = Math.max(0, -x0); i < src.w && x0 + i < this.w; i++) {
+          const k = (j * src.w + i) * 4;
+          const a = s[k + 3];
+          if (!a) continue;
+          const q = ((y0 + j) * this.w + x0 + i) * 4;
+          if (a === 255 || d[q + 3] === 0) {
+            d[q] = s[k];
+            d[q + 1] = s[k + 1];
+            d[q + 2] = s[k + 2];
+            d[q + 3] = a;
+          } else {
+            const f = a / 255;
+            d[q] += (s[k] - d[q]) * f;
+            d[q + 1] += (s[k + 1] - d[q + 1]) * f;
+            d[q + 2] += (s[k + 2] - d[q + 2]) * f;
+            d[q + 3] = Math.max(d[q + 3], a);
+          }
+        }
+      }
+      return;
+    }
     for (let j = 0; j < src.h; j++) {
       for (let i = 0; i < src.w; i++) {
         const k = (j * src.w + (flip ? src.w - 1 - i : i)) * 4;

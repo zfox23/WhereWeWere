@@ -9,8 +9,9 @@ import {
   sanitizeGuest,
   sanitizeSegments,
   sanitizeState,
+  sanitizeLore,
 } from '../band/state';
-import { CATALOG, KITS, MODIFIER_GROUPS, cleanModifiers } from '../band/catalog';
+import { CATALOG, KITS, MODIFIER_GROUPS, cleanModifiers, cleanExtras } from '../band/catalog';
 
 /** Months of one taste: `artists` share the plays evenly. */
 function stretch(from: string, to: string, artists: string[], plays = 120, genre?: string): MonthFeatures[] {
@@ -162,7 +163,7 @@ describe('band state', () => {
   });
 
   it('reads any stored document', () => {
-    expect(sanitizeState(null)).toEqual({ title: null, subtitle: null, segments: null, characters: {}, guests: [], catalog: {} });
+    expect(sanitizeState(null)).toEqual({ title: null, subtitle: null, segments: null, characters: {}, guests: [], catalog: {}, lore: null });
     const s = sanitizeState({ title: 'Room 9', characters: { 'e-2020-01': { name: 'Ana' }, 'Bad Id': {} } });
     expect(Object.keys(s.characters)).toEqual(['e-2020-01']);
     expect(s.characters['e-2020-01'].name).toBe('Ana');
@@ -211,5 +212,31 @@ describe('era edits', () => {
     expect(moveBoundary(segs, 2, '2021-06', '2020-12')[2].start).toBe('2020-12');
     expect(monthsOf(segs, 0, '2020-12')).toEqual(['2020-01', '2020-02', '2020-03', '2020-04']);
     expect(monthsOf(segs, 2, '2020-12')).toEqual(['2020-09', '2020-10', '2020-11', '2020-12']);
+  });
+});
+
+describe('the class’s shared fiction', () => {
+  it('keeps what’s usable and drops the rest', () => {
+    expect(sanitizeLore(null)).toBeNull();
+    expect(sanitizeLore({ premise: '  ' })).toBeNull();
+    expect(sanitizeLore({ premise: 'A door.', threads: ['a fork', 3, ''], members: { 'e-1': { name: 'Ash', setting: 'Moon' }, 'Bad Id': { name: 'x' }, 'e-2': 'no' } })).toEqual({
+      premise: 'A door.',
+      threads: ['a fork'],
+      members: { 'e-1': { name: 'Ash', setting: 'Moon', legend: '', ties: '' } },
+    });
+  });
+});
+
+describe('the wardrobe', () => {
+  it('gives students saved before it a whole look, and keeps what they had', () => {
+    const old = { look: { outfit: 'robe', hair: 'bun', hairColor: 'grey', accessory: 'glasses', skin: 3 } };
+    const c = sanitizeCharacter(old, defaultCharacter('e-2015-01'));
+    expect(c.look).toMatchObject({ ...old.look, layer: 'none', pattern: 'plain', extras: [], hairColor2: 'none', model: 'classic', finish: 'album' });
+    expect(['slim', 'average', 'broad', 'round', 'curvy']).toContain(c.look.build);
+  });
+
+  it('wears one thing in each place', () => {
+    expect(cleanExtras(['beanie', 'chain', 'choker', 'freckles', 'nope'], 'cap')).toEqual(['chain', 'freckles']);
+    expect(cleanExtras(['cap', 'none'], 'cap')).toEqual([]);
   });
 });

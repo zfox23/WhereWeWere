@@ -67,6 +67,14 @@ const studentReply = (name: string) =>
     sections: { who: 'Sits by the window.', life: 'Long walks.', music: 'Strings.', ending: 'Moves on.' },
   });
 
+/** The shared fiction, written before any stories. */
+const loreReply = (...names: string[]) =>
+  JSON.stringify({
+    premise: 'The band room is the only door left open after the city floated away.',
+    threads: ['A cracked tuning fork, passed hand to hand.'],
+    students: names.map((name, i) => ({ n: i + 1, name, setting: `Moon ${i + 1}`, legend: 'Looking for the last door.', ties: 'Owes the others a song.' })),
+  });
+
 describe('music: band class', () => {
   beforeAll(setupIntegrationDatabase);
   beforeEach(async () => {
@@ -129,13 +137,20 @@ describe('music: band class', () => {
 
   it('drafts with the LLM, leaving the user’s edits alone unless asked', async () => {
     await request(app).patch('/api/v1/music/band/characters/e-2020-01').send({ name: 'Mine', note: 'The year I moved.' });
-    llm.replies = [studentReply('Drafted One'), studentReply('Drafted Two')];
+    llm.replies = [loreReply('Ignored', 'Ash Vale'), studentReply('Drafted One'), studentReply('Drafted Two')];
     const res = await request(app).post('/api/v1/music/band/draft').send({});
     expect(res.status).toBe(202);
     expect((await waitForJob(res.body.job.id)).status).toBe('completed');
     // The note steers the draft; people are never asked for.
     expect(llm.prompts[0]).toContain('The year I moved.');
-    expect(llm.prompts[0]).toContain('Folk Duo');
+    expect(llm.prompts[0]).toContain('Name (keep it): Mine.');
+    expect(llm.prompts[1]).toContain('The year I moved.');
+    expect(llm.prompts[1]).toContain('Folk Duo');
+    // Every story is told inside the fiction the class shares, knowing the others in it.
+    expect(llm.prompts[1]).toContain('A cracked tuning fork');
+    expect(llm.prompts[1]).toContain('Setting: Moon 1');
+    expect(llm.prompts[1]).toContain('Ash Vale: Moon 2');
+    expect(llm.prompts[2]).toContain('Mine: Moon 1');
     let view = (await request(app).get('/api/v1/music/band')).body;
     const [a, b] = view.members;
     expect(a.character.name).toBe('Mine');
@@ -153,8 +168,49 @@ describe('music: band class', () => {
     expect(view.members[0].character.edited).not.toContain('name');
   });
 
+  it('dreams the fiction up once, and again only when the whole class is rewritten', async () => {
+    const draft = async (body: object) => waitForJob((await request(app).post('/api/v1/music/band/draft').send(body)).body.job.id);
+    llm.replies = [loreReply('One', 'Two'), studentReply('One')];
+    await draft({ ids: ['e-2020-01'] });
+    let view = (await request(app).get('/api/v1/music/band')).body;
+    expect(view.state.lore.members['e-2020-07'].name).toBe('Two');
+    // Another student, or one part of a story: the same world.
+    llm.prompts = [];
+    llm.replies = [studentReply('Two')];
+    await draft({ ids: ['e-2020-07'] });
+    expect(llm.prompts).toHaveLength(1);
+    expect(llm.prompts[0]).toContain('One: Moon 1');
+    // Everyone again: a new one.
+    llm.prompts = [];
+    llm.replies = [loreReply('Ada Reef', 'Bo Tarn'), studentReply('Ada Reef'), studentReply('Bo Tarn')];
+    await draft({});
+    expect(llm.prompts).toHaveLength(3);
+    view = (await request(app).get('/api/v1/music/band')).body;
+    expect(view.state.lore.members['e-2020-01'].name).toBe('Ada Reef');
+  });
+
+  it('restyles everyone without touching their stories, or the looks the user chose', async () => {
+    const wait = async (body: object) => waitForJob((await request(app).post('/api/v1/music/band/draft').send(body)).body.job.id);
+    llm.replies = [loreReply('One', 'Two'), studentReply('One'), studentReply('Two')];
+    await wait({});
+    await request(app).patch('/api/v1/music/band/characters/e-2020-01').send({ look: { hair: 'locs', extras: ['chain', 'freckles', 'nope'] } });
+    const look = { outfit: 'kimono', hair: 'wavy', build: 'round', height: 'tall', shoes: 'platforms', layer: 'none', pattern: 'dots', accessory: 'beret', extras: ['beanie', 'choker'], model: 'custom', finish: 'gold', hairColor2: 'pink' };
+    llm.prompts = [];
+    llm.replies = [JSON.stringify({ look, sections: { who: 'Changed.' } })];
+    await wait({ fields: ['look'] });
+    // One call: the first student's look is the user's, and no new world is needed.
+    expect(llm.prompts).toHaveLength(1);
+    expect(llm.prompts[0]).toContain('ONLY A NEW LOOK IS WANTED');
+    const [a, b] = (await request(app).get('/api/v1/music/band')).body.members;
+    expect(a.character.look).toMatchObject({ hair: 'locs', extras: ['chain', 'freckles'] });
+    // (Two hats don't fit: the beanie goes.)
+    expect(b.character.look).toMatchObject({ ...look, extras: ['choker'] });
+    expect(b.character.sections.who).toBe('Sits by the window.');
+  });
+
   it('records a bad reply on the student and refuses without an LLM', async () => {
-    llm.replies = ['not json', 'still not json', studentReply('Fine')];
+    // The shared fiction doesn't come out either: the stories are written without it.
+    llm.replies = ['no', 'no', 'not json', 'still not json', studentReply('Fine')];
     const res = await request(app).post('/api/v1/music/band/draft').send({});
     const job = await waitForJob(res.body.job.id);
     expect(job.status).toBe('completed');
@@ -235,7 +291,7 @@ describe('music: band class', () => {
     expect((await request(app).post('/api/v1/music/band/guests').send({ from: '2020-08-01', to: '2020-09-30' })).status).toBe(400);
 
     // The LLM writes them like a student.
-    llm.replies = [studentReply('Guest Star')];
+    llm.replies = [loreReply('A', 'B', 'C'), studentReply('Guest Star')];
     const job = await request(app).post('/api/v1/music/band/draft').send({ ids: [res.body.id] });
     await waitForJob(job.body.job.id);
     expect(llm.prompts[0]).toContain('GUEST PERFORMER');
@@ -257,11 +313,11 @@ describe('music: band class', () => {
       .put('/api/v1/music/band/catalog')
       .send({ catalog: { instruments: { cello: { off: true }, flute: { label: 'Recorder', hint: 'school days' } }, kits: { nope: { off: true } } } });
     expect(res.body.catalog).toEqual({ instruments: { cello: { off: true }, flute: { label: 'Recorder', hint: 'school days' } } });
-    llm.replies = [studentReply('One'), studentReply('Two')];
+    llm.replies = [loreReply('One', 'Two'), studentReply('One'), studentReply('Two')];
     const job = await request(app).post('/api/v1/music/band/draft').send({});
     await waitForJob(job.body.job.id);
-    expect(llm.systems[0]).not.toContain('cello');
-    expect(llm.systems[0]).toContain('flute: Recorder (school days)');
+    expect(llm.systems[1]).not.toContain('cello');
+    expect(llm.systems[1]).toContain('flute: Recorder (school days)');
     const view = (await request(app).get('/api/v1/music/band')).body;
     expect(view.members[0].character.instrument).not.toBe('cello');
     expect(view.state.catalog.instruments.flute.label).toBe('Recorder');

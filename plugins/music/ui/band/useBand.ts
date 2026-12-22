@@ -8,7 +8,7 @@ import { albumArtUrl } from '../api';
 import { bandApi, type BandMember, type BandView, type Character, type CharacterPatch, type DraftRequest, type JobStatus } from './api';
 import { artIdOf, newVisitSeed } from './format';
 import { fallbackPalette, paletteFromArt } from './palette';
-import type { Palette } from './sprite';
+import type { Palette } from './art/figure';
 
 export interface BandContextValue {
   view: BandView | null;

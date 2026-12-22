@@ -20,6 +20,7 @@ interface Props {
   label: string;
   onPointerMove?: React.PointerEventHandler<HTMLCanvasElement>;
   onPointerLeave?: React.PointerEventHandler<HTMLCanvasElement>;
+  onPointerDown?: React.PointerEventHandler<HTMLCanvasElement>;
   onClick?: React.MouseEventHandler<HTMLCanvasElement>;
   style?: React.CSSProperties;
 }
@@ -44,9 +45,18 @@ export const PixelCanvas = forwardRef<HTMLCanvasElement, Props>(function PixelCa
       const px = drawRef.current(tick, still);
       ctx.putImageData(new ImageData(px.data, px.w, px.h), 0, 0);
     };
-    paint();
-    const timer = setInterval(paint, 1000 / fps);
-    return () => clearInterval(timer);
+    // As often as asked, but on a slower device never more than half the time
+    // spent painting: the page stays responsive and the picture just steps.
+    let timer: ReturnType<typeof setTimeout>;
+    let cost = 0;
+    const next = () => {
+      const from = performance.now();
+      if (!document.hidden) paint();
+      cost = cost * 0.8 + (performance.now() - from) * 0.2;
+      timer = setTimeout(next, Math.max(1000 / fps - (performance.now() - from), cost));
+    };
+    next();
+    return () => clearTimeout(timer);
   }, [fps]);
 
   return (

@@ -4,7 +4,7 @@
  * user's, so a redraft keeps it.
  */
 
-import { MODIFIER_GROUPS, SKIN_TONES, cleanModifiers, type CatalogKind } from '../../band/catalog';
+import { ACCESSORIES, LOOK_KINDS, MAX_EXTRAS, MODIFIER_GROUPS, SKIN_TONES, cleanExtras, cleanModifiers, type CatalogKind, type LookPart } from '../../band/catalog';
 import { effectiveItems, type CatalogOverrides } from '../../band/state';
 import type { Character, CharacterPatch } from './api';
 
@@ -37,6 +37,23 @@ function Pick({
   );
 }
 
+/** Each part of a look, in the order it's picked. */
+const LOOK_PARTS: [LookPart, string][] = [
+  ['model', 'Design'],
+  ['finish', 'Finish'],
+  ['build', 'Body type'],
+  ['height', 'Height'],
+  ['outfit', 'Outfit'],
+  ['pattern', 'Pattern'],
+  ['layer', 'Worn over it'],
+  ['bottom', 'Trousers or skirt'],
+  ['shoes', 'Shoes'],
+  ['hair', 'Hair'],
+  ['hairColor', 'Hair colour'],
+  ['facialHair', 'Facial hair'],
+  ['accessory', 'Accessory'],
+];
+
 export function Pickers({ character, catalog, onPatch }: { character: Character; catalog: CatalogOverrides; onPatch: (p: CharacterPatch) => void }) {
   const mods = character.scene.modifiers;
   const groupValue = (g: string) => mods.find((m) => MODIFIER_GROUPS.find((x) => x.id === g)?.items.some((i) => i.id === m)) ?? '';
@@ -47,6 +64,7 @@ export function Pickers({ character, catalog, onPatch }: { character: Character;
   };
   const props = MODIFIER_GROUPS.find((g) => g.id === 'props')!;
   const propLabels = new Map(effectiveItems('modifiers', catalog).map((i) => [i.id, i.label]));
+  const accessoryLabels = new Map(effectiveItems('accessories', catalog).map((i) => [i.id, i.label]));
   const chosenProps = mods.filter((m) => props.items.some((i) => i.id === m));
   const toggleProp = (id: string) => {
     const others = mods.filter((m) => !props.items.some((i) => i.id === m));
@@ -72,10 +90,20 @@ export function Pickers({ character, catalog, onPatch }: { character: Character;
           </label>
         ))}
         <Pick label="Instrument" kind="instruments" value={character.instrument} catalog={catalog} onChange={(v) => onPatch({ instrument: v })} />
-        <Pick label="Outfit" kind="outfits" value={character.look.outfit} catalog={catalog} onChange={(v) => onPatch({ look: { outfit: v } })} />
-        <Pick label="Hair" kind="hair" value={character.look.hair} catalog={catalog} onChange={(v) => onPatch({ look: { hair: v } })} />
-        <Pick label="Hair colour" kind="hairColors" value={character.look.hairColor} catalog={catalog} onChange={(v) => onPatch({ look: { hairColor: v } })} />
-        <Pick label="Accessory" kind="accessories" value={character.look.accessory} catalog={catalog} onChange={(v) => onPatch({ look: { accessory: v } })} />
+        {LOOK_PARTS.map(([part, label]) => (
+          <Pick key={part} label={label} kind={LOOK_KINDS[part]} value={character.look[part]} catalog={catalog} onChange={(v) => onPatch({ look: { [part]: v } })} />
+        ))}
+        <label className="space-y-1">
+          <span className="text-stone-400">Second hair colour</span>
+          <select className={select} value={character.look.hairColor2} onChange={(e) => onPatch({ look: { hairColor2: e.target.value } })}>
+            <option value="none">None</option>
+            {effectiveItems('hairColors', catalog).map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <fieldset className="space-y-1">
           <legend className="text-stone-400">Skin</legend>
           <div className="flex gap-1 pt-1">
@@ -93,6 +121,28 @@ export function Pickers({ character, catalog, onPatch }: { character: Character;
           </div>
         </fieldset>
       </div>
+      <fieldset>
+        <legend className="mb-1 text-stone-400">More accessories (up to {MAX_EXTRAS})</legend>
+        <div className="flex flex-wrap gap-1.5">
+          {ACCESSORIES.filter((i) => i.id !== 'none' && i.id !== character.look.accessory).map((i) => {
+            const on = character.look.extras.includes(i.id);
+            // Something that shares a place with what's worn (two hats) can't be added.
+            const fits = on || cleanExtras([...character.look.extras.slice(-(MAX_EXTRAS - 1)), i.id], character.look.accessory).includes(i.id);
+            return (
+              <button
+                key={i.id}
+                type="button"
+                aria-pressed={on}
+                disabled={!fits}
+                onClick={() => onPatch({ look: { extras: on ? character.look.extras.filter((x) => x !== i.id) : [...character.look.extras.slice(-(MAX_EXTRAS - 1)), i.id] } })}
+                className={`rounded-full border px-2 py-0.5 disabled:opacity-35 ${on ? 'border-amber-300 bg-amber-300/15 text-amber-100' : 'border-white/10 text-stone-400 hover:text-stone-200'}`}
+              >
+                {accessoryLabels.get(i.id) ?? i.label}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
       <fieldset>
         <legend className="mb-1 text-stone-400">Props (up to {props.max})</legend>
         <div className="flex flex-wrap gap-1.5">

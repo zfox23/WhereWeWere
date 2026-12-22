@@ -1,28 +1,38 @@
 /**
  * Band Class — the Kits panel (edit mode): every room, room modifier,
- * instrument, outfit, hair style, hair colour and accessory the class is
- * drawn from. Switch one off and the LLM won't choose it; rename it, or
+ * instrument, and every part of a look (outfits, layers, shoes, body types,
+ * hair, accessories...) the class is drawn from. Switch one off and the LLM won't choose it; rename it, or
  * rewrite its "when to use" hint, and the LLM reads your words instead.
  * (The pixel art behind each stays as it is.)
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
-import { CATALOG, MODIFIER_GROUPS, type CatalogKind } from '../../band/catalog';
+import { CATALOG, LOOK_KINDS, MODIFIER_GROUPS, type CatalogKind } from '../../band/catalog';
 import { defaultCharacter, type CatalogOverride, type CatalogOverrides } from '../../band/state';
 import { bandApi } from './api';
 import { hex, type Px } from './pixel';
-import { drawScene } from './scenes';
-import { drawSprite } from './sprite';
+import { FIG_H, FIG_W, drawFigure } from './art/figure';
+import { CORE_H, CORE_W, drawRoom, musicOf } from './art/stage';
+import { roomFor } from './art/rooms';
 import { useBandContext } from './useBand';
 
 const TABS: { id: string; label: string; kind: CatalogKind; group?: string }[] = [
   { id: 'kits', label: 'Rooms', kind: 'kits' },
   ...MODIFIER_GROUPS.map((g) => ({ id: `mod-${g.id}`, label: g.label, kind: 'modifiers' as CatalogKind, group: g.id })),
   { id: 'instruments', label: 'Instruments', kind: 'instruments' },
+  { id: 'models', label: 'Instrument designs', kind: 'models' },
+  { id: 'finishes', label: 'Finishes', kind: 'finishes' },
   { id: 'outfits', label: 'Outfits', kind: 'outfits' },
+  { id: 'patterns', label: 'Patterns', kind: 'patterns' },
+  { id: 'layers', label: 'Layers', kind: 'layers' },
+  { id: 'bottoms', label: 'Trousers & skirts', kind: 'bottoms' },
+  { id: 'shoes', label: 'Shoes', kind: 'shoes' },
+  { id: 'builds', label: 'Body types', kind: 'builds' },
+  { id: 'heights', label: 'Heights', kind: 'heights' },
   { id: 'hair', label: 'Hair', kind: 'hair' },
   { id: 'hairColors', label: 'Hair colours', kind: 'hairColors' },
+  { id: 'facialHair', label: 'Facial hair', kind: 'facialHair' },
   { id: 'accessories', label: 'Accessories', kind: 'accessories' },
 ];
 
@@ -42,25 +52,21 @@ function Still({ draw, w, h, scale }: { draw: () => Px; w: number; h: number; sc
 
 function preview(kind: CatalogKind, id: string): (() => Px) | null {
   const c = { ...defaultCharacter('kits-preview'), moods: [['calm', 3]] as [string, number][] };
-  c.look = { ...c.look, outfit: 'tee', hair: 'short', hairColor: 'brown', accessory: 'none', skin: 2 };
+  c.look = { ...c.look, outfit: 'tee', hair: 'short', hairColor: 'brown', accessory: 'none', skin: 2, build: 'average', height: 'medium', bottom: 'jeans', shoes: 'trainers' };
   c.instrument = 'microphone';
-  switch (kind) {
-    case 'kits':
-      return () => drawScene({ ...c, scene: { kit: id, modifiers: ['day', 'natural'] } }, PREVIEW_PAL, 0);
-    case 'instruments':
-      return () => drawSprite({ ...c, instrument: id }, PREVIEW_PAL, 0);
-    case 'outfits':
-      return () => drawSprite({ ...c, instrument: 'none', look: { ...c.look, outfit: id } }, PREVIEW_PAL, 0);
-    case 'hair':
-      return () => drawSprite({ ...c, instrument: 'none', look: { ...c.look, hair: id } }, PREVIEW_PAL, 0);
-    case 'accessories':
-      return () => drawSprite({ ...c, instrument: 'none', look: { ...c.look, accessory: id } }, PREVIEW_PAL, 0);
-    case 'hairColors':
-      return () => drawSprite({ ...c, instrument: 'none', look: { ...c.look, hair: 'long', hairColor: id } }, PREVIEW_PAL, 0);
-    default:
-      return null;
-  }
+  if (kind === 'modifiers') return null;
+  if (kind === 'kits') return () => drawRoom(roomFor({ ...c, scene: { kit: id, modifiers: ['day', 'natural'] } }, PREVIEW_PAL, 0), { character: c, pal: PREVIEW_PAL }, musicOf(null, 0));
+  const who =
+    kind === 'instruments'
+      ? { ...c, instrument: id }
+      : kind === 'models' || kind === 'finishes'
+        ? { ...c, instrument: 'electric-guitar', look: { ...c.look, [kind === 'models' ? 'model' : 'finish']: id } }
+        : { ...c, instrument: 'none', look: { ...c.look, ...(kind === 'hairColors' ? { hair: 'long' } : {}), [PART_OF[kind]!]: id } };
+  return () => drawFigure(who, PREVIEW_PAL, { step: 2, size: 0 });
 }
+
+/** Which part of a look each list is for. */
+const PART_OF = Object.fromEntries(Object.entries(LOOK_KINDS).map(([part, kind]) => [kind, part])) as Partial<Record<CatalogKind, string>>;
 
 function Row({
   kind,
@@ -94,7 +100,7 @@ function Row({
         aria-label={`Let the LLM choose ${item.label}`}
         title={on && lastOn ? 'Keep at least one' : on ? 'The LLM may choose this' : 'The LLM won’t choose this'}
       />
-      {draw && (kind === 'kits' ? <Still draw={draw} w={160} h={100} scale={0.5} /> : <Still draw={draw} w={24} h={30} scale={1.4} />)}
+      {draw && (kind === 'kits' ? <Still draw={draw} w={CORE_W} h={CORE_H} scale={0.25} /> : <Still draw={draw} w={FIG_W} h={FIG_H} scale={0.6} />)}
       <input
         className={`${field} max-w-[11rem]`}
         value={label}

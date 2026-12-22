@@ -26,7 +26,8 @@ import { InlineConfirm } from './InlineConfirm';
 import { bandApi } from './api';
 import { PixelCanvas } from './PixelCanvas';
 import { AppLink, ArtistList, albumTo, artistTo, dayTo, genreTo, songTo } from './links';
-import { SCENE_H, SCENE_W, drawScene, type SceneFrame } from './scenes';
+import { CORE_H, CORE_W, STAND, drawRoom, musicOf, newVisit, timeOf, touch, type Frame, type Touchable, type Visit } from './art/stage';
+import { roomFor } from './art/rooms';
 import { devicePixelRatio, fitArt, useBoxSize } from './fit';
 import { fallbackPalette } from './palette';
 import { AMBER, HAND, STORY } from './theme';
@@ -39,6 +40,14 @@ const PANEL_W = 420;
 /** On a narrow screen: the share of the height kept for the room above the sheet, and how much of the sheet peeks up at first (CSS px). */
 const ROOM_SHARE = 0.42;
 const PEEK = 148;
+
+/** What's been switched or touched in each student's room, for as long as the app is open. */
+const visits = new Map<string, Visit>();
+const visitOf = (id: string) => {
+  let v = visits.get(id);
+  if (!v) visits.set(id, (v = newVisit()));
+  return v;
+};
 
 /** A ring round a play button, filling as the song plays (drawn straight to the SVG, not through React). */
 function ProgressRing({ mix, songKey }: { mix: SongMix; songKey: string }) {
@@ -250,14 +259,52 @@ export default function StudentPage() {
     if (!box) return null;
     const top = nav?.h ?? 0;
     const free = wide ? { x: 0, y: top, w: box.w - PANEL_W, h: box.h - top } : { x: 0, y: top, w: box.w, h: Math.max(40, roomH - top) };
-    return fitArt(SCENE_W, SCENE_H, box.w, box.h, free, devicePixelRatio());
+    return fitArt(CORE_W, CORE_H, box.w, box.h, free, devicePixelRatio());
   }, [box, nav, wide, roomH]);
-  const frame: SceneFrame | undefined = useMemo(() => (fit ? { w: fit.w, h: fit.h, ox: fit.ox, oy: fit.oy } : undefined), [fit]);
-  // They dance to whatever of theirs is playing (a play button's song, else their mix).
+  const frame: Frame | undefined = useMemo(() => (fit ? { w: fit.w, h: fit.h, ox: fit.ox, oy: fit.oy } : undefined), [fit]);
+  // The room, as they left it or as the visitor has: painted again when something's switched.
+  const visit = visitOf(id);
+  const [rev, setRev] = useState(0);
+  const room = useMemo(() => {
+    void rev;
+    return character ? roomFor(character, palette, index, frame, visit) : null;
+  }, [character, palette, index, frame, visit, rev]);
+  // They dance, and the room moves, to whatever of theirs is playing (a play button's song, else their mix).
+  const lookRef = useRef<-1 | 0 | 1>(0);
   const draw = useCallback(
-    (tick: number, still: boolean) => drawScene(character!, palette, tick, index, still ? null : mix.groove(), frame),
-    [character, palette, index, mix, frame],
+    (_tick: number, still: boolean) =>
+      drawRoom(room!, { character: character!, pal: palette, look: still ? 0 : lookRef.current }, still ? musicOf(null, 0) : musicOf(mix.hearing(), performance.now() / 1000, visit.poked)),
+    [room, character, palette, mix, visit],
   );
+  // Things in the room answer a touch: lamps, curtains, pets, the sun and moon, and the student.
+  const [onThing, setOnThing] = useState(false);
+  const [lively, setLively] = useState(false);
+  const livelyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (livelyTimer.current && clearTimeout(livelyTimer.current)), []);
+  const thingAt = (e: React.PointerEvent<HTMLCanvasElement> | React.MouseEvent<HTMLCanvasElement>): { thing: Touchable | null; x: number } => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const f = frame ?? { w: CORE_W, h: CORE_H, ox: 0, oy: 0 };
+    const x = ((e.clientX - r.left) / r.width) * f.w - f.ox;
+    const y = ((e.clientY - r.top) / r.height) * f.h - f.oy;
+    if (Math.abs(x - STAND[0]) < 26 && y > STAND[1] - 78 && y < STAND[1] + 2) return { thing: { id: 'student', kind: 'poke', x, y, w: 1, h: 1 }, x };
+    const hit = room?.c.touch.filter((z) => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h).sort((a, b) => a.w * a.h - b.w * b.h);
+    return { thing: hit?.[0] ?? null, x };
+  };
+  const onRoomMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const { thing, x } = thingAt(e);
+    setOnThing(!!thing);
+    lookRef.current = Math.abs(x - STAND[0]) < 40 ? 0 : x < STAND[0] ? -1 : 1;
+  };
+  const onRoomClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const { thing } = thingAt(e);
+    if (!thing || !character) return;
+    touch(visit, thing, timeOf(character, visit), performance.now() / 1000);
+    if (thing.kind !== 'poke') setRev((v) => v + 1);
+    // Smooth for as long as what was touched is moving.
+    setLively(true);
+    if (livelyTimer.current) clearTimeout(livelyTimer.current);
+    livelyTimer.current = setTimeout(() => setLively(false), 8000);
+  };
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const sheetGap = box ? Math.max(0, box.h - roomH - PEEK) : 0;
   const [listening, setListening] = useState(false);
@@ -524,18 +571,24 @@ export default function StudentPage() {
   return (
     <div ref={boxRef} className="relative overflow-hidden" style={{ height: 'calc(100dvh - var(--toy-top))', background: '#1b1822' }}>
       <PixelCanvas
-        width={frame?.w ?? SCENE_W}
-        height={frame?.h ?? SCENE_H}
+        width={frame?.w ?? CORE_W}
+        height={frame?.h ?? CORE_H}
         draw={draw}
-        fps={listening ? 24 : 8}
+        fps={listening || lively ? 24 : 12}
+        onPointerMove={onRoomMove}
+        onPointerLeave={() => {
+          lookRef.current = 0;
+          setOnThing(false);
+        }}
+        onClick={onRoomClick}
         label={`${name} in their room`}
         className="absolute left-0 top-0"
-        style={fit ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : { width: '100%', height: '100%' }}
+        style={{ cursor: onThing ? 'pointer' : 'default', ...(fit ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : { width: '100%', height: '100%' }) }}
       />
 
       <nav
         ref={navRef}
-        className="absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6"
+        className="pointer-events-none absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 [&>a]:pointer-events-auto [&>button]:pointer-events-auto [&>div]:pointer-events-auto gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6"
         style={{ right: wide ? PANEL_W : 0 }}
       >
         <Link to=".." relative="path" className="flex items-center gap-1 text-stone-200 hover:text-white">

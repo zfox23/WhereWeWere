@@ -282,6 +282,27 @@ describe('Band Class', () => {
     expect(patchMock).toHaveBeenCalledWith('e-2019-01', { scene: { kit: 'lighthouse' } });
   });
 
+  it('picks any part of a look, and up to two more accessories', async () => {
+    renderAt('/toys/band/e-2019-01');
+    await screen.findByText('Wren Hollis');
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await userEvent.selectOptions(screen.getByLabelText('Body type'), 'round');
+    expect(patchMock).toHaveBeenCalledWith('e-2019-01', { look: { build: 'round' } });
+    await userEvent.selectOptions(screen.getByLabelText('Design'), 'custom');
+    expect(patchMock).toHaveBeenCalledWith('e-2019-01', { look: { model: 'custom' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Freckles' }));
+    expect(patchMock).toHaveBeenCalledWith('e-2019-01', { look: { extras: ['freckles'] } });
+  });
+
+  it('restyles the class from the edit tools, once confirmed', async () => {
+    renderAt('/toys/band');
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Restyle the class' }));
+    expect(draftMock).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Restyle' }));
+    expect(draftMock).toHaveBeenCalledWith({ fields: ['look'] });
+  });
+
   it('asks for the LLM when there is none, and says when there is no music', async () => {
     getMock.mockResolvedValue(view({ llm_configured: false }));
     renderAt('/toys/band');

@@ -9,7 +9,7 @@ import type { ToySnapshotContext } from 'wwp-shared';
 import { albumArtUrl, previewAudioUrl } from '../api';
 import type { BandMember, BandView } from './api';
 import { songOf } from './format';
-import { EXPORT_BEATS_KEY, findBeats, packGrid, type StoredGrids } from './tempo';
+import { EXPORT_BEATS_KEY, EXPORT_LEVELS_KEY, findBeats, packGrid, packedLevelsOf, type StoredGrids, type StoredLevels } from './tempo';
 
 /** Every album art a member's pages show or take colours from. */
 export function artIdsOf(m: BandMember): string[] {
@@ -23,6 +23,7 @@ export function artIdsOf(m: BandMember): string[] {
 export function viewForExport(view: BandView, carried: Set<string>): BandView {
   return {
     ...view,
+    state: { ...view.state, lore: null },
     draft_job_id: null,
     members: view.members.map((m) => ({
       ...m,
@@ -52,11 +53,15 @@ export async function snapshotBand(ctx: ToySnapshotContext): Promise<void> {
   // Their beats, so they bounce in time without working it out again.
   ctx.progress('finding the beats');
   const beats: StoredGrids = {};
+  const levels: StoredLevels = {};
   for (const key of carried) {
     const grid = await findBeats(key);
     if (grid !== undefined) beats[key] = packGrid(grid);
+    const l = packedLevelsOf(key);
+    if (l) levels[key] = l;
   }
   ctx.extra(EXPORT_BEATS_KEY, beats);
+  ctx.extra(EXPORT_LEVELS_KEY, levels);
 
   ctx.respond('/music/band', viewForExport(view, carried));
 }

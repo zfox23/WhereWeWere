@@ -173,6 +173,104 @@ export const OUTFITS: CatalogItem[] = [
   { id: 'robe', label: 'Robe', hint: 'rest, spa, night' },
   { id: 'band-uniform', label: 'Band uniform', hint: 'marching, discipline' },
   { id: 'flannel', label: 'Flannel shirt', hint: 'grunge, outdoors' },
+  { id: 'band-tee', label: 'Band T-shirt', hint: 'fandom, gigs' },
+  { id: 'turtleneck', label: 'Turtleneck', hint: 'moody, artistic, jazz' },
+  { id: 'crop-top', label: 'Crop top', hint: 'pop, dance, summer nights' },
+  { id: 'tracksuit', label: 'Tracksuit', hint: 'hip-hop, sport, 90s' },
+  { id: 'kimono', label: 'Kimono jacket', hint: 'calm, travel, elegance' },
+  { id: 'polo', label: 'Polo shirt', hint: 'neat, mod, golf' },
+  { id: 'puffer', label: 'Puffer jacket', hint: 'winter cities, streetwear' },
+];
+
+const NONE: CatalogItem = { id: 'none', label: 'None', hint: '' };
+
+/** Body types: any student may have any of them. */
+export const BUILDS: CatalogItem[] = [
+  { id: 'average', label: 'Average', hint: '' },
+  { id: 'slim', label: 'Slim', hint: '' },
+  { id: 'broad', label: 'Broad', hint: '' },
+  { id: 'round', label: 'Round', hint: '' },
+  { id: 'curvy', label: 'Curvy', hint: '' },
+];
+
+export const HEIGHTS: CatalogItem[] = [
+  { id: 'short', label: 'Short', hint: '' },
+  { id: 'medium', label: 'Medium', hint: '' },
+  { id: 'tall', label: 'Tall', hint: '' },
+];
+
+export const BOTTOMS: CatalogItem[] = [
+  { id: 'jeans', label: 'Jeans', hint: 'everyday' },
+  { id: 'ripped', label: 'Ripped jeans', hint: 'punk, grunge' },
+  { id: 'baggy', label: 'Baggy trousers', hint: 'skate, 90s, hip-hop' },
+  { id: 'slacks', label: 'Smart trousers', hint: 'work, formal' },
+  { id: 'flares', label: 'Flares', hint: '70s, disco, folk rock' },
+  { id: 'shorts', label: 'Shorts', hint: 'summer, sport' },
+  { id: 'skirt', label: 'Skirt', hint: 'pop, indie' },
+  { id: 'cargo', label: 'Cargo trousers', hint: 'practical, outdoors, rave' },
+  { id: 'joggers', label: 'Joggers', hint: 'comfort, sport' },
+];
+
+export const SHOES: CatalogItem[] = [
+  { id: 'trainers', label: 'Trainers', hint: 'everyday, sport' },
+  { id: 'high-tops', label: 'High-tops', hint: 'indie, basketball, punk' },
+  { id: 'boots', label: 'Boots', hint: 'rock, winter, hiking' },
+  { id: 'platforms', label: 'Platforms', hint: 'disco, glam, K-pop' },
+  { id: 'smart', label: 'Smart shoes', hint: 'formal, jazz' },
+  { id: 'sandals', label: 'Sandals', hint: 'beach, summer' },
+  { id: 'wellies', label: 'Wellies', hint: 'rain, festivals, gardens' },
+];
+
+/** Worn open over the outfit. */
+export const LAYERS: CatalogItem[] = [
+  NONE,
+  { id: 'denim', label: 'Open denim jacket', hint: 'indie, road trips' },
+  { id: 'leather', label: 'Open leather jacket', hint: 'rock, attitude' },
+  { id: 'cardigan', label: 'Open cardigan', hint: 'gentle, bookish' },
+  { id: 'varsity', label: 'Varsity jacket', hint: 'school, pop, 80s' },
+  { id: 'long-coat', label: 'Long coat', hint: 'winter, drama, cities' },
+  { id: 'open-shirt', label: 'Open shirt', hint: 'holidays, relaxed' },
+  { id: 'waist-tie', label: 'Shirt round the waist', hint: 'grunge, 90s' },
+  { id: 'vest', label: 'Waistcoat', hint: 'folk, dapper' },
+];
+
+/** On the main garment. */
+export const PATTERNS: CatalogItem[] = [
+  { id: 'plain', label: 'Plain', hint: '' },
+  { id: 'stripes', label: 'Stripes', hint: '' },
+  { id: 'check', label: 'Check', hint: '' },
+  { id: 'dots', label: 'Polka dots', hint: '' },
+  { id: 'star', label: 'Big star', hint: '' },
+  { id: 'bolt', label: 'Lightning bolt', hint: '' },
+  { id: 'heart', label: 'Heart', hint: '' },
+  { id: 'colour-block', label: 'Colour block', hint: '' },
+];
+
+export const FACIAL_HAIR: CatalogItem[] = [
+  NONE,
+  { id: 'stubble', label: 'Stubble', hint: '' },
+  { id: 'moustache', label: 'Moustache', hint: '' },
+  { id: 'goatee', label: 'Goatee', hint: '' },
+  { id: 'beard', label: 'Beard', hint: '' },
+];
+
+/** Designs every instrument comes in. */
+export const INSTRUMENT_MODELS: CatalogItem[] = [
+  { id: 'classic', label: 'Classic', hint: 'traditional' },
+  { id: 'modern', label: 'Modern', hint: 'sleek, electronic, new' },
+  { id: 'custom', label: 'Customised', hint: 'stickers and odd shapes; rebels and fans' },
+];
+
+export const INSTRUMENT_FINISHES: (CatalogItem & { hex: string | null })[] = [
+  { id: 'album', label: 'Album colours', hex: null, hint: 'from the album art' },
+  { id: 'natural', label: 'Natural', hex: '#b9743c', hint: 'wood, brass' },
+  { id: 'black', label: 'Black', hex: '#34303f', hint: 'heavy, sleek' },
+  { id: 'white', label: 'White', hex: '#efe9df', hint: 'clean, glam' },
+  { id: 'red', label: 'Red', hex: '#d3363f', hint: 'rock' },
+  { id: 'blue', label: 'Blue', hex: '#3f78c9', hint: 'cool, blues' },
+  { id: 'mint', label: 'Mint', hex: '#7fd1b6', hint: 'surf, indie' },
+  { id: 'pink', label: 'Pink', hex: '#ec7fb2', hint: 'pop' },
+  { id: 'gold', label: 'Gold', hex: '#e3ab3a', hint: 'brass, triumph' },
 ];
 
 export const HAIR_STYLES: CatalogItem[] = [
@@ -188,6 +286,13 @@ export const HAIR_STYLES: CatalogItem[] = [
   { id: 'pigtails', label: 'Pigtails', hint: '' },
   { id: 'braids', label: 'Braids', hint: '' },
   { id: 'spiky', label: 'Spiky', hint: '' },
+  { id: 'wavy', label: 'Long and wavy', hint: '' },
+  { id: 'swept', label: 'Swept back', hint: '' },
+  { id: 'fade', label: 'Fade', hint: '' },
+  { id: 'locs', label: 'Locs', hint: '' },
+  { id: 'space-buns', label: 'Space buns', hint: '' },
+  { id: 'mullet', label: 'Mullet', hint: '' },
+  { id: 'bald', label: 'Bald', hint: '' },
 ];
 
 export const HAIR_COLORS: (CatalogItem & { hex: string })[] = [
@@ -220,7 +325,46 @@ export const ACCESSORIES: CatalogItem[] = [
   { id: 'star-clips', label: 'Star hair clips', hint: 'dreamy, playful' },
   { id: 'bucket-hat', label: 'Bucket hat', hint: 'festivals, 90s' },
   { id: 'cowboy-hat', label: 'Cowboy hat', hint: 'country, the West' },
+  { id: 'round-glasses', label: 'Round glasses', hint: 'poets, 60s' },
+  { id: 'heart-glasses', label: 'Heart glasses', hint: 'pop, love' },
+  { id: 'trilby', label: 'Trilby', hint: 'jazz, ska' },
+  { id: 'beret', label: 'Beret', hint: 'art, Paris' },
+  { id: 'headband', label: 'Headband', hint: 'sport, 80s' },
+  { id: 'cat-ears', label: 'Cat ears', hint: 'playful, anime' },
+  { id: 'choker', label: 'Choker', hint: 'goth, 90s' },
+  { id: 'chain', label: 'Gold chain', hint: 'hip-hop' },
+  { id: 'freckles', label: 'Freckles', hint: '' },
+  { id: 'face-paint', label: 'Face paint', hint: 'festivals, glam' },
+  { id: 'backpack', label: 'Backpack', hint: 'school, travel' },
+  { id: 'cape', label: 'Cape', hint: 'drama, heroes' },
 ];
+
+/** Which accessories can't be worn together (one per place). */
+const ACCESSORY_PLACE: Record<string, string> = {
+  beanie: 'head', cap: 'head', 'bucket-hat': 'head', 'cowboy-hat': 'head', trilby: 'head', beret: 'head', 'flower-crown': 'head', headband: 'head', bandana: 'head', 'cat-ears': 'head',
+  glasses: 'eyes', sunglasses: 'eyes', 'round-glasses': 'eyes', 'heart-glasses': 'eyes',
+  scarf: 'neck', choker: 'neck', chain: 'neck',
+  backpack: 'back', cape: 'back',
+};
+/** More accessories on top of the first one. */
+export const MAX_EXTRAS = 2;
+
+/** Extra accessories that exist, aren't repeated, and don't share a place with `first` or each other. */
+export function cleanExtras(ids: unknown, first: string): string[] {
+  if (!Array.isArray(ids)) return [];
+  const taken = new Set([first, ACCESSORY_PLACE[first]].filter(Boolean));
+  const out: string[] = [];
+  for (const id of ids) {
+    if (!inCatalog('accessories', id) || id === 'none' || taken.has(id)) continue;
+    const place = ACCESSORY_PLACE[id];
+    if (place && taken.has(place)) continue;
+    taken.add(id);
+    if (place) taken.add(place);
+    out.push(id);
+    if (out.length === MAX_EXTRAS) break;
+  }
+  return out;
+}
 
 /** Skin tones, light to deep. */
 export const SKIN_TONES = ['#f6d7c3', '#eec1a0', '#d9a07a', '#b97a52', '#8d5636', '#5e3a26'];
@@ -234,7 +378,8 @@ export const STORY_SECTIONS = [
 ] as const;
 export type StorySectionId = (typeof STORY_SECTIONS)[number]['id'];
 
-export type CatalogKind = 'kits' | 'modifiers' | 'instruments' | 'outfits' | 'hair' | 'hairColors' | 'accessories';
+export type CatalogKind = 'kits' | 'modifiers' | 'instruments' | 'outfits' | 'hair' | 'hairColors' | 'accessories'
+  | 'builds' | 'heights' | 'bottoms' | 'shoes' | 'layers' | 'patterns' | 'facialHair' | 'models' | 'finishes';
 
 export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
   kits: KITS,
@@ -244,7 +389,34 @@ export const CATALOG: Record<CatalogKind, CatalogItem[]> = {
   hair: HAIR_STYLES,
   hairColors: HAIR_COLORS,
   accessories: ACCESSORIES,
+  builds: BUILDS,
+  heights: HEIGHTS,
+  bottoms: BOTTOMS,
+  shoes: SHOES,
+  layers: LAYERS,
+  patterns: PATTERNS,
+  facialHair: FACIAL_HAIR,
+  models: INSTRUMENT_MODELS,
+  finishes: INSTRUMENT_FINISHES,
 };
+
+/** The parts of a look that are one choice from a list, and which list. */
+export const LOOK_KINDS = {
+  outfit: 'outfits',
+  hair: 'hair',
+  hairColor: 'hairColors',
+  accessory: 'accessories',
+  build: 'builds',
+  height: 'heights',
+  bottom: 'bottoms',
+  shoes: 'shoes',
+  layer: 'layers',
+  pattern: 'patterns',
+  facialHair: 'facialHair',
+  model: 'models',
+  finish: 'finishes',
+} as const satisfies Record<string, CatalogKind>;
+export type LookPart = keyof typeof LOOK_KINDS;
 
 const idSets = Object.fromEntries(Object.entries(CATALOG).map(([k, items]) => [k, new Set(items.map((i) => i.id))])) as Record<
   CatalogKind,

@@ -25,7 +25,7 @@
  */
 
 import { previewAudioUrl } from '../api';
-import { beatOf, beatPhase, playhead, type Groove } from './tempo';
+import { beatOf, beatPhase, hearingOf, playhead, type Groove, type Hearing } from './tempo';
 
 /** Where `el`, playing song `key` at `level`, is in the beat (null: not playing, no steady beat, or not known yet). */
 function grooveOf(el: HTMLAudioElement, key: string, level: number): Groove | null {
@@ -241,6 +241,13 @@ export class ClassAudio {
     const id = this.lead();
     const key = id ? this.current.get(id) : undefined;
     return id && key ? grooveOf(this.els.get(id)!, key, this.heard(id)) : null;
+  }
+
+  /** The song the class is following as it sounds now (its beat, its levels), for the room to move to. */
+  hearing(): Hearing | null {
+    const id = this.lead();
+    const key = id ? this.current.get(id) : undefined;
+    return id && key ? hearingOf(this.els.get(id)!, key, this.heard(id)) : null;
   }
 
   /** The song the class is following (the loudest heard; the chalkboard shows it), or null when nothing is heard. */
@@ -510,13 +517,24 @@ export class SongMix {
 
   /** The beat of whichever song is loudest now (while two crossfade, the one fading in takes over). */
   groove(): Groove | null {
+    const best = this.loudest();
+    return best ? grooveOf(best.v.el, best.v.key, Math.max(0.5, best.level)) : null;
+  }
+
+  /** That song as it sounds now (its beat, its levels), for the room to move to. */
+  hearing(): Hearing | null {
+    const best = this.loudest();
+    return best ? hearingOf(best.v.el, best.v.key, Math.max(0.5, best.level)) : null;
+  }
+
+  private loudest(): { v: Voice; level: number } | null {
     if (!this.on || this.paused) return null;
     let best: { v: Voice; level: number } | null = null;
     for (const v of this.voices) {
       const level = voiceLevel(v);
       if (!best || level > best.level) best = { v, level };
     }
-    return best ? grooveOf(best.v.el, best.v.key, Math.max(0.5, best.level)) : null;
+    return best;
   }
 
   private clear() {

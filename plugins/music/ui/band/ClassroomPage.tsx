@@ -1,12 +1,12 @@
 /**
- * Band Class — the classroom: every student at a desk, their names and
- * months under them. With sound on, where the cursor (or a finger) is sets
+ * Band Class — the classroom: every student in the band room, their names and
+ * months under them. Things on its walls answer a touch (art/classroom.ts). With sound on, where the cursor (or a finger) is sets
  * whose songs are heard; click (on a touch screen, tap twice) for a page. Edit mode adds the title fields and the era bar.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Loader2, PenLine, BookOpen, Headphones, Sparkles, UserPlus, ChevronDown, MoreHorizontal, Plus, Minus, Maximize } from 'lucide-react';
+import { Loader2, PenLine, BookOpen, Headphones, Shirt, Sparkles, UserPlus, ChevronDown, MoreHorizontal, Plus, Minus, Maximize } from 'lucide-react';
 import { clampView, homeView, pinch, shownFraction, zoomAt, MAX_ZOOM, type Stage, type View } from './zoom';
 import { usePageTitle } from '../../../../client/src/utils/pageTitle';
 import { bandApi } from './api';
@@ -14,18 +14,20 @@ import { ClassAudio, mixWeights } from './audio';
 import { SoundControl } from './SoundControl';
 import {
   CORE_FRAME,
-  ROOM_H,
-  ROOM_W,
   STRIP_H,
+  boardRect,
+  buildClassroom,
   drawClassroom,
   drawSongStrip,
+  fitClass,
+  hourOf,
   layoutClass,
-  boardRect,
   type BoardSong,
-  type ClassFrame,
   type Seat,
-} from './classroom';
-import { devicePixelRatio, fitArt, useBoxSize } from './fit';
+} from './art/classroom';
+import { musicOf, newVisit, touch as touchThing, type Touchable, type Visit } from './art/stage';
+import { hex } from './pixel';
+import { devicePixelRatio, useBoxSize } from './fit';
 import { EraBar } from './EraBar';
 import { GuestForm } from './GuestForm';
 import { KitsPanel } from './KitsPanel';
@@ -118,6 +120,44 @@ export function WriteButton({ ids, label }: { ids?: string[]; label?: string }) 
   );
 }
 
+/** Asks the LLM for everyone's look again, from the whole wardrobe. Stories stay as they are, and so do looks the user chose. */
+export function RestyleButton() {
+  const { view, draft, job } = useBandContext();
+  const [confirm, setConfirm] = useState(false);
+  if (!view?.llm_configured || view.members.length === 0) return null;
+  const running = !!job && ['pending', 'running'].includes(job.status);
+  const theirs = view.members.filter((m) => !m.character.edited.includes('look')).length;
+  if (confirm) {
+    return (
+      <InlineConfirm
+        message={`New looks for ${theirs === view.members.length ? 'everyone' : `${theirs} of ${view.members.length} (looks you chose stay)`}? Stories don’t change.`}
+        confirmLabel="Restyle"
+        onConfirm={() => {
+          setConfirm(false);
+          draft({ fields: ['look'] });
+        }}
+        onCancel={() => setConfirm(false)}
+      />
+    );
+  }
+  return (
+    <button
+      type="button"
+      disabled={running || theirs === 0}
+      title={theirs === 0 ? 'You’ve chosen every look yourself' : undefined}
+      onClick={() => setConfirm(true)}
+      className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white disabled:opacity-50"
+    >
+      <Shirt size={14} /> Restyle the class
+    </button>
+  );
+}
+
+/** Colours for the room's posters and books until any album art has loaded. */
+const POSTER_COLOURS = ['#d8344e', '#39c6c0', '#f0c14a', '#7a4fd0', '#3fae7a', '#e2653a', '#5a9ad0'].map(hex);
+/** What's been touched in the classroom, for as long as the app is open. */
+const classVisit: Visit = newVisit();
+
 /** Narrower than this (CSS px) is a phone: a compact header. */
 const NARROW_PX = 640;
 /** The room each name label needs under a character (CSS px): a first name over "01/26 - 08/26". */
@@ -148,13 +188,11 @@ export default function ClassroomPage() {
   const { fit, frame, seats } = useMemo(() => {
     const studentIds = students.map((s) => s.id);
     const guestIds = guests.map((g) => g.id);
-    const fit = box ? fitArt(ROOM_W, ROOM_H, box.w, box.h, { x: 0, y: headH, w: box.w, h: Math.max(ROOM_H, box.h - headH) }, devicePixelRatio(), 0) : null;
-    const frame: ClassFrame = fit ? { w: fit.w, h: fit.h, top: fit.oy } : CORE_FRAME;
-    // Guests stand at the front (drawn first, behind the desks).
-    const scale = fit?.scale ?? 1;
     // Everyone whole and playing, as big as fits with their names under them; guests at the front.
-    const seats = layoutClass(studentIds, guestIds, frame, { w: Math.ceil(LABEL.w / scale), h: Math.ceil(LABEL.h / scale) });
-    return { fit, frame, seats };
+    const f = box ? fitClass(box.w, box.h, headH, studentIds.length + guestIds.length, devicePixelRatio(), LABEL) : null;
+    const frame = f?.frame ?? CORE_FRAME;
+    const seats = layoutClass(studentIds, guestIds, frame, f?.label, f?.maxK);
+    return { fit: f ? { w: frame.w, h: frame.h, scale: f.scale } : null, frame, seats };
   }, [students, guests, box, headH]);
   // Keyed on the sizes alone, so new class data (a write job finishing) doesn't reset the view.
   const [stageW, stageH, boxW, boxH] = fit && box ? [fit.w * fit.scale, fit.h * fit.scale, box.w, box.h] : [0, 0, 0, 0];
@@ -207,13 +245,38 @@ export default function ClassroomPage() {
     return out;
   }, [inRoom]);
   // The whole class dances to the loudest song heard, and the board says what it is.
+  // The room is lit by the hour it is here; posters and books take the class's album colours.
+  const [hour, setHour] = useState(() => hourOf(new Date()));
+  useEffect(() => {
+    const t = setInterval(() => setHour(hourOf(new Date())), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  const [rev, setRev] = useState(classVisit.rev);
+  const accents = useMemo(() => {
+    const cols = classStudents.flatMap((s) => [s.palette.primary, s.palette.accent]).slice(0, 14);
+    return cols.length >= 5 ? cols : POSTER_COLOURS;
+  }, [classStudents]);
+  const room = useMemo(() => {
+    void rev; // painted again when something's been switched
+    return buildClassroom(frame, hour, accents, classVisit);
+  }, [frame, hour, accents, rev]);
+  const cursorRef = useRef<{ x: number; y: number } | null>(null);
+  const [onThing, setOnThing] = useState(false);
+  const thingAt = (x: number, y: number): Touchable | null =>
+    room.touch.filter((z) => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h).sort((a, b) => a.w * a.h - b.w * b.h)[0] ?? null;
+  const touchRoom = (x: number, y: number) => {
+    const z = thingAt(x, y);
+    if (!z) return;
+    touchThing(classVisit, z, room.time, performance.now() / 1000);
+    setRev(classVisit.rev);
+  };
   const draw = useCallback(
-    (tick: number, still: boolean) => {
-      const groove = still ? null : audio.groove();
+    (_tick: number, still: boolean) => {
       const now = audio.nowPlaying();
-      return drawClassroom(title, now ? (songInfo.get(now.key) ?? null) : null, classStudents, seats, tick, hoveredRef.current, groove, frame);
+      const m = still ? musicOf(null, 0) : musicOf(audio.hearing(), performance.now() / 1000, classVisit.poked);
+      return drawClassroom(room, title, now ? (songInfo.get(now.key) ?? null) : null, classStudents, seats, m, hoveredRef.current, cursorRef.current);
     },
-    [title, classStudents, seats, audio, songInfo, frame],
+    [title, classStudents, seats, audio, songInfo, room],
   );
   // The strip is drawn at three CSS px per art pixel, whatever the room's zoom.
   const stripW = Math.max(40, Math.ceil((box?.w ?? 300) / 3));
@@ -233,7 +296,7 @@ export default function ClassroomPage() {
   };
   const points = useMemo(() => seats.map((s) => ({ id: s.id, x: s.cx, y: s.cy })), [seats]);
   // Bigger characters stand further apart: each carries further.
-  const reach = 54 * (seats[0]?.k ?? 1);
+  const reach = 130 * (seats[0]?.k ?? 1);
   /** Listen from `pt` (the student there alone, when on one). */
   const listenAt = (pt: { x: number; y: number }, solo: string | null) => audio.setTargets(mixWeights(points, pt, solo, reach));
   const belowRef = useRef<HTMLDivElement | null>(null);
@@ -390,6 +453,8 @@ export default function ClassroomPage() {
     }
     if (spaceHeld.current) return;
     setEar(null); // the cursor is the listener now
+    cursorRef.current = pt;
+    setOnThing(!seat && !!thingAt(pt.x, pt.y));
     setHovered(seat?.id ?? null);
     listenAt(pt, seat?.id ?? null);
   };
@@ -397,6 +462,8 @@ export default function ClassroomPage() {
     hoveringRoom.current = false;
     if (e.pointerType === 'touch') return; // the finger's spot stays
     setHovered(null);
+    cursorRef.current = null;
+    setOnThing(false);
     audio.setTargets(new Map());
   };
   /** Whether a click on student `id` should open them (on touch: only a second tap, never a drag). */
@@ -507,7 +574,7 @@ export default function ClassroomPage() {
   return (
     <div>
       {/* The room fills the window, the header floating over its ceiling; it zooms and pans inside. */}
-      <div ref={outerRef} className="relative" style={{ height: 'calc(100dvh - var(--toy-top))', overflow: 'hidden', background: '#e9dcc3' }}>
+      <div ref={outerRef} className="relative" style={{ height: 'calc(100dvh - var(--toy-top))', overflow: 'hidden', background: '#3a2f3f' }}>
         {/* Measures the window's share for the room. */}
         <div ref={boxRef} aria-hidden className="pointer-events-none invisible absolute inset-0" />
         {header}
@@ -539,10 +606,10 @@ export default function ClassroomPage() {
             width={frame.w}
             height={frame.h}
             draw={draw}
-            fps={listening ? 24 : 8}
+            fps={listening ? 24 : 12}
             label={`A classroom of ${students.length} students, one for each era of your listening${guests.length ? `, with ${guests.length} guest${guests.length === 1 ? '' : 's'} at the front` : ''}`}
             className="block h-full w-full"
-            style={{ cursor: grab ? 'grab' : hovered ? 'pointer' : 'default' }}
+            style={{ cursor: grab ? 'grab' : hovered || onThing ? 'pointer' : 'default' }}
             onClick={(e) => {
               const pt = toRoom(e);
               const seat = seatAt(pt.x, pt.y);
@@ -555,6 +622,7 @@ export default function ClassroomPage() {
               else if (!seat) {
                 touch.current = null;
                 setHovered(null);
+                if (!tap?.moved) touchRoom(pt.x, pt.y); // a lamp, the globe, the sky...
               }
             }}
           />
@@ -575,12 +643,12 @@ export default function ClassroomPage() {
                 style={{ left: pct(seat.cx, frame.w), top: pct(seat.labelY, frame.h), width: seat.guest ? undefined : labelW, maxWidth: labelW }}
               >
                 <span
-                  className={`block truncate text-[11px] font-semibold ${seat.guest ? 'text-amber-100' : 'text-stone-900 [text-shadow:0_1px_0_rgba(255,255,255,0.35)]'}`}
+                  className={`block truncate text-[11px] font-semibold ${seat.guest ? 'text-amber-100' : 'text-white [text-shadow:0_1px_2px_rgba(20,8,16,0.95),0_0_4px_rgba(20,8,16,0.7)]'}`}
                 >
                   {seat.guest && '★ '}
                   {firstName(full)}
                 </span>
-                <span className={`block truncate text-[10px] tabular-nums ${seat.guest ? 'text-stone-300' : 'text-stone-800/80'}`}>{numSpan(m.from, m.to)}</span>
+                <span className={`block truncate text-[10px] tabular-nums ${seat.guest ? 'text-stone-300' : 'text-stone-100 [text-shadow:0_1px_2px_rgba(20,8,16,0.95)]'}`}>{numSpan(m.from, m.to)}</span>
               </Link>
             );
           })}
@@ -625,6 +693,7 @@ export default function ClassroomPage() {
 
       <div ref={belowRef} className="mx-auto max-w-6xl px-4 sm:px-8 py-6 space-y-5">
         {editing && <TitleFields />}
+        {editing && !isToyExport() && <RestyleButton />}
 
         {editing && <EraBar />}
 

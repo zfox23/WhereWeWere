@@ -17,6 +17,13 @@ import {
   MODIFIER_GROUPS,
   OUTFITS,
   SKIN_TONES,
+  LOOK_KINDS,
+  BUILDS,
+  HEIGHTS,
+  BOTTOMS,
+  SHOES,
+  cleanExtras,
+  type LookPart,
   STORY_SECTIONS,
   CATALOG,
   cleanModifiers,
@@ -35,11 +42,11 @@ export interface BandSegment {
   kind: 'era' | 'interlude';
 }
 
-export interface CharacterLook {
-  outfit: string;
-  hair: string;
-  hairColor: string;
-  accessory: string;
+export interface CharacterLook extends Record<LookPart, string> {
+  /** A second hair colour (tips, streaks or the sides), or 'none'. */
+  hairColor2: string;
+  /** More accessories, at most MAX_EXTRAS. */
+  extras: string[];
   /** Index into SKIN_TONES. */
   skin: number;
 }
@@ -89,6 +96,29 @@ export interface CatalogOverride {
 }
 export type CatalogOverrides = Partial<Record<CatalogKind, Record<string, CatalogOverride>>>;
 
+/** One student's place in the class's shared fiction. */
+export interface LoreEntry {
+  name: string;
+  /** Where in the world (or off it) their chapter happens. */
+  setting: string;
+  /** Who they are there, and what they want. */
+  legend: string;
+  /** How they're tied to the others. */
+  ties: string;
+}
+
+/**
+ * The fiction the whole class shares, written by the LLM before their
+ * stories, so each can be told on its own and still belong with the rest.
+ */
+export interface BandLore {
+  premise: string;
+  /** Objects, places, rumours and mysteries that turn up in more than one story. */
+  threads: string[];
+  /** By member id. */
+  members: Record<string, LoreEntry>;
+}
+
 export interface BandState {
   title: string | null;
   subtitle: string | null;
@@ -97,9 +127,11 @@ export interface BandState {
   characters: Record<string, Character>;
   guests: BandGuest[];
   catalog: CatalogOverrides;
+  /** Null until a class is first written. */
+  lore: BandLore | null;
 }
 
-export const EMPTY_STATE: BandState = { title: null, subtitle: null, segments: null, characters: {}, guests: [], catalog: {} };
+export const EMPTY_STATE: BandState = { title: null, subtitle: null, segments: null, characters: {}, guests: [], catalog: {}, lore: null };
 
 export const LIMITS = {
   title: 80,
@@ -116,6 +148,10 @@ export const LIMITS = {
   guestArtists: 10,
   label: 60,
   hint: 200,
+  premise: 2000,
+  threads: 8,
+  thread: 400,
+  lore: 700,
 };
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -158,6 +194,17 @@ export function defaultCharacter(id: string): Character {
       hairColor: HAIR_COLORS[r(4, 8)].id, // natural colours first
       accessory: r(5, 3) === 0 ? 'none' : ACCESSORIES[r(6, ACCESSORIES.length)].id,
       skin: r(7, SKIN_TONES.length),
+      build: BUILDS[r(15, BUILDS.length)].id,
+      height: HEIGHTS[r(16, HEIGHTS.length)].id,
+      bottom: BOTTOMS[r(17, BOTTOMS.length)].id,
+      shoes: SHOES[r(18, SHOES.length)].id,
+      layer: 'none',
+      pattern: 'plain',
+      facialHair: 'none',
+      hairColor2: 'none',
+      model: 'classic',
+      finish: 'album',
+      extras: [],
     },
     scene: {
       kit: KITS[r(8, KITS.length)].id,
@@ -203,15 +250,17 @@ export function sanitizeCharacter(raw: unknown, base: Character): Character {
   const sections = (r.sections && typeof r.sections === 'object' ? r.sections : {}) as Record<string, unknown>;
   const text = (v: unknown, max: number, fallback: string, multiline = false) => (typeof v === 'string' ? cleanText(v, max, multiline) : fallback);
   const skin = Number(look.skin);
+  const parts = Object.fromEntries(
+    (Object.keys(LOOK_KINDS) as LookPart[]).map((k) => [k, inCatalog(LOOK_KINDS[k], look[k]) ? look[k] : base.look[k]]),
+  ) as Record<LookPart, string>;
   return {
     name: text(r.name, LIMITS.name, base.name),
     title: text(r.title, LIMITS.charTitle, base.title),
     instrument: inCatalog('instruments', r.instrument) ? r.instrument : base.instrument,
     look: {
-      outfit: inCatalog('outfits', look.outfit) ? look.outfit : base.look.outfit,
-      hair: inCatalog('hair', look.hair) ? look.hair : base.look.hair,
-      hairColor: inCatalog('hairColors', look.hairColor) ? look.hairColor : base.look.hairColor,
-      accessory: inCatalog('accessories', look.accessory) ? look.accessory : base.look.accessory,
+      ...parts,
+      hairColor2: look.hairColor2 === 'none' || inCatalog('hairColors', look.hairColor2) ? look.hairColor2 : base.look.hairColor2,
+      extras: cleanExtras(Array.isArray(look.extras) ? look.extras : base.look.extras, parts.accessory),
       skin: Number.isInteger(skin) && skin >= 0 && skin < SKIN_TONES.length ? skin : base.look.skin,
     },
     scene: {
@@ -278,7 +327,7 @@ export function sanitizeGuest(v: unknown): BandGuest | null {
 export function sanitizeCatalog(v: unknown): CatalogOverrides {
   const r = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   const out: CatalogOverrides = {};
-  for (const kind of ['kits', 'modifiers', 'instruments', 'outfits', 'hair', 'hairColors', 'accessories'] as CatalogKind[]) {
+  for (const kind of Object.keys(CATALOG) as CatalogKind[]) {
     const items = (r[kind] && typeof r[kind] === 'object' ? r[kind] : {}) as Record<string, unknown>;
     const kept: Record<string, CatalogOverride> = {};
     for (const [id, o] of Object.entries(items)) {
@@ -295,6 +344,27 @@ export function sanitizeCatalog(v: unknown): CatalogOverrides {
     if (Object.keys(kept).length) out[kind] = kept;
   }
   return out;
+}
+
+/** The class's shared fiction, from the LLM or the database; null when there's nothing usable in it. */
+export function sanitizeLore(v: unknown): BandLore | null {
+  const r = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const premise = cleanText(r.premise, LIMITS.premise, true);
+  if (!premise) return null;
+  const threads = (Array.isArray(r.threads) ? r.threads : []).map((t) => cleanText(t, LIMITS.thread)).filter(Boolean).slice(0, LIMITS.threads);
+  const members: Record<string, LoreEntry> = {};
+  const raw = (r.members && typeof r.members === 'object' ? r.members : {}) as Record<string, unknown>;
+  for (const [id, m] of Object.entries(raw).slice(0, LIMITS.segments + LIMITS.guests)) {
+    if (!isSegmentId(id) || !m || typeof m !== 'object') continue;
+    const e = m as Record<string, unknown>;
+    members[id] = {
+      name: cleanText(e.name, LIMITS.name),
+      setting: cleanText(e.setting, LIMITS.lore),
+      legend: cleanText(e.legend, LIMITS.lore),
+      ties: cleanText(e.ties, LIMITS.lore),
+    };
+  }
+  return { premise, threads, members };
 }
 
 /** The whole document, from the database or a backup. */
@@ -317,6 +387,7 @@ export function sanitizeState(v: unknown): BandState {
     characters,
     guests,
     catalog: sanitizeCatalog(r.catalog),
+    lore: sanitizeLore(r.lore),
   };
 }
 

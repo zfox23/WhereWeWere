@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { analyseBeats, beatPhase } from '../../ui/band/beat';
-import { hopOf } from '../../ui/band/sprite';
 
 const SR = 22050;
 
@@ -73,15 +72,5 @@ describe('band class beats', () => {
     expect(beatPhase(grid, 1.8)).toBeCloseTo(1.5); // a longer beat
     expect(beatPhase(grid, 2.85)).toBeCloseTo(3.5); // on past the last, at the tempo
     expect(beatPhase(grid, 0.75)).toBeCloseTo(-0.5); // and before the first
-  });
-});
-
-describe('band class dancing', () => {
-  it('lands on the beat and hops highest between, higher when louder', () => {
-    expect(hopOf({ phase: 3, amount: 1 })).toBe(0);
-    expect(hopOf({ phase: 3.5, amount: 1 })).toBe(2);
-    expect(hopOf({ phase: 3.5, amount: 0.2 })).toBe(1);
-    expect(hopOf({ phase: 3.5, amount: 0 })).toBe(0);
-    expect(hopOf(null)).toBe(0);
   });
 });

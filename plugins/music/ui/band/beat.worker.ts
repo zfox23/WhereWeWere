@@ -1,6 +1,7 @@
-/** Band Class — finds a preview's beats off the main thread (see beat.ts). */
+/** Band Class — finds a preview's beats and levels off the main thread (see beat.ts, levels.ts). */
 
 import { analyseBeats } from './beat';
+import { analyseLevels, packLevels } from './levels';
 
 interface Job {
   key: string;
@@ -13,10 +14,12 @@ const ctx = self as unknown as { onmessage: ((e: MessageEvent<Job>) => void) | n
 ctx.onmessage = (e) => {
   const { key, samples, sampleRate } = e.data;
   let grid = null;
+  let levels: string | null = null;
   try {
+    levels = packLevels(analyseLevels(samples, sampleRate));
     grid = analyseBeats(samples, sampleRate);
   } catch {
     /* no beat, then */
   }
-  ctx.postMessage({ key, grid });
+  ctx.postMessage({ key, grid, levels });
 };

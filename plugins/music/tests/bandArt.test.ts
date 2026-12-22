@@ -1,173 +1,202 @@
 /**
- * Band Class pixel art: every catalog choice draws, stays in bounds, and
- * animates; colours come from album art.
+ * Band Class pixel art: every catalog choice draws, fills its frame, and
+ * moves with the music; rooms answer a touch; the class always fits.
  */
 import { describe, expect, it } from 'vitest';
-import { ACCESSORIES, HAIR_STYLES, INSTRUMENTS, KITS, MODIFIERS, OUTFITS } from '../band/catalog';
+import { CATALOG, INSTRUMENTS, INSTRUMENT_FINISHES, INSTRUMENT_MODELS, KITS, LOOK_KINDS, MODIFIERS, type LookPart } from '../band/catalog';
 import { defaultCharacter } from '../band/state';
 import { Px, hex } from '../ui/band/pixel';
-import { SPRITE_H, SPRITE_W, drawSprite, poseOf } from '../ui/band/sprite';
-import { SCENE_H, SCENE_W, beatOf, drawScene } from '../ui/band/scenes';
-import { CORE_FRAME, ROOM_H, ROOM_W, STRIP_H, chalkLine, boardRect, chalkMarquee, drawClassroom, drawSongStrip, layoutClass, type Seat, type ClassFrame } from '../ui/band/classroom';
+import { BODY_H, FIG_H, FIG_W, drawFigure, feelOf, figureFrame, poseOf } from '../ui/band/art/figure';
+import { CORE_H, CORE_W, STAND, drawRoom, musicOf, newVisit, timeOf, touch, type Time } from '../ui/band/art/stage';
+import { ROOMS, roomFor } from '../ui/band/art/rooms';
+import {
+  CORE_FRAME,
+  STRIP_H,
+  boardRect,
+  buildClassroom,
+  chalkLine,
+  chalkMarquee,
+  drawClassroom,
+  drawSongStrip,
+  fitClass,
+  hourOf,
+  layoutClass,
+  wallHeight,
+  type ClassFrame,
+  type Seat,
+} from '../ui/band/art/classroom';
 import { fitArt } from '../ui/band/fit';
 import { fallbackPalette, paletteFromPixels } from '../ui/band/palette';
 
 const pal = { primary: hex('#3f7fbf'), secondary: hex('#e8c547'), accent: hex('#d94f70') };
 const opaque = (p: Px) => {
   let k = 0;
-  for (let i = 3; i < p.data.length; i += 4) if (p.data[i]) k++;
+  for (let i = 3; i < p.data.length; i += 4) if (p.data[i] === 255) k++;
   return k;
 };
-const same = (a: Px, b: Px) => a.data.every((v, i) => v === b.data[i]);
+const same = (a: Px, b: Px) => Buffer.compare(Buffer.from(a.data.buffer), Buffer.from(b.data.buffer)) === 0;
+const still = { step: 0, size: 0 } as const;
+const loud = (phase: number, clock = 40) => musicOf({ phase, amount: 1, bass: 0.9, mids: 0.8, highs: 0.8, energy: 0.9 }, clock);
 
-describe('band sprites', () => {
-  it('draws every instrument, outfit, hair style and accessory', () => {
+describe('band figures', () => {
+  it('draws every instrument in every design and finish, and every part of a look, whole', () => {
     const base = defaultCharacter('t');
-    for (const list of [INSTRUMENTS, OUTFITS, HAIR_STYLES, ACCESSORIES]) {
-      for (const item of list) {
-        const c = { ...base, instrument: list === INSTRUMENTS ? item.id : base.instrument, look: { ...base.look } };
-        if (list === OUTFITS) c.look.outfit = item.id;
-        if (list === HAIR_STYLES) c.look.hair = item.id;
-        if (list === ACCESSORIES) c.look.accessory = item.id;
-        const p = drawSprite(c, pal, 0);
-        expect([p.w, p.h]).toEqual([SPRITE_W, SPRITE_H]);
-        expect(opaque(p)).toBeGreaterThan(150);
-      }
+    const draws = [
+      ...INSTRUMENTS.flatMap((i) => INSTRUMENT_MODELS.map((m) => ({ ...base, instrument: i.id, look: { ...base.look, model: m.id } }))),
+      ...INSTRUMENT_FINISHES.map((f) => ({ ...base, instrument: 'electric-guitar', look: { ...base.look, finish: f.id } })),
+      ...(Object.keys(LOOK_KINDS) as LookPart[]).flatMap((part) => CATALOG[LOOK_KINDS[part]].map((i) => ({ ...base, instrument: 'none', look: { ...base.look, [part]: i.id } }))),
+    ];
+    for (const c of draws) {
+      const p = drawFigure(c, pal, still);
+      expect([p.w, p.h]).toEqual([FIG_W, FIG_H]);
+      expect(opaque(p)).toBeGreaterThan(900);
     }
   });
 
-  it('reads a pose from the moods and animates', () => {
+  it('shows a difference for each choice in the wardrobe', () => {
+    const base = defaultCharacter('t');
+    const c = { ...base, instrument: 'none', look: { ...base.look, outfit: 'tee', hair: 'short', accessory: 'none', build: 'average', height: 'medium', bottom: 'jeans', shoes: 'trainers' } };
+    for (const part of ['build', 'height', 'bottom', 'shoes', 'layer', 'pattern', 'facialHair', 'hair', 'accessory'] as LookPart[]) {
+      const looks = CATALOG[LOOK_KINDS[part]].map((i) => drawFigure({ ...c, look: { ...c.look, [part]: i.id } }, pal, still));
+      looks.forEach((a, i) => looks.slice(i + 1).forEach((b, j) => expect(same(a, b), `${part} ${i} ${i + 1 + j}`).toBe(false)));
+    }
+  });
+
+  it('reads a mood from the words', () => {
     expect(poseOf([['joyful', 5], ['wistful', 2]])).toBe('bright');
     expect(poseOf([['melancholy', 4]])).toBe('low');
     expect(poseOf([])).toBe('calm');
-    const c = { ...defaultCharacter('anim'), moods: [['excited', 5]] as [string, number][] };
-    const frames = [0, 1, 2, 3].map((t) => drawSprite(c, pal, t));
-    expect(frames.some((f) => !same(f, frames[0]))).toBe(true);
+  });
+
+  it('dances in eight poses over two beats, bigger when it is loud, and idles otherwise', () => {
+    expect(feelOf(4, 0.9, 1, 0)).toMatchObject({ step: 0, size: 2 });
+    expect(feelOf(5.5, 0.2, 1, 0)).toMatchObject({ step: 6, size: 1 });
+    expect(feelOf(5.5, null, 1, 0).size).toBe(0);
+    const c = defaultCharacter('dance');
+    const poses = new Set([0, 1, 2, 3, 4, 5, 6, 7].map((step) => Buffer.from(drawFigure(c, pal, { step, size: 2 }).data.buffer).toString('base64')));
+    expect(poses.size).toBeGreaterThan(3);
+    // The same pose is drawn once and kept.
+    expect(figureFrame(c, pal, { step: 1, size: 1 })).toBe(figureFrame(c, pal, { step: 1, size: 1 }));
   });
 });
 
-describe('band scenes', () => {
-  it('draws every kit with every modifier', () => {
+describe('band rooms', () => {
+  const student = (kit: string, ...modifiers: string[]) => ({ ...defaultCharacter(kit), scene: { kit, modifiers } });
+  const TIMES: Time[] = ['dawn', 'day', 'dusk', 'night'];
+
+  it('has a room for every kit, painted differently at each hour', () => {
+    expect(Object.keys(ROOMS).sort()).toEqual(KITS.map((k) => k.id).sort());
     for (const kit of KITS) {
-      for (const mod of MODIFIERS) {
-        const c = { ...defaultCharacter(kit.id), scene: { kit: kit.id, modifiers: [mod.id] } };
-        const p = drawScene(c, pal, 3);
-        expect([p.w, p.h]).toEqual([SCENE_W, SCENE_H]);
-        // A room fills the frame.
-        expect(opaque(p)).toBe(SCENE_W * SCENE_H);
+      const hours = TIMES.map((t) => drawRoom(roomFor(student(kit.id, t), pal, 1), null, musicOf(null, 3)));
+      for (const p of hours) {
+        expect([p.w, p.h]).toEqual([CORE_W, CORE_H]);
+        expect(opaque(p), kit.id).toBe(CORE_W * CORE_H);
+      }
+      hours.forEach((a, i) => hours.slice(i + 1).forEach((b) => expect(same(a, b), kit.id).toBe(false)));
+    }
+  });
+
+  it('shows every modifier, indoors and out', () => {
+    for (const kit of ['bedroom', 'beach']) {
+      const plain = drawRoom(roomFor(student(kit, 'night'), pal, 1), null, musicOf(null, 3));
+      for (const m of MODIFIERS.filter((x) => !['night', 'clear', 'natural'].includes(x.id))) {
+        const p = drawRoom(roomFor(student(kit, ...(m.group === 'time' ? [m.id] : ['night', m.id])), pal, 1), null, musicOf(null, 3));
+        expect(opaque(p)).toBe(CORE_W * CORE_H);
+        if (m.id !== 'shooting-stars') expect(same(p, plain), `${kit} ${m.id}`).toBe(false);
       }
     }
   });
 
-  it('moves with the weather', () => {
-    const c = { ...defaultCharacter('w'), scene: { kit: 'beach', modifiers: ['rain'] } };
-    expect(same(drawScene(c, pal, 0), drawScene(c, pal, 1))).toBe(false);
-  });
-
-  it('grows every kit to fill a wide or a tall window', () => {
-    const frames = [
-      { w: 300, h: 120, ox: 30, oy: 12 }, // a desktop, the core left of the panel
-      { w: 160, h: 330, ox: 0, oy: 18 }, // a phone, the core at the top
-    ];
-    for (const frame of frames) {
+  it('grows every room to fill a wide or a tall window', () => {
+    for (const frame of [
+      { w: 640, h: 360, ox: 20, oy: 40 }, // a desktop, the core left of the panel
+      { w: 480, h: 620, ox: 0, oy: 18 }, // a phone, the core at the top
+    ]) {
       for (const kit of KITS) {
-        const c = { ...defaultCharacter(kit.id), scene: { kit: kit.id, modifiers: ['night', 'rain', 'neon', 'string-lights', 'poster', 'plant'] } };
-        const p = drawScene(c, pal, 5, 0, null, frame);
+        const c = student(kit.id, 'night', 'rain', 'neon', 'string-lights', 'poster', 'plant');
+        const p = drawRoom(roomFor(c, pal, 5, frame), { character: c, pal }, loud(8.1));
         expect([p.w, p.h]).toEqual([frame.w, frame.h]);
         expect(opaque(p), `${kit.id} ${frame.w}×${frame.h}`).toBe(frame.w * frame.h);
       }
     }
   });
 
-  it('counts the beat from the song, and slowly from the clock when none plays', () => {
-    const on = beatOf({ phase: 6.25, amount: 0.8 }, 40);
-    expect(on).toMatchObject({ on: true, n: 6, f: 0.25, t: 6.25 });
-    expect(on.pulse).toBeCloseTo(0.25);
-    expect(beatOf({ phase: 3, amount: 1 }, 0).pulse).toBe(1);
-    expect(beatOf({ phase: 3.6, amount: 1 }, 0).pulse).toBe(0);
-    for (const idle of [beatOf(null, 13), beatOf({ phase: 2, amount: 0 }, 13), beatOf({ phase: NaN, amount: 1 }, 13)]) {
-      expect(idle.on).toBe(false);
-      expect(idle.pulse).toBe(0);
-      expect(idle.n).toBe(2);
-    }
-  });
-
-  it('moves every kit with the music: on the beat and between beats differ', () => {
+  it('moves every room with the music, away from the student: on the beat and between, loud and quiet', () => {
     for (const kit of KITS) {
-      const c = { ...defaultCharacter(kit.id), scene: { kit: kit.id, modifiers: ['night', 'clear', 'natural'] } };
-      const hit = drawScene(c, pal, 4, 0, { phase: 8, amount: 0.8 });
-      const off = drawScene(c, pal, 4, 0, { phase: 8.5, amount: 0.8 });
-      // Compare away from the dancing student, so it's the room that moved.
-      let differs = false;
-      for (let y = 0; y < SCENE_H && !differs; y++) for (let x = 0; x < SCENE_W && !differs; x++) {
-        if (x >= 64 && x < 96 && y >= 55) continue;
-        if (`${hit.get(x, y)}` !== `${off.get(x, y)}`) differs = true;
-      }
-      expect(differs, kit.id).toBe(true);
+      const room = roomFor(student(kit.id, 'night'), pal, 1);
+      const at = (phase: number, energy: number) =>
+        drawRoom(room, null, musicOf({ phase, amount: 1, bass: energy, mids: energy, highs: energy, energy }, 40));
+      expect(same(at(8, 0.9), at(8.5, 0.9)), kit.id).toBe(false);
+      expect(same(at(8, 0.9), at(8, 0.1)), kit.id).toBe(false);
     }
   });
 
-  it('keeps the student where the core puts them', () => {
-    const c = { ...defaultCharacter('s'), scene: { kit: 'bedroom', modifiers: ['day', 'natural'] } };
-    const core = drawScene(c, pal, 0);
-    const big = drawScene(c, pal, 0, 0, null, { w: 260, h: 150, ox: 40, oy: 20 });
-    // The middle of the core (the student and the floor about them) is drawn the same.
-    for (let y = 60; y < 96; y++) for (let x = 64; x < 96; x++) expect(big.get(x + 40, y + 20)).toEqual(core.get(x, y));
+  it('gives every room things to touch; what is switched stays switched for the visit', () => {
+    for (const kit of KITS) {
+      const c = student(kit.id, 'night');
+      const visit = newVisit();
+      const before = roomFor(c, pal, 1, undefined, visit);
+      expect(before.c.touch.length, kit.id).toBeGreaterThan(1);
+      const flips = before.c.touch.filter((z) => z.kind === 'flip');
+      expect(flips.length, kit.id).toBeGreaterThan(0);
+      const m = musicOf(null, 100);
+      const was = drawRoom(before, null, m);
+      touch(visit, flips[0], 'night', 1);
+      const after = drawRoom(roomFor(c, pal, 1, undefined, visit), null, m);
+      expect(same(after, was), `${kit.id} ${flips[0].id}`).toBe(false);
+      touch(visit, flips[0], 'night', 2);
+      expect(visit.flipped[flips[0].id]).toBe(false);
+      expect(visit.rev).toBe(2);
+    }
+  });
+
+  it('moves the hour on when the sun or moon is touched, all the way round', () => {
+    const c = student('beach', 'dusk');
+    const visit = newVisit();
+    expect(timeOf(c, visit)).toBe('dusk');
+    for (const next of ['night', 'dawn', 'day', 'dusk']) {
+      const sky = roomFor(c, pal, 1, undefined, visit).c.touch.find((z) => z.kind === 'sky')!;
+      expect(sky).toBeTruthy();
+      touch(visit, sky, timeOf(c, visit), 5);
+      expect(timeOf(c, visit)).toBe(next);
+    }
+  });
+
+  it('stands the student in the same place whatever the window', () => {
+    const c = student('bedroom', 'day');
+    const frame = { w: 640, h: 360, ox: 40, oy: 20 };
+    const m = musicOf(null, 0);
+    const box = (p: Px, q: Px) => {
+      // Where the student changes the picture.
+      let [l, r, b] = [Infinity, -Infinity, -Infinity];
+      for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) if (`${p.get(x, y)}` !== `${q.get(x, y)}`) [l, r, b] = [Math.min(l, x), Math.max(r, x), Math.max(b, y)];
+      return [l, r, b];
+    };
+    const core = roomFor(c, pal, 1);
+    const big = roomFor(c, pal, 1, frame);
+    const who = { character: c, pal };
+    const a = box(drawRoom(core, who, m), drawRoom(core, null, m));
+    const b = box(drawRoom(big, who, m), drawRoom(big, null, m));
+    expect(b).toEqual([a[0] + 40, a[1] + 40, a[2] + 20]);
+    expect(a[2]).toBeGreaterThanOrEqual(STAND[1]);
   });
 });
 
-/** No two characters' boxes (and the labels under them) overlap. */
-function apart(seats: Seat[], labelH = 10) {
-  for (const a of seats)
-    for (const b of seats) {
-      if (a === b) continue;
-      const overlapX = a.x < b.x + b.w && b.x < a.x + a.w;
-      const overlapY = a.y < b.y + b.h + labelH && b.y < a.y + a.h + labelH;
-      expect(overlapX && overlapY).toBe(false);
-    }
-}
-
-describe('band classroom', () => {
-  it('stands everyone whole in the room, apart', () => {
-    for (const n of [1, 5, 9, 14, 20]) {
-      const seats = layoutClass(Array.from({ length: n }, (_, i) => `s${i}`));
-      expect(seats).toHaveLength(n);
-      for (const s of seats) {
-        expect(s.x).toBeGreaterThanOrEqual(0);
-        expect(s.x + s.w).toBeLessThanOrEqual(ROOM_W);
-        expect(s.labelY).toBeLessThan(ROOM_H);
-        expect([s.w, s.h]).toEqual([24 * s.k, 30 * s.k]);
-      }
-      apart(seats);
-    }
+describe('the music as a room feels it', () => {
+  it('drifts with nothing playing, and beats with a song', () => {
+    const idle = musicOf(null, 10);
+    expect(idle).toMatchObject({ on: false, pulse: 0, energy: 0, bass: 0 });
+    expect(idle.since('lamp')).toBe(Infinity);
+    expect(loud(3).pulse).toBeGreaterThan(0.9);
+    expect(loud(3.6).pulse).toBe(0);
+    expect(musicOf(null, 10, { lamp: 8 }).since('lamp')).toBe(2);
   });
 
-  it('grows the characters to fill the floor: fewer students, bigger', () => {
-    const k = (n: number) => layoutClass(Array.from({ length: n }, (_, i) => `s${i}`), [], { w: 320, h: 640, top: 20 })[0].k;
-    expect(k(3)).toBeGreaterThan(k(17));
-    expect(k(17)).toBeGreaterThanOrEqual(2); // a phone-shaped room: double size at least
-  });
-
-  it('ticks the metronome to the song', () => {
-    const ids = ['a', 'b'];
-    const students = ids.map((id) => ({ id, character: defaultCharacter(id), palette: fallbackPalette(id) }));
-    const seats = layoutClass(ids);
-    const left = drawClassroom('Room 2014', null, students, seats, 0, null, { phase: 4, amount: 0.8 });
-    const right = drawClassroom('Room 2014', null, students, seats, 0, null, { phase: 5, amount: 0.8 });
-    const board = boardRect(CORE_FRAME);
-    let differs = false;
-    for (let y = board.y; y < board.y + board.h; y++) for (let x = board.x; x < board.x + board.w; x++) if (`${left.get(x, y)}` !== `${right.get(x, y)}`) differs = true;
-    expect(differs).toBe(true);
-  });
-
-  it('draws a frame with a highlighted student', () => {
-    const ids = ['a', 'b', 'c'];
-    const students = ids.map((id) => ({ id, character: defaultCharacter(id), palette: fallbackPalette(id) }));
-    const seats = layoutClass(ids);
-    const plain = drawClassroom('Room 2014', null, students, seats, 0, null);
-    const lit = drawClassroom('Room 2014', null, students, seats, 0, 'b');
-    expect([plain.w, plain.h]).toEqual([ROOM_W, ROOM_H]);
-    expect(same(plain, lit)).toBe(false);
+  it('still hears the levels of a song without a steady beat, but doesn’t dance', () => {
+    const m = musicOf({ phase: null, amount: 1, bass: 0.5, mids: 0.5, highs: 0.5, energy: 0.8 }, 10);
+    expect(m.on).toBe(false);
+    expect(m.pulse).toBe(0);
+    expect(m.energy).toBeCloseTo(0.8);
   });
 });
 
@@ -189,9 +218,61 @@ describe('band palette', () => {
   });
 });
 
-describe('band classroom guests', () => {
-  it('puts guests at the front, the same size as everyone', () => {
-    const seats = layoutClass(['a', 'b', 'c', 'd'], ['g1', 'g2']);
+/** No two characters' boxes (and the labels under them) overlap. */
+function apart(seats: Seat[], labelH: number) {
+  for (const a of seats)
+    for (const b of seats) {
+      if (a === b) continue;
+      const overlapX = a.x < b.x + b.w && b.x < a.x + a.w;
+      const overlapY = a.y < b.labelY + labelH && b.y < a.labelY + labelH;
+      expect(overlapX && overlapY).toBe(false);
+    }
+}
+
+describe('band classroom', () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `s${i}`);
+  const LABEL = { w: 80, h: 27 };
+  const screens: [string, number, number, number, number][] = [
+    ['laptop', 1366, 600, 56, 1],
+    ['desktop', 1920, 960, 64, 1],
+    ['big retina', 2560, 1300, 64, 2],
+    ['phone', 390, 750, 48, 3],
+    ['tablet', 820, 1080, 56, 2],
+  ];
+
+  it('fits everyone in any window: whole, apart, inside, feet on the floor, clear of the board’s words', () => {
+    for (const [name, w, h, head, dpr] of screens) {
+      for (const n of [1, 5, 9, 14, 20]) {
+        const f = fitClass(w, h, head, n, dpr, LABEL);
+        // Whole device pixels to an art pixel, so they stay crisp.
+        expect(Number.isInteger(Math.round(f.scale * dpr * 1000) / 1000)).toBe(true);
+        expect(f.frame.w * f.scale).toBeGreaterThanOrEqual(w);
+        expect(f.frame.h * f.scale).toBeGreaterThanOrEqual(h);
+        const seats = layoutClass(ids(n), [], f.frame, f.label, f.maxK);
+        expect(seats).toHaveLength(n);
+        for (const s of seats) {
+          expect(s.x, name).toBeGreaterThanOrEqual(0);
+          expect(s.x + s.w).toBeLessThanOrEqual(f.frame.w);
+          expect(s.h).toBe(BODY_H * s.k);
+          expect(s.y).toBeGreaterThan(f.frame.top + 73);
+          expect(s.feet, `${name} ${n}`).toBeGreaterThanOrEqual(f.frame.top + wallHeight(f.frame));
+          expect(s.labelY + f.label.h).toBeLessThanOrEqual(f.frame.h + 1);
+        }
+        apart(seats, f.label.h);
+      }
+    }
+  });
+
+  it('gives a tall room more rows than a wide one', () => {
+    const rows = (w: number, h: number, dpr: number) => {
+      const f = fitClass(w, h, 50, 16, dpr, LABEL);
+      return new Set(layoutClass(ids(16), [], f.frame, f.label, f.maxK).map((s) => s.y)).size;
+    };
+    expect(rows(390, 750, 3)).toBeGreaterThan(rows(1920, 960, 1));
+  });
+
+  it('puts guests nearest the board, the same size as everyone', () => {
+    const seats = layoutClass(['a', 'b', 'c', 'd', 'e', 'f', 'g'], ['g1', 'g2']);
     expect(seats.slice(0, 2).map((s) => [s.id, s.guest])).toEqual([
       ['g1', true],
       ['g2', true],
@@ -199,65 +280,90 @@ describe('band classroom guests', () => {
     expect(new Set(seats.map((s) => s.k)).size).toBe(1);
     expect(Math.max(seats[0].y, seats[1].y)).toBeLessThanOrEqual(Math.min(...seats.slice(2).map((s) => s.y)));
   });
-});
 
-describe('band classroom at any size', () => {
-  const frames: ClassFrame[] = [
-    { w: 480, h: 250, top: 22 }, // a wide desktop
-    { w: 320, h: 640, top: 70 }, // a phone, a tall header
-    { w: 320, h: 224, top: 0 },
-  ];
-  const students = (n: number) => Array.from({ length: n }, (_, i) => `s${i}`);
+  const cast = (list: string[]) => list.map((id) => ({ id, character: defaultCharacter(id), palette: fallbackPalette(id) }));
+  const accents = [pal.primary, pal.secondary, pal.accent, hex('#3fae7a'), hex('#7a4fd0')];
 
-  it('stands everyone on the floor, inside the room, apart, with room for their names', () => {
-    for (const f of frames) {
-      for (const n of [1, 5, 9, 16, 20]) {
-        const seats = layoutClass(students(n), [], f, { w: 20, h: 8 });
-        expect(seats).toHaveLength(n);
-        for (const s of seats) {
-          expect(s.x).toBeGreaterThanOrEqual(0);
-          expect(s.x + s.w).toBeLessThanOrEqual(f.w);
-          expect(s.y).toBeGreaterThan(f.top + 53); // clear of the board
-          expect(s.y + s.h).toBeGreaterThan(f.top + 78); // feet on the floor
-          expect(s.labelY + 8).toBeLessThanOrEqual(f.h);
-        }
-        apart(seats, 8);
+  it('fills its frame at every hour, wide or narrow', () => {
+    for (const frame of [CORE_FRAME, { w: 683, h: 300, top: 28 }, { w: 300, h: 560, top: 40 }] as ClassFrame[]) {
+      const hours = (['dawn', 'day', 'dusk', 'night'] as Time[]).map((t) =>
+        drawClassroom(buildClassroom(frame, t, accents), 'Room 2014', { title: 'A Song', artist: 'Someone' }, cast(ids(6)), layoutClass(ids(6), [], frame), loud(4.1)),
+      );
+      for (const p of hours) {
+        expect([p.w, p.h]).toEqual([frame.w, frame.h]);
+        expect(opaque(p)).toBe(frame.w * frame.h);
       }
+      hours.forEach((a, i) => hours.slice(i + 1).forEach((b) => expect(same(a, b)).toBe(false)));
     }
   });
 
-  it('gives a tall room more rows than a wide one', () => {
-    const rows = (f: ClassFrame) => new Set(layoutClass(students(16), [], f).map((s) => s.y)).size;
-    expect(rows(frames[1])).toBeGreaterThan(rows(frames[0]));
+  it('reads the hour from the clock', () => {
+    const at = (h: number) => hourOf(new Date(2026, 5, 1, h, 30));
+    expect([2, 6, 12, 18, 22].map(at)).toEqual(['night', 'dawn', 'day', 'dusk', 'night']);
   });
 
-  it('fills the frame, ceiling and all', () => {
-    for (const f of frames) {
-      const ids = students(6);
-      const cls = ids.map((id) => ({ id, character: defaultCharacter(id), palette: fallbackPalette(id) }));
-      const p = drawClassroom('Room 2014', { title: 'A Song', artist: 'Someone' }, cls, layoutClass(ids.slice(1), ['s0'], f), 3, null, null, f);
-      expect([p.w, p.h]).toEqual([f.w, f.h]);
-      expect(opaque(p)).toBe(f.w * f.h);
+  it('lights up who is pointed at, and they glance at the cursor', () => {
+    const room = buildClassroom(CORE_FRAME, 'day', accents);
+    const seats = layoutClass(ids(3));
+    const draw = (hovered: string | null, cursor: { x: number; y: number } | null) => drawClassroom(room, 'Room', null, cast(ids(3)), seats, musicOf(null, 2), hovered, cursor);
+    expect(same(draw(null, null), draw('s1', null))).toBe(false);
+    expect(same(draw(null, null), draw(null, { x: 0, y: 200 }))).toBe(false);
+  });
+
+  it('answers a touch: lamps switch, a window moves the hour on, the rest just move', () => {
+    const visit = newVisit();
+    const day = buildClassroom(CORE_FRAME, 'day', accents, visit);
+    const find = (id: string) => day.touch.find((z) => z.id === id)!;
+    touch(visit, find('lamp-0'), day.time, 1);
+    expect(buildClassroom(CORE_FRAME, 'day', accents, visit).lamps.map((l) => l.on)).toEqual([true, ...day.lamps.slice(1).map(() => false)]);
+    touch(visit, find('sky'), day.time, 1);
+    expect(buildClassroom(CORE_FRAME, 'day', accents, visit).time).toBe('dusk');
+    const quiet = drawClassroom(day, 'Room', null, [], [], musicOf(null, 50));
+    for (const z of day.touch.filter((t) => t.kind === 'poke' && t.id !== 'clock')) {
+      expect(same(drawClassroom(day, 'Room', null, [], [], musicOf(null, 50, { [z.id]: 49.6 })), quiet), z.id).toBe(false);
     }
   });
 
-  it('writes the song on the board under the room’s name', () => {
-    const board = (p: Px) => {
+  it('writes the song on the board under the room’s name, and ticks the metronome to it', () => {
+    const b = boardRect(CORE_FRAME);
+    const room = buildClassroom(CORE_FRAME, 'day', accents);
+    const board = (song: { title: string; artist: string } | null, m = musicOf(null, 0)) => {
+      const p = drawClassroom(room, 'Room 2014', song, [], [], m);
       const out: string[] = [];
-      for (let y = 10; y < 50; y++) for (let x = 96; x < 224; x++) out.push(p.get(x, y)!.join());
+      for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) out.push(`${p.get(x, y)}`);
       return out.join('|');
     };
-    const quiet = drawClassroom('Room 2014', null, [], [], 0, null);
-    const a = drawClassroom('Room 2014', { title: 'First Song', artist: 'Band A' }, [], [], 0, null);
-    const b = drawClassroom('Room 2014', { title: 'Second Song', artist: 'Band B' }, [], [], 0, null);
-    expect(board(a)).not.toBe(board(quiet));
-    expect(board(a)).not.toBe(board(b));
+    const one = { title: 'First Song', artist: 'Band A' };
+    expect(board(one)).not.toBe(board(null));
+    expect(board(one)).not.toBe(board({ title: 'Second Song', artist: 'Band B' }));
+    expect(board(one, loud(4))).not.toBe(board(one, loud(5)));
+    expect(b.y).toBeGreaterThan(CORE_FRAME.top);
+    expect(b.x + b.w).toBeLessThanOrEqual(CORE_FRAME.w);
   });
 
   it('cuts long names to the board, in the chalk font’s letters', () => {
     expect(chalkLine('Café del Mar', 31)).toBe('CAFE DEL MAR');
     expect(chalkLine('A very long song title that goes on and on', 12)).toBe('A VERY LONG…');
     expect(chalkLine('  two   spaces ', 31)).toBe('TWO SPACES');
+  });
+
+  it('slides a long line past like a marquee, and centres a short one', () => {
+    const at = (tick: number, s: string) => {
+      const p = new Px(40, 5);
+      chalkMarquee(p, 0, 0, 40, s, [255, 255, 255], 1, tick);
+      return p;
+    };
+    const long = 'A SONG FAR TOO LONG FOR THIS BOARD';
+    expect(same(at(0, long), at(10, long))).toBe(true); // resting at its start
+    expect(same(at(20, long), at(30, long))).toBe(false); // then sliding
+    expect(same(at(0, 'SHORT'), at(40, 'SHORT'))).toBe(true);
+  });
+
+  it('shows the playing song in a strip', () => {
+    const quiet = drawSongStrip(null, 98, 0);
+    const playing = drawSongStrip({ title: 'Song', artist: 'Band' }, 98, 0);
+    expect([playing.w, playing.h]).toEqual([98, STRIP_H]);
+    expect(same(quiet, playing)).toBe(false);
   });
 });
 
@@ -290,33 +396,3 @@ describe('fitting art to a window', () => {
   });
 });
 
-describe('band classroom board and strip', () => {
-  it('puts the board on the wall, under the ceiling', () => {
-    const f: ClassFrame = { w: 320, h: 300, top: 20 };
-    const b = boardRect(f);
-    expect(b.y).toBeGreaterThan(f.top);
-    expect(b.x).toBeGreaterThanOrEqual(0);
-    expect(b.x + b.w).toBeLessThanOrEqual(f.w);
-    const seats = layoutClass(['a', 'b', 'c'], [], f);
-    for (const s of seats) expect(s.y).toBeGreaterThan(b.y + b.h);
-  });
-
-  it('slides a long line past like a marquee, and centres a short one', () => {
-    const at = (tick: number, s: string) => {
-      const p = new Px(40, 5);
-      chalkMarquee(p, 0, 0, 40, s, [255, 255, 255], 1, tick);
-      return p;
-    };
-    const long = 'A SONG FAR TOO LONG FOR THIS BOARD';
-    expect(same(at(0, long), at(10, long))).toBe(true); // resting at its start
-    expect(same(at(20, long), at(30, long))).toBe(false); // then sliding
-    expect(same(at(0, 'SHORT'), at(40, 'SHORT'))).toBe(true);
-  });
-
-  it('shows the playing song in a strip', () => {
-    const quiet = drawSongStrip(null, 98, 0);
-    const playing = drawSongStrip({ title: 'Song', artist: 'Band' }, 98, 0);
-    expect([playing.w, playing.h]).toEqual([98, STRIP_H]);
-    expect(same(quiet, playing)).toBe(false);
-  });
-});
