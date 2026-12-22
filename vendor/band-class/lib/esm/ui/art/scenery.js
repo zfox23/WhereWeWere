@@ -188,7 +188,7 @@ export function curtains(c, id, x, y, w, h, col) {
         const s = Math.min(1, m.since(id) / 0.5);
         const k = open ? 1 - s : s;
         const cover = (0.2 + 0.32 * (Number.isFinite(k) ? k : open ? 0 : 1)) * w;
-        const stir = Math.sin(m.clock * 0.9) + (m.on ? Math.sin(Math.PI * m.t) * 1.6 * m.energy : 0);
+        const stir = Math.sin(m.clock * 0.9) + (m.on ? Math.sin(Math.PI * m.t) * 0.9 : 0);
         for (const q of [-1, 1]) {
             const e = q < 0 ? x - 10 : x + w + 10;
             const d = -q;

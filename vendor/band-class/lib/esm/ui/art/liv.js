@@ -318,7 +318,7 @@ export function saloon(c) {
     c.live.push((p, m) => {
         // Round and round, whatever happens. Louder, a nod with it.
         const loop = mod(m.on ? m.t / 2 : m.clock * 0.6, 1);
-        extra(p, 236, 197, { top: '#e8e2d4', bottom: '#2c2834', skin: '#d9a07a', hair: '#4a2f22', hairStyle: 'short', arms: 'glass', shade: { ambient: c.figure.ambient, rim: c.figure.rim.col, a: 0.5, side: 1 } }, m.t, 0.2 + 0.8 * m.energy);
+        extra(p, 236, 197, { top: '#e8e2d4', bottom: '#2c2834', skin: '#d9a07a', hair: '#4a2f22', hairStyle: 'short', arms: 'glass', shade: { ambient: c.figure.ambient, rim: c.figure.rim.col, a: 0.5, side: 1 } }, m.t, m.energy > 0.35 ? 0.8 : 0.4);
         paint(p, poly([[231, 178], [241, 178], [242, 190], [230, 190]]), ramp(lit(mix(pal.secondary, hex('#5a3a4a'), 0.5))), { sh: 1, hi: 0 });
         const [gx, gy] = [240, 176];
         paint(p, box(gx, gy, 6, 8), ramp(lit(hex('#cfe0e8'))), { sh: 1, hi: 1 });
@@ -380,7 +380,7 @@ export function saloon(c) {
     if (wheel)
         c.lights.push({ x: 240, y: 90, rx: 210, ry: 150, col: [255, 190, 108], a: 1.15 }, { x: 240, y: 264, rx: 180, ry: 60, col: [255, 186, 110], a: 0.7 });
     c.live.push((p, m) => {
-        const s = (m.on ? sin((Math.PI * m.t) / 2) * 2.4 * m.energy : sin(m.clock * 0.6)) + (m.since('wheel') < 2 ? sin(m.since('wheel') * 8) * (2 - m.since('wheel')) * 2 : 0);
+        const s = (m.on ? sin((Math.PI * m.t) / 2) * 1.8 : sin(m.clock * 0.6)) + (m.since('wheel') < 2 ? sin(m.since('wheel') * 8) * (2 - m.since('wheel')) * 2 : 0);
         const y = 27;
         const iron = lit(hex('#3a2a28'));
         for (const e of [-1, 1])
@@ -480,7 +480,7 @@ export function nursery(c) {
     c.live.push((p, m) => {
         for (const [k, [x, col, ear]] of [[226, '#5a8ac8', 1], [248, '#c89a6a', 0], [270, '#f0e6da', 2]].entries()) {
             const s = m.since('bears') - k * 0.15;
-            const hop = s > 0 && s < 0.5 ? round(6 * sin((s / 0.5) * Math.PI)) : m.on ? round(1.6 * m.energy * max(0, 1 - mod(m.t + k * 0.5, 1) * 2)) : 0;
+            const hop = s > 0 && s < 0.5 ? round(6 * sin((s / 0.5) * Math.PI)) : m.on ? round(1.4 * max(0, 1 - mod(m.t + k * 0.5, 1) * 2)) : 0;
             const f = ramp(lit(hex(col)));
             const y = 104 - hop;
             paint(p, blob([[x - 7, y], [x - 6, y - 10], [x, y - 13], [x + 6, y - 10], [x + 7, y]]), f, { sh: 2, hi: 1 });
