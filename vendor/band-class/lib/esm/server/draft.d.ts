@@ -1,26 +1,29 @@
 /**
  * Band Class — the local LLM drafts each student: a name and title, an
  * instrument, a look, a room (a scene kit and its modifiers, from the
- * catalog), moods, and the four parts of their story. A story is the user's
- * real life in one era, heightened: real cities, places, trips, events and
- * thoughts, recognisable as theirs, with ONE impossible thing per student.
+ * catalog), moods, and the four parts of their story. The stories are fan
+ * fiction of a life: the students aren't the user but versions of them from a
+ * parallel universe, and nobody else's class is any part of it.
  *
- *   1. For each era, the LLM picks the facts that mattered most (its anchors)
- *      out of everything recorded: music, and life (facts.ts), never who
- *      was there. It picks by number, so an anchor is always a real fact.
- *   2. From the anchors and what really carried on between eras, it plans the
- *      class (BandLore): each student's arc, their one twist, and their ties.
- *   3. It writes each student from their anchors and the plan.
+ *   1. The READER sees an era's private record (facts.ts, less what veil.ts
+ *      takes out) and the user's margin note. It passes on what the era was
+ *      like, and which landmarks the note names; never what happened.
+ *   2. The WORLD: from those, one universe for the whole class (BandLore), in
+ *      which each landmark is always the same invented place.
+ *   3. The WRITER tells each student's story from the universe and the music.
+ *      It never sees the record, the note, or a landmark's real name.
  *
- * The user's margin note leads all of it; only the user writes it.
+ * What each of them writes goes through the veil: anything real in it is sent
+ * back to be written again, and in the end cut.
  *
  * Runs as one of the host's background jobs. A field the user edited is theirs: a
  * redraft leaves it alone unless they ask for that field (`force`).
  */
 import { type BandLore, type BandState, type BandStats, type CatalogOverrides, type Character, type CharacterField } from '../core';
 import { type MemberSpan } from './class';
-import { type Fact, type LifeContext } from './facts';
+import { type Fact } from './facts';
 import type { BandHost, BandLlm, JobContext } from './host';
+import { type Veil } from './veil';
 export interface DraftParams {
     /** Members to draft; all students (and interludes, guests) when absent. */
     ids?: string[];
@@ -36,8 +39,7 @@ export declare function systemPrompt(state: BandState): string;
 export declare function userMessage(args: {
     span: MemberSpan;
     stats: BandStats;
-    /** What's true of the era (its life; the music is in `stats`). */
-    facts: Fact[];
+    before: BandStats | null;
     character: Character;
     keep: CharacterField[];
     others: string[];
@@ -47,30 +49,44 @@ export declare function userMessage(args: {
         before: string | null;
         after: string | null;
     };
-    lore?: BandLore | null;
+    lore: BandLore | null;
+    /** What the era was like; from the lore when there is one. */
+    essence: string;
 }): string;
-export declare const ANCHOR_SYSTEM = "You are helping a biographer. You get a numbered list of true facts about one era of a person's life. Choose the 8 to 12 that this person would most want remembered: the ones that made this era different from any other.\n\n- Prefer turning points, firsts, endings, trips, events, new habits, and notes where they say what they think, want, fear or find funny.\n- Prefer facts that belong together, so that a story can be told from them.\n- Choose several kinds. Include one or two about the music. Skip routine errands, and notes that are only lists, logs or copied text.\n- Skip facts that are only about another person, and facts about sleep.\n- If the person left a note about this era, choose what bears it out.\n\nReply with ONE JSON object and nothing else: {\"picks\": [<fact number>, ...]}, the most important first.";
-export declare function anchorMessage(span: MemberSpan, facts: Fact[], note: string): string;
-/** The facts the model chose by number; a varied handful when it chose too few that exist. */
-export declare function anchorsFromReply(raw: unknown, facts: Fact[]): Fact[];
-export declare const LORE_SYSTEM = "You are planning \"Band Class\": a portrait of one person's life in music, where each era of their listening is a student in the same school band.\n\nTHE KIND OF STORY\nThis is the listener's REAL LIFE, HEIGHTENED. Each student is the listener in one era, under an invented name. Reading it, the listener must recognise their own life at once (\"yes, that was the spring I...\"), and smile at how it's told.\n\n- Build on the anchors: true facts about the era. Say them plainly enough to be recognised, with their real names: cities, venues, trips, events, films, books and games, artists. Place things in time by season and year (\"the winter of 2019\"), not by exact date.\n- What the listener wrote in their notes is the best material there is. Use the actual ideas, worries, plans and jokes in it, in your own words.\n- Give each student ONE impossible thing (the twist), and let it grow out of an anchor or their music. Everything else obeys the ordinary world. The twist makes a real thing bigger; it never replaces or hides it.\n- Invent only the twist, the student's name, life in the band room, and small touches of atmosphere. NEVER invent a trip, a move, a job, an illness, a loss, a relationship or an event. If little was recorded, write less and stay with the music.\n- Tell it, don't list it. Choose what mattered, and connect it: what led to what, what it cost, what it felt like. Leave the rest out. No play counts, visit counts, hours, ratings or averages, and no \"logged\", \"checked in\" or \"during this period\".\n- Don't build a story on sleep, sleeplessness or late nights unless the listener's own words do.\n- Never name, or invent, the real people in the listener's life (friends, family, partners, colleagues), even where a note or event names them. Real musicians appear only as the music. Don't quote lyrics.\n- Third person, plain vivid English. Particular things over adjectives. Warm; jokes are welcome, cruelty isn't.\n\nHOW FAR TO GO (made-up examples of the balance, about someone else: never reuse anything in them)\nToo dry: \"In 2016 they moved to Leeds, visited a climbing wall 41 times and mostly listened to disco.\"\nToo far: \"On a moon of glass, the last disco smuggler climbs a tower that has no top.\"\nRight: \"They moved to Leeds in the autumn of 2016 knowing nobody, and found the climbing wall behind the station before they found a supermarket. They climbed with disco in one ear. By Christmas the top hold had started to move an inch higher each time they reached it, and they took this as a compliment.\"\n\nBefore the stories are written, plan the class from the true facts below. For every student find the ARC (what really changed in that era, from the facts), one TWIST, and TIES. No two twists alike. Then find the threads: real things that carry on from one era to another. Take them from WHAT REALLY CARRIED ON and from the facts, never from imagination. Read in order, the students should add up to one person growing.\n\nReply with ONE JSON object and nothing else:\n{\n  \"premise\": \"who this person is across all the eras, and why they'd all be in one band room, 2-4 sentences\",\n  \"threads\": [\"a real thing that carries on, and through which students, one sentence each\", ... 4 to 8],\n  \"students\": [\n    { \"n\": 1, \"name\": \"an invented first and last name\", \"setting\": \"the real place or places, and the time, one sentence\", \"arc\": \"what truly changed for them, naming the facts it rests on: 2-3 sentences\", \"twist\": \"their one impossible thing, and the real thing it grows from: 1 sentence\", \"ties\": \"what really ties them to one or two others, by name: 1-2 sentences\" },\n    ... one for every student listed, in the same order\n  ]\n}";
+export declare const READER_SYSTEM = "You are the only one who reads a person's private record of one era of their life. A novelist is going to invent a character with the same heart, and must never learn what is in the record. Tell the novelist what the era was LIKE. Never tell them what happened.\n\n- Write in feelings, pressures, textures and turns: what pulled, what weighed, what was new, what was being left, what was funny.\n- Name nothing: no people, places, employers, brands, titles, dates, numbers or events, and no quotes or near-quotes from what they wrote. If a sentence would let someone guess an entry in the record, make it vaguer.\n- Kinds are fine: \"a new city\", \"work that asked too much\", \"a small child in the house\", \"a long-distance habit they were proud of\".\n- If the record touches illness (of body or mind), treatment, a fight, a breakup, a death or despair, leave it out. You may say that the season was heavy, and no more.\n- Say nothing about sleep.\n- Choose. Three things that made this era unlike any other are worth more than everything in it.\n\nToo close: \"Moved to Leeds, joined a climbing gym and worried about rent.\"\nRight: \"Starting again where nobody knew them. They found somewhere to put their restlessness before they found anywhere to sit down. Counting coins, and proud of it.\"\n\nTHE MARGIN NOTE, if there is one, is the person's own word on what mattered: let it lead. The places, jobs, communities and obsessions it names are their LANDMARKS. List each with its real name under \"real\" (that part is kept from the novelist), and under \"about\" what sort of thing it was and what it meant to them, with no names. Landmarks come only from the margin note; without one, the list is empty.\n\nReply with ONE JSON object and nothing else:\n{\n  \"stage\": \"where in life they were: 1-2 sentences\",\n  \"light\": \"what gave joy or energy: 1-2 sentences\",\n  \"weight\": \"what pressed on them, gently put: 1 sentence\",\n  \"company\": \"who was around, by kind only (alone, a partner, a crowd of friends, a small child): 1 sentence\",\n  \"turn\": \"what was different by the end: 1-2 sentences\",\n  \"textures\": [\"a sensory image or two that catches it, invented rather than taken from the record\", ...],\n  \"landmarks\": [{ \"real\": \"its real name\", \"about\": \"what sort of thing, and what it meant: 1 sentence\" }, ...]\n}";
+export declare function readerMessage(facts: Fact[], note: string): string;
+export interface Landmark {
+    real: string;
+    about: string;
+}
+/** What the reader passed on: the era as a few lines, and the note's landmarks. */
+export declare function readingFrom(raw: unknown): {
+    essence: string;
+    landmarks: Landmark[];
+};
+export declare const LORE_SYSTEM = "You are inventing the universe of \"Band Class\": one school band whose students all live in the same invented world, and whose stories will be written from your plan.\n\nWHAT THIS IS\nReally good fan fiction of a life. The students are NOT the listener. They are different people, versions of the listener from a parallel universe: other names, other work, other troubles, the same heart. Someone who knows the listener should feel a tug of recognition they can't quite place. A stranger should simply get a good story.\n\n- INVENT freely: events, jobs, journeys, friends, loves, rivals, creatures, laws of nature. Nothing has to have happened. What must be true is the feeling.\n- METAPHOR, always. What an era was like becomes something in the world: a kind of work, a place, a machine, a weather. Never explain the metaphor, wink at it, or say what it stands for.\n- ONE UNIVERSE, with its own logic. A place, a rule or a person that turns up twice is the same one.\n- NOTHING REAL but the music. No real cities, countries, venues, employers, brands, films, books, games or people. No years or dates; seasons and months are fine. Nothing that sounds like a diary, a list of activities or a summary of a period.\n- Hard times appear only as weather, distance, silence or a long repair. Never illness (of body or mind), treatment, self-harm, a fight or its cause, a breakup or a death as something that happened to them.\n- Children are welcome as child characters, with made-up names or nicknames. Nothing about a child should sound like information.\n- All characters are your own: nobody from existing books, films or games, or from anybody else's Band Class.\n- Don't make it about sleep or sleeplessness.\n\nTHE UNIVERSE. Choose ONE kind of world that suits this person's music and landmarks, and give it a logic simple enough to say in a sentence. Be surprising: a world of trades, tides, post, weather or bridges can be better than another space station or magic school. The band room is the one door that opens from every part of it.\n\nTHE LANDMARKS are the bones of it. Each gets ONE counterpart (its \"guise\") that does in the universe what the real one did in life, and feels the same to be in. Work from what it was for and what it meant, never from how it looks or a play on its name. A tax office might be the house where the tides are weighed. A landmark in two eras is the same place in both stories, seen at different times. If there are few or none, invent places that suit what the eras were like.\n\nTHE STUDENTS. Each gets work to do, a want, a secret, something that happens to them, and ties to one or two others by name. Move about the universe: no two in a row in the same place or the same mood. Let objects travel from one to the next, and let something build.\n\nReply with ONE JSON object and nothing else:\n{\n  \"premise\": \"the universe, its logic, and why the band room is in it: 3-6 sentences\",\n  \"places\": [{ \"real\": \"the landmark's real name, copied exactly (empty if invented)\", \"guise\": \"its name in the universe\", \"about\": \"what it is and what goes on there, with one odd rule: 1-2 sentences\", \"students\": [1, 4] }, ...],\n  \"threads\": [\"an object, rumour, debt or question that passes between stories, one sentence each\", ... 4 to 8],\n  \"students\": [\n    { \"n\": 1, \"name\": \"an invented first and last name\", \"setting\": \"where in the universe: 1 sentence\", \"role\": \"their work, and what everyone knows about them: 1 sentence\", \"want\": \"1 sentence\", \"secret\": \"1 sentence\", \"arc\": \"what happens, start to end: 2-3 sentences\", \"ties\": \"to one or two others, by name: 1-2 sentences\" },\n    ... one for every student listed, in the same order\n  ]\n}\nUse a landmark's real name only under \"real\".";
 export interface LoreSource {
     span: MemberSpan;
     stats: BandStats;
-    life: LifeContext;
-    anchors: string[];
+    essence: string;
+    landmarks: Landmark[];
     character: Character;
     /** Their name is settled (the user's, or already written and not being redone). */
     keepName: boolean;
 }
-/** What the plan is made from: each era's anchors, and what carried on between them. */
-export declare function loreMessage(sources: LoreSource[], chars?: number): string;
-/** The model's plan, with its numbered students put back to member ids, and their anchors. */
+/** What the universe is made from: what each era was like, the landmarks, and the music. */
+export declare function loreMessage(sources: LoreSource[]): string;
+/** The model's universe, with its numbered students put back to member ids, and what their eras were like. */
 export declare function loreFromReply(raw: unknown, sources: LoreSource[]): BandLore | null;
 /** A drafted choice the user switched off in the catalog doesn't count: the current one stays. */
 export declare function respectCatalog(drafted: Character, current: Character, catalog: CatalogOverrides): Character;
 /** Take the drafted fields into the character, leaving the user's (unless forced) and those not asked for. */
 export declare function mergeDraft(current: Character, raw: unknown, fields: CharacterField[], force: boolean, catalog?: CatalogOverrides): Character;
 export declare function askForJson(llm: BandLlm, system: string, user: string, tokens?: number): Promise<unknown>;
+/**
+ * Ask, and let nothing real through: `seen` is the part of the reply that will
+ * be used. (What was found is only ever told to the user's own LLM.)
+ */
+export declare function askVeiled(llm: BandLlm, veil: Veil, system: string, user: string, tokens: number, seen?: (raw: any) => unknown): Promise<unknown>;
 /** The job: draft each asked-for member in class order, saving each as it's done. */
 export declare function runDraft(host: BandHost, userId: string, ctx: JobContext): Promise<Record<string, unknown>>;

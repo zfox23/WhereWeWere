@@ -64,28 +64,41 @@ export interface CatalogOverride {
     hint?: string;
 }
 export type CatalogOverrides = Partial<Record<CatalogKind, Record<string, CatalogOverride>>>;
-/** One student's place in the plan for the class. */
+/** One student's place in the universe. Nothing in it is true, except as an echo. */
 export interface LoreEntry {
     name: string;
-    /** Where their chapter really happens. */
+    /** Where in the universe their chapter happens. */
     setting: string;
-    /** What truly changed for them in this era. */
+    /** What they do there, and what everyone knows about them. */
+    role: string;
+    want: string;
+    secret: string;
+    /** What happens to them, start to end. */
     arc: string;
-    /** The one impossible thing about them, grown from something real. */
-    twist: string;
-    /** What really ties them to the others. */
+    /** How they're tied to the others. */
     ties: string;
-    /** The true things their story is built on, word for word from the user's data. */
-    anchors: string[];
+    /** What the era behind them was like, with nothing in it that happened. */
+    essence: string;
+    /** The margin note `essence` was made from: when it changes, the era is read again. */
+    heard: string;
+}
+/** Somewhere (or something) from the user's margin notes, and what it always is in the universe. */
+export interface LorePlace {
+    /** What it really is. Kept to recognise it by; never shown to whoever writes the stories. */
+    real: string;
+    guise: string;
+    about: string;
+    /** The members whose stories it belongs to. */
+    members: string[];
 }
 /**
- * The plan the LLM makes for the whole class before their stories, from what
- * really happened and what really carried on from era to era, so each can be
- * told on its own and still belong with the rest.
+ * The universe one person's class lives in, invented by the LLM before the
+ * stories so that they share it. Everybody's is their own.
  */
 export interface BandLore {
     premise: string;
-    /** Real places, artists, habits and unfinished business that turn up in more than one era. */
+    places: LorePlace[];
+    /** Objects, rumours and unfinished business that turn up in more than one story. */
     threads: string[];
     /** By member id. */
     members: Record<string, LoreEntry>;
@@ -121,8 +134,8 @@ export declare const LIMITS: {
     threads: number;
     thread: number;
     lore: number;
-    anchors: number;
-    anchor: number;
+    essence: number;
+    places: number;
 };
 export declare const isMonth: (v: unknown) => v is string;
 export declare const isDay: (v: unknown) => v is string;
@@ -148,7 +161,7 @@ export declare function editedFieldsOf(patch: Record<string, unknown>): Characte
 export declare function sanitizeSegments(v: unknown): BandSegment[] | null;
 export declare function sanitizeGuest(v: unknown): BandGuest | null;
 export declare function sanitizeCatalog(v: unknown): CatalogOverrides;
-/** The plan for the class, from the LLM or the database; null when there's nothing usable in it. */
+/** The universe, from the LLM or the database; null when there's nothing usable in it. */
 export declare function sanitizeLore(v: unknown): BandLore | null;
 /** The whole document, from the database or a backup. */
 export declare function sanitizeState(v: unknown): BandState;

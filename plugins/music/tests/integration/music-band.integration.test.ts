@@ -67,12 +67,16 @@ const studentReply = (name: string) =>
     sections: { who: 'Sits by the window.', life: 'Long walks.', music: 'Strings.', ending: 'Moves on.' },
   });
 
-/** The plan for the class, made before any stories. */
+/** What the one pass that sees the record hands on. */
+const readerReply = (stage: string, landmarks: object[] = []) => JSON.stringify({ stage, landmarks });
+
+/** The class's universe, invented before any stories. */
 const loreReply = (...names: string[]) =>
   JSON.stringify({
-    premise: 'Someone who keeps moving and keeps the same songs.',
+    premise: 'A chain of islands that trade in weather.',
+    places: [{ real: 'Farpoint Labs', guise: 'the Tide House', about: 'Where tides are weighed.', students: [1] }],
     threads: ['A cracked tuning fork, passed hand to hand.'],
-    students: names.map((name, i) => ({ n: i + 1, name, setting: `Town ${i + 1}`, arc: 'Learned to leave.', twist: 'Their shadow keeps time.', ties: 'Owes the others a song.' })),
+    students: names.map((name, i) => ({ n: i + 1, name, setting: `Island ${i + 1}`, role: `Keeper of bell ${i + 1}.`, want: 'A boat.', secret: 'Hates bells.', arc: 'Learns to row.', ties: 'Owes the others a song.' })),
   });
 
 describe('music: band class', () => {
@@ -136,24 +140,33 @@ describe('music: band class', () => {
   });
 
   it('drafts with the LLM, leaving the user’s edits alone unless asked', async () => {
-    await request(app).patch('/api/v1/music/band/characters/e-2020-01').send({ name: 'Mine', note: 'The year I moved.' });
-    llm.replies = [loreReply('Ignored', 'Ash Vale'), studentReply('Drafted One'), studentReply('Drafted Two')];
+    await request(app).patch('/api/v1/music/band/characters/e-2020-01').send({ name: 'Mine', note: 'The year I started at Farpoint Labs.' });
+    llm.replies = [
+      readerReply('Starting again.', [{ real: 'Farpoint Labs', about: 'Work that felt like play.' }]),
+      loreReply('Ignored', 'Ash Vale'),
+      studentReply('Drafted One'),
+      studentReply('Drafted Two'),
+    ];
     const res = await request(app).post('/api/v1/music/band/draft').send({});
     expect(res.status).toBe(202);
     expect((await waitForJob(res.body.job.id)).status).toBe('completed');
-    // The note steers the draft; people are never asked for.
-    expect(llm.prompts[0]).toContain('The year I moved.');
-    expect(llm.prompts[0]).toContain('Name (keep it): Mine.');
-    expect(llm.prompts[1]).toContain('The year I moved.');
-    expect(llm.prompts[1]).toContain('Folk Duo');
-    // Every story follows the plan for the class, knowing the others in it, from true facts.
-    expect(llm.prompts[1]).toContain('A cracked tuning fork');
-    expect(llm.prompts[1]).toContain('Where: Town 1');
-    expect(llm.prompts[1]).toContain('Ash Vale: Town 2');
-    expect(llm.prompts[2]).toContain('Mine: Town 1');
-    expect(llm.prompts[1]).toContain('ANCHORS');
-    expect(llm.prompts[1]).toContain('Played Folk Duo more than anyone');
-    expect(llm.prompts[2]).toContain('No longer among their favourites: Folk Duo');
+    // The note is read once; from there on it's a landmark, then a place that never was.
+    const [reading, world, first, second] = llm.prompts;
+    expect(llm.prompts).toHaveLength(4);
+    expect(reading).toContain('The year I started at Farpoint Labs.');
+    expect(world).toContain('Name (keep it): Mine.');
+    expect(world).toContain('Farpoint Labs: Work that felt like play.');
+    expect(world).not.toContain('The year I');
+    for (const p of [first, second]) {
+      expect(p).not.toMatch(/Farpoint|2020/);
+      expect(p).toContain('the Tide House: Where tides are weighed.');
+      expect(p).toContain('A cracked tuning fork');
+    }
+    expect(first).toContain('Starting again.');
+    expect(first).toContain('Folk Duo');
+    expect(first).toContain('Where: Island 1');
+    expect(first).toContain('Ash Vale: Keeper of bell 2.');
+    expect(second).toContain('Mine: Keeper of bell 1.');
     let view = (await request(app).get('/api/v1/music/band')).body;
     const [a, b] = view.members;
     expect(a.character.name).toBe('Mine');
@@ -171,7 +184,7 @@ describe('music: band class', () => {
     expect(view.members[0].character.edited).not.toContain('name');
   });
 
-  it('plans the class once, and again only when the whole class is rewritten', async () => {
+  it('invents the universe once, and again only when the whole class is rewritten', async () => {
     const draft = async (body: object) => waitForJob((await request(app).post('/api/v1/music/band/draft').send(body)).body.job.id);
     llm.replies = [loreReply('One', 'Two'), studentReply('One')];
     await draft({ ids: ['e-2020-01'] });
@@ -182,7 +195,16 @@ describe('music: band class', () => {
     llm.replies = [studentReply('Two')];
     await draft({ ids: ['e-2020-07'] });
     expect(llm.prompts).toHaveLength(1);
-    expect(llm.prompts[0]).toContain('One: Town 1');
+    expect(llm.prompts[0]).toContain('One: Keeper of bell 1.');
+    // A new margin note: that student's era is read again, and the universe kept.
+    await request(app).patch('/api/v1/music/band/characters/e-2020-07').send({ note: 'Farpoint Labs again.' });
+    llm.prompts = [];
+    llm.replies = [readerReply('Going back.', [{ real: 'Farpoint Labs', about: 'Play.' }]), studentReply('Two')];
+    await draft({ ids: ['e-2020-07'], fields: ['life'] });
+    expect(llm.prompts).toHaveLength(2);
+    expect(llm.prompts[1]).toContain('Going back.');
+    expect(llm.prompts[1]).toMatch(/Places in this student’s life:\n- the Tide House/);
+    await request(app).patch('/api/v1/music/band/characters/e-2020-07').send({ note: '' });
     // Everyone again: a new one.
     llm.prompts = [];
     llm.replies = [loreReply('Ada Reef', 'Bo Tarn'), studentReply('Ada Reef'), studentReply('Bo Tarn')];
@@ -192,7 +214,7 @@ describe('music: band class', () => {
     expect(view.state.lore.members['e-2020-01'].name).toBe('Ada Reef');
   });
 
-  it('builds the stories on what really happened, and on what changed', async () => {
+  it('reads what really happened, and lets none of it reach a story', async () => {
     const venue = async (name: string, city: string, country: string, lat: number, lon: number) =>
       (await query(`INSERT INTO venues (name, city, country, latitude, longitude) VALUES ($1, $2, $3, $4, $5) RETURNING id`, [name, city, country, lat, lon])).rows[0].id;
     const go = (id: string, at: string, notes: string | null = null) =>
@@ -221,39 +243,45 @@ describe('music: band class', () => {
       }
     }
 
-    // The second era has more facts than anchors, so the model chooses: by number, and only ones that exist.
-    llm.replies = [JSON.stringify({ picks: [2, 999, 1, 3] }), loreReply('One', 'Two'), studentReply('One'), studentReply('Two')];
-    await waitForJob((await request(app).post('/api/v1/music/band/draft').send({})).body.job.id);
-    expect(llm.prompts).toHaveLength(4);
-    const [choosing, planning, first, second] = llm.prompts;
-    expect(choosing).toContain('Lisbon, Portugal, September 2020 (for the first time): 1 day; went to Belem Tower.');
-    expect(choosing).toContain('At Belem Tower, September 2020: Climbed it in the rain');
-    expect(choosing).toContain('A new regular place: Climbing Wall');
-    expect(choosing).toContain('Stopped going to Old Cafe');
-    expect(choosing).toContain('Finished the film "The Long Swim" and loved it, November 2020.');
-    expect(choosing).toContain('running: 6 times, 30 km in all; new since the era before.');
-    expect(choosing).toContain('painting');
-    for (let i = 1; i <= 9; i++) expect(choosing).toContain(`Thought number ${i}:`);
-    // The next town over isn't a trip, and sleep is left out.
-    expect(choosing).not.toContain('Bradford');
-    expect(choosing).not.toMatch(/sleep early/);
-    expect(planning).toContain('Lisbon, Portugal');
-    expect(planning).toContain('Living around Leeds, UK: students 1, 2');
-    // Nothing was recorded before the first era, so nothing in it is "new".
-    expect(first).toContain('Regular places: Old Cafe');
-    expect(first).not.toContain('A new regular place');
-    expect(second).toMatch(/ANCHORS[\s\S]*Lisbon[\s\S]*THE MUSIC/);
-    expect(second.match(/Lisbon, Portugal, September/g)).toHaveLength(1);
-    const view = (await request(app).get('/api/v1/music/band')).body;
-    expect(view.state.lore.members['e-2020-07'].anchors).toHaveLength(3);
+    await query(`INSERT INTO mood_checkins (user_id, mood, note, checked_in_at) VALUES ($1, 1, 'The worst of it, in full.', '2020-08-20')`, [DEFAULT_USER_ID]);
 
-    // A plan from before plans had anchors is made again, even for one student.
-    await query(`UPDATE music_band SET state = jsonb_set(state, '{lore}', '{"premise":"A moon.","threads":[],"members":{"e-2020-01":{"name":"One","setting":"Moon"}}}')`);
+    const leaky = JSON.parse(studentReply('Two'));
+    leaky.sections.life = 'She mends bells. She thinks: I should build the boat before I am old. She rows to Lisbon.';
+    llm.replies = [readerReply('Settled.'), readerReply('Restless.'), loreReply('One', 'Two'), studentReply('One'), ...Array(3).fill(JSON.stringify(leaky))];
+    await waitForJob((await request(app).post('/api/v1/music/band/draft').send({})).body.job.id);
+    const [early, late, world, ...stories] = llm.prompts;
+    expect(late).toContain('Lisbon, Portugal, September 2020 (for the first time): 1 day; went to Belem Tower.');
+    expect(late).toContain('At Belem Tower, September 2020: Climbed it in the rain');
+    expect(late).toContain('A new regular place: Climbing Wall');
+    expect(late).toContain('Stopped going to Old Cafe');
+    expect(late).toContain('Finished the film "The Long Swim" and loved it, November 2020.');
+    expect(late).toContain('running: 6 times, 30 km in all; new since the era before.');
+    expect(late).toContain('painting');
+    for (let i = 1; i <= 9; i++) expect(late).toContain(`Thought number ${i}:`);
+    // The next town over isn't a trip; sleep, and the worst days, are left out.
+    expect(late).not.toMatch(/Bradford|sleep early|The worst of it/);
+    // Nothing was recorded before the first era, so nothing in it is "new".
+    expect(early).toContain('Regular places: Old Cafe');
+    expect(early).not.toContain('A new regular place');
+    // From here on, only what it was like.
+    expect(world).toContain('Restless.');
+    expect(world).not.toMatch(/Lisbon|Leeds|Climbing Wall|Thought number|Long Swim/);
+    expect(stories[0]).not.toMatch(/Leeds|Old Cafe|2020/);
+    expect(stories[1]).not.toMatch(/Lisbon|Leeds|Climbing Wall|Thought number|Long Swim|2020/);
+    // A story with something real in it is sent back twice, then cut.
+    expect(stories).toHaveLength(4);
+    expect(stories[2]).toContain('"Lisbon"');
+    const view = (await request(app).get('/api/v1/music/band')).body;
+    expect(view.members[1].character.sections.life).toBe('She mends bells.');
+
+    // A plan from before there was a universe is made again, even for one student, and its facts are forgotten.
+    await query(`UPDATE music_band SET state = jsonb_set(state, '{lore}', '{"premise":"A real year.","threads":[],"members":{"e-2020-01":{"name":"One","setting":"Leeds","anchors":["Moved to Leeds."]}}}')`);
     llm.prompts = [];
-    llm.replies = ['{"picks":[1,2,3]}', loreReply('One', 'Two'), studentReply('One')];
+    llm.replies = [readerReply('Settled.'), readerReply('Restless.'), loreReply('One', 'Two'), studentReply('One')];
     await waitForJob((await request(app).post('/api/v1/music/band/draft').send({ ids: ['e-2020-01'] })).body.job.id);
-    expect(llm.prompts).toHaveLength(3);
-    expect(llm.prompts.join()).not.toContain('Moon');
+    expect(llm.prompts).toHaveLength(4);
+    expect(llm.prompts[3]).not.toContain('A real year');
+    expect(JSON.stringify((await query('SELECT state FROM music_band')).rows[0].state.lore)).not.toContain('Leeds');
   });
 
   it('restyles everyone without touching their stories, or the looks the user chose', async () => {

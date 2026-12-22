@@ -1,0 +1,29 @@
+/**
+ * The veil between someone's life and the stories made from it.
+ *
+ *   gentleLife   the life with its hardest entries taken out, before any LLM reads it
+ *   makeVeil     finds the real things (places, events, names, dates, phrases from
+ *                notes) in what the LLM wrote, and can cut the sentences they're in
+ *
+ * The prompts ask for all this too, but a prompt is a request. This is what
+ * holds: stories are read by visitors, by link, and out loud at Band Camp.
+ */
+import type { BandStats } from '../core';
+import type { LifeContext } from './facts';
+export declare function gentleLife(l: LifeContext): LifeContext;
+export interface VeilSource {
+    lives: LifeContext[];
+    /** The user's own notes in the margin. */
+    notes: string[];
+    /** The real names of the landmarks in them, as the LLM read them. */
+    reals: string[];
+    /** Songs and artists may be named: they're the one real thing in a story. */
+    music: BandStats[];
+}
+export interface Veil {
+    /** The real things in every string of a reply (except under a `real` key), each once. */
+    find: (v: unknown) => string[];
+    /** The reply without the sentences they're in. */
+    strip: <T>(v: T) => T;
+}
+export declare function makeVeil({ lives, notes, reals, music }: VeilSource): Veil;

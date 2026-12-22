@@ -6,7 +6,7 @@
  *   musicFacts    the span's music as lines of the same kind
  *   fitFacts      as many of them as a context window has room for
  *   pickFacts     a varied handful of them, when the LLM hasn't chosen
- *   continuities  what really carries on from one era to another
+ *   sharedArtists artists that carry on from one era to another
  *
  * Never who was there, and nothing about sleep: the LLM makes too much of it.
  */
@@ -102,8 +102,7 @@ export declare function musicFacts(s: BandStats, before: BandStats | null): Fact
 export declare function pickFacts(facts: Fact[], n: number): Fact[];
 /** The facts that fit in `chars`, in their order: every kind gives up its last ones first. */
 export declare function fitFacts(facts: Fact[], chars: number): Fact[];
-/** Artists, places and habits found in two or more eras, with the numbers of the students they belong to. */
-export declare function continuities(eras: {
+/** Artists played in two or more eras, with the numbers of the students they belong to. */
+export declare function sharedArtists(eras: {
     stats: BandStats;
-    life: LifeContext;
 }[]): string[];

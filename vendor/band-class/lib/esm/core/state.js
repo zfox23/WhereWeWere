@@ -30,8 +30,8 @@ export const LIMITS = {
     threads: 8,
     thread: 400,
     lore: 700,
-    anchors: 14,
-    anchor: 700,
+    essence: 3000,
+    places: 30,
 };
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DAY_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -227,13 +227,27 @@ export function sanitizeCatalog(v) {
     }
     return out;
 }
-/** The plan for the class, from the LLM or the database; null when there's nothing usable in it. */
+/** The universe, from the LLM or the database; null when there's nothing usable in it. */
 export function sanitizeLore(v) {
     const r = (v && typeof v === 'object' ? v : {});
     const premise = cleanText(r.premise, LIMITS.premise, true);
     if (!premise)
         return null;
     const threads = (Array.isArray(r.threads) ? r.threads : []).map((t) => cleanText(t, LIMITS.thread)).filter(Boolean).slice(0, LIMITS.threads);
+    const places = [];
+    for (const p of Array.isArray(r.places) ? r.places.slice(0, LIMITS.places) : []) {
+        if (!p || typeof p !== 'object')
+            continue;
+        const guise = cleanText(p.guise, LIMITS.name);
+        if (!guise)
+            continue;
+        places.push({
+            real: cleanText(p.real, LIMITS.title),
+            guise,
+            about: cleanText(p.about, LIMITS.lore),
+            members: (Array.isArray(p.members) ? p.members : []).filter(isSegmentId),
+        });
+    }
     const members = {};
     const raw = (r.members && typeof r.members === 'object' ? r.members : {});
     for (const [id, m] of Object.entries(raw).slice(0, LIMITS.segments + LIMITS.guests)) {
@@ -243,13 +257,16 @@ export function sanitizeLore(v) {
         members[id] = {
             name: cleanText(e.name, LIMITS.name),
             setting: cleanText(e.setting, LIMITS.lore),
+            role: cleanText(e.role, LIMITS.lore),
+            want: cleanText(e.want, LIMITS.lore),
+            secret: cleanText(e.secret, LIMITS.lore),
             arc: cleanText(e.arc, LIMITS.lore),
-            twist: cleanText(e.twist, LIMITS.lore),
             ties: cleanText(e.ties, LIMITS.lore),
-            anchors: (Array.isArray(e.anchors) ? e.anchors : []).map((a) => cleanText(a, LIMITS.anchor)).filter(Boolean).slice(0, LIMITS.anchors),
+            essence: cleanText(e.essence, LIMITS.essence, true),
+            heard: cleanText(e.heard, LIMITS.note, true),
         };
     }
-    return { premise, threads, members };
+    return { premise, places, threads, members };
 }
 /** The whole document, from the database or a backup. */
 export function sanitizeState(v) {

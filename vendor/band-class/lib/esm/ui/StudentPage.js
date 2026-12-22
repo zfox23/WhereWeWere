@@ -278,5 +278,5 @@ export default function StudentPage() {
 function NoteField({ value, onSave }) {
     const [draft, setDraft] = useState(value);
     useEffect(() => setDraft(value), [value]);
-    return (_jsx("textarea", { value: draft, onChange: (e) => setDraft(e.target.value), onBlur: () => draft !== value && onSave(draft), rows: Math.max(2, Math.ceil(draft.length / 48)), placeholder: "What you remember of this time. The LLM reads this when it redrafts; it never writes here.", "aria-label": "Margin note", className: "mt-1 w-full resize-none bg-transparent text-xl leading-snug placeholder:text-[#a39470] focus:outline-none", style: { fontFamily: HAND } }));
+    return (_jsx("textarea", { value: draft, onChange: (e) => setDraft(e.target.value), onBlur: () => draft !== value && onSave(draft), rows: Math.max(2, Math.ceil(draft.length / 48)), placeholder: "The places, jobs and obsessions of this time, and how they felt. They become landmarks in your class\u2019s universe, disguised; their real names never reach a story.", "aria-label": "Margin note", className: "mt-1 w-full resize-none bg-transparent text-xl leading-snug placeholder:text-[#a39470] focus:outline-none", style: { fontFamily: HAND } }));
 }

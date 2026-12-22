@@ -7,7 +7,7 @@
  *   musicFacts    the span's music as lines of the same kind
  *   fitFacts      as many of them as a context window has room for
  *   pickFacts     a varied handful of them, when the LLM hasn't chosen
- *   continuities  what really carries on from one era to another
+ *   sharedArtists artists that carry on from one era to another
  *
  * Never who was there, and nothing about sleep: the LLM makes too much of it.
  */
@@ -16,7 +16,7 @@ exports.lifeFacts = lifeFacts;
 exports.musicFacts = musicFacts;
 exports.pickFacts = pickFacts;
 exports.fitFacts = fitFacts;
-exports.continuities = continuities;
+exports.sharedArtists = sharedArtists;
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 /** "April 2019" for YYYY-MM. */
 const monthName = (m) => new Date(`${m.slice(0, 7)}-15T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -120,34 +120,20 @@ function fitFacts(facts, chars) {
     }
     return facts.filter((f) => kept.has(f));
 }
-/** Artists, places and habits found in two or more eras, with the numbers of the students they belong to. */
-function continuities(eras) {
+/** Artists played in two or more eras, with the numbers of the students they belong to. */
+function sharedArtists(eras) {
     const found = new Map();
-    const see = (what, name, i) => {
-        const k = `${what}|${name.trim().toLowerCase()}`;
-        const f = found.get(k) ?? { label: `${what} ${name.trim()}`, in: new Set() };
-        f.in.add(i + 1);
-        found.set(k, f);
-    };
-    eras.forEach(({ stats, life }, i) => {
-        for (const a of stats.top_artists)
-            see('The music of', a.name, i);
-        if (life.home)
-            see('Living around', life.home, i);
-        for (const t of life.trips)
-            see('Trips to', t.place, i);
-        for (const r of life.regulars)
-            see('Going to', r.name, i);
-        for (const m of life.movement.filter((x) => x.times >= 3))
-            see('The habit of', m.activity, i);
-        for (const m of life.media)
-            see('Coming back to', `"${m.title}"`, i);
+    eras.forEach(({ stats }, i) => {
+        for (const a of stats.top_artists) {
+            const k = a.name.trim().toLowerCase();
+            const f = found.get(k) ?? { name: a.name.trim(), in: [] };
+            f.in.push(i + 1);
+            found.set(k, f);
+        }
     });
-    const all = [...found.values()].filter((f) => f.in.size > 1);
-    // Something in nearly every era ties nobody to anybody in particular.
-    const telling = (f) => (f.in.size > eras.length * 0.6 && eras.length > 3 ? 0 : f.in.size);
-    return all
-        .sort((a, b) => telling(b) - telling(a))
-        .slice(0, 60)
-        .map((f) => `${f.label}: students ${[...f.in].join(', ')}`);
+    return [...found.values()]
+        .filter((f) => f.in.length > 1)
+        .sort((a, b) => b.in.length - a.in.length)
+        .slice(0, 20)
+        .map((f) => `${f.name}: students ${f.in.join(', ')}`);
 }
