@@ -20,11 +20,13 @@ export interface Hour {
   rimA: number;
   side: -1 | 1;
   sun: RGB;
+  /** The sun's overhead: clouds are lit from above. */
+  high?: boolean;
 }
 
 export const HOURS: Record<Time, Hour> = {
   dawn: { sky: ['#4a4684', '#94679f', '#e58a98', '#fbb98f', '#ffe6b4'], cloud: '#f2aaa8', far: '#a989b0', amb: [214, 184, 198], fig: [242, 220, 224], rim: [255, 200, 150], rimA: 0.5, side: -1, sun: [255, 206, 160] },
-  day: { sky: ['#3f86d8', '#6fb1ea', '#a9d8f4', '#e2f3f6'], cloud: '#f4f8fb', far: '#8fb4d2', amb: [255, 252, 246], fig: [255, 253, 248], rim: [255, 250, 226], rimA: 0.3, side: 1, sun: [255, 246, 208] },
+  day: { sky: ['#3f86d8', '#6fb1ea', '#a9d8f4', '#e2f3f6'], cloud: '#f4f8fb', far: '#8fb4d2', amb: [255, 252, 246], fig: [255, 253, 248], rim: [255, 250, 226], rimA: 0.3, side: 1, sun: [255, 246, 208], high: true },
   dusk: { sky: ['#2a2360', '#6a3a8a', '#c4507f', '#f6825f', '#ffcb78'], cloud: '#a8487e', far: '#6e4680', amb: [186, 136, 156], fig: [230, 190, 194], rim: [255, 156, 90], rimA: 0.65, side: 1, sun: [255, 160, 90] },
   night: { sky: ['#070a24', '#101542', '#1f2a64', '#3a4a8c'], cloud: '#2c2f66', far: '#232a5c', amb: [84, 92, 150], fig: [176, 178, 220], rim: [170, 196, 255], rimA: 0.5, side: 1, sun: [150, 170, 240] },
 };
@@ -88,7 +90,7 @@ export function cloud(p: Px, x: number, y: number, s: number, h: Hour, seed: num
   const q = rng(seed * 13 + 3);
   const parts = Array.from({ length: 6 }, (_, i) => ell(Math.round(x + (i - 2.5) * s * 0.78), Math.round(y - q() * s * 0.45 - (i > 0 && i < 5 ? s * 0.3 : 0)), Math.round(s * (0.42 + q() * 0.4))));
   const all = parts.reduce((a, b) => a.or(b)).and((_, yy) => yy <= y + s * 0.18);
-  paint(p, all, ramp(h.cloud), { sh: Math.round(s * 0.4), hi: 1, line: false, dx: 0.3, dy: h === HOURS.day ? 0.9 : -0.8 });
+  paint(p, all, ramp(h.cloud), { sh: Math.round(s * 0.4), hi: 1, line: false, dx: 0.3, dy: h.high ? 0.9 : -0.8 });
 }
 
 /** Rolling land along the background, from `y` (its average top) down to `to`. */
