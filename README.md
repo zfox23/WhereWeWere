@@ -16,6 +16,7 @@ It helps you record where you were, how you felt, and how you slept, then browse
 - [Unraid Deployment](docs/unraid.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Testing Strategy](docs/testing-strategy.md)
+- [Band Class: the separate repo](docs/band-class.md)
 
 ## Features
 
@@ -54,7 +55,7 @@ WhereWeWere is an npm-workspaces monorepo with three packages:
 - `server` — Express API backed by Postgres/PostGIS (migrations run automatically on startup)
 - `client` — React + Vite PWA served by Nginx, with Leaflet maps
 
-`vendor/band-class` is the Band Class toy, a package of its own that's developed in a separate repo; what's here is built from it (`npm run vendor` there) and shouldn't be edited. `plugins/music/services/bandHost.ts` and `plugins/music/ui/bandHost.tsx` connect it to WhereWeWere.
+`vendor/band-class` is a built copy of the Band Class toy, which has a repo of its own; don't edit it here. See [Band Class: the separate repo](docs/band-class.md).
 
 Check-in types are **plugins** under `plugins/` (currently: `location`, `mood`, `sleep`, `tracks`, `media`). Each plugin ships a shared manifest plus client and server halves, and is registered in the client/server registries to contribute timeline entries, forms, profile tabs, data settings, and its own API routes.
 
