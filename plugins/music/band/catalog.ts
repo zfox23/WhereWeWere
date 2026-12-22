@@ -31,7 +31,7 @@ export const KITS: KitItem[] = [
   { id: 'stage', label: 'Concert stage', indoor: true, hint: 'a stage with lights; gigs, performing, confidence, loud music' },
   { id: 'observatory', label: 'Hilltop at night', indoor: false, hint: 'a hill under a huge sky with a telescope; wonder, ambient, space, solitude' },
   { id: 'cabin', label: 'Snowy cabin', indoor: true, hint: 'a log cabin with a fire; winters, cosiness, hibernating' },
-  { id: 'desert', label: 'Open desert', indoor: false, hint: 'a bare, dusty valley ringed by flat-topped mountains, a few huge strange sculptures and hardly anyone about, like AfrikaBurn or Burning Man (no roads, no motels); vastness, freedom, reinvention' },
+  { id: 'desert', label: 'Open desert', indoor: false, hint: 'a bare, dusty valley ringed by flat-topped mountains, a few huge strange sculptures (a red lattice tower that burns at night, black thorns, a giant toadstool) and hardly anyone about, like AfrikaBurn or Burning Man (no roads, no motels); vastness, freedom, reinvention' },
   { id: 'library', label: 'Library', indoor: true, hint: 'tall bookshelves; studying, archives, history, thinking' },
   { id: 'garden', label: 'Garden', indoor: false, hint: 'flowers and a fence; home, growing things, family, calm' },
   { id: 'subway', label: 'Subway platform', indoor: true, hint: 'a tiled platform; city routine, anonymity, rush' },

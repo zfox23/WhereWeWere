@@ -266,6 +266,42 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => 
 /** The dither threshold at a pixel, 0..1. */
 export const bayer = (x: number, y: number) => BAYER[(y & 3) * 4 + (x & 3)];
 
+/** A number 0..1 for a whole-numbered place, always the same one. */
+export function speck(x: number, y: number, seed = 0): number {
+  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(seed | 0, 2147483629);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** Smooth noise, 0..1, a bump about every unit. */
+export function noise(x: number, y: number, seed = 0): number {
+  const i = Math.floor(x);
+  const j = Math.floor(y);
+  const u = (x - i) ** 2 * (3 - 2 * (x - i));
+  const v = (y - j) ** 2 * (3 - 2 * (y - j));
+  const a = speck(i, j, seed) * (1 - u) + speck(i + 1, j, seed) * u;
+  const b = speck(i, j + 1, seed) * (1 - u) + speck(i + 1, j + 1, seed) * u;
+  return a * (1 - v) + b * v;
+}
+
+/** Noise on noise, finer and fainter each time: rock, cloud, dirt. About 0..1, mostly near a half. */
+export function rough(x: number, y: number, seed = 0, octaves = 4): number {
+  let sum = 0;
+  let amp = 0.5;
+  let all = 0;
+  for (let o = 0; o < octaves; o++) {
+    sum += noise(x, y, seed + o * 101) * amp;
+    all += amp;
+    amp *= 0.5;
+    x = x * 2.03 + 11.7;
+    y = y * 2.03 + 5.3;
+  }
+  return sum / all;
+}
+
+/** One of several tones, dark to light: `v` 0..1, dithered from each to the next. */
+export const tone = (cols: readonly RGB[], v: number, x: number, y: number): RGB => cols[Math.max(0, Math.min(cols.length - 1, Math.floor(v * cols.length + bayer(x, y) - 0.5)))];
+
 /** A vertical run through colours, in bands with dithered edges. */
 export function ditherSky(p: Px, x: number, y: number, w: number, h: number, stops: readonly RGB[], bands = 14): void {
   const at = (t: number): RGB => {

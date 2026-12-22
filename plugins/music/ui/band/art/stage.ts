@@ -298,6 +298,24 @@ export function shadow(p: Px, x: number, y: number, r: number, a = 0.34) {
   for (let j = -3; j <= 3; j++) for (let i = -r; i <= r; i++) if ((i / r) ** 2 + (j / 3.4) ** 2 <= 1) p.set(x + i, y + j, [14, 8, 28], a);
 }
 
+/**
+ * The shadow something throws along the ground: its pixels, laid over from
+ * its foot at `y`. Every px of height falls `dx` across and `dy` down.
+ */
+export function cast(p: Px, pts: Iterable<Pt>, y: number, dx: number, dy: number, a = 0.3) {
+  const done = new Set<number>();
+  for (const [i, j] of pts) {
+    const up = y - j;
+    if (up < 0) continue;
+    const x1 = Math.round(i + up * dx);
+    const y1 = Math.round(y + up * dy);
+    const key = (y1 + 2000) * 8192 + x1 + 2000;
+    if (done.has(key)) continue;
+    done.add(key);
+    p.set(x1, y1, [24, 12, 34], a * (1 - Math.min(0.6, up / 260)));
+  }
+}
+
 /** A floor in perspective: `f(u, v)` gives the colour at a point on it. */
 export function floor3d(c: Ctx, p: Px, y0: number, vanish: number, f: (u: number, v: number, x: number, y: number) => RGB) {
   for (let y = y0; y < c.B; y++) {
