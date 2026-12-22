@@ -87,7 +87,7 @@ export function CreditsTab() {
             <a href="https://github.com/misslivirose/band" target="_blank" rel="noreferrer" className="text-primary-600 dark:text-primary-400 hover:underline">
               band
             </a>
-            ). Several outfits, instruments and accessories are redrawn from its characters, with permission. The pixel art is drawn in code.
+            ). Several outfits, instruments, accessories and rooms are redrawn from its characters, with permission. The pixel art is drawn in code.
           </li>
           <li>
             Song previews:{' '}

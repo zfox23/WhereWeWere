@@ -9,10 +9,11 @@ import { beach, harbor, lighthouse, reef } from './coast';
 import { desert } from './desert';
 import { subway, train } from './travels';
 import { forest, garden, hills, icecave, icefalls, observatory, ruins } from './wild';
+import { nursery, pinenest, saloon, skatepark } from './liv';
 import { dressRoom } from './props';
 import { buildRoom, timeOf } from './stage';
 export const ROOMS = {
-    bedroom, rooftop, beach, forest, cafe, train, stage, observatory, cabin, desert, library, garden, subway, lighthouse, diner, harbor, club, arcade, festival, studio, carnival, space, rink, square, lanterns, castle, reef, waterfall: icefalls, hills, ruins, icecave, backroom,
+    bedroom, rooftop, beach, forest, cafe, train, stage, observatory, cabin, desert, library, garden, subway, lighthouse, diner, harbor, club, arcade, festival, studio, carnival, space, rink, square, lanterns, castle, reef, waterfall: icefalls, hills, ruins, icecave, backroom, skatepark, saloon, nursery, pinenest,
 };
 export function roomFor(c, pal, seed, frame, visit) {
     return buildRoom(ROOMS[c.scene.kit] ?? bedroom, timeOf(c, visit), pal, seed, frame, visit, (ctx) => dressRoom(ctx, c));

@@ -42,6 +42,10 @@ export const KITS = [
     { id: 'ruins', label: 'Ruins in the clouds', indoor: false, hint: 'old stone houses on green terraces high in the Andes, cloud pouring past the peak, llamas; pilgrimage, effort rewarded, mystery' },
     { id: 'icecave', label: 'Ice cave', indoor: false, hint: 'a vault of blue ice with light running through it, a stream of meltwater, icicles; stillness, glitch, electronica, something hidden' },
     { id: 'backroom', label: 'Bar stage', indoor: true, hint: 'a tiny stage inside an arch of bulbs in the back room of a bar, a band packed in, candles on red tables; first gigs, jazz, open mics, friends who play' },
+    { id: 'skatepark', label: 'Skate park', indoor: false, hint: 'concrete ramps, a painted wall and a chain-link fence by the sea, palms, a boombox; rebellion, pop-punk, endless summer, starting over loudly' },
+    { id: 'saloon', label: 'Frontier saloon', indoor: true, hint: 'swing doors onto red mesas, a long bar, a piano that plays by itself, a wagon-wheel lamp; the West, loops, old songs made strange, waking up' },
+    { id: 'nursery', label: 'Nursery', indoor: true, hint: 'a crib, a turning mobile, a moon night light, a rocking chair; small children, lullabies, tenderness, long nights in' },
+    { id: 'pinenest', label: 'Nest in the pines', indoor: false, hint: 'a mossy bough high among misty pines, an owl on a great nest, lanterns; sheltering, waiting, preparing, quiet' },
 ];
 export const MODIFIER_GROUPS = [
     {
