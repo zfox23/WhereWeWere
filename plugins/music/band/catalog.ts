@@ -38,6 +38,12 @@ export const KITS: KitItem[] = [
   { id: 'lighthouse', label: 'Lighthouse', indoor: false, hint: 'a lighthouse on rocks by the sea; guiding, waiting, weathering storms' },
   { id: 'diner', label: 'Diner', indoor: true, hint: 'booths and a neon sign; late nights, Americana, friends' },
   { id: 'harbor', label: 'Harbor', indoor: false, hint: 'boats at a quay; leaving, arriving, port cities, change' },
+  { id: 'club', label: 'Dance club', indoor: true, hint: 'a light-up dance floor, a mirror ball and lasers; dance, EDM, house, trance, nights out' },
+  { id: 'arcade', label: 'Arcade', indoor: true, hint: 'rows of game cabinets; games, chiptune, being a kid, friends, high scores' },
+  { id: 'festival', label: 'Festival field', indoor: false, hint: 'a big stage across a field, a crowd and flags; festivals, summers, huge anthems, being part of a crowd' },
+  { id: 'studio', label: 'Recording studio', indoor: true, hint: 'a mixing desk and a vocal booth; making music, producing, perfectionism, a breakthrough' },
+  { id: 'carnival', label: 'Fairground', indoor: false, hint: 'a big wheel, striped tents and bulbs; fun, fairs, childhood, family days, nostalgia' },
+  { id: 'space', label: 'Space station', indoor: true, hint: 'portholes onto stars and a planet; sci-fi, synths, escape, distance, big dreams' },
 ];
 
 export interface ModifierGroup {

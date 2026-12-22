@@ -7,8 +7,8 @@ import { ACCESSORIES, HAIR_STYLES, INSTRUMENTS, KITS, MODIFIERS, OUTFITS } from 
 import { defaultCharacter } from '../band/state';
 import { Px, hex } from '../ui/band/pixel';
 import { SPRITE_H, SPRITE_W, drawSprite, poseOf } from '../ui/band/sprite';
-import { SCENE_H, SCENE_W, drawScene } from '../ui/band/scenes';
-import { ROOM_H, ROOM_W, STRIP_H, chalkLine, boardRect, chalkMarquee, drawClassroom, drawSongStrip, layoutClass, type Seat, type ClassFrame } from '../ui/band/classroom';
+import { SCENE_H, SCENE_W, beatOf, drawScene } from '../ui/band/scenes';
+import { CORE_FRAME, ROOM_H, ROOM_W, STRIP_H, chalkLine, boardRect, chalkMarquee, drawClassroom, drawSongStrip, layoutClass, type Seat, type ClassFrame } from '../ui/band/classroom';
 import { fitArt } from '../ui/band/fit';
 import { fallbackPalette, paletteFromPixels } from '../ui/band/palette';
 
@@ -79,6 +79,34 @@ describe('band scenes', () => {
     }
   });
 
+  it('counts the beat from the song, and slowly from the clock when none plays', () => {
+    const on = beatOf({ phase: 6.25, amount: 0.8 }, 40);
+    expect(on).toMatchObject({ on: true, n: 6, f: 0.25, t: 6.25 });
+    expect(on.pulse).toBeCloseTo(0.25);
+    expect(beatOf({ phase: 3, amount: 1 }, 0).pulse).toBe(1);
+    expect(beatOf({ phase: 3.6, amount: 1 }, 0).pulse).toBe(0);
+    for (const idle of [beatOf(null, 13), beatOf({ phase: 2, amount: 0 }, 13), beatOf({ phase: NaN, amount: 1 }, 13)]) {
+      expect(idle.on).toBe(false);
+      expect(idle.pulse).toBe(0);
+      expect(idle.n).toBe(2);
+    }
+  });
+
+  it('moves every kit with the music: on the beat and between beats differ', () => {
+    for (const kit of KITS) {
+      const c = { ...defaultCharacter(kit.id), scene: { kit: kit.id, modifiers: ['night', 'clear', 'natural'] } };
+      const hit = drawScene(c, pal, 4, 0, { phase: 8, amount: 0.8 });
+      const off = drawScene(c, pal, 4, 0, { phase: 8.5, amount: 0.8 });
+      // Compare away from the dancing student, so it's the room that moved.
+      let differs = false;
+      for (let y = 0; y < SCENE_H && !differs; y++) for (let x = 0; x < SCENE_W && !differs; x++) {
+        if (x >= 64 && x < 96 && y >= 55) continue;
+        if (`${hit.get(x, y)}` !== `${off.get(x, y)}`) differs = true;
+      }
+      expect(differs, kit.id).toBe(true);
+    }
+  });
+
   it('keeps the student where the core puts them', () => {
     const c = { ...defaultCharacter('s'), scene: { kit: 'bedroom', modifiers: ['day', 'natural'] } };
     const core = drawScene(c, pal, 0);
@@ -118,6 +146,18 @@ describe('band classroom', () => {
     const k = (n: number) => layoutClass(Array.from({ length: n }, (_, i) => `s${i}`), [], { w: 320, h: 640, top: 20 })[0].k;
     expect(k(3)).toBeGreaterThan(k(17));
     expect(k(17)).toBeGreaterThanOrEqual(2); // a phone-shaped room: double size at least
+  });
+
+  it('ticks the metronome to the song', () => {
+    const ids = ['a', 'b'];
+    const students = ids.map((id) => ({ id, character: defaultCharacter(id), palette: fallbackPalette(id) }));
+    const seats = layoutClass(ids);
+    const left = drawClassroom('Room 2014', null, students, seats, 0, null, { phase: 4, amount: 0.8 });
+    const right = drawClassroom('Room 2014', null, students, seats, 0, null, { phase: 5, amount: 0.8 });
+    const board = boardRect(CORE_FRAME);
+    let differs = false;
+    for (let y = board.y; y < board.y + board.h; y++) for (let x = board.x; x < board.x + board.w; x++) if (`${left.get(x, y)}` !== `${right.get(x, y)}`) differs = true;
+    expect(differs).toBe(true);
   });
 
   it('draws a frame with a highlighted student', () => {

@@ -317,7 +317,7 @@ describe('Band Class', () => {
     renderAt('/toys/band');
     await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     await userEvent.click(screen.getByRole('button', { name: /Kits/ }));
-    expect(screen.getByText('16 of 16 on for the LLM. You can still pick any of them by hand on a student’s page.')).toBeInTheDocument();
+    expect(screen.getByText('22 of 22 on for the LLM. You can still pick any of them by hand on a student’s page.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('checkbox', { name: 'Let the LLM choose Beach' }));
     expect(catalogMock).toHaveBeenLastCalledWith({ kits: { beach: { off: true } } });
     await userEvent.click(screen.getByRole('tab', { name: 'Instruments' }));

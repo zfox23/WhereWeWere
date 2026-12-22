@@ -16,6 +16,7 @@ import type { Character } from '../../band/state';
 import { Px, hex, mix, shade, textWidth, type RGB } from './pixel';
 import { SPRITE_H, SPRITE_W, drawSprite, hopOf, type Palette } from './sprite';
 import type { Groove } from './tempo';
+import { beatOf, type Beat } from './scenes';
 
 export const ROOM_W = 320;
 export const ROOM_H = 224;
@@ -195,7 +196,7 @@ export function drawSongStrip(song: BoardSong | null, w: number, tick: number): 
   return p;
 }
 
-function drawRoom(p: Px, f: ClassFrame, title: string, song: BoardSong | null, tick: number) {
+function drawRoom(p: Px, f: ClassFrame, title: string, song: BoardSong | null, tick: number, beat: Beat) {
   const { bx, bw, clockX, windows } = wallPlan(f);
   const W = f.w;
   const bottom = f.h - f.top;
@@ -212,7 +213,7 @@ function drawRoom(p: Px, f: ClassFrame, title: string, song: BoardSong | null, t
         p.rect(x, y, 1, drop, shade(WALL, -0.45));
         p.rect(x - 4, y + drop, 9, 3, shade(WOOD, -0.25));
         p.rect(x - 2, y + drop + 3, 5, 1, [255, 240, 190]);
-        p.ellipse(x, y + drop + 6, 10, 4, [255, 240, 190], 0.1);
+        p.ellipse(x, y + drop + 6, 10, 4, [255, 240, 190], 0.1 + 0.18 * beat.pulse);
       }
     }
   }
@@ -237,6 +238,16 @@ function drawRoom(p: Px, f: ClassFrame, title: string, song: BoardSong | null, t
   } else line(title, 27);
   p.rect(bx, 50, bw, 2, shade(WOOD, -0.2));
   p.rect(bx + 10, 49, 6, 1, [250, 250, 250]);
+  // A metronome on the ledge, ticking to the class's song (still when none is playing).
+  if (bw >= 60) {
+    const mx = bx + bw - 12;
+    p.rect(mx - 4, 47, 9, 3, shade(WOOD, -0.3));
+    for (let j = 0; j < 10; j++) p.rect(mx - 3 + Math.floor(j / 3), 37 + 10 - j - 1, 7 - 2 * Math.floor(j / 3), 1, shade(WOOD, 0.15));
+    p.rect(mx - 1, 41, 3, 4, [236, 230, 210]);
+    const swing = beat.on ? Math.cos(Math.PI * beat.t) * 0.55 : 0;
+    p.line(mx, 46, mx + Math.round(Math.sin(swing) * 10), 46 - Math.round(Math.cos(swing) * 10), [40, 36, 40]);
+    p.set(mx + Math.round(Math.sin(swing) * 7), 46 - Math.round(Math.cos(swing) * 7), [200, 190, 120]);
+  }
   // Windows.
   for (const x of windows) {
     p.rect(x - 2, 10, 50, 40, WOOD);
@@ -278,7 +289,7 @@ export function drawClassroom(
 ): Px {
   const p = new Px(frame.w, frame.h);
   p.oy = frame.top;
-  drawRoom(p, frame, title, song, tick);
+  drawRoom(p, frame, title, song, tick, beatOf(groove, tick));
   // Seats are in canvas coordinates.
   p.oy = 0;
   const byId = new Map(students.map((s) => [s.id, s]));
