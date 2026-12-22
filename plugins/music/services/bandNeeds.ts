@@ -1,7 +1,8 @@
 /**
  * Band Class's needs, live (see the toy's `needs` in ../toys.tsx): plays are
  * required (an era is at least MIN_ERA_MONTHS of listening); the LLM writes
- * the students; places, moods, notes and calendars are what it writes from.
+ * the students; places, moods, notes, calendars, media, tracks and workouts
+ * are what it writes from.
  * Genres, album art and previews are looked up automatically.
  */
 
@@ -9,7 +10,7 @@ import type { ToyNeedStatus } from 'wwp-shared';
 import { query } from '../../../server/src/db';
 import {
   allStatuses, calendarStatus, checkinsStatus, countOf, fmtCount, llmStatus, moodsStatus,
-  notesStatus, plural, spanText,
+  notesStatus, plural, rowsStatus, spanText,
 } from '../../../server/src/services/toyNeeds';
 import { MIN_ERA_MONTHS } from '../band/eras';
 import { playGenres } from './genreSql';
@@ -39,6 +40,14 @@ export async function bandNeeds(userId: string): Promise<Record<string, ToyNeedS
     moods: () => moodsStatus(userId),
     notes: () => notesStatus(userId),
     calendar: () => calendarStatus(userId),
+    media: () => rowsStatus('media_checkins', 'checked_in_at', userId, ['check-in']),
+    movement: async () => {
+      const tracks = await countOf(`SELECT COUNT(*) FROM tracks WHERE user_id = $1`, [userId]);
+      const workouts = await countOf(`SELECT COUNT(*) FROM health_workouts WHERE user_id = $1`, [userId]);
+      return tracks + workouts > 0
+        ? { met: true, summary: `${plural(tracks, 'track')}, ${plural(workouts, 'workout')}` }
+        : { met: false, summary: 'None yet' };
+    },
     genres: async () => {
       if (plays.n === 0) return { met: false, summary: 'No plays to look up yet' };
       const withGenres = await countOf(

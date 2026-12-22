@@ -1,12 +1,18 @@
 /**
  * Band Class — the local LLM drafts each student: a name and title, an
  * instrument, a look, a room (a scene kit and its modifiers, from the
- * catalog), moods, and the four parts of their story. The stories are
- * fiction: each student is the listener's self in one era, reimagined with a
- * legend of their own, and all of them share one world (BandLore), which is
- * written first so they can be tied to each other. The raw material is the
- * era's music and what else was going on (places, moods, notes, calendar,
- * never who was there) and the user's margin note, which only the user writes.
+ * catalog), moods, and the four parts of their story. A story is the user's
+ * real life in one era, heightened: real cities, places, trips, events and
+ * thoughts, recognisable as theirs, with ONE impossible thing per student.
+ *
+ *   1. For each era, the LLM picks the facts that mattered most (its anchors)
+ *      out of everything recorded: music, and life (bandLife.ts), never who
+ *      was there. It picks by number, so an anchor is always a real fact.
+ *   2. From the anchors and what really carried on between eras, it plans the
+ *      class (BandLore): each student's arc, their one twist, and their ties.
+ *   3. It writes each student from their anchors and the plan.
+ *
+ * The user's margin note leads all of it; only the user writes it.
  *
  * Runs as the `music-band-draft` job. A field the user edited is theirs: a
  * redraft leaves it alone unless they ask for that field (`force`).
@@ -14,11 +20,12 @@
 
 import type { PluginJobContext } from 'wwp-shared';
 import { currentUserId } from '../../../server/src/auth/context';
-import { callLlm, getLlmSettings, type LlmSettings } from '../../../server/src/services/llmClient';
+import { callLlm, finalCharBudget, getLlmSettings, type LlmSettings } from '../../../server/src/services/llmClient';
 import { extractJson } from '../../../server/src/services/future/parse';
 import { LOOK_KINDS, MAX_EXTRAS, MODIFIER_GROUPS, STORY_SECTIONS, type CatalogKind, type LookPart, type StorySectionId } from '../band/catalog';
 import {
   CHARACTER_FIELDS,
+  LIMITS,
   characterOf,
   effectiveItems,
   sanitizeCharacter,
@@ -30,7 +37,8 @@ import {
   type CharacterField,
 } from '../band/state';
 import type { BandStats } from '../band/types';
-import { lifeContext, loadBandState, rangeStats, updateBandState, type LifeContext } from './bandData';
+import { loadBandState, rangeStats, updateBandState } from './bandData';
+import { continuities, fitFacts, lifeContext, lifeFacts, musicFacts, pickFacts, type Fact, type LifeContext } from './bandLife';
 import { memberSpans, type MemberSpan } from './bandView';
 
 export interface DraftParams {
@@ -93,34 +101,43 @@ function catalogText(state: BandState): string {
 
 /** What each part of a story is for. */
 const SECTION_BRIEFS: Record<StorySectionId, string> = {
-  who: 'walk them into the band room: how they arrive, what they carry, the thing everyone whispers about them. 3-5 sentences',
-  life: 'the adventure they lead outside it, in their own setting: a scene with stakes, not a summary. 4-6 sentences',
-  music: 'what their music does in this world: a map, a password, a fuel, a curse, a way home. Name real artists or songs from the data as things they hear, hunt or play. 3-5 sentences',
-  ending: 'how their chapter closes and what they leave behind for another student to find. 3-5 sentences',
+  who: 'introduce them in the band room as the person the listener was then: where in life they had got to, what they carry in with them, and the odd thing about them (the twist). Use at least one anchor. 3-5 sentences',
+  life: 'what really happened to them in this era: the places, trips, events and worries, as scenes with cause and effect. The heart of the story; use at least three anchors. 5-8 sentences',
+  music: 'why this music, for this person, right then: tie real artists and songs from the data to real moments of the era. 3-5 sentences',
+  ending: 'what had truly changed by the end, and what carries on into a later era. 3-5 sentences',
 };
 
-/** The rules every piece of the fiction is written by. */
-const FICTION = `This is FICTION, not biography. The listener is one soul who has lived many lives, and every student is that same person reborn: a fictional self for one era, with a name, a legend, a want, a flaw and a secret. The data about the era is raw material. Transform it; never report it:
-- Turn facts into myth. A run of late nights becomes a lighthouse nobody else can see. A commute becomes a smuggling route. A move becomes an exile or an escape. A gym habit becomes training for a duel. A quiet, sad stretch becomes a winter that lasts a year on a moon with no name.
-- Keep the emotional truth. What they felt then, and what the music sounds like, decide the genre: noir, space opera, folk tale, heist, ghost story, road movie, sea shanty, fairy tale, monster-of-the-week, quiet magical realism.
-- Go anywhere: any city, desert, ocean, century, space station or invented world. Move from place to place across the class; no two students in a row share a setting or a genre.
-- Be concrete and strange. Particular objects, weather, smells, rules of the place, things people say. Scenes over summaries. Verbs over adjectives. Jokes are welcome; cruelty isn't.
-- Never sound like a log. No play counts, hours, statistics, dates, months or years. No "during this period", "listened to", "checked in", "logged" or "attended". Don't list events in order, and don't explain what in real life something stands for.
-- Never name or hint at the real people in the listener's life (friends, family, partners), and don't make real musicians characters: they exist here only as the music. Don't quote lyrics.`;
+/** The rules every piece of the writing follows. */
+const RULES = `THE KIND OF STORY
+This is the listener's REAL LIFE, HEIGHTENED. Each student is the listener in one era, under an invented name. Reading it, the listener must recognise their own life at once ("yes, that was the spring I..."), and smile at how it's told.
+
+- Build on the anchors: true facts about the era. Say them plainly enough to be recognised, with their real names: cities, venues, trips, events, films, books and games, artists. Place things in time by season and year ("the winter of 2019"), not by exact date.
+- What the listener wrote in their notes is the best material there is. Use the actual ideas, worries, plans and jokes in it, in your own words.
+- Give each student ONE impossible thing (the twist), and let it grow out of an anchor or their music. Everything else obeys the ordinary world. The twist makes a real thing bigger; it never replaces or hides it.
+- Invent only the twist, the student's name, life in the band room, and small touches of atmosphere. NEVER invent a trip, a move, a job, an illness, a loss, a relationship or an event. If little was recorded, write less and stay with the music.
+- Tell it, don't list it. Choose what mattered, and connect it: what led to what, what it cost, what it felt like. Leave the rest out. No play counts, visit counts, hours, ratings or averages, and no "logged", "checked in" or "during this period".
+- Don't build a story on sleep, sleeplessness or late nights unless the listener's own words do.
+- Never name, or invent, the real people in the listener's life (friends, family, partners, colleagues), even where a note or event names them. Real musicians appear only as the music. Don't quote lyrics.
+- Third person, plain vivid English. Particular things over adjectives. Warm; jokes are welcome, cruelty isn't.
+
+HOW FAR TO GO (made-up examples of the balance, about someone else: never reuse anything in them)
+Too dry: "In 2016 they moved to Leeds, visited a climbing wall 41 times and mostly listened to disco."
+Too far: "On a moon of glass, the last disco smuggler climbs a tower that has no top."
+Right: "They moved to Leeds in the autumn of 2016 knowing nobody, and found the climbing wall behind the station before they found a supermarket. They climbed with disco in one ear. By Christmas the top hold had started to move an inch higher each time they reached it, and they took this as a compliment."`;
 
 export function systemPrompt(state: BandState): string {
-  return `You write "Band Class": an interlinked book of tall tales, where each era of one person's life in music is a student in the same impossible school band.
+  return `You write "Band Class": a portrait of one person's life in music, where each era of their listening is a student in the same school band.
 
-${FICTION}
+${RULES}
 
-The students belong to ONE shared fiction, given to you as THE CLASS'S LORE. Honour it: use the student's own setting and legend from it, pick up at least one of its threads, and tie them by name to at least one other student (a debt, a rivalry, a letter, a stolen instrument, a rescue, a door they both went through). Later students can find what earlier ones left behind. If the listener left a margin note, it is canon: follow its lead before anything else.
+THE PLAN gives this student's arc, twist and ties; follow it. The ties are real things that carried on from one era to another (a place, an artist, a habit, unfinished business): mention at least one, naming the other student it belongs to. If the listener left a margin note, it's the truth about that time: follow its lead before anything else.
 
-Write in the third person, in vivid, plain English. The room ("scene") must look like the student's setting: choose the room id nearest to it in spirit (anything off this planet: space; an ocean outpost: lighthouse or harbor), then the hour, weather, light and props that fit the story. Their instrument and outfit should belong in that world too.
+The room ("scene") should look like where this era really happened, or what it was most about: choose the nearest room id, then the hour, weather, light and props that fit. Instrument and outfit should suit the music and the life.
 
 Reply with ONE JSON object and nothing else:
 {
-  "name": "their name in the lore, or an invented first and last name unlike the other students'",
-  "title": "a short epithet from their legend, e.g. 'the last cartographer of the drowned disco'",
+  "name": "their name in the plan, or an invented first and last name unlike the other students'",
+  "title": "a short epithet from something real in this era, with a wink",
   "instrument": "<instrument id>",
   "look": { "outfit": "<outfit id>", "pattern": "<pattern id>", "layer": "<layer id>", "bottom": "<bottom id>", "shoes": "<shoes id>", "build": "<build id>", "height": "<height id>", "hair": "<hair id>", "hairColor": "<hair colour id>", "hairColor2": "<hair colour id or none>", "facialHair": "<facial hair id>", "accessory": "<accessory id>", "extras": ["<accessory id>", ...], "model": "<design id>", "finish": "<finish id>" },
   "scene": { "kit": "<room id>", "modifiers": ["<modifier id>", ...] },
@@ -130,7 +147,7 @@ ${STORY_SECTIONS.map((s) => `    "${s.id}": "<${s.label}: ${SECTION_BRIEFS[s.id]
   }
 }
 
-Choose ids only from these lists, matching the hints to the student and their world:
+Choose ids only from these lists, matching the hints to the student and their era:
 
 ${catalogText(state)}`;
 }
@@ -149,24 +166,13 @@ function statsText(s: BandStats): string {
   return lines.join('\n');
 }
 
-function lifeText(l: LifeContext): string {
-  const lines: string[] = [];
-  if (l.cities.length) lines.push(`Cities: ${l.cities.join('; ')}.`);
-  if (l.places.length) lines.push(`Places checked in: ${l.places.join('; ')}.`);
-  if (l.moods.count) {
-    lines.push(`Mood check-ins: ${l.moods.count}, average ${l.moods.average}/5.`);
-    if (l.moods.activities.length) lines.push(`Activities logged with moods: ${l.moods.activities.join(', ')}.`);
-    for (const n of l.moods.notes) lines.push(`Mood note: ${n}`);
-  }
-  for (const n of l.notes) lines.push(`Note: ${n}`);
-  if (l.calendar.length) lines.push(`Calendar: ${l.calendar.join('; ')}.`);
-  return lines.length ? lines.join('\n') : '(Nothing else recorded.)';
-}
+const factLines = (facts: Fact[]) => facts.map((f) => `- [${f.kind}] ${f.text}`).join('\n');
 
 export function userMessage(args: {
   span: MemberSpan;
   stats: BandStats;
-  life: LifeContext;
+  /** What's true of the era (its life; the music is in `stats`). */
+  facts: Fact[];
   character: Character;
   keep: CharacterField[];
   others: string[];
@@ -175,12 +181,14 @@ export function userMessage(args: {
   neighbours: { before: string | null; after: string | null };
   lore?: BandLore | null;
 }): string {
-  const { span, stats, life, character, keep, others, looks, neighbours, lore } = args;
+  const { span, stats, facts, character, keep, others, looks, neighbours, lore } = args;
+  const anchors = lore?.members[span.id]?.anchors ?? [];
+  const rest = facts.filter((f) => !anchors.includes(anchorText(f)));
   const what =
     span.kind === 'guest'
       ? 'a GUEST PERFORMER who visits the class: the songs and artists the listener picked, over these dates'
       : span.kind === 'interlude'
-        ? 'an INTERLUDE: a quiet or scattered stretch with little steady listening. Make them a passing figure (a substitute, a ghost, a ferryman, someone between worlds) who carries something from one student to the next; "who" and "ending" matter most, keep the others short'
+        ? 'an INTERLUDE: a quiet or scattered stretch with little steady listening. Make them a passing figure (a substitute, a hall monitor, someone between classes) who carries something real from the era before to the one after; "who" and "ending" matter most, keep the others short'
         : 'a STUDENT: one era of listening';
   const kept = keep
     .map((f) => {
@@ -194,9 +202,10 @@ export function userMessage(args: {
   return [
     `This is ${what}.`,
     `Span: ${fmtMonth(span.from)} to ${fmtMonth(span.to)} (${span.from} – ${span.to}).`,
-    lore ? `\nTHE CLASS'S LORE\n${loreText(lore, span.id)}` : '',
-    `\nRAW MATERIAL: THE MUSIC (transform it, don't report it)\n${statsText(stats)}`,
-    `\nRAW MATERIAL: LIFE AT THE TIME (transform it, don't report it)\n${lifeText(life)}`,
+    lore ? `\nTHE PLAN\n${loreText(lore, span.id)}` : '',
+    anchors.length ? `\nANCHORS (true, and what mattered most: the story must recognisably use at least ${Math.min(5, anchors.length)} of them)\n${anchors.map((a) => `- ${a}`).join('\n')}` : '',
+    `\nTHE MUSIC (true; the numbers are only for you)\n${statsText(stats)}`,
+    `\n${anchors.length ? 'ALSO TRUE OF THE ERA (for detail and accuracy; use what helps, leave the rest)' : 'LIFE AT THE TIME (true; choose what mattered most and build on it)'}\n${factLines(rest) || '(Nothing else recorded.)'}`,
     character.note.trim() ? `\nTHE LISTENER'S MARGIN NOTE (theirs; follow its lead)\n${character.note.trim()}` : '',
     kept ? `\nALREADY DECIDED (keep consistent with these; repeat them unchanged)\n${kept}` : '',
     neighbours.before ? `\nThe student before is ${neighbours.before}.` : '',
@@ -208,34 +217,71 @@ export function userMessage(args: {
     .join('\n');
 }
 
-/** The shared fiction as one student's writer needs it: the premise, the threads, everyone in a line, and theirs in full. */
+/** The plan as one student's writer needs it: the premise, the threads, everyone in a line, and theirs in full. */
 function loreText(lore: BandLore, id: string): string {
   const mine = lore.members[id];
   const rest = Object.entries(lore.members).filter(([k, m]) => k !== id && m.name);
   return [
     lore.premise,
-    lore.threads.length ? `Threads that run through the class:\n${lore.threads.map((t) => `- ${t}`).join('\n')}` : '',
+    lore.threads.length ? `What carries on through the class:\n${lore.threads.map((t) => `- ${t}`).join('\n')}` : '',
     rest.length ? `The others:\n${rest.map(([, m]) => `- ${m.name}: ${m.setting}`).join('\n')}` : '',
     mine
-      ? `THIS STUDENT\nName: ${mine.name}\nSetting: ${mine.setting}\nLegend: ${mine.legend}\nTies: ${mine.ties}`
-      : 'This student isn’t in the lore yet: invent their setting and legend, unlike the others’, and tie them into it.',
+      ? `THIS STUDENT\nName: ${mine.name}\nWhere: ${mine.setting}\nArc: ${mine.arc}\nTwist: ${mine.twist}\nTies: ${mine.ties}`
+      : 'This student isn’t in the plan yet: find their arc in the facts below, give them one twist unlike the others’, and tie them in by something real.',
   ]
     .filter(Boolean)
     .join('\n\n');
 }
 
-export const LORE_SYSTEM = `You are inventing the world of "Band Class": an interlinked book of tall tales, where each era of one person's life in music is a student in the same impossible school band.
+// --- step 1: what mattered ----------------------------------------------------
 
-${FICTION}
+/** How many anchors an era has at most; with no more facts than this, all of them are. */
+const ANCHORS = 12;
 
-Before the stories are written, plan the fiction they share. Work out one strange, simple premise for why these lives all end up in the same band room, and a handful of threads (an object that's passed on, a place several of them have seen, a rumour, a rival, an unanswered question) that let the stories talk to each other. Then place every student: a setting, a legend, and ties to at least two others BY NAME, so that nobody stands alone and, read in order, something builds.
+/** A fact as it's kept in the plan (which is stored, so it's not endless). */
+const anchorText = (f: Fact) => (f.text.length > LIMITS.anchor ? `${f.text.slice(0, LIMITS.anchor - 1).trimEnd()}…` : f.text).trim();
+
+export const ANCHOR_SYSTEM = `You are helping a biographer. You get a numbered list of true facts about one era of a person's life. Choose the 8 to ${ANCHORS} that this person would most want remembered: the ones that made this era different from any other.
+
+- Prefer turning points, firsts, endings, trips, events, new habits, and notes where they say what they think, want, fear or find funny.
+- Prefer facts that belong together, so that a story can be told from them.
+- Choose several kinds. Include one or two about the music. Skip routine errands, and notes that are only lists, logs or copied text.
+- Skip facts that are only about another person, and facts about sleep.
+- If the person left a note about this era, choose what bears it out.
+
+Reply with ONE JSON object and nothing else: {"picks": [<fact number>, ...]}, the most important first.`;
+
+export function anchorMessage(span: MemberSpan, facts: Fact[], note: string): string {
+  return [
+    `The era: ${fmtMonth(span.from)} to ${fmtMonth(span.to)}.`,
+    note.trim() ? `\nThe person's own note about it: ${note.trim()}` : '',
+    `\nFACTS\n${facts.map((f, i) => `${i + 1}. [${f.kind}] ${f.text}`).join('\n')}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** The facts the model chose by number; a varied handful when it chose too few that exist. */
+export function anchorsFromReply(raw: unknown, facts: Fact[]): Fact[] {
+  const picks = (raw as { picks?: unknown } | null)?.picks;
+  const chosen = [...new Set((Array.isArray(picks) ? picks : []).map(Number))].map((n) => facts[n - 1]).filter(Boolean).slice(0, ANCHORS);
+  return chosen.length >= 3 ? chosen : pickFacts(facts, ANCHORS);
+}
+
+// --- step 2: the plan ---------------------------------------------------------
+
+export const LORE_SYSTEM = `You are planning "Band Class": a portrait of one person's life in music, where each era of their listening is a student in the same school band.
+
+${RULES}
+
+Before the stories are written, plan the class from the true facts below. For every student find the ARC (what really changed in that era, from the facts), one TWIST, and TIES. No two twists alike. Then find the threads: real things that carry on from one era to another. Take them from WHAT REALLY CARRIED ON and from the facts, never from imagination. Read in order, the students should add up to one person growing.
 
 Reply with ONE JSON object and nothing else:
 {
-  "premise": "3-6 sentences",
-  "threads": ["one sentence each", ... 4 to 7],
+  "premise": "who this person is across all the eras, and why they'd all be in one band room, 2-4 sentences",
+  "threads": ["a real thing that carries on, and through which students, one sentence each", ... 4 to 8],
   "students": [
-    { "n": 1, "name": "first and last name", "setting": "where and what kind of place, one sentence", "legend": "who they are there, what they want, their secret: 2 sentences", "ties": "how they're bound to two others, by name: 1-2 sentences" },
+    { "n": 1, "name": "an invented first and last name", "setting": "the real place or places, and the time, one sentence", "arc": "what truly changed for them, naming the facts it rests on: 2-3 sentences", "twist": "their one impossible thing, and the real thing it grows from: 1 sentence", "ties": "what really ties them to one or two others, by name: 1-2 sentences" },
     ... one for every student listed, in the same order
   ]
 }`;
@@ -244,33 +290,40 @@ export interface LoreSource {
   span: MemberSpan;
   stats: BandStats;
   life: LifeContext;
+  anchors: string[];
   character: Character;
   /** Their name is settled (the user's, or already written and not being redone). */
   keepName: boolean;
 }
 
-/** What the shared fiction is made from: a few lines on each era. */
-export function loreMessage(sources: LoreSource[]): string {
+/** What the plan is made from: each era's anchors, and what carried on between them. */
+export function loreMessage(sources: LoreSource[], chars = Infinity): string {
   const kinds = { era: '', interlude: ' (an INTERLUDE: a passing figure)', guest: ' (a GUEST PERFORMER)' };
-  return `The class, in order. Everything here is raw material to transform.\n\n${sources
-    .map(({ span, stats, life, character, keepName }, i) =>
-      [
-        `${i + 1}.${kinds[span.kind]}${keepName && character.name ? ` Name (keep it): ${character.name}.` : ''}`,
-        stats.top_artists.length ? `Sound: ${stats.top_artists.slice(0, 4).map((a) => a.name).join(', ')}${stats.genres.length ? ` (${stats.genres.slice(0, 4).map((g) => g.name).join(', ')})` : ''}.` : '',
-        life.cities.length ? `Cities: ${life.cities.slice(0, 4).join('; ')}.` : '',
-        life.places.length ? `Places: ${life.places.slice(0, 5).join('; ')}.` : '',
-        life.moods.average ? `Mood: ${life.moods.average}/5${life.moods.activities.length ? `; ${life.moods.activities.slice(0, 5).join(', ')}` : ''}.` : '',
-        stats.peak_hour !== null ? `Awake with it around ${stats.peak_hour}:00.` : '',
+  // Everyone gets the same room; the least important anchors go first.
+  const each = chars / Math.max(1, sources.length);
+  const carried = continuities(sources);
+  return [
+    'THE CLASS, IN ORDER',
+    ...sources.map(({ span, stats, anchors, character, keepName }, i) => {
+      let used = 0;
+      const lines = anchors.filter((a) => (used += a.length + 5) <= each);
+      return [
+        `\n${i + 1}.${kinds[span.kind]} ${fmtMonth(span.from)} to ${fmtMonth(span.to)}.${keepName && character.name ? ` Name (keep it): ${character.name}.` : ''}`,
+        stats.top_artists.length ? `Sound: ${stats.top_artists.map((a) => a.name).join(', ')}${stats.genres.length ? ` (${stats.genres.map((g) => g.name).join(', ')})` : ''}.` : '',
         character.edited.includes('scene') ? `Their room (keep it): ${character.scene.kit}.` : '',
-        character.note.trim() ? `The listener's own note (canon): ${character.note.trim().slice(0, 400)}` : '',
+        character.note.trim() ? `The listener's own note (follow it first): ${character.note.trim()}` : '',
+        lines.map((a) => `- ${a}`).join('\n'),
       ]
         .filter(Boolean)
-        .join(' '),
-    )
-    .join('\n')}`;
+        .join('\n');
+    }),
+    carried.length ? `\nWHAT REALLY CARRIED ON\n${carried.map((c) => `- ${c}`).join('\n')}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
-/** The model's lore, with its numbered students put back to member ids. */
+/** The model's plan, with its numbered students put back to member ids, and their anchors. */
 export function loreFromReply(raw: unknown, sources: LoreSource[]): BandLore | null {
   const r = (raw && typeof raw === 'object' ? raw : {}) as { students?: unknown };
   const members: Record<string, unknown> = {};
@@ -279,7 +332,7 @@ export function loreFromReply(raw: unknown, sources: LoreSource[]): BandLore | n
     const n = Number((s as { n?: unknown }).n);
     const source = sources[Number.isInteger(n) && n >= 1 && n <= sources.length ? n - 1 : i];
     if (!source || members[source.span.id]) return;
-    members[source.span.id] = { ...s, ...(source.keepName && source.character.name ? { name: source.character.name } : {}) };
+    members[source.span.id] = { ...s, anchors: source.anchors, ...(source.keepName && source.character.name ? { name: source.character.name } : {}) };
   });
   return sanitizeLore({ ...r, members });
 }
@@ -350,28 +403,52 @@ export async function runBandDraft(ctx: PluginJobContext): Promise<Record<string
   const fields = params.fields ?? [...CHARACTER_FIELDS];
   const stats = await rangeStats(userId, spans.map((s) => s.range));
   const system = systemPrompt(state);
-  // The class's shared fiction comes first: written afresh when the whole class
-  // is, and otherwise only when there's none yet.
-  let lore = state.lore;
+  // What's true of each era, compared with the student before (guests visit; they aren't an era).
+  const room = Math.max(6000, Math.min(240_000, finalCharBudget(llm, 6000)));
+  const eraBefore = (span: MemberSpan) => spans.filter((s) => s.kind !== 'guest' && s.to < span.from).at(-1) ?? null;
+  const lives = new Map<string, LifeContext>();
+  const lifeOf = async (span: MemberSpan) => {
+    const life = lives.get(span.id) ?? (await lifeContext(userId, span.range, eraBefore(span)?.range ?? null));
+    lives.set(span.id, life);
+    return life;
+  };
+  // The plan comes before the stories: made afresh when the whole class is
+  // written, and otherwise only when there's none yet (or one from before
+  // plans were made from the user's life, which has no anchors).
+  let lore = state.lore && Object.values(state.lore.members).some((m) => m.anchors.length) ? state.lore : null;
   const telling = fields.some((f) => f === 'scene' || STORY_SECTIONS.some((s) => s.id === f));
   const everyone = !params.ids && !params.onlyNew;
   if (telling && wanted.length > 0 && (everyone || !lore)) {
-    await ctx.updateProgress({ phase: 'writing', message: 'Dreaming up the world they share', done: 0, total: wanted.length });
     const redone = new Set(fields.includes('name') ? wanted.map((s) => s.id) : []);
     try {
       const sources: LoreSource[] = [];
-      for (const span of spans) {
+      for (const [i, span] of spans.entries()) {
+        if (ctx.isCancelled()) throw new Error('cancelled');
+        await ctx.updateProgress({ phase: 'writing', message: `Finding what mattered, ${fmtMonth(span.from)} – ${fmtMonth(span.to)} (${i + 1} of ${spans.length})`, done: 0, total: wanted.length });
         const character = characterOf(state, span.id);
+        const before = eraBefore(span);
+        const life = await lifeOf(span);
+        const facts = fitFacts([...lifeFacts(life), ...musicFacts(stats.get(span.id)!, before ? stats.get(before.id)! : null)], room);
+        let anchors = facts;
+        if (facts.length > ANCHORS) {
+          const raw = await askForJson(llm, ANCHOR_SYSTEM, anchorMessage(span, facts, character.note), 1000).catch((err) => {
+            console.error('Band Class: choosing the facts ourselves:', err);
+            return null;
+          });
+          anchors = anchorsFromReply(raw, facts);
+        }
         sources.push({
           span,
           stats: stats.get(span.id)!,
-          life: await lifeContext(userId, span.range.from, span.range.to),
+          life,
+          anchors: anchors.map(anchorText),
           character,
           keepName: !redone.has(span.id) || (character.edited.includes('name') && !params.force),
         });
       }
       if (ctx.isCancelled()) throw new Error('cancelled');
-      const next = loreFromReply(await askForJson(llm, LORE_SYSTEM, loreMessage(sources), Math.min(8000, 1200 + 220 * sources.length)), sources);
+      await ctx.updateProgress({ phase: 'writing', message: 'Planning the class', done: 0, total: wanted.length });
+      const next = loreFromReply(await askForJson(llm, LORE_SYSTEM, loreMessage(sources, room), Math.min(12_000, 1200 + 350 * sources.length)), sources);
       if (next) {
         lore = next;
         await updateBandState(userId, (s) => {
@@ -379,9 +456,9 @@ export async function runBandDraft(ctx: PluginJobContext): Promise<Record<string
         });
       }
     } catch (err) {
-      // Without it the stories are still written, just less entwined.
+      // Without it the stories are still written, just less connected.
       if ((err as Error).message === 'cancelled') throw err;
-      console.error('Band Class: no shared fiction this time:', err);
+      console.error('Band Class: no plan for the class this time:', err);
     }
   }
   let done = 0;
@@ -400,11 +477,11 @@ export async function runBandDraft(ctx: PluginJobContext): Promise<Record<string
     const i = spans.indexOf(span);
     const nameOf = (s: MemberSpan | undefined) => (s ? (everyone && lore?.members[s.id]?.name) || characterOf(latest, s.id).name || null : null);
     try {
-      const life = await lifeContext(userId, span.range.from, span.range.to);
       const user = userMessage({
         span,
         stats: stats.get(span.id)!,
-        life,
+        // A look needs only the gist of the era.
+        facts: fitFacts(lifeFacts(await lifeOf(span)), telling ? room : 8000),
         character,
         keep: CHARACTER_FIELDS.filter((f) => !take.includes(f) && (character.edited.includes(f) || character.drafted_at)),
         others: spans.filter((s) => s.id !== span.id).map((s) => (everyone && lore?.members[s.id]?.name) || characterOf(latest, s.id).name).filter(Boolean),

@@ -1,16 +1,14 @@
 /**
- * Band Class — the music (and, for the LLM, the life) behind each student.
+ * Band Class — the music behind each student (the life: bandLife.ts).
  *
  *   loadBandState / saveBandState   the user's document (music_band)
  *   monthlyFeatures                 what each month sounded like, for era detection
  *   rangeStats                      plays, top songs/artists/albums, genres... per span
- *   lifeContext                     places, moods, notes and calendar per span (never people)
  *
  * Everything reads only the signed-in user's own rows.
  */
 
 import { pool, query } from '../../../server/src/db';
-import { listPlanned } from '../../../server/src/services/future/patterns';
 import { fullestArtistsSql, latestTitleSql } from './identity';
 import { playGenres } from './genreSql';
 import { getPreviewUrl } from './previews';
@@ -329,82 +327,6 @@ export async function resolveSegments(userId: string, state: BandState): Promise
 
 /** The stats range of a segment. */
 export const segmentRange = (s: ResolvedSegment): StatsRange => ({ id: s.id, from: `${s.start}-01`, to: `${nextMonth(s.end)}-01` });
-
-// --- life, for the LLM --------------------------------------------------------
-
-export interface LifeContext {
-  places: string[];
-  cities: string[];
-  moods: { average: number | null; count: number; activities: string[]; notes: string[] };
-  notes: string[];
-  calendar: string[];
-}
-
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-
-/** What else was going on in [from, to): places, moods, notes, calendar. Not who was there. */
-export async function lifeContext(userId: string, from: string, to: string): Promise<LifeContext> {
-  const v = [userId, `${from}T00:00:00Z`, `${to}T00:00:00Z`];
-  const [places, cities, moods, activities, moodNotes, notes, planned] = await Promise.all([
-    query(
-      `SELECT v.name, vc.name AS category, COUNT(*)::int AS n
-         FROM checkins c JOIN venues v ON v.id = c.venue_id LEFT JOIN venue_categories vc ON vc.id = v.category_id
-        WHERE c.user_id = $1 AND c.checked_in_at >= $2 AND c.checked_in_at < $3
-        GROUP BY v.id, v.name, vc.name ORDER BY n DESC LIMIT 8`,
-      v,
-    ),
-    query(
-      `SELECT concat_ws(', ', NULLIF(v.city, ''), NULLIF(v.country, '')) AS place, COUNT(*)::int AS n
-         FROM checkins c JOIN venues v ON v.id = c.venue_id
-        WHERE c.user_id = $1 AND c.checked_in_at >= $2 AND c.checked_in_at < $3 AND COALESCE(v.city, '') <> ''
-        GROUP BY 1 ORDER BY n DESC LIMIT 5`,
-      v,
-    ),
-    query(
-      `SELECT ROUND(AVG(mood), 1)::float AS average, COUNT(*)::int AS count
-         FROM mood_checkins WHERE user_id = $1 AND checked_in_at >= $2 AND checked_in_at < $3`,
-      v,
-    ),
-    query(
-      `SELECT ma.name, COUNT(*)::int AS n
-         FROM mood_checkins mc JOIN mood_checkin_activities mca ON mca.mood_checkin_id = mc.id
-         JOIN mood_activities ma ON ma.id = mca.activity_id
-        WHERE mc.user_id = $1 AND mc.checked_in_at >= $2 AND mc.checked_in_at < $3
-        GROUP BY ma.name ORDER BY n DESC LIMIT 8`,
-      v,
-    ),
-    query(
-      `SELECT mood, note FROM mood_checkins
-        WHERE user_id = $1 AND checked_in_at >= $2 AND checked_in_at < $3 AND btrim(COALESCE(note, '')) <> ''
-        ORDER BY length(note) DESC LIMIT 5`,
-      v,
-    ),
-    query(
-      `SELECT title, left(body, 400) AS body FROM note_checkins
-        WHERE user_id = $1 AND checked_in_at >= $2 AND checked_in_at < $3
-        ORDER BY word_count DESC LIMIT 6`,
-      v,
-    ),
-    listPlanned(userId, v[1], v[2]).catch(() => []),
-  ]);
-  const titles = new Map<string, number>();
-  for (const e of planned) {
-    const t = (e.title ?? '').trim();
-    if (t) titles.set(t, (titles.get(t) ?? 0) + 1);
-  }
-  return {
-    places: places.rows.map((r) => `${r.name}${r.category ? ` (${r.category})` : ''} ×${r.n}`),
-    cities: cities.rows.map((r) => `${r.place} ×${r.n}`),
-    moods: {
-      average: moods.rows[0]?.average ?? null,
-      count: moods.rows[0]?.count ?? 0,
-      activities: activities.rows.map((r) => `${r.name} ×${r.n}`),
-      notes: moodNotes.rows.map((r) => `(${r.mood}/5) ${clip(String(r.note).replace(/\s+/g, ' '), 200)}`),
-    },
-    notes: notes.rows.map((r) => clip(`${r.title ? `${r.title}: ` : ''}${String(r.body).replace(/\s+/g, ' ')}`, 300)),
-    calendar: [...titles.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([t, n]) => (n > 1 ? `${t} ×${n}` : t)),
-  };
-}
 
 // --- guests -----------------------------------------------------------------
 

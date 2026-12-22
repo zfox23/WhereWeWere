@@ -219,10 +219,10 @@ describe('the class’s shared fiction', () => {
   it('keeps what’s usable and drops the rest', () => {
     expect(sanitizeLore(null)).toBeNull();
     expect(sanitizeLore({ premise: '  ' })).toBeNull();
-    expect(sanitizeLore({ premise: 'A door.', threads: ['a fork', 3, ''], members: { 'e-1': { name: 'Ash', setting: 'Moon' }, 'Bad Id': { name: 'x' }, 'e-2': 'no' } })).toEqual({
+    expect(sanitizeLore({ premise: 'A door.', threads: ['a fork', 3, ''], members: { 'e-1': { name: 'Ash', setting: 'Leeds', anchors: ['A move.', 4, ' '] }, 'Bad Id': { name: 'x' }, 'e-2': 'no' } })).toEqual({
       premise: 'A door.',
       threads: ['a fork'],
-      members: { 'e-1': { name: 'Ash', setting: 'Moon', legend: '', ties: '' } },
+      members: { 'e-1': { name: 'Ash', setting: 'Leeds', arc: '', twist: '', ties: '', anchors: ['A move.'] } },
     });
   });
 });

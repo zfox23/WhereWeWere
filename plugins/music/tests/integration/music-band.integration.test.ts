@@ -67,12 +67,12 @@ const studentReply = (name: string) =>
     sections: { who: 'Sits by the window.', life: 'Long walks.', music: 'Strings.', ending: 'Moves on.' },
   });
 
-/** The shared fiction, written before any stories. */
+/** The plan for the class, made before any stories. */
 const loreReply = (...names: string[]) =>
   JSON.stringify({
-    premise: 'The band room is the only door left open after the city floated away.',
+    premise: 'Someone who keeps moving and keeps the same songs.',
     threads: ['A cracked tuning fork, passed hand to hand.'],
-    students: names.map((name, i) => ({ n: i + 1, name, setting: `Moon ${i + 1}`, legend: 'Looking for the last door.', ties: 'Owes the others a song.' })),
+    students: names.map((name, i) => ({ n: i + 1, name, setting: `Town ${i + 1}`, arc: 'Learned to leave.', twist: 'Their shadow keeps time.', ties: 'Owes the others a song.' })),
   });
 
 describe('music: band class', () => {
@@ -146,11 +146,14 @@ describe('music: band class', () => {
     expect(llm.prompts[0]).toContain('Name (keep it): Mine.');
     expect(llm.prompts[1]).toContain('The year I moved.');
     expect(llm.prompts[1]).toContain('Folk Duo');
-    // Every story is told inside the fiction the class shares, knowing the others in it.
+    // Every story follows the plan for the class, knowing the others in it, from true facts.
     expect(llm.prompts[1]).toContain('A cracked tuning fork');
-    expect(llm.prompts[1]).toContain('Setting: Moon 1');
-    expect(llm.prompts[1]).toContain('Ash Vale: Moon 2');
-    expect(llm.prompts[2]).toContain('Mine: Moon 1');
+    expect(llm.prompts[1]).toContain('Where: Town 1');
+    expect(llm.prompts[1]).toContain('Ash Vale: Town 2');
+    expect(llm.prompts[2]).toContain('Mine: Town 1');
+    expect(llm.prompts[1]).toContain('ANCHORS');
+    expect(llm.prompts[1]).toContain('Played Folk Duo more than anyone');
+    expect(llm.prompts[2]).toContain('No longer among their favourites: Folk Duo');
     let view = (await request(app).get('/api/v1/music/band')).body;
     const [a, b] = view.members;
     expect(a.character.name).toBe('Mine');
@@ -168,7 +171,7 @@ describe('music: band class', () => {
     expect(view.members[0].character.edited).not.toContain('name');
   });
 
-  it('dreams the fiction up once, and again only when the whole class is rewritten', async () => {
+  it('plans the class once, and again only when the whole class is rewritten', async () => {
     const draft = async (body: object) => waitForJob((await request(app).post('/api/v1/music/band/draft').send(body)).body.job.id);
     llm.replies = [loreReply('One', 'Two'), studentReply('One')];
     await draft({ ids: ['e-2020-01'] });
@@ -179,7 +182,7 @@ describe('music: band class', () => {
     llm.replies = [studentReply('Two')];
     await draft({ ids: ['e-2020-07'] });
     expect(llm.prompts).toHaveLength(1);
-    expect(llm.prompts[0]).toContain('One: Moon 1');
+    expect(llm.prompts[0]).toContain('One: Town 1');
     // Everyone again: a new one.
     llm.prompts = [];
     llm.replies = [loreReply('Ada Reef', 'Bo Tarn'), studentReply('Ada Reef'), studentReply('Bo Tarn')];
@@ -187,6 +190,70 @@ describe('music: band class', () => {
     expect(llm.prompts).toHaveLength(3);
     view = (await request(app).get('/api/v1/music/band')).body;
     expect(view.state.lore.members['e-2020-01'].name).toBe('Ada Reef');
+  });
+
+  it('builds the stories on what really happened, and on what changed', async () => {
+    const venue = async (name: string, city: string, country: string, lat: number, lon: number) =>
+      (await query(`INSERT INTO venues (name, city, country, latitude, longitude) VALUES ($1, $2, $3, $4, $5) RETURNING id`, [name, city, country, lat, lon])).rows[0].id;
+    const go = (id: string, at: string, notes: string | null = null) =>
+      query(`INSERT INTO checkins (user_id, venue_id, checked_in_at, notes, checkin_timezone) VALUES ($1, $2, $3, $4, 'UTC')`, [DEFAULT_USER_ID, id, at, notes]);
+    const oldCafe = await venue('Old Cafe', 'Leeds', 'UK', 53.8, -1.55);
+    const wall = await venue('Climbing Wall', 'Leeds', 'UK', 53.81, -1.55);
+    const suburb = await venue('Garden Centre', 'Bradford', 'UK', 53.79, -1.75);
+    const tower = await venue('Belem Tower', 'Lisbon', 'Portugal', 38.69, -9.21);
+    for (let d = 1; d <= 6; d++) await go(oldCafe, `2020-02-0${d}T10:00:00Z`);
+    for (let d = 1; d <= 6; d++) await go(wall, `2020-08-0${d}T10:00:00Z`);
+    await go(suburb, '2020-08-09T10:00:00Z');
+    await go(tower, '2020-09-12T10:00:00Z', 'Climbed it in the rain and laughed the whole way.');
+    const note = (at: string, body: string) => query(`INSERT INTO note_checkins (user_id, body, checked_in_at) VALUES ($1, $2, $3)`, [DEFAULT_USER_ID, body, at]);
+    for (let i = 1; i <= 9; i++) await note(`2020-10-0${i}T10:00:00Z`, `Thought number ${i}: I should build the boat before I am old.`);
+    const film = (await query(`INSERT INTO media_items (user_id, media_type, title, rating) VALUES ($1, 'movie', 'The Long Swim', 4) RETURNING id`, [DEFAULT_USER_ID])).rows[0].id;
+    await query(`INSERT INTO media_checkins (user_id, media_item_id, checkin_type, checked_in_at, checkin_timezone) VALUES ($1, $2, 'completed', '2020-11-02', 'UTC')`, [DEFAULT_USER_ID, film]);
+    for (let d = 1; d <= 6; d++)
+      await query(`INSERT INTO health_workouts (user_id, record_uuid, name, started_at, ended_at, meters) VALUES ($1, $2, 'running', $3, $4, 5000)`, [DEFAULT_USER_ID, `w${d}`, `2020-08-0${d}T07:00:00Z`, `2020-08-0${d}T07:30:00Z`]);
+    for (const [name, n] of [['sleep early', 3], ['painting', 6]] as const) {
+      const a = (await query(`SELECT id FROM mood_activity_groups WHERE user_id = $1 LIMIT 1`, [DEFAULT_USER_ID])).rows[0]?.id
+        ?? (await query(`INSERT INTO mood_activity_groups (user_id, name) VALUES ($1, 'G') RETURNING id`, [DEFAULT_USER_ID])).rows[0].id;
+      const act = (await query(`INSERT INTO mood_activities (group_id, name) VALUES ($1, $2) RETURNING id`, [a, name])).rows[0].id;
+      for (let i = 1; i <= n; i++) {
+        const mood = (await query(`INSERT INTO mood_checkins (user_id, mood, checked_in_at) VALUES ($1, 4, $2) RETURNING id`, [DEFAULT_USER_ID, `2020-08-1${i}T10:00:00Z`])).rows[0].id;
+        await query(`INSERT INTO mood_checkin_activities VALUES ($1, $2)`, [mood, act]);
+      }
+    }
+
+    // The second era has more facts than anchors, so the model chooses: by number, and only ones that exist.
+    llm.replies = [JSON.stringify({ picks: [2, 999, 1, 3] }), loreReply('One', 'Two'), studentReply('One'), studentReply('Two')];
+    await waitForJob((await request(app).post('/api/v1/music/band/draft').send({})).body.job.id);
+    expect(llm.prompts).toHaveLength(4);
+    const [choosing, planning, first, second] = llm.prompts;
+    expect(choosing).toContain('Lisbon, Portugal, September 2020 (for the first time): 1 day; went to Belem Tower.');
+    expect(choosing).toContain('At Belem Tower, September 2020: Climbed it in the rain');
+    expect(choosing).toContain('A new regular place: Climbing Wall');
+    expect(choosing).toContain('Stopped going to Old Cafe');
+    expect(choosing).toContain('Finished the film "The Long Swim" and loved it, November 2020.');
+    expect(choosing).toContain('running: 6 times, 30 km in all; new since the era before.');
+    expect(choosing).toContain('painting');
+    for (let i = 1; i <= 9; i++) expect(choosing).toContain(`Thought number ${i}:`);
+    // The next town over isn't a trip, and sleep is left out.
+    expect(choosing).not.toContain('Bradford');
+    expect(choosing).not.toMatch(/sleep early/);
+    expect(planning).toContain('Lisbon, Portugal');
+    expect(planning).toContain('Living around Leeds, UK: students 1, 2');
+    // Nothing was recorded before the first era, so nothing in it is "new".
+    expect(first).toContain('Regular places: Old Cafe');
+    expect(first).not.toContain('A new regular place');
+    expect(second).toMatch(/ANCHORS[\s\S]*Lisbon[\s\S]*THE MUSIC/);
+    expect(second.match(/Lisbon, Portugal, September/g)).toHaveLength(1);
+    const view = (await request(app).get('/api/v1/music/band')).body;
+    expect(view.state.lore.members['e-2020-07'].anchors).toHaveLength(3);
+
+    // A plan from before plans had anchors is made again, even for one student.
+    await query(`UPDATE music_band SET state = jsonb_set(state, '{lore}', '{"premise":"A moon.","threads":[],"members":{"e-2020-01":{"name":"One","setting":"Moon"}}}')`);
+    llm.prompts = [];
+    llm.replies = ['{"picks":[1,2,3]}', loreReply('One', 'Two'), studentReply('One')];
+    await waitForJob((await request(app).post('/api/v1/music/band/draft').send({ ids: ['e-2020-01'] })).body.job.id);
+    expect(llm.prompts).toHaveLength(3);
+    expect(llm.prompts.join()).not.toContain('Moon');
   });
 
   it('restyles everyone without touching their stories, or the looks the user chose', async () => {
@@ -209,7 +276,7 @@ describe('music: band class', () => {
   });
 
   it('records a bad reply on the student and refuses without an LLM', async () => {
-    // The shared fiction doesn't come out either: the stories are written without it.
+    // The plan doesn't come out either: the stories are written without it.
     llm.replies = ['no', 'no', 'not json', 'still not json', studentReply('Fine')];
     const res = await request(app).post('/api/v1/music/band/draft').send({});
     const job = await waitForJob(res.body.job.id);

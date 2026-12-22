@@ -96,24 +96,29 @@ export interface CatalogOverride {
 }
 export type CatalogOverrides = Partial<Record<CatalogKind, Record<string, CatalogOverride>>>;
 
-/** One student's place in the class's shared fiction. */
+/** One student's place in the plan for the class. */
 export interface LoreEntry {
   name: string;
-  /** Where in the world (or off it) their chapter happens. */
+  /** Where their chapter really happens. */
   setting: string;
-  /** Who they are there, and what they want. */
-  legend: string;
-  /** How they're tied to the others. */
+  /** What truly changed for them in this era. */
+  arc: string;
+  /** The one impossible thing about them, grown from something real. */
+  twist: string;
+  /** What really ties them to the others. */
   ties: string;
+  /** The true things their story is built on, word for word from the user's data. */
+  anchors: string[];
 }
 
 /**
- * The fiction the whole class shares, written by the LLM before their
- * stories, so each can be told on its own and still belong with the rest.
+ * The plan the LLM makes for the whole class before their stories, from what
+ * really happened and what really carried on from era to era, so each can be
+ * told on its own and still belong with the rest.
  */
 export interface BandLore {
   premise: string;
-  /** Objects, places, rumours and mysteries that turn up in more than one story. */
+  /** Real places, artists, habits and unfinished business that turn up in more than one era. */
   threads: string[];
   /** By member id. */
   members: Record<string, LoreEntry>;
@@ -152,6 +157,8 @@ export const LIMITS = {
   threads: 8,
   thread: 400,
   lore: 700,
+  anchors: 14,
+  anchor: 700,
 };
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -346,7 +353,7 @@ export function sanitizeCatalog(v: unknown): CatalogOverrides {
   return out;
 }
 
-/** The class's shared fiction, from the LLM or the database; null when there's nothing usable in it. */
+/** The plan for the class, from the LLM or the database; null when there's nothing usable in it. */
 export function sanitizeLore(v: unknown): BandLore | null {
   const r = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   const premise = cleanText(r.premise, LIMITS.premise, true);
@@ -360,8 +367,10 @@ export function sanitizeLore(v: unknown): BandLore | null {
     members[id] = {
       name: cleanText(e.name, LIMITS.name),
       setting: cleanText(e.setting, LIMITS.lore),
-      legend: cleanText(e.legend, LIMITS.lore),
+      arc: cleanText(e.arc, LIMITS.lore),
+      twist: cleanText(e.twist, LIMITS.lore),
       ties: cleanText(e.ties, LIMITS.lore),
+      anchors: (Array.isArray(e.anchors) ? e.anchors : []).map((a) => cleanText(a, LIMITS.anchor)).filter(Boolean).slice(0, LIMITS.anchors),
     };
   }
   return { premise, threads, members };

@@ -81,6 +81,22 @@ export const toys: PluginToy[] = [
         sources: ['connection:calendars'],
       },
       {
+        id: 'media',
+        tier: 'best',
+        title: 'Films, books and games',
+        adds: 'What you finished or loved in each era, for the stories.',
+        howTo: 'Check-ins made in WhereWeWere, or a Plex, Steam or Yamtrack connection or import.',
+        sources: ['connection:plex', 'connection:steam', 'import:media/yamtrack'],
+      },
+      {
+        id: 'movement',
+        tier: 'best',
+        title: 'Tracks and workouts',
+        adds: 'Runs, hikes and training: habits that began or stopped, and the longest days out.',
+        howTo: 'GPX files, Strava, or workouts from Health Connect.',
+        sources: ['import:tracks/gpx', 'connection:strava', 'connection:health-connect'],
+      },
+      {
         id: 'genres',
         tier: 'automatic',
         title: 'Genres',
