@@ -65,11 +65,7 @@ export function CreditsTab() {
             (public domain)
           </li>
           <li>
-            Inspired by Liv Erickson's{' '}
-            <a href="https://liverickson.com/band-class/" target="_blank" rel="noreferrer" className="text-primary-600 dark:text-primary-400 hover:underline">
-              Alter Ego Band Class
-            </a>{' '}
-            (
+            Inspired by misslivirose's{' '}
             <a href="https://github.com/misslivirose/flights" target="_blank" rel="noreferrer" className="text-primary-600 dark:text-primary-400 hover:underline">
               flights
             </a>
@@ -83,7 +79,11 @@ export function CreditsTab() {
         </h2>
         <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
           <li>
-            Inspired by misslivirose's{' '}
+            Inspired by Liv Erickson's{' '}
+            <a href="https://liverickson.com/band-class/" target="_blank" rel="noreferrer" className="text-primary-600 dark:text-primary-400 hover:underline">
+              Alter Ego Band Class
+            </a>{' '}
+            (
             <a href="https://github.com/misslivirose/band" target="_blank" rel="noreferrer" className="text-primary-600 dark:text-primary-400 hover:underline">
               band
             </a>

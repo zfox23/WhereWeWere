@@ -7,6 +7,8 @@
  * It won't write over characters already written unless --replace is given.
  */
 
+// First, as the server does: the plugins and the job runner need each other.
+import '../../../server/src/plugins/registry';
 import { pool } from '../../../server/src/db';
 import { requireScriptUser } from '../../../server/src/scripts/scriptUser';
 import { band } from '../services/bandHost';
