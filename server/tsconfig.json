@@ -23,7 +23,8 @@
     "../plugins/**/manifest.ts",
     "../plugins/media/scripts/backfill-games-to-igdb.ts",
     "../plugins/location/scripts/import-ride-ratings.ts",
-    "../plugins/location/scripts/import-ride-log.ts"
+    "../plugins/location/scripts/import-ride-log.ts",
+    "../plugins/music/scripts/open-class-file.ts"
   ],
   "exclude": [
     "node_modules",

@@ -3,7 +3,12 @@
  * Band Class — one's own class:
  *
  *   GET    /                      the class: members with stats and characters
- *   PATCH  /                      { title?, subtitle? }
+ *   PATCH  /                      { title?, subtitle?, cast_only?, open_notes? }
+ *   GET    /file                  the class as a file (core/file.ts)
+ *   POST   /file                  { file, replace? } -> the class, now the file's; 409 when it would write over somebody
+ *   POST   /cast                  { era? } -> the class, with a new junior
+ *   PATCH  /cast/:id              { era } -> the class
+ *   DELETE /cast/:id              -> the class
  *   PUT    /segments              { segments: [{ id, start: YYYY-MM, kind }] } -> the class
  *   POST   /segments/reset        back to detected eras -> the class
  *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note
@@ -31,8 +36,12 @@ function mountClassRoutes(router, host) {
                 s.title = (0, core_1.cleanText)(b.title, core_1.LIMITS.title) || null;
             if ('subtitle' in b)
                 s.subtitle = (0, core_1.cleanText)(b.subtitle, core_1.LIMITS.subtitle) || null;
+            if (typeof b.cast_only === 'boolean')
+                s.cast_only = b.cast_only;
+            if (typeof b.open_notes === 'boolean')
+                s.open_notes = b.open_notes;
         });
-        return { title: state.title, subtitle: state.subtitle };
+        return { title: state.title, subtitle: state.subtitle, cast_only: state.cast_only, open_notes: state.open_notes };
     }));
     router.put('/segments', (0, http_1.route)('saving the eras', async (req) => {
         const segments = (0, core_1.sanitizeSegments)((0, http_1.bodyOf)(req).segments);
@@ -118,6 +127,45 @@ function mountClassRoutes(router, host) {
         });
         return (0, class_1.ownView)(host, host.userId(req));
     }));
+    router.get('/file', (0, http_1.route)('saving the class as a file', async (req) => (0, core_1.toClassFile)(await (0, class_1.ownView)(host, host.userId(req)))));
+    router.post('/file', (0, http_1.route)('opening the class file', async (req) => {
+        const b = (0, http_1.bodyOf)(req);
+        await (0, class_1.openClassFile)(host, host.userId(req), b.file, b.replace === true);
+        return (0, class_1.ownView)(host, host.userId(req));
+    }));
+    router.post('/cast', (0, http_1.route)('adding the junior', async (req, res) => {
+        const id = `j-${(0, crypto_1.randomBytes)(5).toString('hex')}`;
+        const era = (0, core_1.cleanText)((0, http_1.bodyOf)(req).era, core_1.LIMITS.era);
+        let full = false;
+        await (0, class_1.updateState)(host, host.userId(req), (s) => {
+            if (s.cast.length >= core_1.LIMITS.cast)
+                return void (full = true);
+            s.cast.push({ id, kind: 'junior', era, spans: [], song: null });
+            const c = (0, core_1.defaultCharacter)(id);
+            s.characters[id] = { ...c, instrument: 'rattle', look: { ...c.look, form: 'child', facialHair: 'none', layer: 'none', accessory: 'none' } };
+        });
+        if (full)
+            throw new http_1.Refusal(400, `At most ${core_1.LIMITS.cast} of them.`);
+        res.status(201).json({ id, view: await (0, class_1.ownView)(host, host.userId(req)) });
+    }));
+    router.patch('/cast/:id', (0, http_1.route)('saving them', async (req) => {
+        const id = (0, http_1.param)(req, 'id');
+        await (0, class_1.updateState)(host, host.userId(req), (s) => {
+            const c = s.cast.find((x) => x.id === id);
+            if (!c)
+                throw new http_1.Refusal(404, 'Nobody by that name');
+            c.era = (0, core_1.cleanText)((0, http_1.bodyOf)(req).era, core_1.LIMITS.era);
+        });
+        return (0, class_1.ownView)(host, host.userId(req));
+    }));
+    router.delete('/cast/:id', (0, http_1.route)('removing them', async (req) => {
+        const id = (0, http_1.param)(req, 'id');
+        await (0, class_1.updateState)(host, host.userId(req), (s) => {
+            s.cast = s.cast.filter((x) => x.id !== id);
+            delete s.characters[id];
+        });
+        return (0, class_1.ownView)(host, host.userId(req));
+    }));
     router.put('/catalog', (0, http_1.route)('saving the catalog', async (req) => {
         const catalog = (0, core_1.sanitizeCatalog)((0, http_1.bodyOf)(req).catalog);
         const state = await (0, class_1.updateState)(host, host.userId(req), (s) => {
@@ -129,7 +177,7 @@ function mountClassRoutes(router, host) {
 /** The plain fields a PATCH may set. */
 function pick(patch) {
     const out = {};
-    for (const k of ['name', 'title', 'instrument', 'moods', 'note'])
+    for (const k of ['name', 'title', 'instrument', 'moods', 'note', 'details', 'blurb', 'highlights', 'data', 'headings'])
         if (k in patch)
             out[k] = patch[k];
     return out;

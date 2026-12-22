@@ -259,6 +259,36 @@ export function warmPreviews(userId: string, stats: Iterable<BandStats>): void {
   })();
 }
 
+/** Songs by title and artist, as the statistics have them: played or not, with their key, cover and preview. */
+export async function findSongs(userId: string, songs: { title: string; artist: string }[]): Promise<BandStats['top_songs']> {
+  const rows = (
+    await query(
+      `WITH s AS (SELECT n, title, artist, music_song_key(title, ARRAY[artist]) AS song_key
+                    FROM jsonb_to_recordset($2::jsonb) AS x(n int, title text, artist text))
+       SELECT s.n, s.title, s.artist, s.song_key, m.album, m.album_key, al.id AS art_id,
+              pv.preview_url IS NOT NULL AS preview, pv.user_id IS NOT NULL AS looked_up
+         FROM s
+         LEFT JOIN LATERAL (SELECT album, album_key FROM music_scrobbles
+                             WHERE user_id = $1 AND song_key = s.song_key ORDER BY played_at DESC LIMIT 1) m ON TRUE
+         ${ART_JOIN('m.album_key')}
+         LEFT JOIN music_previews pv ON pv.user_id = $1 AND pv.song_key = s.song_key
+        ORDER BY s.n`,
+      [userId, JSON.stringify(songs.map((s, n) => ({ n, title: s.title, artist: s.artist })))],
+    )
+  ).rows;
+  return rows.map((r) => ({
+    song_key: r.song_key,
+    title: r.title,
+    artists: [r.artist],
+    album: r.album ?? null,
+    album_ref: r.album_key ?? null,
+    plays: 0,
+    art_id: r.art_id ?? null,
+    preview: r.preview === true,
+    looked_up: r.looked_up === true,
+  }));
+}
+
 // --- guests -----------------------------------------------------------------
 
 

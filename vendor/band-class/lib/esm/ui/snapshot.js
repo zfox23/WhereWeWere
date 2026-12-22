@@ -23,7 +23,9 @@ export function viewForExport(view, carried) {
         draft_job_id: null,
         members: view.members.map((m) => ({
             ...m,
-            character: { ...m.character, draft_error: null },
+            // Notes and the write-up of the data are the owner's, unless visitors may read them.
+            character: { ...m.character, draft_error: null, ...(view.state.open_notes ? {} : { data: '' }) },
+            ...(m.auto ? { auto: { highlights: m.auto.highlights, data: view.state.open_notes ? m.auto.data : '' } } : {}),
             stats: { ...m.stats, top_songs: m.stats.top_songs.map((s) => ({ ...s, preview: s.preview && carried.has(s.song_key) })) },
         })),
     };

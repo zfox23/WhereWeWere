@@ -5,10 +5,11 @@
  * its owner or to somebody else.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.segmentRange = void 0;
+exports.noStats = exports.segmentRange = void 0;
 exports.loadState = loadState;
 exports.saveState = saveState;
 exports.updateState = updateState;
+exports.openClassFile = openClassFile;
 exports.resolveSegments = resolveSegments;
 exports.nextDay = nextDay;
 exports.memberSpans = memberSpans;
@@ -18,6 +19,7 @@ exports.ownView = ownView;
 exports.viewFor = viewFor;
 exports.classHas = classHas;
 const core_1 = require("../core");
+const http_1 = require("./http");
 const tableOf = (host) => {
     const t = host.classTable ?? 'band_classes';
     if (!/^[a-z_][a-z0-9_]*$/.test(t))
@@ -27,7 +29,7 @@ const tableOf = (host) => {
 // --- the document ---------------------------------------------------------------
 async function loadState(host, personId, db = host.db) {
     const row = (await db.query(`SELECT state FROM ${tableOf(host)} WHERE user_id = $1`, [personId])).rows[0];
-    return row ? (0, core_1.sanitizeState)(row.state) : { ...core_1.EMPTY_STATE, characters: {}, guests: [], catalog: {} };
+    return row ? (0, core_1.sanitizeState)(row.state) : { ...core_1.EMPTY_STATE, characters: {}, guests: [], cast: [], catalog: {} };
 }
 async function saveState(host, personId, state, db = host.db) {
     await db.query(`INSERT INTO ${tableOf(host)} (user_id, state, updated_at) VALUES ($1, $2::jsonb, NOW())
@@ -50,6 +52,29 @@ async function updateState(host, personId, change) {
     });
     forgetMembers(personId);
     return next;
+}
+/**
+ * Make somebody's class what a class file says. Without `replace` it won't
+ * write over anyone they've already written. Eras found in the listening keep
+ * their stories, and step out while the class is only the file's.
+ */
+async function openClassFile(host, personId, file, replace = false) {
+    const read = (0, core_1.readClassFile)(file);
+    if ('error' in read)
+        throw new http_1.Refusal(400, read.error);
+    return updateState(host, personId, (s) => {
+        const written = Object.keys(read.characters).filter((id) => s.characters[id]?.drafted_at || s.characters[id]?.edited.length).length;
+        const guests = s.guests.filter((g) => !read.guests.some((x) => x.id === g.id)).length;
+        if ((written || guests) && !replace)
+            throw new http_1.Refusal(409, `That would ${[written && `write over ${written} of the characters already here`, guests && `remove ${guests} guest${guests === 1 ? '' : 's'}`].filter(Boolean).join(' and ')}.`);
+        s.title = read.title;
+        s.subtitle = read.subtitle;
+        s.open_notes = read.open_notes;
+        s.cast = read.cast;
+        s.guests = read.guests;
+        s.cast_only = read.cast.length > 0;
+        Object.assign(s.characters, read.characters);
+    });
 }
 /** The segments in use (the owner's, or detected) with their last months. */
 async function resolveSegments(host, personId, state) {
@@ -74,37 +99,52 @@ const monthEnd = (m) => new Date(Date.parse(`${(0, core_1.nextMonth)(m)}-01T00:0
 /** Every member's span, in class order (guests by their start, after the era they start in). */
 async function memberSpans(host, personId, state) {
     const resolved = await resolveSegments(host, personId, state);
-    const spans = resolved.segments.map((s) => ({
+    const spans = (state.cast_only ? [] : resolved.segments.filter((s) => !state.cast.some((c) => c.id === s.id))).map((s) => ({
         id: s.id,
         kind: s.kind,
         from: `${s.start}-01`,
         to: monthEnd(s.end),
         range: (0, exports.segmentRange)(s),
+        ranges: [(0, exports.segmentRange)(s)],
     }));
     for (const g of state.guests) {
-        spans.push({
-            id: g.id,
-            kind: 'guest',
-            from: g.from,
-            to: g.to,
-            range: { id: g.id, from: g.from, to: nextDay(g.to), songs: g.songs, artists: g.artists },
-        });
+        const range = { id: g.id, from: g.from, to: nextDay(g.to), songs: g.songs, artists: g.artists };
+        spans.push({ id: g.id, kind: 'guest', from: g.from, to: g.to, range, ranges: [range] });
     }
     spans.sort((a, b) => a.from.localeCompare(b.from) || (a.kind === 'guest' ? 1 : 0) - (b.kind === 'guest' ? 1 : 0));
+    // Those put in by hand come after, in the order they were put.
+    for (const c of state.cast) {
+        const ranges = c.spans.map((s) => ({ id: c.id, from: s.from, to: nextDay(s.to) }));
+        spans.push({ id: c.id, kind: c.kind, from: c.spans[0]?.from ?? '', to: c.spans.at(-1)?.to ?? '', range: ranges[0] ?? { id: c.id, from: '1000-01-01', to: '1000-01-02' }, ranges, cast: c });
+    }
     return { spans, resolved };
 }
+const noStats = () => ({
+    plays: 0, hours: 0, songs: 0, artists: 0, days: 0, first_play: null, last_play: null, busiest_day: null, peak_hour: null,
+    top_songs: [], top_artists: [], top_albums: [], genres: [], new_artists: [],
+});
+exports.noStats = noStats;
+/** Someone's music, their own song first when they have one. */
+const withSong = (s, own) => own ? { ...s, top_songs: [s.top_songs.find((t) => t.song_key === own.song_key) ?? own, ...s.top_songs.filter((t) => t.song_key !== own.song_key)] } : s;
 async function gather(host, personId) {
     const state = await loadState(host, personId);
     const { spans, resolved } = await memberSpans(host, personId, state);
-    const stats = await host.music.stats(personId, spans.map((s) => s.range));
-    host.music.warm?.(personId, stats.values());
+    const stats = await host.music.stats(personId, spans.flatMap((s) => s.ranges));
+    const singers = spans.flatMap((s) => (s.cast?.song ? [{ id: s.id, song: s.cast.song }] : []));
+    const found = singers.length && host.music.find ? await host.music.find(personId, singers.map((x) => x.song)) : [];
+    const songs = new Map(singers.map((x, i) => [x.id, found[i]]));
+    const statsOf = new Map(spans.map((s) => [s.id, withSong(stats.get(s.id) ?? (0, exports.noStats)(), songs.get(s.id))]));
+    host.music.warm?.(personId, statsOf.values());
+    const eras = spans.filter((s) => s.kind === 'era');
     const members = spans.map((s) => ({
         id: s.id,
         kind: s.kind,
         from: s.from,
         to: s.to,
-        stats: stats.get(s.id),
+        stats: statsOf.get(s.id),
         character: (0, core_1.characterOf)(state, s.id),
+        auto: (0, core_1.writeUp)(statsOf.get(s.id), s.kind === 'era' ? (statsOf.get(eras[eras.indexOf(s) - 1]?.id) ?? null) : null),
+        ...(s.cast ? { cast: { era: s.cast.era } } : {}),
         ...(s.kind === 'guest' ? { guest: state.guests.find((g) => g.id === s.id) } : {}),
     }));
     return { state, spans, members, resolved };
@@ -159,30 +199,34 @@ async function ownView(host, personId) {
 /**
  * The class for somebody else. Built up from what may be seen, never cut
  * down from everything, so something added to a class stays private until
- * it's let through here: no margin notes, no plan, no catalog, no errors.
+ * it's let through here: no plan, no catalog, no errors, and no margin notes
+ * or write-up of the data unless the owner opened those to visitors (never
+ * through a link).
  */
 async function viewFor(host, ownerId, owner, see) {
     const whole = await classOf(host, ownerId);
     const shown = see.members ? whole.members.filter((m) => see.members.includes(m.id)) : whole.members;
+    const notes = see.access === 'visitor' && whole.state.open_notes;
     return {
         access: see.access,
         owner,
         stories: see.stories,
         others: whole.members.length - shown.length,
-        state: { ...core_1.EMPTY_STATE, characters: {}, guests: [], catalog: {}, title: whole.state.title, subtitle: whole.state.subtitle },
+        state: { ...core_1.EMPTY_STATE, characters: {}, guests: [], cast: [], catalog: {}, title: whole.state.title, subtitle: whole.state.subtitle, cast_only: whole.state.cast_only, open_notes: notes },
         default_title: defaultTitle(whole),
         first_month: null,
         last_month: null,
         detected: [],
         custom_segments: false,
         members: shown.map((m) => {
-            const { name, title, instrument, look, scene, moods, sections } = m.character;
+            const { name, title, instrument, look, scene, moods, sections, headings, details, blurb, highlights, data, note } = m.character;
             const s = m.stats;
             return {
                 id: m.id,
                 kind: m.kind,
                 from: m.from,
                 to: m.to,
+                ...(m.cast ? { cast: m.cast } : {}),
                 stats: {
                     plays: s.plays,
                     hours: s.hours,
@@ -208,11 +252,17 @@ async function viewFor(host, ownerId, owner, see) {
                     scene,
                     moods,
                     sections: see.stories ? sections : { who: '', life: '', music: '', ending: '' },
-                    note: '',
+                    headings: see.stories ? headings : {},
+                    details: see.stories ? details : [],
+                    blurb: see.stories ? blurb : '',
+                    highlights: see.stories ? highlights : [],
+                    data: notes ? data : '',
+                    note: notes ? note : '',
                     edited: [],
                     drafted_at: null,
                     draft_error: null,
                 },
+                auto: { highlights: m.auto?.highlights ?? [], data: notes ? (m.auto?.data ?? '') : '' },
             };
         }),
         llm_configured: false,

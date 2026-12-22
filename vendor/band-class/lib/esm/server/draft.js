@@ -19,8 +19,8 @@
  * Runs as one of the host's background jobs. A field the user edited is theirs: a
  * redraft leaves it alone unless they ask for that field (`force`).
  */
-import { CHARACTER_FIELDS, LIMITS, LOOK_KINDS, MAX_EXTRAS, MODIFIER_GROUPS, STORY_SECTIONS, characterOf, cleanText, effectiveItems, sanitizeCharacter, sanitizeLore, } from '../core';
-import { loadState, memberSpans, updateState } from './class';
+import { CHARACTER_FIELDS, LIMITS, LOOK_KINDS, MAX_EXTRAS, MODIFIER_GROUPS, STORY_SECTIONS, characterOf, cleanText, plainText, effectiveItems, sanitizeCharacter, sanitizeLore, } from '../core';
+import { loadState, memberSpans, noStats, updateState } from './class';
 import { fitFacts, lifeFacts, sharedArtists } from './facts';
 import { extractJson } from './json';
 import { gentleLife, makeVeil } from './veil';
@@ -37,11 +37,11 @@ export function parseDraftParams(raw) {
 const fmtMonth = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 function catalogText(state) {
     const list = (kind) => effectiveItems(kind, state.catalog)
-        .filter((i) => !i.off)
+        .filter((i) => !i.off && !i.own)
         .map((i) => `  ${i.id}: ${i.label}${i.hint ? ` (${i.hint})` : ''}`)
         .join('\n');
     const ids = (kind) => effectiveItems(kind, state.catalog)
-        .filter((i) => !i.off)
+        .filter((i) => !i.off && !i.own)
         .map((i) => i.id)
         .join(', ');
     const mods = MODIFIER_GROUPS.map((g) => {
@@ -114,6 +114,13 @@ Reply with ONE JSON object and nothing else:
   "look": { "outfit": "<outfit id>", "pattern": "<pattern id>", "layer": "<layer id>", "bottom": "<bottom id>", "shoes": "<shoes id>", "build": "<build id>", "height": "<height id>", "hair": "<hair id>", "hairColor": "<hair colour id>", "hairColor2": "<hair colour id or none>", "facialHair": "<facial hair id>", "accessory": "<accessory id>", "extras": ["<accessory id>", ...], "model": "<design id>", "finish": "<finish id>" },
   "scene": { "kit": "<room id>", "modifiers": ["<modifier id>", ...] },
   "moods": [["one-word mood", 1-5], ... up to 5],
+  "details": {
+    "Instrument": "what they play and how, with a joke in it: 1 sentence",
+    "Familiar": "the thing that goes everywhere with them (a gadget, a creature, an object with opinions), with its name if it has one: 1 sentence",
+    "Sidekick": "a companion, by a made-up name: 1 sentence. Leave this out unless the story has one",
+    "Alignment": "who they are in three short phrases, e.g. 'Restless, brave, terrible at goodbyes'"
+  },
+  "blurb": "their story in one sentence, for someone who meets their name in another student's story",
   "sections": {
 ${STORY_SECTIONS.map((s) => `    "${s.id}": "<${s.label}: ${SECTION_BRIEFS[s.id]}>"`).join(',\n')}
   }
@@ -146,7 +153,9 @@ export function userMessage(args) {
         ? 'a GUEST PERFORMER who visits the class, with a repertoire of their own'
         : span.kind === 'interlude'
             ? 'an INTERLUDE: a quiet stretch between students. Make them a passing figure (a substitute, a caretaker, someone between two trains) who carries something from the student before to the one after; "who" and "ending" matter most, keep the others short'
-            : 'a STUDENT';
+            : span.kind === 'junior'
+                ? 'a JUNIOR: a very small member of the band, a child with a made-up name or nickname. Keep it to "who", 2-3 sentences, funny and tender, and leave the other sections empty'
+                : 'a STUDENT';
     const kept = keep
         .map((f) => {
         if (f === 'look')
@@ -157,7 +166,9 @@ export function userMessage(args) {
             return `moods: ${JSON.stringify(character.moods)}`;
         if (f === 'name' || f === 'title' || f === 'instrument')
             return `${f}: ${JSON.stringify(character[f])}`;
-        return `${f}: ${JSON.stringify(character.sections[f])}`;
+        if (f === 'details')
+            return `details: ${JSON.stringify(Object.fromEntries(character.details))}`;
+        return `${f}: ${JSON.stringify(plainText(character.sections[f]))}`;
     })
         .join('\n');
     return [
@@ -266,7 +277,7 @@ Reply with ONE JSON object and nothing else:
 Use a landmark's real name only under "real".`;
 /** What the universe is made from: what each era was like, the landmarks, and the music. */
 export function loreMessage(sources) {
-    const kinds = { era: '', interlude: ' (an INTERLUDE: a passing figure)', guest: ' (a GUEST PERFORMER)' };
+    const kinds = { era: '', interlude: ' (an INTERLUDE: a passing figure)', guest: ' (a GUEST PERFORMER)', junior: ' (a JUNIOR: a small child)' };
     const shared = sharedArtists(sources);
     return [
         'THE CLASS, IN ORDER',
@@ -337,6 +348,10 @@ export function mergeDraft(current, raw, fields, force, catalog = {}) {
             next.scene = drafted.scene;
         else if (f === 'moods')
             next.moods = drafted.moods;
+        else if (f === 'details') {
+            next.details = drafted.details;
+            next.blurb = drafted.blurb;
+        }
         else if (f === 'name' || f === 'title' || f === 'instrument')
             next[f] = drafted[f];
         else
@@ -387,15 +402,20 @@ export async function runDraft(host, userId, ctx) {
     // The class as it is now: later edits to the boundaries don't move this run.
     const state = await loadState(host, userId);
     const { spans } = await memberSpans(host, userId, state);
-    const wanted = spans.filter((s) => (!params.ids || params.ids.includes(s.id)) && (!params.onlyNew || !state.characters[s.id]?.drafted_at));
+    const wanted = spans.filter(
+    // Someone put in by hand is written only when asked for by name.
+    (s) => (params.ids ? params.ids.includes(s.id) : !s.cast) && (!params.onlyNew || !state.characters[s.id]?.drafted_at));
     const fields = params.fields ?? [...CHARACTER_FIELDS];
-    const stats = await host.music.stats(userId, spans.map((s) => s.range));
+    const stats = await host.music.stats(userId, spans.flatMap((s) => s.ranges));
+    for (const s of spans)
+        if (!stats.has(s.id))
+            stats.set(s.id, noStats());
     const system = systemPrompt(state);
     /** What eras were like, when there's no universe to keep it in. */
     const essences = new Map();
     // Each era is compared with the student before (guests visit; they aren't an era).
     const room = Math.max(6000, Math.min(240_000, llm.room(6000)));
-    const eraBefore = (span) => spans.filter((s) => s.kind !== 'guest' && s.to < span.from).at(-1) ?? null;
+    const eraBefore = (span) => spans.filter((s) => s.kind !== 'guest' && !!s.to && s.to < span.from).at(-1) ?? null;
     const lives = new Map();
     const lifeOf = async (span) => {
         const life = lives.get(span.id) ?? (await host.life(userId, span.range, eraBefore(span)?.range ?? null));
@@ -406,9 +426,10 @@ export async function runDraft(host, userId, ctx) {
     const reals = new Set((state.lore?.places ?? []).map((p) => p.real).filter(Boolean));
     const veilOf = () => makeVeil({ lives: [...lives.values()], notes: spans.map((s) => characterOf(state, s.id).note), reals: [...reals], music: [...stats.values()] });
     const read = async (span) => {
-        const life = await lifeOf(span);
+        // A junior has no era to read: only what's in the margin.
+        const life = span.ranges.length ? await lifeOf(span) : null;
         const { note } = characterOf(state, span.id);
-        const facts = fitFacts(lifeFacts(gentleLife(life)), room);
+        const facts = life ? fitFacts(lifeFacts(gentleLife(life)), room) : [];
         if (!facts.length && !note.trim())
             return { essence: '', landmarks: [] };
         try {
@@ -510,7 +531,7 @@ export async function runDraft(host, userId, ctx) {
                     s.lore = next;
                 });
             }
-            if (!onlyLook)
+            if (!onlyLook && span.ranges.length)
                 await lifeOf(span);
             const veil = veilOf();
             // What an earlier draft said is kept to, less anything real; what the user wrote is theirs.
@@ -544,6 +565,7 @@ export async function runDraft(host, userId, ctx) {
                 ...(take.includes('name') ? { name: r.name } : {}),
                 ...(take.includes('title') ? { title: r.title } : {}),
                 ...(take.includes('moods') ? { moods: r.moods } : {}),
+                ...(take.includes('details') ? { details: r.details, blurb: r.blurb } : {}),
                 sections: Object.fromEntries(STORY_SECTIONS.filter((x) => take.includes(x.id)).map((x) => [x.id, r.sections?.[x.id]])),
             }));
             await updateState(host, userId, (s) => {

@@ -17,6 +17,7 @@ exports.sanitizeCharacter = sanitizeCharacter;
 exports.editedFieldsOf = editedFieldsOf;
 exports.sanitizeSegments = sanitizeSegments;
 exports.sanitizeGuest = sanitizeGuest;
+exports.sanitizeCastMember = sanitizeCastMember;
 exports.sanitizeCatalog = sanitizeCatalog;
 exports.sanitizeLore = sanitizeLore;
 exports.sanitizeState = sanitizeState;
@@ -26,14 +27,24 @@ exports.segmentIdFor = segmentIdFor;
 exports.effectiveItems = effectiveItems;
 const catalog_1 = require("./catalog");
 /** Fields a student has; the ones in `edited` are the user's and a redraft leaves them alone. */
-exports.CHARACTER_FIELDS = ['name', 'title', 'instrument', 'look', 'scene', 'moods', 'who', 'life', 'music', 'ending'];
-exports.EMPTY_STATE = { title: null, subtitle: null, segments: null, characters: {}, guests: [], catalog: {}, lore: null };
+exports.CHARACTER_FIELDS = ['name', 'title', 'instrument', 'look', 'scene', 'moods', 'details', 'who', 'life', 'music', 'ending'];
+exports.EMPTY_STATE = { title: null, subtitle: null, segments: null, characters: {}, guests: [], cast: [], cast_only: false, open_notes: false, catalog: {}, lore: null };
 exports.LIMITS = {
     title: 80,
     subtitle: 140,
     name: 60,
     charTitle: 80,
-    section: 4000,
+    section: 8000,
+    heading: 60,
+    details: 8,
+    detailLabel: 40,
+    detail: 500,
+    blurb: 300,
+    highlights: 5,
+    highlight: 300,
+    data: 6000,
+    era: 120,
+    cast: 60,
     note: 4000,
     moods: 6,
     moodWord: 24,
@@ -100,6 +111,8 @@ function defaultCharacter(id) {
             model: 'classic',
             finish: 'album',
             extras: [],
+            form: 'person',
+            colours: {},
         },
         scene: {
             kit: catalog_1.KITS[r(8, catalog_1.KITS.length)].id,
@@ -113,6 +126,11 @@ function defaultCharacter(id) {
         },
         moods: [],
         sections: { who: '', life: '', music: '', ending: '' },
+        headings: {},
+        details: [],
+        blurb: '',
+        highlights: [],
+        data: '',
         note: '',
         edited: [],
         drafted_at: null,
@@ -130,6 +148,25 @@ function cleanMoods(v) {
             continue;
         out.push([word, Number.isFinite(n) ? Math.min(5, Math.max(1, n)) : 3]);
         if (out.length >= exports.LIMITS.moods)
+            break;
+    }
+    return out;
+}
+function cleanColours(v) {
+    const r = v;
+    return Object.fromEntries(catalog_1.COLOUR_PARTS.map(({ id }) => [id, r[id]]).filter(([, c]) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)));
+}
+/** Pairs, or an object (as the LLM replies). */
+function cleanDetails(v) {
+    const out = [];
+    for (const pair of Array.isArray(v) ? v : Object.entries(v)) {
+        if (!Array.isArray(pair))
+            continue;
+        const label = cleanText(pair[0], exports.LIMITS.detailLabel);
+        const line = cleanText(pair[1], exports.LIMITS.detail);
+        if (label && line && !out.some(([l]) => l === label))
+            out.push([label, line]);
+        if (out.length >= exports.LIMITS.details)
             break;
     }
     return out;
@@ -156,6 +193,8 @@ function sanitizeCharacter(raw, base) {
             hairColor2: look.hairColor2 === 'none' || (0, catalog_1.inCatalog)('hairColors', look.hairColor2) ? look.hairColor2 : base.look.hairColor2,
             extras: (0, catalog_1.cleanExtras)(Array.isArray(look.extras) ? look.extras : base.look.extras, parts.accessory),
             skin: Number.isInteger(skin) && skin >= 0 && skin < catalog_1.SKIN_TONES.length ? skin : base.look.skin,
+            form: catalog_1.FORMS.includes(look.form) ? look.form : base.look.form,
+            colours: look.colours && typeof look.colours === 'object' ? cleanColours(look.colours) : base.look.colours,
         },
         scene: {
             kit: (0, catalog_1.inCatalog)('kits', scene.kit) ? scene.kit : base.scene.kit,
@@ -163,6 +202,13 @@ function sanitizeCharacter(raw, base) {
         },
         moods: Array.isArray(r.moods) ? cleanMoods(r.moods) : base.moods,
         sections: Object.fromEntries(catalog_1.STORY_SECTIONS.map(({ id }) => [id, text(sections[id], exports.LIMITS.section, base.sections[id], true)])),
+        headings: r.headings && typeof r.headings === 'object'
+            ? Object.fromEntries(catalog_1.STORY_SECTIONS.map(({ id }) => [id, cleanText(r.headings[id], exports.LIMITS.heading)]).filter(([, h]) => h))
+            : base.headings,
+        details: r.details && typeof r.details === 'object' ? cleanDetails(r.details) : base.details,
+        blurb: text(r.blurb, exports.LIMITS.blurb, base.blurb),
+        highlights: Array.isArray(r.highlights) ? r.highlights.map((h) => cleanText(h, exports.LIMITS.highlight)).filter(Boolean).slice(0, exports.LIMITS.highlights) : base.highlights,
+        data: text(r.data, exports.LIMITS.data, base.data, true),
         note: text(r.note, exports.LIMITS.note, base.note, true),
         edited: Array.isArray(r.edited)
             ? exports.CHARACTER_FIELDS.filter((f) => r.edited.includes(f))
@@ -174,14 +220,16 @@ function sanitizeCharacter(raw, base) {
 /** Which fields a PATCH from the user changes (and so become theirs). */
 function editedFieldsOf(patch) {
     const out = [];
-    for (const f of ['name', 'title', 'instrument', 'look', 'scene', 'moods'])
+    if ('blurb' in patch)
+        out.push('details');
+    for (const f of ['name', 'title', 'instrument', 'look', 'scene', 'moods', 'details'])
         if (f in patch)
             out.push(f);
     const sections = patch.sections && typeof patch.sections === 'object' ? patch.sections : {};
     for (const { id } of catalog_1.STORY_SECTIONS)
         if (id in sections)
             out.push(id);
-    return out;
+    return [...new Set(out)];
 }
 /**
  * Segments as the user left them: sorted, unique months, unique ids, and
@@ -219,6 +267,27 @@ function sanitizeGuest(v) {
     if (songs.length === 0 && artists.length === 0)
         return null;
     return { id: r.id, from, to, songs, artists };
+}
+function sanitizeCastMember(v) {
+    const r = (v && typeof v === 'object' ? v : {});
+    if (!(0, exports.isSegmentId)(r.id) || !['era', 'interlude', 'junior'].includes(r.kind))
+        return null;
+    const spans = (Array.isArray(r.spans) ? r.spans : [])
+        .filter((s) => !!s && typeof s === 'object' && (0, exports.isDay)(s.from) && (0, exports.isDay)(s.to) && s.from <= s.to)
+        .slice(0, 6)
+        .map(({ from, to }) => ({ from, to }));
+    // Only a junior can do without an era.
+    if (!spans.length && r.kind !== 'junior')
+        return null;
+    const song = (r.song && typeof r.song === 'object' ? r.song : {});
+    const title = cleanText(song.title, 200);
+    return {
+        id: r.id,
+        kind: r.kind,
+        era: cleanText(r.era, exports.LIMITS.era),
+        spans,
+        song: title ? { title, artist: cleanText(song.artist, 200) } : null,
+    };
 }
 function sanitizeCatalog(v) {
     const r = (v && typeof v === 'object' ? v : {});
@@ -293,7 +362,7 @@ function sanitizeState(v) {
     const r = (v && typeof v === 'object' ? v : {});
     const characters = {};
     const raw = (r.characters && typeof r.characters === 'object' ? r.characters : {});
-    for (const [id, c] of Object.entries(raw).slice(0, exports.LIMITS.segments + exports.LIMITS.guests + 40)) {
+    for (const [id, c] of Object.entries(raw).slice(0, exports.LIMITS.segments + exports.LIMITS.guests + exports.LIMITS.cast + 40)) {
         if ((0, exports.isSegmentId)(id))
             characters[id] = sanitizeCharacter(c, defaultCharacter(id));
     }
@@ -303,12 +372,21 @@ function sanitizeState(v) {
         if (clean && !guests.some((x) => x.id === clean.id))
             guests.push(clean);
     }
+    const cast = [];
+    for (const m of Array.isArray(r.cast) ? r.cast.slice(0, exports.LIMITS.cast) : []) {
+        const clean = sanitizeCastMember(m);
+        if (clean && ![...cast, ...guests].some((x) => x.id === clean.id))
+            cast.push(clean);
+    }
     return {
         title: cleanText(r.title, exports.LIMITS.title) || null,
         subtitle: cleanText(r.subtitle, exports.LIMITS.subtitle) || null,
         segments: sanitizeSegments(r.segments),
         characters,
         guests,
+        cast,
+        cast_only: r.cast_only === true && cast.length > 0,
+        open_notes: r.open_notes === true,
         catalog: sanitizeCatalog(r.catalog),
         lore: sanitizeLore(r.lore),
     };

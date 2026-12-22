@@ -3,7 +3,7 @@
  * so the client build can import it.
  */
 import type { Person } from './people';
-import type { BandGuest, BandSegment, BandState, Character } from './state';
+import type { CastMember, BandGuest, BandSegment, BandState, Character } from './state';
 export interface BandSong {
     song_key: string;
     title: string;
@@ -58,14 +58,25 @@ export interface BandStats {
 /** One student, interlude or guest as the class shows it. */
 export interface BandMember {
     id: string;
-    kind: 'era' | 'interlude' | 'guest';
-    /** YYYY-MM-DD, inclusive. */
+    kind: 'era' | 'interlude' | 'guest' | 'junior';
+    /** YYYY-MM-DD, inclusive. Both empty for someone with no era. */
     from: string;
     to: string;
     stats: BandStats;
     character: Character;
+    /** The listening behind them written up, for what the character doesn't say itself. */
+    auto?: WriteUp;
     /** For a guest: what defines them. */
     guest?: BandGuest;
+    /** For someone put in by hand: their era in words. */
+    cast?: Pick<CastMember, 'era'>;
+}
+/** The listening behind someone, in words (with the stories' markup). */
+export interface WriteUp {
+    /** Three things to know, for their card. */
+    highlights: string[];
+    /** All of it, as a list. */
+    data: string;
 }
 export interface BandView {
     /** Who is looking: the owner; someone they invited; or anyone with the link. */

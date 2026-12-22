@@ -65,7 +65,11 @@ export function CreditsTab() {
             (public domain)
           </li>
           <li>
-            Inspired by misslivirose's{' '}
+            Inspired by Liv Erickson's{' '}
+            <a href="https://liverickson.com/band-class/" target="_blank" rel="noreferrer" className="text-primary-600 dark:text-primary-400 hover:underline">
+              Alter Ego Band Class
+            </a>{' '}
+            (
             <a href="https://github.com/misslivirose/flights" target="_blank" rel="noreferrer" className="text-primary-600 dark:text-primary-400 hover:underline">
               flights
             </a>
@@ -83,7 +87,7 @@ export function CreditsTab() {
             <a href="https://github.com/misslivirose/band" target="_blank" rel="noreferrer" className="text-primary-600 dark:text-primary-400 hover:underline">
               band
             </a>
-            ; its code, characters and words aren't used here. The pixel art is drawn in code.
+            ). Several outfits, instruments and accessories are redrawn from its characters, with permission. The pixel art is drawn in code.
           </li>
           <li>
             Song previews:{' '}

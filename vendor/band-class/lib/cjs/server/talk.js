@@ -28,7 +28,7 @@ Reply with ONE JSON object and nothing else: {"lines": [{"by": "a" or "b", "text
 const month = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 function about(tag, s) {
     const { character: c, stats, from, to } = s.member;
-    const story = s.story ? core_1.STORY_SECTIONS.map((x) => c.sections[x.id].trim()).filter(Boolean).join('\n') : '';
+    const story = s.story ? core_1.STORY_SECTIONS.map((x) => (0, core_1.plainText)(c.sections[x.id]).trim()).filter(Boolean).join('\n') : '';
     return [
         `CHARACTER ${tag.toUpperCase()}: ${c.name || 'a student with no name yet'}${c.title ? `, ${c.title}` : ''}`,
         `From ${s.person}'s life, ${month(from)} to ${month(to)}.`,

@@ -7,6 +7,11 @@ const e = encodeURIComponent;
 export const bandApi = {
     get: () => ask(''),
     setTitle: (body) => ask('', 'PATCH', body),
+    file: () => ask('/file'),
+    openFile: (file, replace = false) => ask('/file', 'POST', { file, replace }),
+    addJunior: (era) => ask('/cast', 'POST', { era }),
+    setEra: (id, era) => ask(`/cast/${e(id)}`, 'PATCH', { era }),
+    removeCast: (id) => ask(`/cast/${e(id)}`, 'DELETE'),
     setSegments: (segments) => ask('/segments', 'PUT', { segments }),
     resetSegments: () => ask('/segments/reset', 'POST'),
     patchCharacter: (id, patch) => ask(`/characters/${e(id)}`, 'PATCH', patch),

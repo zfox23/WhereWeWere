@@ -119,6 +119,19 @@ describe('music: band class with other people', () => {
       expect((await as(ME).get(B)).body.members[0].character.name).toBe('Wren Hollis');
     });
 
+    it('lets visitors read the notes and the data once their owner says so, but never a link', async () => {
+      const [first] = await ids(ME);
+      await as(ME).patch(`${B}/characters/${first}`, { note: 'MY-NOTE', data: '- MY-DATA' });
+      await letIn(ME, liv);
+      const seen = async () => JSON.stringify((await as(liv).get(`${B}/visit/${zach}`)).body);
+      expect(await seen()).not.toMatch(/MY-NOTE|MY-DATA|Longest day/);
+      await as(ME).patch(B, { open_notes: true });
+      expect(await seen()).toMatch(/MY-NOTE/);
+      expect(await seen()).toMatch(/MY-DATA/);
+      const { token } = (await as(ME).put(`${B}/people/link`, { members: [first], stories: true })).body;
+      expect(JSON.stringify((await request(app).get(`${OPEN}/${token}`)).body)).not.toMatch(/MY-NOTE|MY-DATA|Longest day/);
+    });
+
     it('plays only songs that are in the class', async () => {
       await letIn(ME, liv);
       const key = (await as(ME).get(B)).body.members[0].stats.top_songs[0].song_key;

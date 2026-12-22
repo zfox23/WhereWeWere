@@ -14,6 +14,8 @@ export interface CatalogItem {
     label: string;
     /** When it fits: read by the LLM. */
     hint: string;
+    /** Only ever a person's own choice: the LLM isn't offered it. */
+    own?: boolean;
 }
 export interface KitItem extends CatalogItem {
     indoor: boolean;
@@ -53,11 +55,44 @@ export declare const HAIR_COLORS: (CatalogItem & {
 })[];
 export declare const ACCESSORIES: CatalogItem[];
 /** More accessories on top of the first one. */
-export declare const MAX_EXTRAS = 2;
+export declare const MAX_EXTRAS = 4;
 /** Extra accessories that exist, aren't repeated, and don't share a place with `first` or each other. */
 export declare function cleanExtras(ids: unknown, first: string): string[];
 /** Skin tones, light to deep. */
 export declare const SKIN_TONES: string[];
+/** Parts of a look that can be given a colour of their own, instead of one from the album art. */
+export declare const COLOUR_PARTS: readonly [{
+    readonly id: 'hair';
+    readonly label: 'Hair';
+}, {
+    readonly id: 'hair2';
+    readonly label: 'Hair, second';
+}, {
+    readonly id: 'top';
+    readonly label: 'Outfit';
+}, {
+    readonly id: 'trim';
+    readonly label: 'Trim';
+}, {
+    readonly id: 'layer';
+    readonly label: 'Worn over it';
+}, {
+    readonly id: 'bottom';
+    readonly label: 'Trousers or skirt';
+}, {
+    readonly id: 'shoes';
+    readonly label: 'Shoes';
+}, {
+    readonly id: 'accent';
+    readonly label: 'Accessories';
+}, {
+    readonly id: 'instrument';
+    readonly label: 'Instrument';
+}];
+export type ColourPart = (typeof COLOUR_PARTS)[number]['id'];
+/** What kind of figure stands there. */
+export declare const FORMS: readonly ['person', 'child', 'baby', 'chair'];
+export type Form = (typeof FORMS)[number];
 /** The sections of a student's story, in page order. */
 export declare const STORY_SECTIONS: readonly [{
     readonly id: 'who';

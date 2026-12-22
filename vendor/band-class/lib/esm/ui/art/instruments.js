@@ -29,8 +29,10 @@ export function drawInstrument(id, q, d) {
     const model = d.look.model;
     const custom = model === 'custom';
     const modern = model === 'modern';
-    const metal = d.look.finish === 'album' || d.look.finish === 'natural' ? (modern ? SILVER : GOLD) : col;
-    const wood = d.look.finish === 'album' || d.look.finish === 'natural' ? (modern ? DARK : WOOD) : col;
+    // A colour of its own is for the thing itself; its metal and wood stay what they are, unless it's all metal or wood.
+    const own = !!d.look.colours.instrument && ['saxophone', 'trumpet', 'trombone', 'singing-bowl', 'harp', 'violin', 'cello', 'acoustic-guitar', 'ukulele', 'player-piano', 'rainstick', 'keyboard'].includes(id);
+    const metal = own ? col : d.look.finish === 'album' || d.look.finish === 'natural' ? (modern ? SILVER : GOLD) : col;
+    const wood = own ? col : d.look.finish === 'album' || d.look.finish === 'natural' ? (modern ? DARK : WOOD) : col;
     const sticker = (p, x, y) => custom && dots(p, round(x) - 2, round(y) - 2, star, { a: d.trim[4] });
     const alt = q.side; // which way this beat goes
     const mouth = [head[0] + 1, head[1] + 10];
@@ -231,10 +233,100 @@ export function drawInstrument(id, q, d) {
                 hands: long ? [[mx + 6, my + 3], [mx + 18 + slide, my + 5]] : [[mx + 5, my + 5], [mx + 11, my + 4]],
             };
         }
+        case 'floor-tom':
+            return {
+                front(p) {
+                    p.line(...at(-b.sh + 2, 0), -12, level, d.trim[2]);
+                    paint(p, box(-14, round(level) - 1, 29, 16), col, { sh: 3, hi: 2 });
+                    for (let k = -10; k <= 10; k += 5)
+                        p.rect(k, level + 3, 1, 8, GOLD[2]);
+                    paint(p, ell(0, round(level) - 1, 14, 3), ramp(IVORY), { sh: 0, hi: 0 });
+                    for (const y of [2, 13])
+                        p.rect(-14, round(level) + y, 29, 1, metal[3]);
+                    sticker(p, 0, level + 8);
+                },
+                over: (p) => mallets(p, alt, level - 2, 11),
+                hands: [[-13, level - 7 - (alt > 0 ? 0 : 4)], [13, level - 7 - (alt > 0 ? 4 : 0)]],
+            };
+        case 'player-piano':
+            return table(25, level, (p, y) => {
+                const yy = round(y);
+                // The roll that plays by itself, its holes creeping by.
+                paint(p, box(-10, yy - 13, 21, 13), wood, { sh: 1, hi: 1 });
+                p.rect(-7, yy - 11, 15, 10, IVORY);
+                for (let k = 0; k < 9; k++)
+                    p.rect(-6 + ((k * 5) % 13), yy - 10 + ((k * 3 + (alt > 0 ? 1 : 0)) % 9), 2, 1, INK);
+                paint(p, box(-26, yy - 1, 53, 10), wood, { sh: 2, hi: 1 });
+                keys(p, -24, yy + 1, 49);
+                p.rect(-24, yy + 6, 49, 1, metal[3]);
+            }, 14);
+        case 'singing-bowl': {
+            const o = at(-1, 0.68).map(round);
+            return {
+                front(p) {
+                    paint(p, blob([[o[0] - 11, o[1] - 3], [o[0] + 11, o[1] - 3], [o[0] + 8, o[1] + 5], [o[0] + 3, o[1] + 7], [o[0] - 3, o[1] + 7], [o[0] - 8, o[1] + 5]]), metal, { sh: 2, hi: 1 });
+                    flat(p, ell(o[0], o[1] - 3, 10, 2), metal[1]);
+                    p.rect(o[0] - 7, o[1], 4, 1, metal[4]);
+                },
+                over(p) {
+                    p.line(o[0] + 13 + alt, o[1] - 9, o[0] + 9 + alt, o[1] - 3, WOOD[2]);
+                    p.line(o[0] + 14 + alt, o[1] - 9, o[0] + 10 + alt, o[1] - 3, WOOD[1]);
+                    // It hums.
+                    if (q.hit > 0.4 || q.off > 0.4)
+                        for (const s of [-1, 1])
+                            for (const r of [14, 18])
+                                p.line(o[0] + s * r, o[1] - 9, o[0] + s * (r + 1), o[1] - 5, hex('#bff3ff'), 0.8);
+                },
+                hands: [[o[0] - 9, o[1] + 4], [o[0] + 13 + alt, o[1] - 8]],
+            };
+        }
+        case 'music-box': {
+            const o = at(0, 0.62).map(round);
+            return {
+                front(p) {
+                    paint(p, box(o[0] - 11, o[1] - 6, 23, 14), col, { sh: 2, hi: 1 });
+                    p.rect(o[0] - 10, o[1] - 1, 21, 2, metal[3]);
+                    p.rect(o[0] - 1, o[1] - 2, 3, 4, metal[4]);
+                    sticker(p, o[0] - 6, o[1] + 5);
+                    p.line(o[0] + 12, o[1] + 1, o[0] + 16, o[1] + 1, metal[2]);
+                    p.line(o[0] + 16, o[1] + 1, o[0] + 16, o[1] + 1 - alt * 5, metal[3]);
+                    for (const k of [0, 1])
+                        if (q.size)
+                            p.rect(o[0] - 6 + k * 9, o[1] - 13 - (alt > 0 ? k * 2 : 2 - k * 2), 2, 2, metal[4]);
+                },
+                hands: [[o[0] - 12, o[1] + 4], [o[0] + 17, o[1] + 1 - alt * 5]],
+            };
+        }
+        case 'rainstick': {
+            const T = placed(at(2, 0.62), -0.85 + alt * 0.12);
+            return {
+                front(p) {
+                    paint(p, limb([T(-26, 0), T(28, 0)], [2.8, 2.8]), d.look.finish === 'album' ? ramp('#a8743a') : wood, { sh: 2, hi: 1 });
+                    for (const u of [-20, -4, 12, 24])
+                        p.line(...T(u, -2), ...T(u, 2), u % 8 ? d.trim[3] : hex('#d8c08a'));
+                    for (let k = 0; k < 5; k++)
+                        p.set(...T(-22 + ((k * 11 + (alt > 0 ? 4 : 0)) % 46), 5 + (k % 3)), hex('#bff3ff'));
+                },
+                hands: [T(-10, 1), T(9, 1)],
+            };
+        }
+        case 'rattle': {
+            const h = [sh[0] + b.sh + 7, sh[1] - 1 - (alt > 0 ? 3 : 0)];
+            return {
+                front: () => { },
+                over(p) {
+                    p.line(h[0], h[1], h[0] + 3, h[1] - 6, IVORY);
+                    paint(p, ell(round(h[0] + 4), round(h[1] - 9), 4), col, { sh: 1, hi: 1 });
+                    p.rect(h[0] + 3, h[1] - 10, 2, 2, d.accent[4]);
+                },
+                hands: [[sh[0] - b.sh - 5, hip[1] - 2], h],
+            };
+        }
+        case 'wooden-flute':
         case 'flute':
             return {
                 front(p) {
-                    paint(p, limb([[mouth[0] - 5, mouth[1] - 1], [mouth[0] + 25, mouth[1] - 1 + alt]], [1.4, 1.4]), d.look.finish === 'album' || d.look.finish === 'natural' ? (modern ? BLACK : SILVER) : col, { sh: 1, hi: 0 });
+                    paint(p, limb([[mouth[0] - 5, mouth[1] - 1], [mouth[0] + 25, mouth[1] - 1 + alt]], id === 'flute' ? [1.4, 1.4] : [2, 2]), id !== 'flute' ? (d.look.finish === 'album' && !d.look.colours.instrument ? WOOD : col) : d.look.finish === 'album' || d.look.finish === 'natural' ? (modern ? BLACK : SILVER) : col, { sh: 1, hi: 0 });
                     for (let k = 0; k < 4; k++)
                         p.set(mouth[0] + 9 + k * 4, mouth[1] - 2, INK);
                 },

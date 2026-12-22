@@ -37,7 +37,7 @@ export default function BandSharing() {
       </h2>
       <p className="text-sm text-gray-500 dark:text-gray-400">
         Separate from the shares above. The people you invite can visit your classroom: your students, their rooms,
-        songs and stories (which are written from your notes, places, moods and calendar), but never your margin notes.
+        songs and stories (which are written from your notes, places, moods and calendar), and your margin notes only if you open them in your class’s edit mode.
         Switching this off closes it to everyone at once. It doesn’t affect Band Camps you’ve joined, or a link you’ve made.
       </p>
       {view && (

@@ -7,7 +7,7 @@
  * The music itself isn't stored here: eras are spans of months, and their
  * statistics are worked out from the plays whenever the class is opened.
  */
-import { type LookPart, type CatalogItem, type CatalogKind, type StorySectionId } from './catalog';
+import { type LookPart, type ColourPart, type Form, type CatalogItem, type CatalogKind, type StorySectionId } from './catalog';
 /** A span of listening, from its first month to the next segment's (the last runs to now). */
 export interface BandSegment {
     /** Stable: a student's story stays with it when its boundaries move. */
@@ -23,13 +23,16 @@ export interface CharacterLook extends Record<LookPart, string> {
     extras: string[];
     /** Index into SKIN_TONES. */
     skin: number;
+    form: Form;
+    /** #rrggbb for the parts that don't take the album's colours. */
+    colours: Partial<Record<ColourPart, string>>;
 }
 export interface CharacterScene {
     kit: string;
     modifiers: string[];
 }
 /** Fields a student has; the ones in `edited` are the user's and a redraft leaves them alone. */
-export declare const CHARACTER_FIELDS: readonly ['name', 'title', 'instrument', 'look', 'scene', 'moods', 'who', 'life', 'music', 'ending'];
+export declare const CHARACTER_FIELDS: readonly ['name', 'title', 'instrument', 'look', 'scene', 'moods', 'details', 'who', 'life', 'music', 'ending'];
 export type CharacterField = (typeof CHARACTER_FIELDS)[number];
 export interface Character {
     name: string;
@@ -40,6 +43,16 @@ export interface Character {
     /** Mood words with a strength 1–5. */
     moods: [string, number][];
     sections: Record<StorySectionId, string>;
+    /** Titles of their own for sections ("What happened"), where they have one. */
+    headings: Partial<Record<StorySectionId, string>>;
+    /** Familiar, Sidekick, Alignment...: a label and a line each. */
+    details: [string, string][];
+    /** Who they are in a line, for the card over their name elsewhere. */
+    blurb: string;
+    /** What to know first, on the card in the classroom; worked out from the music when there are none. */
+    highlights: string[];
+    /** The listening behind them, when somebody wrote it up; worked out from the music otherwise. */
+    data: string;
     /** The user's own note in the margin; the LLM may read it, never write it. */
     note: string;
     edited: CharacterField[];
@@ -103,6 +116,26 @@ export interface BandLore {
     /** By member id. */
     members: Record<string, LoreEntry>;
 }
+/**
+ * A member someone put in the class themselves: a junior, who has no era, or
+ * a student or interlude whose era isn't one that detection could find.
+ */
+export interface CastMember {
+    id: string;
+    kind: 'era' | 'interlude' | 'junior';
+    /** Their era in words, when dates don't say it. */
+    era: string;
+    /** Days, inclusive; several when they came back. None: no listening behind them. */
+    spans: {
+        from: string;
+        to: string;
+    }[];
+    /** A song that's theirs whatever was played. */
+    song: {
+        title: string;
+        artist: string;
+    } | null;
+}
 export interface BandState {
     title: string | null;
     subtitle: string | null;
@@ -110,6 +143,12 @@ export interface BandState {
     segments: BandSegment[] | null;
     characters: Record<string, Character>;
     guests: BandGuest[];
+    /** In class order. */
+    cast: CastMember[];
+    /** The class is the cast: eras found in the listening aren't in it. */
+    cast_only: boolean;
+    /** Visitors may read the margin notes and the data, too. */
+    open_notes: boolean;
     catalog: CatalogOverrides;
     /** Null until a class is first written. */
     lore: BandLore | null;
@@ -121,6 +160,16 @@ export declare const LIMITS: {
     name: number;
     charTitle: number;
     section: number;
+    heading: number;
+    details: number;
+    detailLabel: number;
+    detail: number;
+    blurb: number;
+    highlights: number;
+    highlight: number;
+    data: number;
+    era: number;
+    cast: number;
     note: number;
     moods: number;
     moodWord: number;
@@ -160,6 +209,7 @@ export declare function editedFieldsOf(patch: Record<string, unknown>): Characte
  */
 export declare function sanitizeSegments(v: unknown): BandSegment[] | null;
 export declare function sanitizeGuest(v: unknown): BandGuest | null;
+export declare function sanitizeCastMember(v: unknown): CastMember | null;
 export declare function sanitizeCatalog(v: unknown): CatalogOverrides;
 /** The universe, from the LLM or the database; null when there's nothing usable in it. */
 export declare function sanitizeLore(v: unknown): BandLore | null;

@@ -86,6 +86,7 @@ export interface Dress {
 }
 /** Draw a student in one pose. */
 export declare function drawFigure(c: Character, pal: Palette, f: Feel): Px;
+export declare function rattle(p: Px, at: Pt, d: Dress): void;
 export interface FigureLight {
     ambient: RGB;
     rim: {

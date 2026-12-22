@@ -18,7 +18,10 @@ import { devicePixelRatio, useBoxSize } from './fit';
 import { EraBar } from './EraBar';
 import { GuestForm } from './GuestForm';
 import { KitsPanel } from './KitsPanel';
-import { displayName, firstName, n, numSpan, playlistOf, shortSpan } from './format';
+import { displayName, eraOf, firstName, highlightsOf, n, numSpan, playlistOf, shortSpan } from './format';
+import { ClassTools } from './ClassTools';
+import { INSTRUMENTS } from '../core/catalog';
+import { RichLine } from './Rich';
 import { InlineConfirm } from './InlineConfirm';
 import { PixelCanvas } from './PixelCanvas';
 import { AMBER, STORY } from './theme';
@@ -114,7 +117,9 @@ export default function ClassroomPage() {
     useEffect(() => () => audio.destroy(), [audio]);
     const students = useMemo(() => (view?.members ?? []).filter((m) => m.kind === 'era'), [view]);
     const guests = useMemo(() => (view?.members ?? []).filter((m) => m.kind === 'guest'), [view]);
-    const hallway = useMemo(() => (view?.members ?? []).filter((m) => m.kind === 'interlude'), [view]);
+    const hallway = useMemo(() => (view?.members ?? []).filter((m) => m.kind === 'interlude' && !m.cast), [view]);
+    /** Everyone with a place in the room but the guests: students, and whoever was put there by hand. */
+    const seated = useMemo(() => (view?.members ?? []).filter((m) => m.kind === 'era' || m.kind === 'junior' || (m.kind === 'interlude' && !!m.cast)), [view]);
     // The room fills the window under the app's header; the page's own header
     // floats over a ceiling band at the top. It zooms and pans (pinch and two
     // fingers; ctrl/⌘ + wheel, space- or right-drag, or the corner buttons).
@@ -123,14 +128,14 @@ export default function ClassroomPage() {
     const narrow = !!box && box.w > 0 && box.w < NARROW_PX;
     const headH = head?.h ?? 0;
     const { fit, frame, seats } = useMemo(() => {
-        const studentIds = students.map((s) => s.id);
+        const studentIds = seated.map((s) => s.id);
         const guestIds = guests.map((g) => g.id);
         // Everyone whole and playing, as big as fits with their names under them; guests at the front.
         const f = box ? fitClass(box.w, box.h, headH, studentIds.length + guestIds.length, devicePixelRatio(), LABEL) : null;
         const frame = f?.frame ?? CORE_FRAME;
         const seats = layoutClass(studentIds, guestIds, frame, f?.label, f?.maxK);
         return { fit: f ? { w: frame.w, h: frame.h, scale: f.scale } : null, frame, seats };
-    }, [students, guests, box, headH]);
+    }, [seated, guests, box, headH]);
     // Keyed on the sizes alone, so new class data (a write job finishing) doesn't reset the view.
     const [stageW, stageH, boxW, boxH] = fit && box ? [fit.w * fit.scale, fit.h * fit.scale, box.w, box.h] : [0, 0, 0, 0];
     const stage = useMemo(() => (stageW ? { w: stageW, h: stageH, boxW, boxH } : null), [stageW, stageH, boxW, boxH]);
@@ -160,7 +165,7 @@ export default function ClassroomPage() {
     // Once the board is out of view, a strip under the header says what's playing.
     const boardGone = !!stage && !!fit && shownFraction(boardRect(frame), fit.scale, zoom, stage, headH) < 0.5;
     const seatById = useMemo(() => new Map(seats.map((s) => [s.id, s])), [seats]);
-    const inRoom = useMemo(() => [...guests, ...students], [guests, students]);
+    const inRoom = useMemo(() => [...guests, ...seated], [guests, seated]);
     const [addingGuest, setAddingGuest] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     // Every visit shuffles each student's songs afresh, so the room sounds different each time.
@@ -250,7 +255,7 @@ export default function ClassroomPage() {
     useEffect(() => {
         if (!listening)
             return;
-        const first = seatById.get(students[0]?.id ?? '') ?? seats[0];
+        const first = seatById.get(seated[0]?.id ?? '') ?? seats[0];
         if (!first)
             return;
         const spot = { x: first.cx, y: first.cy };
@@ -446,6 +451,20 @@ export default function ClassroomPage() {
     const { draft: startDraft, setView } = band;
     const pct = (v, of) => `${(v / of) * 100}%`;
     const writeAndEdit = (_jsxs(_Fragment, { children: [_jsx(WriteButton, {}), _jsxs("button", { type: "button", onClick: () => setEditing(!editing), className: "flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white", "aria-pressed": editing, children: [editing ? _jsx(BookOpen, { size: 14 }) : _jsx(PenLine, { size: 14 }), editing ? 'Done editing' : 'Edit'] })] }));
+    // Over whoever the cursor (or a first tap) is on: who they are, and three things to know.
+    const shown = inRoom.find((m) => m.id === hovered);
+    const seat = shown && seatById.get(shown.id);
+    let card = null;
+    if (shown && seat && fit && box) {
+        const w = Math.min(290, box.w - 16);
+        const k = fit.scale * zoom.z;
+        const left = Math.max(8, Math.min(box.w - w - 8, zoom.x + seat.cx * k - w / 2));
+        const head = zoom.y + seat.y * k;
+        const above = head - headH > 190;
+        const c = shown.character;
+        const plays = c.details.find(([l]) => l === 'Instrument')?.[1] ?? INSTRUMENTS.find((i) => i.id === c.instrument)?.label ?? '';
+        card = (_jsxs("div", { role: "tooltip", className: "pointer-events-none absolute z-20 rounded-lg border border-white/15 bg-[#15131b]/95 px-3 py-2 text-xs leading-snug text-stone-200 shadow-xl", style: { left, width: w, ...(above ? { bottom: box.h - head + 6 } : { top: Math.min(zoom.y + seat.labelY * k + 34, box.h - 170) }) }, children: [_jsx("p", { className: "text-sm font-semibold text-stone-50", children: displayName(shown, students.indexOf(shown)) }), c.title && _jsx("p", { className: "italic text-amber-200/90", children: c.title }), _jsxs("p", { className: "mt-0.5 text-stone-400", children: [eraOf(shown), eraOf(shown) && plays && ' · ', _jsx(RichLine, { text: plays, members: [] })] }), highlightsOf(shown).length > 0 && (_jsx("ul", { className: "mt-1.5 list-disc space-y-0.5 pl-4", children: highlightsOf(shown).slice(0, 3).map((h) => (_jsx("li", { children: h }, h))) }))] }));
+    }
     const { ExportButton } = bandHost();
     const pill = 'flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white';
     const goElsewhere = (_jsxs(_Fragment, { children: [_jsxs(Link, { to: `${bandHost().base}/camp`, className: pill, children: [_jsx(Tent, { size: 14 }), " Band Camp"] }), _jsxs(Link, { to: `${bandHost().base}/people`, className: pill, children: [_jsx(Users, { size: 14 }), " People"] })] }));
@@ -479,12 +498,12 @@ export default function ClassroomPage() {
                                 } }), seats.map((seat) => {
                                 const m = inRoom.find((s) => s.id === seat.id);
                                 const full = displayName(m, seat.guest ? 0 : students.indexOf(m));
-                                return (_jsxs(Link, { to: seat.id, onFocus: () => setHovered(seat.id), onBlur: () => setHovered(null), onPointerEnter: hoverIfMouse(seat.id), onClick: labelClick(seat.id), "aria-label": `${full}${seat.guest ? ' (guest)' : ''}, ${shortSpan(m.from, m.to)}`, className: `absolute -translate-x-1/2 rounded text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${seat.guest ? 'bg-black/60 px-1.5 py-0.5' : ''}`, style: { left: pct(seat.cx, frame.w), top: pct(seat.labelY, frame.h), width: seat.guest ? undefined : labelW, maxWidth: labelW }, children: [_jsxs("span", { className: `block truncate text-[11px] font-semibold ${seat.guest ? 'text-amber-100' : 'text-white [text-shadow:0_1px_2px_rgba(20,8,16,0.95),0_0_4px_rgba(20,8,16,0.7)]'}`, children: [seat.guest && '★ ', firstName(full)] }), _jsx("span", { className: `block truncate text-[10px] tabular-nums ${seat.guest ? 'text-stone-300' : 'text-stone-100 [text-shadow:0_1px_2px_rgba(20,8,16,0.95)]'}`, children: numSpan(m.from, m.to) })] }, seat.id));
-                            }), listening && ear && (_jsx("span", { "aria-hidden": true, className: "pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-200/70 bg-black/60 p-1 text-amber-200 shadow", style: { left: pct(ear.x, frame.w), top: pct(ear.y, frame.h) }, children: _jsx(Headphones, { size: 14 }) }))] }), _jsxs("div", { className: "pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-1 pb-2", children: [view.others > 0 && (_jsx("div", { className: "pointer-events-auto mx-14 rounded-full bg-black/65 px-4 py-1.5", children: _jsx(OthersLine, { others: view.others }) })), listening && coarse && (_jsx("p", { className: "mx-14 rounded bg-black/55 px-2 py-1 text-center text-[11px] text-stone-200", children: "Drag to move where you listen \u00B7 pinch to zoom, two fingers to pan \u00B7 tap a student to hear only them, again to open." })), (editing || guests.length > 0 || hallway.length > 0 || book.open) && (_jsxs("button", { type: "button", onClick: () => belowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), className: "pointer-events-auto flex items-center gap-1 rounded-full bg-black/55 px-3 py-1 text-[11px] text-stone-200 hover:text-white", children: [editing ? 'Eras, guests & kits' : hallway.length ? 'Guests & the hallway' : guests.length ? 'Guest performers' : 'Guestbook', " ", _jsx(ChevronDown, { size: 13 })] }))] }), _jsx("div", { className: "absolute bottom-2 right-2 z-20 flex flex-col overflow-hidden rounded-xl border border-white/10 bg-black/55 text-stone-200", children: [
+                                return (_jsxs(Link, { to: seat.id, onFocus: () => setHovered(seat.id), onBlur: () => setHovered(null), onPointerEnter: hoverIfMouse(seat.id), onClick: labelClick(seat.id), "aria-label": [`${full}${seat.guest ? ' (guest)' : ''}`, m.cast?.era || shortSpan(m.from, m.to)].filter(Boolean).join(', '), className: `absolute -translate-x-1/2 rounded text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${seat.guest ? 'bg-black/60 px-1.5 py-0.5' : ''}`, style: { left: pct(seat.cx, frame.w), top: pct(seat.labelY, frame.h), width: seat.guest ? undefined : labelW, maxWidth: labelW }, children: [_jsxs("span", { className: `block truncate text-[11px] font-semibold ${seat.guest ? 'text-amber-100' : 'text-white [text-shadow:0_1px_2px_rgba(20,8,16,0.95),0_0_4px_rgba(20,8,16,0.7)]'}`, children: [seat.guest && '★ ', firstName(full)] }), _jsx("span", { className: `block truncate text-[10px] tabular-nums ${seat.guest ? 'text-stone-300' : 'text-stone-100 [text-shadow:0_1px_2px_rgba(20,8,16,0.95)]'}`, children: numSpan(m.from, m.to) })] }, seat.id));
+                            }), listening && ear && (_jsx("span", { "aria-hidden": true, className: "pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-200/70 bg-black/60 p-1 text-amber-200 shadow", style: { left: pct(ear.x, frame.w), top: pct(ear.y, frame.h) }, children: _jsx(Headphones, { size: 14 }) }))] }), card, _jsxs("div", { className: "pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-1 pb-2", children: [view.others > 0 && (_jsx("div", { className: "pointer-events-auto mx-14 rounded-full bg-black/65 px-4 py-1.5", children: _jsx(OthersLine, { others: view.others }) })), listening && coarse && (_jsx("p", { className: "mx-14 rounded bg-black/55 px-2 py-1 text-center text-[11px] text-stone-200", children: "Drag to move where you listen \u00B7 pinch to zoom, two fingers to pan \u00B7 tap a student to hear only them, again to open." })), (editing || guests.length > 0 || hallway.length > 0 || book.open) && (_jsxs("button", { type: "button", onClick: () => belowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), className: "pointer-events-auto flex items-center gap-1 rounded-full bg-black/55 px-3 py-1 text-[11px] text-stone-200 hover:text-white", children: [editing ? 'Eras, guests & kits' : hallway.length ? 'Guests & the hallway' : guests.length ? 'Guest performers' : 'Guestbook', " ", _jsx(ChevronDown, { size: 13 })] }))] }), _jsx("div", { className: "absolute bottom-2 right-2 z-20 flex flex-col overflow-hidden rounded-xl border border-white/10 bg-black/55 text-stone-200", children: [
                             { label: 'Zoom in', icon: _jsx(Plus, { size: 15 }), on: () => zoomBy(1.5), off: zoom.z >= MAX_ZOOM - 0.01 },
                             { label: 'Zoom out', icon: _jsx(Minus, { size: 15 }), on: () => zoomBy(1 / 1.5), off: zoom.z <= 1.001 },
                             { label: 'The whole room', icon: _jsx(Maximize, { size: 14 }), on: () => stage && setZoom(homeView(stage)), off: zoom.z <= 1.001 },
-                        ].map((b) => (_jsx("button", { type: "button", onClick: b.on, disabled: b.off, "aria-label": b.label, title: b.label, className: "flex h-8 w-8 items-center justify-center hover:bg-white/10 hover:text-white disabled:opacity-35", children: b.icon }, b.label))) })] }), _jsxs("div", { ref: belowRef, className: "mx-auto max-w-6xl px-4 sm:px-8 py-6 space-y-5", children: [editing && _jsx(TitleFields, {}), editing && _jsx(RestyleButton, {}), editing && _jsx(EraBar, {}), editing &&
+                        ].map((b) => (_jsx("button", { type: "button", onClick: b.on, disabled: b.off, "aria-label": b.label, title: b.label, className: "flex h-8 w-8 items-center justify-center hover:bg-white/10 hover:text-white disabled:opacity-35", children: b.icon }, b.label))) })] }), _jsxs("div", { ref: belowRef, className: "mx-auto max-w-6xl px-4 sm:px-8 py-6 space-y-5", children: [editing && _jsx(TitleFields, {}), editing && _jsx(RestyleButton, {}), editing && _jsx(ClassTools, {}), editing && !view.state.cast_only && _jsx(EraBar, {}), editing &&
                         (addingGuest ? (_jsxs("section", { className: "space-y-2", "aria-label": "Add a guest performer", children: [_jsx("h2", { className: "text-[11px] uppercase tracking-[0.25em] text-stone-500", children: "A guest performer" }), _jsxs("p", { className: "text-xs text-stone-500", style: { fontFamily: STORY }, children: ["Pick the songs or artists they stand for, and when. They get a page, a look and a room of their own", view.llm_configured ? ', and the LLM writes them' : '', "."] }), _jsx(GuestForm, { members: view.members, submitLabel: "Add guest", onCancel: () => setAddingGuest(false), onSubmit: async (g) => {
                                         const r = await bandApi.addGuest(g);
                                         setView(r.view);

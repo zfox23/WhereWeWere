@@ -13,10 +13,10 @@ const stats = {
   top_songs: [{ song_key: 'song|one', title: 'Song', artists: ['Someone'], album: 'LP', album_ref: 'lp', plays: 9, art_id: null, preview: false, looked_up: true }],
   top_artists: [], top_albums: [], genres: [], new_artists: [],
 };
-const character = { name: 'Wren Hollis', title: '', instrument: 'drums', look: {}, scene: { kit: 'cabin', modifiers: [] }, moods: [], sections: { who: 'Hums.', life: '', music: '', ending: '' }, note: '', edited: [], drafted_at: null, draft_error: null };
+const character = { name: 'Wren Hollis', title: '', instrument: 'drums', look: { extras: [], colours: {}, form: 'person' }, scene: { kit: 'cabin', modifiers: [] }, moods: [], headings: {}, details: [], blurb: '', highlights: [], data: '', sections: { who: 'Hums.', life: '', music: '', ending: '' }, note: '', edited: [], drafted_at: null, draft_error: null };
 const klass = (over: object = {}) => ({
   access: 'owner', owner: { id: 'me', handle: 'me', name: 'Me' }, stories: true, others: 0,
-  state: { title: null, subtitle: null, segments: null, characters: {}, guests: [], catalog: {}, lore: null },
+  state: { title: null, subtitle: null, segments: null, characters: {}, guests: [], cast: [], cast_only: false, open_notes: false, catalog: {}, lore: null },
   default_title: 'Room 2019', first_month: null, last_month: null, detected: [], custom_segments: false,
   members: [{ id: 'e-1', kind: 'era', from: '2019-01-01', to: '2019-06-30', stats, character }],
   llm_configured: true, draft_job_id: null, ...over,

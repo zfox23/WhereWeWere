@@ -303,6 +303,46 @@ describe('music: band class', () => {
     expect(b.character.sections.who).toBe('Sits by the window.');
   });
 
+  it('opens a class file as the whole class, and saves one', async () => {
+    const seat = (id: string, name: string, over: object = {}) => ({ id, kind: 'era', era: '', spans: [{ from: '2020-02-01', to: '2020-03-31' }, { from: '2020-08-01', to: '2020-08-31' }], song: { title: 'Elsewhere Song', artist: 'Nobody Played' }, name, sections: { who: `${name} hums.` }, ...over });
+    const file = { format: 'band-class', version: 1, title: 'Room 9', subtitle: '', open_notes: false, members: [seat('seat-2', 'Bo'), seat('seat-1', 'Ada', { song: { title: 'river song', artist: 'folk duo' } }), seat('j-1', 'Pip', { kind: 'junior', spans: [], song: null })] };
+    const B = '/api/v1/music/band';
+    expect((await request(app).post(`${B}/file`).send({ file: { nope: 1 } })).status).toBe(400);
+    const opened = (await request(app).post(`${B}/file`).send({ file })).body;
+    // Only the file's own, in its order; the eras found in the plays step out.
+    expect(opened.members.map((m: any) => m.character.name)).toEqual(['Bo', 'Ada', 'Pip']);
+    // An era in two parts counts both, and not what's between.
+    expect(opened.members[0].stats.plays).toBe(30);
+    expect(opened.members[0].stats.top_songs[0]).toMatchObject({ title: 'Elsewhere Song', plays: 0 });
+    expect(opened.members[1].stats.top_songs[0]).toMatchObject({ title: 'River Song', plays: 20 });
+    expect(opened.members[0].auto.data).toContain('**Most played:** Folk Duo (20)');
+    expect(opened.members[2].stats.plays).toBe(0);
+    // Again would write over them.
+    expect((await request(app).post(`${B}/file`).send({ file })).status).toBe(409);
+    expect((await request(app).post(`${B}/file`).send({ file, replace: true })).status).toBe(200);
+    // "Write the class" leaves what came in a file alone.
+    await waitForJob((await request(app).post(`${B}/draft`).send({})).body.job.id);
+    expect(llm.prompts).toHaveLength(0);
+    const saved = (await request(app).get(`${B}/file`)).body;
+    expect(saved.members.map((m: any) => [m.id, m.kind, m.spans.length])).toEqual([['seat-2', 'era', 2], ['seat-1', 'era', 2], ['j-1', 'junior', 0]]);
+    expect(saved.members[0].highlights).toHaveLength(3);
+    // The eras are still there, for whoever wants them back.
+    await request(app).patch(B).send({ cast_only: false });
+    expect((await request(app).get(B)).body.members).toHaveLength(5);
+  });
+
+  it('adds a junior, written from their margin note when asked', async () => {
+    const B = '/api/v1/music/band';
+    const { id, view } = (await request(app).post(`${B}/cast`).send({ era: 'born one spring' })).body;
+    expect(view.members.at(-1)).toMatchObject({ id, kind: 'junior', cast: { era: 'born one spring' }, character: { look: { form: 'child' } } });
+    llm.replies = [loreReply('One', 'Two', 'Pip'), JSON.stringify({ ...JSON.parse(studentReply('Pip')), details: { Familiar: 'a spoon' }, blurb: 'Bangs things.' })];
+    await waitForJob((await request(app).post(`${B}/draft`).send({ ids: [id] })).body.job.id);
+    expect(llm.prompts[1]).toContain('a JUNIOR');
+    const v = (await request(app).get(B)).body;
+    expect(v.members.at(-1).character).toMatchObject({ name: 'Pip', details: [['Familiar', 'a spoon']], blurb: 'Bangs things.', look: { form: 'child' } });
+    expect((await request(app).delete(`${B}/cast/${id}`)).body.members).toHaveLength(2);
+  });
+
   it('records a bad reply on the student and refuses without an LLM', async () => {
     // The plan doesn't come out either: the stories are written without it.
     llm.replies = ['no', 'no', 'not json', 'still not json', studentReply('Fine')];

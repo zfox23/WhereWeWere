@@ -33,6 +33,8 @@ function createBand(host) {
         runDraft: (personId, ctx) => (0, draft_1.runDraft)(host, personId, ctx),
         loadState: (personId, db) => (0, class_1.loadState)(host, personId, db),
         saveState: (personId, state, db) => (0, class_1.saveState)(host, personId, state, db),
+        /** Make someone's class what a class file says (core/file.ts); refuses to write over anyone unless `replace`. */
+        openFile: (personId, file, replace = false) => (0, class_1.openClassFile)(host, personId, file, replace),
         /** Someone's music changed (or went): work their class out afresh. */
         forget: (personId) => (0, class_1.forgetMembers)(personId),
         start: () => camps.start(),

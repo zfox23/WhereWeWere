@@ -1,7 +1,7 @@
 /**
  * Band Class — asking the server. Paths are the band router's (server/*Routes.ts).
  */
-import type { BandGuest, BandSegment, BandView, CampSummary, CampView, CatalogOverrides, Character, CharacterField, Common, GuestNote, OpenLink, PeopleView, PickCandidates, Steer, Talk } from '../core';
+import type { BandGuest, BandSegment, BandView, CampSummary, CampView, CatalogOverrides, Character, CharacterField, ClassFile, Common, GuestNote, OpenLink, PeopleView, PickCandidates, Steer, Talk } from '../core';
 export type { BandView, BandMember, BandStats, BandSong, PickCandidates } from '../core/types';
 export type { BandGuest, BandSegment, CatalogOverrides, Character, CharacterField } from '../core/state';
 export type { JobStatus } from './host';
@@ -15,6 +15,11 @@ export interface CharacterPatch {
     moods?: [string, number][];
     sections?: Partial<Character['sections']>;
     note?: string;
+    details?: [string, string][];
+    blurb?: string;
+    highlights?: string[];
+    data?: string;
+    headings?: Character['headings'];
 }
 export interface DraftRequest {
     ids?: string[];
@@ -27,10 +32,22 @@ export declare const bandApi: {
     setTitle: (body: {
         title?: string | null;
         subtitle?: string | null;
+        cast_only?: boolean;
+        open_notes?: boolean;
     }) => Promise<{
         title: string | null;
         subtitle: string | null;
+        cast_only: boolean;
+        open_notes: boolean;
     }>;
+    file: () => Promise<ClassFile>;
+    openFile: (file: unknown, replace?: boolean) => Promise<BandView>;
+    addJunior: (era: string) => Promise<{
+        id: string;
+        view: BandView;
+    }>;
+    setEra: (id: string, era: string) => Promise<BandView>;
+    removeCast: (id: string) => Promise<BandView>;
     setSegments: (segments: BandSegment[]) => Promise<BandView>;
     resetSegments: () => Promise<BandView>;
     patchCharacter: (id: string, patch: CharacterPatch) => Promise<Character>;

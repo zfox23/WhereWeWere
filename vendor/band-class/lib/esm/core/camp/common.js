@@ -4,6 +4,9 @@
  */
 const monthNo = (d) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7)) - 1;
 export function commonGround(a, b, music) {
+    // A junior has no era to compare.
+    if (!a.from || !b.from)
+        return { ...music, overlap: 0, apart: -1, earlier: null };
     const start = Math.max(monthNo(a.from), monthNo(b.from));
     const end = Math.min(monthNo(a.to), monthNo(b.to));
     const overlap = Math.max(0, end - start + 1);
@@ -21,6 +24,8 @@ const years = (months) => {
 export function whenLine(c) {
     if (c.overlap)
         return `The same time in both lives, for ${c.overlap} month${c.overlap === 1 ? '' : 's'}`;
+    if (c.apart < 0)
+        return 'One of them is too small to have an era';
     return `Different times: ${years(c.apart)}`;
 }
 /** Who got to it first, when it wasn't at about the same time. `names`: a's and b's people. */

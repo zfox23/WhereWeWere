@@ -10,7 +10,7 @@
 import { Router } from 'express';
 import { Camps } from './camp';
 import { mountCampRoutes } from './campRoutes';
-import { forgetMembers, loadState, saveState } from './class';
+import { forgetMembers, loadState, openClassFile, saveState } from './class';
 import { mountClassRoutes } from './classRoutes';
 import { runDraft } from './draft';
 import { mountOpenRoutes, mountPeopleRoutes } from './peopleRoutes';
@@ -30,6 +30,8 @@ export function createBand(host) {
         runDraft: (personId, ctx) => runDraft(host, personId, ctx),
         loadState: (personId, db) => loadState(host, personId, db),
         saveState: (personId, state, db) => saveState(host, personId, state, db),
+        /** Make someone's class what a class file says (core/file.ts); refuses to write over anyone unless `replace`. */
+        openFile: (personId, file, replace = false) => openClassFile(host, personId, file, replace),
         /** Someone's music changed (or went): work their class out afresh. */
         forget: (personId) => forgetMembers(personId),
         start: () => camps.start(),

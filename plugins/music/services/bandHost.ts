@@ -14,7 +14,7 @@ import { isUuid } from '../../../server/src/services/batching';
 import { startJob } from '../../../server/src/services/jobs';
 import { callLlm, finalCharBudget, getLlmSettings } from '../../../server/src/services/llmClient';
 import { getAlbumArtFile } from './albums';
-import { forgetBandStats, monthlyFeatures, musicInCommon, pickCandidates, rangeStats, warmPreviews } from './bandData';
+import { findSongs, forgetBandStats, monthlyFeatures, musicInCommon, pickCandidates, rangeStats, warmPreviews } from './bandData';
 import { lifeContext } from './bandLife';
 import { getPreviewAudio } from './previews';
 
@@ -51,7 +51,7 @@ export const band: Band = createBand({
     byIds: async (ids) => (await query(`SELECT ${PERSON} FROM users WHERE id = ANY($1::uuid[]) AND disabled_at IS NULL`, [ids.filter(isUuid)])).rows as Person[],
     byHandle: async (handle) => ((await query(`SELECT ${PERSON} FROM users WHERE lower(username) = lower($1) AND disabled_at IS NULL`, [handle])).rows[0] as Person | undefined) ?? null,
   },
-  music: { months: monthlyFeatures, stats: rangeStats, pick: pickCandidates, warm: warmPreviews, common: musicInCommon },
+  music: { months: monthlyFeatures, stats: rangeStats, pick: pickCandidates, find: findSongs, warm: warmPreviews, common: musicInCommon },
   life: lifeContext,
   llm: async (personId) => {
     const settings = await getLlmSettings(personId);

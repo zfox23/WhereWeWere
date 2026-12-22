@@ -18,6 +18,8 @@ export declare function createBand(host: BandHost): {
     runDraft: (personId: string, ctx: JobContext) => Promise<Record<string, unknown>>;
     loadState: (personId: string, db?: Queryable) => Promise<BandState>;
     saveState: (personId: string, state: BandState, db?: Queryable) => Promise<void>;
+    /** Make someone's class what a class file says (core/file.ts); refuses to write over anyone unless `replace`. */
+    openFile: (personId: string, file: unknown, replace?: boolean) => Promise<BandState>;
     /** Someone's music changed (or went): work their class out afresh. */
     forget: (personId: string) => void;
     start: () => () => void;

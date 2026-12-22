@@ -2,7 +2,12 @@
  * Band Class — one's own class:
  *
  *   GET    /                      the class: members with stats and characters
- *   PATCH  /                      { title?, subtitle? }
+ *   PATCH  /                      { title?, subtitle?, cast_only?, open_notes? }
+ *   GET    /file                  the class as a file (core/file.ts)
+ *   POST   /file                  { file, replace? } -> the class, now the file's; 409 when it would write over somebody
+ *   POST   /cast                  { era? } -> the class, with a new junior
+ *   PATCH  /cast/:id              { era } -> the class
+ *   DELETE /cast/:id              -> the class
  *   PUT    /segments              { segments: [{ id, start: YYYY-MM, kind }] } -> the class
  *   POST   /segments/reset        back to detected eras -> the class
  *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note

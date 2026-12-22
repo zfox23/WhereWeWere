@@ -25,11 +25,11 @@ export { poseOf };
 /** How a student dances: from what they play, and their mood. */
 export function moveOf(c) {
     const mood = poseOf(c.moods);
-    if (['drums', 'snare', 'electric-guitar', 'turntables'].includes(c.instrument))
+    if (['drums', 'snare', 'floor-tom', 'electric-guitar', 'turntables'].includes(c.instrument))
         return 'nod';
     if (['bass', 'saxophone', 'trombone', 'keytar', 'accordion'].includes(c.instrument))
         return 'twist';
-    if (['violin', 'cello', 'harp', 'flute', 'clarinet', 'chimes'].includes(c.instrument) || mood === 'low')
+    if (['violin', 'cello', 'harp', 'flute', 'wooden-flute', 'clarinet', 'chimes', 'singing-bowl', 'rainstick'].includes(c.instrument) || mood === 'low')
         return 'lean';
     if (['microphone', 'tambourine', 'ukulele', 'banjo', 'baton'].includes(c.instrument))
         return 'step';
@@ -42,12 +42,15 @@ export function feelOf(t, energy, clock, seed, look = 0) {
         return { step: Math.floor((clock * 0.9 + seed * 0.3) % 2 * 4) & 7, size: 0, blink, look };
     return { step: Math.floor((((t % 2) + 2) % 2) * 4) & 7, size: energy > 0.5 ? 2 : 1, blink, look };
 }
+/** Outfits that are their own trousers. */
+const WHOLE = new Set(['jumpsuit', 'overalls', 'band-uniform', 'tracksuit', 'suit', 'spacesuit', 'flight-suit']);
 const BUILDS = {
     slim: { sh: 7.5, wa: 6, hi: 6.5, arm: 2.4, leg: 3 },
     average: { sh: 9, wa: 7.5, hi: 8, arm: 2.8, leg: 3.5 },
     broad: { sh: 12, wa: 9.5, hi: 9, arm: 3.5, leg: 4 },
     round: { sh: 11, wa: 14, hi: 12.5, arm: 3.4, leg: 4.4 },
     curvy: { sh: 8.5, wa: 7.5, hi: 11, arm: 2.9, leg: 4.4 },
+    expecting: { sh: 9, wa: 9.5, hi: 9.5, arm: 2.9, leg: 3.8 },
 };
 const HEIGHTS = {
     short: { leg: 5, torso: 14 },
@@ -56,8 +59,9 @@ const HEIGHTS = {
 };
 const { round, abs, max } = Math;
 function pose(c, f) {
-    const b = BUILDS[c.look.build] ?? BUILDS.average;
-    const { leg, torso } = HEIGHTS[c.look.height] ?? HEIGHTS.medium;
+    const small = c.look.form === 'child';
+    const b = small ? { sh: 6.5, wa: 6, hi: 6.5, arm: 2.2, leg: 2.8 } : (BUILDS[c.look.build] ?? BUILDS.average);
+    const { leg, torso } = small ? { leg: 3, torso: 9 } : (HEIGHTS[c.look.height] ?? HEIGHTS.medium);
     const beat = f.step & 3;
     // Down on the beat, up between.
     const down = [1, 0.5, 0, 0.3][beat];
@@ -122,23 +126,24 @@ function dressOf(c, pal) {
     const ac = wearable(pal.accent);
     const top = look.outfit === 'denim-jacket' ? DENIM : look.outfit === 'leather-jacket' ? BLACK : look.outfit === 'suit' ? mix(pr, [40, 40, 66], 0.55) : pr;
     const layer = { denim: DENIM, leather: BLACK, cardigan: mix(se, [190, 150, 110], 0.4), varsity: ac, 'long-coat': mix(se, [120, 110, 120], 0.55), 'open-shirt': se, 'waist-tie': ac, vest: mix(ac, [70, 50, 50], 0.5) };
-    const whole = ['jumpsuit', 'overalls', 'band-uniform', 'tracksuit', 'suit'].includes(look.outfit);
+    const whole = WHOLE.has(look.outfit);
     const bottoms = { jeans: hex('#475f94'), ripped: hex('#5b6a94'), baggy: hex('#b3946a'), slacks: hex('#4a475e'), flares: mix(se, [120, 80, 60], 0.35), shorts: mix(se, [90, 90, 110], 0.3), skirt: ac, cargo: hex('#6c7a5a'), joggers: hex('#77738c') };
-    const shoes = { trainers: se, 'high-tops': ac, boots: hex('#5a3f38'), platforms: ac, smart: hex('#4a332f'), sandals: hex('#a9744a'), wellies: mix(ac, [230, 190, 60], 0.4) };
+    const shoes = { trainers: se, 'high-tops': ac, boots: hex('#5a3f38'), platforms: ac, smart: hex('#4a332f'), sandals: hex('#a9744a'), wellies: mix(ac, [230, 190, 60], 0.4), slippers: mix(se, [230, 220, 225], 0.4) };
     const fin = INSTRUMENT_FINISHES.find((x) => x.id === look.finish)?.hex;
     const worn = [look.accessory, ...look.extras];
+    const own = (part, else_) => ramp(look.colours[part] ? hex(look.colours[part]) : else_);
     return {
         look,
         skin: ramp(SKIN_TONES[look.skin] ?? SKIN_TONES[2]),
-        hair: ramp(hairHex(look.hairColor)),
-        hair2: look.hairColor2 !== 'none' && look.hairColor2 !== look.hairColor ? ramp(hairHex(look.hairColor2)) : null,
-        top: ramp(top),
-        trim: ramp(se),
-        layer: ramp(layer[look.layer] ?? se),
-        bottom: ramp(whole ? (look.outfit === 'overalls' ? DENIM : top) : (bottoms[look.bottom] ?? DENIM)),
-        shoes: ramp(shoes[look.shoes] ?? se),
-        accent: ramp(ac),
-        finish: ramp(fin ? hex(fin) : ac),
+        hair: own('hair', hairHex(look.hairColor)),
+        hair2: look.colours.hair2 ? ramp(look.colours.hair2) : look.hairColor2 !== 'none' && look.hairColor2 !== look.hairColor ? ramp(hairHex(look.hairColor2)) : null,
+        top: own('top', top),
+        trim: own('trim', se),
+        layer: own('layer', layer[look.layer] ?? se),
+        bottom: whole && look.outfit !== 'overalls' ? own('top', top) : own('bottom', whole ? DENIM : (bottoms[look.bottom] ?? DENIM)),
+        shoes: own('shoes', shoes[look.shoes] ?? se),
+        accent: own('accent', ac),
+        finish: own('instrument', fin ? hex(fin) : ac),
         has: (id) => worn.includes(id),
     };
 }
@@ -147,9 +152,18 @@ export function drawFigure(c, pal, f) {
     const p = new Px(FIG_W, FIG_H);
     p.ox = FIG_X;
     p.oy = FIG_Y;
-    const q = pose(c, f);
+    if (c.look.form === 'baby')
+        return drawBaby(p, c, dressOf(c, pal), f);
+    // Nobody's in the chair, so nothing about it dances.
+    const q = pose(c, c.look.form === 'chair' ? { step: 0, size: 0 } : f);
     const d = dressOf(c, pal);
     const inst = drawInstrument(c.instrument, q, d);
+    if (c.look.form === 'chair') {
+        chair(p, d);
+        inst.back?.(p);
+        inst.front(p);
+        return p;
+    }
     behind(p, q, d);
     hairBack(p, q, d);
     inst.back?.(p);
@@ -159,10 +173,80 @@ export function drawFigure(c, pal, f) {
     inst.front(p);
     arms(p, q, d, inst.hands);
     inst.over?.(p);
+    held(p, q, d, inst.hands);
     return p;
 }
+// --- not quite people ------------------------------------------------------------------
+/** An empty seat, with whatever they play left on it. */
+function chair(p, d) {
+    const wood = d.look.colours.accent ? d.accent : ramp('#6b4c34');
+    for (const x of [-11, 10])
+        paint(p, box(x - 1, -16, 4, 17), wood, { sh: 1, hi: 0 });
+    for (const x of [-8, 7])
+        paint(p, box(x, -14, 3, 11), ramp(wood[1]), { sh: 1, hi: 0 });
+    paint(p, box(-12, -48, 25, 33), wood, { sh: 3, hi: 1 });
+    for (const y of [-43, -35, -27])
+        p.rect(-8, y, 17, 2, wood[1]);
+    paint(p, box(-14, -19, 29, 5), ramp(wood[3]), { sh: 1, hi: 1 });
+}
+/** Somebody very new, in a bassinet, with a rattle. */
+function drawBaby(p, c, d, f) {
+    const down = f.size ? [1, 0, 0, 0][f.step & 3] : 0;
+    const side = f.step < 4 ? 1 : -1;
+    for (const s of [-1, 1]) {
+        paint(p, limb([[s * 12, -9], [s * 15, -1]], [1.6, 1.6]), ramp('#8a6a4a'), { sh: 1, hi: 0 });
+        p.rect(s * 15 - 3, 0, 7, 1, INK);
+    }
+    const hx = -3;
+    const hy = -32 + down;
+    paint(p, ell(hx, hy, 11, 10), d.skin, { sh: 2, hi: 0 });
+    for (const s of [-1, 1])
+        flat(p, ell(hx + s * 7, hy + 4, 2, 1), mix(d.skin[2], [230, 84, 96], 0.34));
+    for (const s of [-1, 1]) {
+        if (f.blink || d.has('closed-eyes'))
+            p.rect(hx + s * 4 - 1, hy + 2, 3, 1, INK);
+        else {
+            p.rect(hx + s * 4 - 1, hy, 2, 3, INK);
+            p.set(hx + s * 4 - 1, hy, WHITE);
+        }
+    }
+    p.rect(hx - 1, hy + 6, 3, 1, [120, 34, 52]);
+    paint(p, blob([[hx - 6, hy - 7], [hx - 2, hy - 12], [hx + 3, hy - 14], [hx + 2, hy - 10], [hx + 7, hy - 7]]), d.hair, { sh: 1, hi: 1 });
+    // An arm up out of the blankets.
+    const hand = [15 + side, -34 + down * 2 - (side > 0 ? 2 : 0)];
+    paint(p, limb([[9, -20], [13, -26], hand], [2.6, 2.4, 2.2]), d.skin, { sh: 1, hi: 0 });
+    if (c.instrument === 'rattle')
+        rattle(p, hand, d);
+    paint(p, blob([[-22, -20], [-10, -23], [8, -23], [22, -20], [19, -8], [12, -5], [-12, -5], [-19, -8]]), d.top, { sh: 3, hi: 1 });
+    paint(p, box(-22, -21, 45, 5), d.trim, { sh: 1, hi: 1 });
+    for (let x = -17; x < 20; x += 6)
+        p.rect(x, -12, 2, 2, d.top[1]);
+    return p;
+}
+export function rattle(p, at, d) {
+    p.line(at[0], at[1], at[0] + 3, at[1] - 7, WHITE);
+    paint(p, ell(round(at[0] + 4), round(at[1] - 10), 4), d.finish, { sh: 1, hi: 1 });
+    p.rect(at[0] + 3, at[1] - 11, 2, 2, d.accent[3]);
+}
+/** What's in the viewer's left hand, over it. */
+function held(p, q, d, hands) {
+    const [x, y] = hands[0].map(round);
+    if (d.has('mug')) {
+        paint(p, box(x - 5, y - 6, 7, 8), ramp('#efe4c8'), { sh: 1, hi: 0 });
+        p.rect(x - 4, y - 6, 5, 1, hex('#8a5a3a'));
+        p.rect(x - 8, y - 4, 2, 4, hex('#cdbf9a'));
+        for (const k of [0, 1])
+            p.set(x - 3 + k * 2, y - 9 - ((q.side + 1 + k) % 2), WHITE);
+    }
+    if (d.has('aux-cable')) {
+        const [a, b] = hands[1].map(round);
+        stroke(p, [[a, b], [a + 7, b + 4], [a + 5, b + 11], [a + 9, -4], [a + 3, -1]], hex('#3a3a4a'));
+        p.rect(a, -2, 4, 2, GOLD[3]);
+        p.rect(a - 2, -2, 2, 1, GOLD[4]);
+    }
+}
 // --- body --------------------------------------------------------------------------
-const LONG = new Set(['dress', 'robe', 'raincoat', 'kimono']);
+const LONG = new Set(['dress', 'robe', 'raincoat', 'kimono', 'gown']);
 function behind(p, q, d) {
     if (d.has('cape')) {
         const s = q.side * 2;
@@ -170,13 +254,16 @@ function behind(p, q, d) {
     }
     if (d.has('backpack'))
         paint(p, blob([q.at(-q.b.sh - 3, 0.1), q.at(q.b.sh + 3, 0.1), q.at(q.b.sh + 4, 0.8), q.at(-q.b.sh - 4, 0.8)]), d.trim, { sh: 2 });
+    if (d.look.outfit === 'tailcoat')
+        for (const s of [-1, 1])
+            paint(p, poly([q.at(s * 1, 0.8), q.at(s * (q.b.hi + 1), 0.8), [q.hip[0] + s * (q.b.hi + 4) - q.side, -5], [q.hip[0] + s * 3 - q.side, -4]]), d.top, { sh: 2, hi: 0 });
     if (d.look.layer === 'long-coat')
         paint(p, poly([q.at(-q.b.sh, 0.2), q.at(q.b.sh, 0.2), [q.hip[0] + q.b.hi + 4, -4], [q.hip[0] - q.b.hi - 4, -4]]), [d.layer[0], d.layer[0], d.layer[1], d.layer[1], d.layer[2]], { sh: 0, hi: 0 });
 }
 function legs(p, q, d) {
     const { hip, feet, b } = q;
     const kind = d.look.outfit;
-    const whole = ['jumpsuit', 'overalls', 'band-uniform', 'tracksuit', 'suit'].includes(kind);
+    const whole = WHOLE.has(kind);
     const style = LONG.has(kind) ? 'bare' : whole ? 'slacks' : d.look.bottom;
     const bare = ['bare', 'skirt', 'shorts'].includes(style);
     for (const k of [0, 1]) {
@@ -195,6 +282,8 @@ function legs(p, q, d) {
             p.rect(ankle[0] - 1, (top[1] + ankle[1]) / 2 + 1, 4, 1, d.skin[2]);
         if (style === 'jeans' || style === 'joggers')
             p.rect(ankle[0] - w * 0.8, ankle[1] + 1, round(w * 1.6), 1, d.bottom[3]);
+        if (kind === 'spacesuit')
+            p.rect(ankle[0] - w, ankle[1] - 1, round(w * 2), 2, d.trim[2]);
         if (style === 'cargo')
             p.rect(top[0] + (k ? 1 : -3), top[1] + 4, 3, 3, d.bottom[1]);
         if (kind === 'tracksuit' || kind === 'band-uniform')
@@ -213,6 +302,8 @@ function shoe(p, d, x, y, s) {
         return;
     }
     paint(p, blob([[x0, y], [x0, y - 3], [x0 + 3, y - 5], [x0 + 7, y - 5], [x0 + 10, y - 3], [x0 + 10, y]]), kind === 'sandals' ? d.skin : r, { sh: 1, hi: 0 });
+    if (kind === 'slippers')
+        paint(p, box(x0 + 1, y - 5, 8, 2), ramp(mix(r[3], WHITE, 0.4)), { sh: 0, hi: 0 });
     if (kind === 'sandals')
         p.rect(x0 + 3, y - 3, 5, 1, r[2]);
     if (kind === 'trainers' || kind === 'high-tops')
@@ -230,7 +321,7 @@ function torso(p, q, d) {
     const sway = -q.side * 1.5;
     // Hips, for short tops; a skirt.
     if (!LONG.has(kind)) {
-        if (look.bottom === 'skirt' && !['jumpsuit', 'overalls', 'band-uniform', 'tracksuit', 'suit'].includes(kind)) {
+        if (look.bottom === 'skirt' && !WHOLE.has(kind)) {
             const s = poly([at(-b.wa, 0.8), at(b.wa, 0.8), [hip[0] + b.hi + 4 + sway, hip[1] + 6], [hip[0] - b.hi - 4 + sway, hip[1] + 6]]);
             paint(p, s, d.bottom, { sh: 2 });
             for (const u of [-1, 0, 1])
@@ -239,11 +330,17 @@ function torso(p, q, d) {
         else
             paint(p, box(round(hip[0] - b.hi), round(hip[1] - 3), round(b.hi * 2), 5), d.bottom, { sh: 2, hi: 0 });
     }
-    const puffy = kind === 'puffer' || kind === 'hoodie' || kind === 'sweater' ? 1 : 0;
+    const puffy = ['puffer', 'hoodie', 'sweater', 'spacesuit', 'shearling'].includes(kind) ? 1 : 0;
     const body = torsoShape(q, puffy, kind === 'crop-top' ? 0.7 : 1.08);
     if (kind === 'crop-top')
         paint(p, torsoShape(q, -1), d.skin, { sh: 2, hi: 0 });
-    if (kind === 'overalls') {
+    if (kind === 'off-shoulder') {
+        paint(p, torsoShape(q, -0.5), d.skin, { sh: 2, hi: 0 });
+        const s = poly([at(-b.sh - 0.5, 0.2), at(b.sh + 0.5, 0.2), at(b.wa, 0.78), at(-b.wa, 0.78)]);
+        paint(p, s, top, { sh: 3 });
+        pattern(p, q, d, s);
+    }
+    else if (kind === 'overalls') {
         paint(p, body, trim, { sh: 3 });
         paint(p, poly([at(-b.sh * 0.6, 0.35), at(b.sh * 0.6, 0.35), at(b.hi, 1.1), at(-b.hi, 1.1)]), d.bottom, { sh: 2 });
         for (const s of [-1, 1]) {
@@ -342,6 +439,56 @@ function torso(p, q, d) {
             }
             break;
         }
+        case 'field-shirt':
+            line(0, top[1]);
+            for (const s of [-1, 1]) {
+                paint(p, poly([at(0, 0.04), at(s * 6, -0.05), at(s * 5, 0.2)]), trim, { sh: 0, hi: 0 });
+                p.rect(...at(s > 0 ? 3 : -b.sh + 2, 0.34).map(round), 4, 4, top[1]);
+            }
+            break;
+        case 'off-shoulder':
+            for (let u = -b.sh; u <= b.sh; u += 3)
+                paint(p, ell(...at(u, 0.24).map(round), 2), top, { sh: 1, hi: 0, line: false });
+            p.line(...at(-b.sh, 0.32), ...at(b.sh, 0.32), top[1]);
+            break;
+        case 'spacesuit':
+            paint(p, box(round(q.sh[0]) - 7, round(q.sh[1]) - 2, 15, 4), trim, { sh: 1, hi: 1 });
+            p.rect(...at(-b.wa - 1, 0.86).map(round), round(b.wa * 2) + 3, 2, trim[2]);
+            p.rect(...at(-b.sh + 2, 0.24).map(round), 5, 3, d.accent[3]);
+            p.rect(...at(-b.sh + 3, 0.44).map(round), 2, 2, [57, 224, 255]);
+            break;
+        case 'flight-suit':
+            p.line(...at(3, 0.02), ...at(-2, 0.95), trim[3]);
+            for (const s of [-1, 1])
+                paint(p, poly([at(0, 0.02), at(s * 6, -0.05), at(s * 4, 0.16)]), ramp(top[3]), { sh: 0, hi: 0 });
+            p.rect(...at(-b.sh + 2, 0.22).map(round), 2, 2, GOLD[4]);
+            p.rect(...at(b.sh - 4, 0.22).map(round), 2, 2, [57, 224, 255]);
+            break;
+        case 'tailcoat':
+            flat(p, poly([at(-2.5, 0), at(2.5, 0), at(2, 1.05), at(-2, 1.05)]), trim[2]);
+            for (const s of [-1, 1]) {
+                paint(p, poly([at(s * 2.5, 0), at(s * 7, 0.03), at(s * 3, 0.42)]), [top[0], trim[1], trim[3], trim[3], trim[4]], { sh: 0, hi: 0 });
+                p.rect(...at(s > 0 ? b.sh - 3 : -b.sh, 0.02).map(round), 4, 2, trim[3]);
+            }
+            for (const v of [0.5, 0.7])
+                for (const s of [-1, 1])
+                    p.set(...at(s * 4, v), trim[4]);
+            break;
+        case 'shearling':
+            line(0, top[1]);
+            paint(p, blob([at(-7, 0.02), at(-5, -0.1), at(5, -0.1), at(7, 0.02), at(3, 0.16), at(-3, 0.16)]), ramp(mix(trim[3], WHITE, 0.3)), { sh: 1, hi: 1 });
+            p.rect(...at(-b.wa - 1, 0.96).map(round), round(b.wa * 2) + 3, 3, mix(trim[3], WHITE, 0.3));
+            break;
+        case 'gown': {
+            const s = poly([at(-b.wa, 0.72), at(b.wa, 0.72), [hip[0] + b.hi + 9 + sway, -3], [hip[0] - b.hi - 9 + sway, -3]]);
+            paint(p, s, top, { sh: 3 });
+            for (const u of [-1, 1])
+                stroke(p, [at(u * 3, 0.8), [hip[0] + u * 8 + sway, -6]], top[1], s);
+            p.rect(hip[0] - b.hi - 9 + sway, -5, round((b.hi + 9) * 2) + 1, 2, trim[3]);
+            paint(p, box(round(q.sh[0]) - 4, round(q.sh[1]) - 2, 9, 3), trim, { sh: 0, hi: 0 });
+            paint(p, blob([at(-3, 0.06), at(3, 0.06), at(2, 0.4), at(0, 0.5), at(-2, 0.4)]), trim, { sh: 1, hi: 0 });
+            break;
+        }
         case 'band-uniform':
             p.line(...at(-b.sh + 1, 0.05), ...at(b.wa - 1, 0.95), WHITE);
             p.line(...at(b.sh - 1, 0.05), ...at(-b.wa + 1, 0.95), WHITE);
@@ -351,7 +498,25 @@ function torso(p, q, d) {
                 p.rect(...at(s > 0 ? b.sh - 3 : -b.sh, 0).map(round), 4, 2, GOLD[2]);
             break;
     }
+    if (look.build === 'expecting' && look.form === 'person')
+        paint(p, ell(...at(1, 0.74).map(round), 8, 7), top, { sh: 3, hi: 1 });
     layer(p, q, d);
+    if (d.has('shoulder-bag')) {
+        stroke(p, [at(b.sh - 2, 0.02), at(-b.hi - 2, 0.9)], d.accent[1]);
+        stroke(p, [at(b.sh - 3, 0.02), at(-b.hi - 3, 0.9)], d.accent[2]);
+        paint(p, box(round(hip[0] - b.hi) - 10, round(hip[1] - 4), 10, 10), d.accent, { sh: 2, hi: 1 });
+        p.rect(hip[0] - b.hi - 9, hip[1] - 1, 8, 1, d.accent[1]);
+    }
+    if (d.has('baby-carrier')) {
+        for (const s of [-1, 1])
+            p.line(...at(s * (b.sh - 3), 0), ...at(s * 5, 0.5), d.accent[1]);
+        const [x, y] = at(0, 0.38).map(round);
+        paint(p, blob([[x - 7, y + 2], [x + 7, y + 2], [x + 7, y + 10], [x + 3, y + 14], [x - 3, y + 14], [x - 7, y + 10]]), d.accent, { sh: 2, hi: 1 });
+        paint(p, ell(x, y, 5, 4.6), d.skin, { sh: 1, hi: 0 });
+        for (const s of [-1, 1])
+            p.rect(x + s * 2 - 1, y + 1, 2, 1, INK);
+        p.rect(x - 2, y - 5, 4, 1, d.hair[1]);
+    }
     if (d.has('scarf')) {
         paint(p, box(round(q.sh[0]) - 7, round(q.sh[1]) - 2, 15, 5), d.accent, { sh: 1 });
         paint(p, box(round(q.sh[0]) + 2, round(q.sh[1]) + 2, 5, 11), d.accent, { sh: 1 });
@@ -388,6 +553,13 @@ function pattern(p, q, d, body) {
             return each((x, y) => (x + 60) % 5 === 0 || y % 5 === 0, 0.7);
         case 'dots':
             return each((x, y) => (y % 6 === 2 && (x + 60) % 6 === 0) || (y % 6 === 5 && (x + 60) % 6 === 3));
+        case 'sequins':
+            each((x, y) => (x + y + 60) % 3 === 0, 0.8);
+            for (let y = body.y + 1; y < body.y + body.h; y += 4)
+                for (let x = body.x + ((y >> 2) & 1) * 3; x < body.x + body.w; x += 6)
+                    if (inside(x, y))
+                        p.set(x, y, WHITE);
+            return;
         case 'colour-block':
             return each((_, y) => y > body.h * 0.55);
         case 'star':
@@ -425,10 +597,11 @@ function arms(p, q, d, hands) {
     const { at, b } = q;
     const { look } = d;
     const layered = !['none', 'waist-tie', 'vest'].includes(look.layer);
-    const short = !layered && ['tee', 'band-tee', 'crop-top', 'dress', 'overalls', 'polo'].includes(look.outfit);
+    const short = !layered && ['tee', 'band-tee', 'crop-top', 'dress', 'overalls', 'polo', 'off-shoulder'].includes(look.outfit);
     const bare = !layered && look.outfit === 'tank';
+    const from = !layered && look.outfit === 'off-shoulder' ? 0.55 : 0;
     const r = layered ? (look.layer === 'varsity' ? ramp(WHITE) : d.layer) : look.outfit === 'overalls' ? d.trim : d.top;
-    const wide = look.outfit === 'kimono' || look.outfit === 'robe' ? 1.6 : ['hoodie', 'puffer', 'sweater'].includes(look.outfit) || layered ? 0.7 : 0;
+    const wide = look.outfit === 'kimono' || look.outfit === 'robe' ? 1.6 : ['hoodie', 'puffer', 'sweater', 'spacesuit', 'shearling'].includes(look.outfit) || layered ? 0.7 : 0;
     for (const k of [0, 1]) {
         const s = k ? 1 : -1;
         const a = at(s * (b.sh - 1), 0.14);
@@ -438,7 +611,7 @@ function arms(p, q, d, hands) {
         paint(p, limb([a, e, z], [b.arm * 0.9, b.arm * 0.85, b.arm * 0.8]), d.skin, { sh: 1, hi: 0 });
         if (!bare) {
             const cuff = short ? [a[0] + (e[0] - a[0]) * 0.7, a[1] + (e[1] - a[1]) * 0.7] : [e[0] + (z[0] - e[0]) * 0.72, e[1] + (z[1] - e[1]) * 0.72];
-            paint(p, short ? limb([a, cuff], [b.arm + 0.7, b.arm + 0.7]) : limb([a, e, cuff], [b.arm + wide * 0.6, b.arm + wide * 0.6, b.arm * 0.9 + wide]), r, { sh: 1, hi: 0 });
+            paint(p, short ? limb([[a[0] + (cuff[0] - a[0]) * from, a[1] + (cuff[1] - a[1]) * from], cuff], [b.arm + 0.7 + from, b.arm + 0.7 + from]) : limb([a, e, cuff], [b.arm + wide * 0.6, b.arm + wide * 0.6, b.arm * 0.9 + wide]), r, { sh: 1, hi: 0 });
             if (look.outfit === 'tracksuit' && !layered)
                 stroke(p, [a, e, cuff], WHITE);
         }
@@ -468,8 +641,8 @@ function head(p, q, d, f, mood, instrument) {
     const look = f.look ?? 0;
     for (const s of [-1, 1]) {
         const ex = x + s * 6 + look * 2 - 1;
-        if (f.blink)
-            p.rect(ex - 1, y + 4, 4, 1, INK);
+        if (f.blink || d.has('closed-eyes'))
+            p.rect(ex - 1, y + 4, 5, 1, INK);
         else if (mood === 'low') {
             p.rect(ex - 1, y + 2, 4, 1, INK);
             p.rect(ex, y + 3, 3, 3, INK);
@@ -551,6 +724,13 @@ function glasses(p, x, y, d) {
         frame(null, GOLD[1], true);
     if (d.has('sunglasses'))
         frame(mix(d.accent[1], INK, 0.35), INK, false);
+    if (d.has('visor')) {
+        const v = d.look.colours.accent ? d.accent : ramp('#b06bff');
+        paint(p, blob([[x - 17, y - 3], [x, y - 5], [x + 17, y - 3], [x + 16, y + 6], [x + 5, y + 7], [x, y + 5], [x - 5, y + 7], [x - 16, y + 6]]), v, { sh: 2, hi: 1 });
+        p.rect(x - 11, y - 1, 9, 1, v[4]);
+        p.rect(x - 12, y + 1, 4, 1, v[4]);
+        p.rect(x + 6, y - 1, 4, 1, v[3]);
+    }
     if (d.has('heart-glasses'))
         for (const s of [-1, 1]) {
             dots(p, x + s * 7 - 4, y - 1, ['.aa.aa.', 'aabaaaa', 'aaaaaaa', 'aaaaaaa', '.aaaaa.', '..aaa..', '...a...'], { a: hex('#e8436a'), b: WHITE });
@@ -700,6 +880,31 @@ function hats(p, x, y, d) {
         cap([[-10, -8], [-10, -21], [-3, -23], [0, -20], [3, -23], [10, -21], [10, -8]], r);
         p.rect(x - 12, y - 12, 25, 3, a[2]);
         paint(p, blob([[x - 27, y - 13], [x - 16, y - 8], [x + 16, y - 8], [x + 27, y - 13], [x + 16, y - 4], [x - 16, y - 4]]), r, { sh: 1 });
+    }
+    if (has('straw-hat')) {
+        const r = ramp('#c9a66b');
+        cap([[-10, -8], [-10, -17], [-5, -21], [5, -21], [10, -17], [10, -8]], r);
+        p.rect(x - 12, y - 13, 25, 3, a[1]);
+        paint(p, blob([[x - 29, y - 8], [x - 14, y - 12], [x + 14, y - 12], [x + 29, y - 8], [x + 14, y - 5], [x - 14, y - 5]]), r, { sh: 1 });
+        for (let i = -24; i < 26; i += 5)
+            p.set(x + i, y - 8, r[1]);
+    }
+    if (has('goggles')) {
+        paint(p, box(x - 17, y - 13, 35, 5), ramp('#8f97b3'), { sh: 1, hi: 0 });
+        for (const s of [-1, 1]) {
+            paint(p, ell(x + s * 7, y - 11, 6, 4.4), ramp('#8f97b3'), { sh: 1, hi: 0 });
+            flat(p, ell(x + s * 7, y - 11, 4, 2.6), [57, 224, 255]);
+            p.rect(x + s * 7 - 2, y - 13, 2, 1, WHITE);
+        }
+    }
+    if (has('hair-comb')) {
+        p.rect(x - 7, y - 16, 15, 2, GOLD[3]);
+        for (let i = -6; i < 8; i += 3)
+            p.rect(x + i, y - 18, 1, 2, GOLD[4]);
+    }
+    if (has('hair-clip')) {
+        p.rect(x + 9, y - 10, 5, 2, GOLD[4]);
+        p.rect(x + 11, y - 12, 2, 6, GOLD[3]);
     }
     if (has('trilby')) {
         cap([[-10, -8], [-9, -19], [-2, -20], [1, -18], [9, -20], [10, -8]], trim);

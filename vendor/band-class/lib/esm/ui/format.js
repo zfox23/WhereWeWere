@@ -9,17 +9,23 @@ export function shortMonth(d) {
 }
 /** "Jan ’14 – Mar ’15"; one month alone when it starts and ends in it. */
 export function shortSpan(from, to) {
+    if (!from)
+        return '';
     return from.slice(0, 7) === to.slice(0, 7) ? shortMonth(from) : `${shortMonth(from)} – ${shortMonth(to)}`;
 }
 /** "01/14 - 03/15" (month/year); one month alone when it starts and ends in it. */
 export function numSpan(from, to) {
+    if (!from)
+        return '';
     const one = (d) => `${d.slice(5, 7)}/${d.slice(2, 4)}`;
     return from.slice(0, 7) === to.slice(0, 7) ? one(from) : `${one(from)} - ${one(to)}`;
 }
-/** A student's first name ("Wren" for "Wren Hollis"). */
-export const firstName = (name) => name.trim().split(/\s+/)[0] ?? name;
+/** A student's first name ("Wren" for "Wren Hollis"); "The Navigator's Watch" is no first name, so it keeps all but the "The". */
+export const firstName = (name) => (/^the\s/i.test(name.trim()) ? name.trim().replace(/^the\s+/i, '') : (name.trim().split(/\s+/)[0] ?? name));
 /** "March 2014 – June 2015" (or a day span for a guest). */
 export function longSpan(from, to, days = false) {
+    if (!from)
+        return '';
     const fmt = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { ...(days ? { day: 'numeric' } : {}), month: 'long', year: 'numeric', timeZone: 'UTC' });
     return fmt(from) === fmt(to) ? fmt(from) : `${fmt(from)} – ${fmt(to)}`;
 }
@@ -29,20 +35,11 @@ export function hourLabel(h) {
     const hh = h % 12 === 0 ? 12 : h % 12;
     return `${hh}${ampm}`;
 }
-/** A few short facts for the hover card. */
-export function highlights(s) {
-    const out = [];
-    if (s.top_artists[0])
-        out.push(`Mostly ${s.top_artists[0].name} (${n(s.top_artists[0].plays)} plays)`);
-    if (s.top_songs[0])
-        out.push(`On repeat: “${s.top_songs[0].title}” ×${n(s.top_songs[0].plays)}`);
-    if (s.new_artists.length)
-        out.push(`Found ${s.new_artists.slice(0, 2).map((a) => a.name).join(' and ')}`);
-    if (s.genres.length)
-        out.push(s.genres.slice(0, 3).map((g) => g.name).join(' · '));
-    return out;
-}
-export const displayName = (m, index) => m.character.name || (m.kind === 'interlude' ? 'Interlude' : m.kind === 'guest' ? 'Guest performer' : `Student ${index + 1}`);
+/** Someone's era: in the words it was given, or its months. */
+export const eraOf = (m) => m.cast?.era || longSpan(m.from, m.to, m.kind === 'guest');
+/** What to know about them first. */
+export const highlightsOf = (m) => (m.character.highlights.length ? m.character.highlights : (m.auto?.highlights ?? []));
+export const displayName = (m, index) => m.character.name || (m.kind === 'interlude' ? 'Interlude' : m.kind === 'guest' ? 'Guest performer' : m.kind === 'junior' ? 'Junior' : `Student ${index + 1}`);
 /** The art the student's colours come from. */
 export const artIdOf = (m) => m.stats.top_albums.find((a) => a.art_id)?.art_id ?? m.stats.top_songs.find((t) => t.art_id)?.art_id ?? null;
 /** A student's top song with a preview: the one an exported page carries for them. */

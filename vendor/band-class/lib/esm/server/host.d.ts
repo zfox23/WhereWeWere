@@ -7,7 +7,7 @@
  * compare with the app's id column.
  */
 import type { Request } from 'express';
-import type { BandStats, MonthFeatures, MusicInCommon, Person, PickCandidates } from '../core';
+import type { BandSong, BandStats, MonthFeatures, MusicInCommon, Person, PickCandidates } from '../core';
 import type { LifeContext, LifeRange } from './facts';
 /** A span to describe: days [from, to) in each play's own zone, optionally only some songs or artists. */
 export interface StatsRange {
@@ -71,6 +71,11 @@ export interface BandHost {
         months: (personId: string) => Promise<MonthFeatures[]>;
         stats: (personId: string, ranges: StatsRange[]) => Promise<Map<string, BandStats>>;
         pick: (personId: string, from: string, to: string, q: string) => Promise<PickCandidates>;
+        /** Songs by title and artist, as they'd be in the statistics (null for one it can't place), in the same order. */
+        find?: (personId: string, songs: {
+            title: string;
+            artist: string;
+        }[]) => Promise<(BandSong | null)[]>;
         /** Look up what the songs still lack (previews, art), in the background. */
         warm?: (personId: string, stats: Iterable<BandStats>) => void;
         /** Music both played, each within a span. */

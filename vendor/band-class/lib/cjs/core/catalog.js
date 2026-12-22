@@ -11,7 +11,7 @@
  * (see CatalogOverrides in state.ts).
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.LOOK_KINDS = exports.CATALOG = exports.STORY_SECTIONS = exports.SKIN_TONES = exports.MAX_EXTRAS = exports.ACCESSORIES = exports.HAIR_COLORS = exports.HAIR_STYLES = exports.INSTRUMENT_FINISHES = exports.INSTRUMENT_MODELS = exports.FACIAL_HAIR = exports.PATTERNS = exports.LAYERS = exports.SHOES = exports.BOTTOMS = exports.HEIGHTS = exports.BUILDS = exports.OUTFITS = exports.INSTRUMENTS = exports.MODIFIERS = exports.MODIFIER_GROUPS = exports.KITS = void 0;
+exports.LOOK_KINDS = exports.CATALOG = exports.STORY_SECTIONS = exports.FORMS = exports.COLOUR_PARTS = exports.SKIN_TONES = exports.MAX_EXTRAS = exports.ACCESSORIES = exports.HAIR_COLORS = exports.HAIR_STYLES = exports.INSTRUMENT_FINISHES = exports.INSTRUMENT_MODELS = exports.FACIAL_HAIR = exports.PATTERNS = exports.LAYERS = exports.SHOES = exports.BOTTOMS = exports.HEIGHTS = exports.BUILDS = exports.OUTFITS = exports.INSTRUMENTS = exports.MODIFIERS = exports.MODIFIER_GROUPS = exports.KITS = void 0;
 exports.cleanExtras = cleanExtras;
 exports.inCatalog = inCatalog;
 exports.modifierGroupOf = modifierGroupOf;
@@ -147,6 +147,13 @@ exports.INSTRUMENTS = [
     { id: 'microphone', label: 'Microphone', hint: 'vocals, pop, rap, the lead' },
     { id: 'baton', label: 'Conductor’s baton', hint: 'classical, control, leading' },
     { id: 'chimes', label: 'Chimes', hint: 'meditation, calm, spa' },
+    { id: 'floor-tom', label: 'Floor tom', hint: 'booming, chant-along, digging in' },
+    { id: 'player-piano', label: 'Player piano', hint: 'old saloons, loops, eerie covers' },
+    { id: 'singing-bowl', label: 'Singing bowl', hint: 'meditation, stillness' },
+    { id: 'wooden-flute', label: 'Wooden flute', hint: 'breathy, slow, forests' },
+    { id: 'music-box', label: 'Music box', hint: 'small, tender, a tune that comes back' },
+    { id: 'rainstick', label: 'Rainstick', hint: 'white noise, shelter, calm' },
+    { id: 'rattle', label: 'Rattle', hint: 'the very young' },
 ];
 exports.OUTFITS = [
     { id: 'tee', label: 'T-shirt', hint: 'casual' },
@@ -171,6 +178,13 @@ exports.OUTFITS = [
     { id: 'kimono', label: 'Kimono jacket', hint: 'calm, travel, elegance' },
     { id: 'polo', label: 'Polo shirt', hint: 'neat, mod, golf' },
     { id: 'puffer', label: 'Puffer jacket', hint: 'winter cities, streetwear' },
+    { id: 'field-shirt', label: 'Field shirt', hint: 'digs, expeditions, a white collar' },
+    { id: 'off-shoulder', label: 'Off-the-shoulder top', hint: 'summer nights, rooftops, romance' },
+    { id: 'spacesuit', label: 'Spacesuit', hint: 'astronauts, far outposts' },
+    { id: 'gown', label: 'Ruffled gown', hint: 'saloons, old theatres, drama' },
+    { id: 'flight-suit', label: 'Flight suit', hint: 'pilots, couriers, synths' },
+    { id: 'tailcoat', label: 'Conductor’s coat', hint: 'leading, orchestras, gold trim' },
+    { id: 'shearling', label: 'Shearling jacket', hint: 'aviators, homecomings, warmth' },
 ];
 const NONE = { id: 'none', label: 'None', hint: '' };
 /** Body types: any student may have any of them. */
@@ -180,6 +194,7 @@ exports.BUILDS = [
     { id: 'broad', label: 'Broad', hint: '' },
     { id: 'round', label: 'Round', hint: '' },
     { id: 'curvy', label: 'Curvy', hint: '' },
+    { id: 'expecting', label: 'Expecting', hint: '', own: true },
 ];
 exports.HEIGHTS = [
     { id: 'short', label: 'Short', hint: '' },
@@ -205,6 +220,7 @@ exports.SHOES = [
     { id: 'smart', label: 'Smart shoes', hint: 'formal, jazz' },
     { id: 'sandals', label: 'Sandals', hint: 'beach, summer' },
     { id: 'wellies', label: 'Wellies', hint: 'rain, festivals, gardens' },
+    { id: 'slippers', label: 'Slippers', hint: 'nights in, home' },
 ];
 /** Worn open over the outfit. */
 exports.LAYERS = [
@@ -228,6 +244,7 @@ exports.PATTERNS = [
     { id: 'bolt', label: 'Lightning bolt', hint: '' },
     { id: 'heart', label: 'Heart', hint: '' },
     { id: 'colour-block', label: 'Colour block', hint: '' },
+    { id: 'sequins', label: 'Sequins', hint: '' },
 ];
 exports.FACIAL_HAIR = [
     NONE,
@@ -287,6 +304,12 @@ exports.HAIR_COLORS = [
     { id: 'blue', label: 'Blue', hex: '#4f7fe0', hint: '' },
     { id: 'green', label: 'Green', hex: '#4fae6e', hint: '' },
     { id: 'purple', label: 'Purple', hex: '#8a5ad6', hint: '' },
+    { id: 'copper', label: 'Bright copper', hex: '#e0502a', hint: '' },
+    { id: 'coral', label: 'Coral', hex: '#ff7a6b', hint: '' },
+    { id: 'crimson', label: 'Crimson', hex: '#8a2a3a', hint: '' },
+    { id: 'lavender', label: 'Lavender', hex: '#b48ae8', hint: '' },
+    { id: 'silver', label: 'Silver', hex: '#dcdcf4', hint: '' },
+    { id: 'midnight', label: 'Midnight plum', hex: '#3a2a4a', hint: '' },
 ];
 exports.ACCESSORIES = [
     { id: 'none', label: 'None', hint: '' },
@@ -315,16 +338,27 @@ exports.ACCESSORIES = [
     { id: 'face-paint', label: 'Face paint', hint: 'festivals, glam' },
     { id: 'backpack', label: 'Backpack', hint: 'school, travel' },
     { id: 'cape', label: 'Cape', hint: 'drama, heroes' },
+    { id: 'straw-hat', label: 'Straw sun hat', hint: 'digs, gardens, summer' },
+    { id: 'goggles', label: 'Pilot goggles', hint: 'pushed up on the forehead; flying, tinkering' },
+    { id: 'visor', label: 'Hologram visor', hint: 'virtual worlds, idols, cyberpunk' },
+    { id: 'hair-comb', label: 'Gold hair comb', hint: 'old-fashioned, dressed up' },
+    { id: 'hair-clip', label: 'Hair clip', hint: 'practical, cheerful' },
+    { id: 'closed-eyes', label: 'Eyes closed', hint: 'serene, lost in it' },
+    { id: 'shoulder-bag', label: 'Shoulder bag', hint: 'carrying everyone’s things' },
+    { id: 'mug', label: 'Mug', hint: 'coffee, long nights' },
+    { id: 'aux-cable', label: 'Aux cable', hint: 'in charge of the music' },
+    { id: 'baby-carrier', label: 'Baby carrier', hint: '', own: true },
 ];
 /** Which accessories can't be worn together (one per place). */
 const ACCESSORY_PLACE = {
-    beanie: 'head', cap: 'head', 'bucket-hat': 'head', 'cowboy-hat': 'head', trilby: 'head', beret: 'head', 'flower-crown': 'head', headband: 'head', bandana: 'head', 'cat-ears': 'head',
-    glasses: 'eyes', sunglasses: 'eyes', 'round-glasses': 'eyes', 'heart-glasses': 'eyes',
+    beanie: 'head', cap: 'head', 'bucket-hat': 'head', 'cowboy-hat': 'head', trilby: 'head', beret: 'head', 'flower-crown': 'head', headband: 'head', bandana: 'head', 'cat-ears': 'head', 'straw-hat': 'head', goggles: 'head',
+    glasses: 'eyes', sunglasses: 'eyes', 'round-glasses': 'eyes', 'heart-glasses': 'eyes', visor: 'eyes',
     scarf: 'neck', choker: 'neck', chain: 'neck',
     backpack: 'back', cape: 'back',
+    'shoulder-bag': 'front', 'baby-carrier': 'front', mug: 'hand', 'aux-cable': 'hand',
 };
 /** More accessories on top of the first one. */
-exports.MAX_EXTRAS = 2;
+exports.MAX_EXTRAS = 4;
 /** Extra accessories that exist, aren't repeated, and don't share a place with `first` or each other. */
 function cleanExtras(ids, first) {
     if (!Array.isArray(ids))
@@ -348,6 +382,20 @@ function cleanExtras(ids, first) {
 }
 /** Skin tones, light to deep. */
 exports.SKIN_TONES = ['#f6d7c3', '#eec1a0', '#d9a07a', '#b97a52', '#8d5636', '#5e3a26'];
+/** Parts of a look that can be given a colour of their own, instead of one from the album art. */
+exports.COLOUR_PARTS = [
+    { id: 'hair', label: 'Hair' },
+    { id: 'hair2', label: 'Hair, second' },
+    { id: 'top', label: 'Outfit' },
+    { id: 'trim', label: 'Trim' },
+    { id: 'layer', label: 'Worn over it' },
+    { id: 'bottom', label: 'Trousers or skirt' },
+    { id: 'shoes', label: 'Shoes' },
+    { id: 'accent', label: 'Accessories' },
+    { id: 'instrument', label: 'Instrument' },
+];
+/** What kind of figure stands there. */
+exports.FORMS = ['person', 'child', 'baby', 'chair'];
 /** The sections of a student's story, in page order. */
 exports.STORY_SECTIONS = [
     { id: 'who', label: 'Who they are in class' },

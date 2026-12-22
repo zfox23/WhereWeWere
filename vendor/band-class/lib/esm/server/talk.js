@@ -4,7 +4,7 @@
  * story only when their person said it may come up; never the notes, places
  * and calendar a story was made from, and never a margin note.
  */
-import { INSTRUMENTS, STORY_SECTIONS, cleanText, whenLine, firstLine } from '../core';
+import { INSTRUMENTS, STORY_SECTIONS, cleanText, whenLine, firstLine, plainText } from '../core';
 export const MAX_LINES = 12;
 const MAX_LINE = 320;
 export const TALK_SYSTEM = `You write short conversations at "Band Camp", a lakeside camp where characters from different people's lives in music meet. Each character stands for one era of a real person's listening, told with one small impossible thing about them.
@@ -23,7 +23,7 @@ Reply with ONE JSON object and nothing else: {"lines": [{"by": "a" or "b", "text
 const month = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 function about(tag, s) {
     const { character: c, stats, from, to } = s.member;
-    const story = s.story ? STORY_SECTIONS.map((x) => c.sections[x.id].trim()).filter(Boolean).join('\n') : '';
+    const story = s.story ? STORY_SECTIONS.map((x) => plainText(c.sections[x.id]).trim()).filter(Boolean).join('\n') : '';
     return [
         `CHARACTER ${tag.toUpperCase()}: ${c.name || 'a student with no name yet'}${c.title ? `, ${c.title}` : ''}`,
         `From ${s.person}'s life, ${month(from)} to ${month(to)}.`,
