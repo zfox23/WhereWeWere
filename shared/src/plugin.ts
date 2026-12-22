@@ -790,6 +790,12 @@ export interface CheckinTypeServerPlugin {
   locationFixes?: (user_id: string, fromMs: number, toMs: number) => Promise<PluginLocationFix[]>;
 
   /**
+   * Live status of this plugin's Data Toys' needs (see PluginToy.needs),
+   * keyed by toy id, then by need id. Served at GET /api/v1/toys/:toyId/needs.
+   */
+  toyNeeds?: Record<string, (user_id: string) => Promise<Record<string, ToyNeedStatus>>>;
+
+  /**
    * Consume health records another plugin receives (the health plugin's
    * Health Connect webhook). Plugins never read each other's tables, so the
    * receiving plugin hands records of the declared `types` (payload keys such
@@ -1182,6 +1188,50 @@ export interface PluginToy {
    * toyExport/mode) resolve to the files embedded here.
    */
   snapshot: (ctx: ToySnapshotContext) => Promise<void>;
+  /**
+   * The data the toy is made from, so someone new can see what to bring in.
+   * Shown on the toy when a Required need isn't met (with a drop zone), on
+   * its gallery card, and on the Data page's importers and connections.
+   * Live status comes from the server half's `toyNeeds[toyId]`.
+   */
+  needs?: ToyNeed[];
+}
+
+/**
+ * How much a need matters: the toy can't work without it (required), it's
+ * noticeably better (better), it's at its fullest (best), or WhereWeWere
+ * looks it up by itself (automatic: nothing to bring in).
+ */
+export type ToyNeedTier = 'required' | 'better' | 'best' | 'automatic';
+
+/** One kind of data a toy is made from. */
+export interface ToyNeed {
+  /** Unique within the toy; the key of its status. */
+  id: string;
+  tier: ToyNeedTier;
+  /** What it is, e.g. 'Google Flights searches'. */
+  title: string;
+  /** What it gives the toy, one sentence. */
+  adds: string;
+  /** Where to get it, e.g. 'Google Takeout › My Activity › Flights'. */
+  howTo?: string;
+  /**
+   * Where it comes in, as Data page tabs: 'import:<pluginId>' (any of the
+   * plugin's importers), 'import:<pluginId>/<importerId>', or
+   * 'connection:<connectionId>'. Files dropped on the toy go to these
+   * importers. Empty for automatic needs.
+   */
+  sources: string[];
+}
+
+/** A need's live status for the signed-in user. */
+export interface ToyNeedStatus {
+  /** Has enough of it (for required: at least the minimum). */
+  met: boolean;
+  /** What's there now, e.g. '1,204 searches since 2019' or 'Not connected'. */
+  summary: string;
+  /** For measurable needs: how far from the minimum and the ideal. */
+  level?: { value: number; min: number; ideal: number; unit: string };
 }
 
 /** What a toy's `snapshot` records with (see PluginToy.snapshot). */

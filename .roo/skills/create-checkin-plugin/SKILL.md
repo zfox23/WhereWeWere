@@ -214,8 +214,12 @@ export const client: CheckinTypeClientPlugin = {
     //   formats: 'Daylio's CSV export…', // one sentence: which app, which export, which file
     //   detect: (file: FileSample) => boolean,  // claims a file dropped on Data
     //   multiple?: true }               // one import takes several files (all dropped files go together)
+  toys?: PluginToy[],                // Data Toys (/toys): define them in plugins/<name>/toys.tsx
+    // { id, title, description, path: '/toys/<id>', page, cardBackground?, icon?, snapshot (export), needs? }
 };
 ```
+
+**Toy needs.** A toy lists the data it's made from in `needs: ToyNeed[]`: `{ id, tier: 'required' | 'better' | 'best' | 'automatic', title, adds (what it gives the toy), howTo?, sources }`, where `sources` are Data page tabs (`'import:<plugin>'`, `'import:<plugin>/<importer>'`, `'connection:<id>'`; empty for automatic lookups). The server half reports live status in `toyNeeds: { <toyId>: (userId) => Promise<Record<needId, { met, summary, level? }>> }` (served at `GET /api/v1/toys/:toyId/needs`; helpers in `server/src/services/toyNeeds.ts`). Give a measurable required need a `level` (`value`, `min`, `ideal`, `unit`). Until every required need is met, the app shows the toy's needs page (with a drop zone that imports the toy's files inline) instead of the toy; the gallery card shows readiness, and Data sections say which toys they feed. Exported toys skip all of it.
 
 **Importers and the Data drop zone.** Files dropped (or chosen) on the Data page are sampled once and offered to every importer's `detect`. A `FileSample` has `name`, `path`, `extension` (lower-case, no dot), `type`, `size`, `text` (the first 64 KB as UTF-8, BOM stripped, `''` when binary), `binary`, `head` (the first bytes) and `entries` (the paths inside a .zip/.tar/.tgz, else `null`). Keep `detect` cheap and specific: check the extension *and* something in the content (CSV header columns, JSON keys, archive entry names, magic bytes), so a generic `.csv` or `.json` isn't claimed by the wrong importer. Helpers in `client/src/plugins/fileSample.ts`: `csvHeader`, `hasColumns(sample, [...])`, `hasEntry(sample, /regex/)`, `startsWithBytes`, `firstLine`, `baseName`, `trimmedText`. A file several importers claim is shown to the user with every match ticked; nothing is imported without the importer's own preview and confirm.
 

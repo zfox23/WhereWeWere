@@ -22,6 +22,7 @@ import { isUuid } from '../../server/src/services/batching';
 import { router } from './routes';
 import { forgetFlightTrips } from './services/toy';
 import { validateFlightsToySettings } from './services/toySettings';
+import { flightsNeeds } from './services/toyNeeds';
 
 type Executor = { query: (sql: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }> };
 
@@ -30,6 +31,7 @@ function asRecords(value: unknown): Record<string, any>[] {
 }
 
 export const server: CheckinTypeServerPlugin = {
+  toyNeeds: { flights: flightsNeeds },
   storage: 'custom',
 
   api: [{ mount: '/google-activity', router }],

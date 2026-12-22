@@ -40,7 +40,12 @@ function usePickers(onEntries: (entries: DroppedEntry[]) => void) {
   return { inputs, chooseFiles: () => filesRef.current?.click(), chooseFolder: () => folderRef.current?.click() };
 }
 
-export function DropZone({ onEntries, busy }: { onEntries: (entries: DroppedEntry[]) => void; busy: boolean }) {
+export function DropZone({ onEntries, busy, title = 'Drop files or folders anywhere on this page', hint }: {
+  onEntries: (entries: DroppedEntry[]) => void;
+  busy: boolean;
+  title?: string;
+  hint?: string;
+}) {
   const { inputs, chooseFiles, chooseFolder } = usePickers(onEntries);
   return (
     <div className={`${CARD} p-6`}>
@@ -49,10 +54,10 @@ export function DropZone({ onEntries, busy }: { onEntries: (entries: DroppedEntr
           ? <Loader2 size={32} className="mx-auto text-primary-600 animate-spin" />
           : <Upload size={32} className="mx-auto text-gray-400" />}
         <p className="text-base font-medium text-gray-800 dark:text-gray-200">
-          {busy ? 'Looking at your files…' : 'Drop files or folders anywhere on this page'}
+          {busy ? 'Looking at your files…' : title}
         </p>
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          Exports from other apps go to the plugin that reads them, where you check what's in them before anything is imported.
+          {hint ?? "Exports from other apps go to the plugin that reads them, where you check what's in them before anything is imported."}
         </p>
         <div className="flex flex-wrap justify-center gap-2 pt-1">
           <button type="button" onClick={chooseFiles} disabled={busy} className="btn-primary inline-flex items-center gap-2">

@@ -18,6 +18,8 @@ import { StartOverSection } from './data/manage/StartOverSection';
 import { collectDropped, type DroppedEntry } from './data/drop/collectDropped';
 import { buildQueue, matchFiles, type DropTarget, type FileMatch, type QueueJob } from './data/drop/routing';
 import { DropOverlay, DropZone, FormatsTable, MobileImportStart, QueueStrip, ReviewDialog } from './data/drop/DropUi';
+import { takePendingDrop } from './data/drop/pendingDrop';
+import { ToyFeeds } from '../toyNeeds/ToyFeeds';
 
 const CONNECTIONS = allConnections();
 const IMPORT_PLUGINS = importPlugins();
@@ -113,6 +115,13 @@ export default function Data() {
   const drop = useDropFlow(selectTab);
   const job = drop.job;
 
+  // Files a toy's drop zone sent here (ones that toy doesn't use).
+  const { handleEntries } = drop;
+  useEffect(() => {
+    const pending = takePendingDrop();
+    if (pending) void handleEntries(pending);
+  }, [handleEntries]);
+
   const groups = useMemo(
     () => buildDataGroups().map((g) => ({
       ...g,
@@ -142,13 +151,19 @@ export default function Data() {
       const connection = CONNECTIONS.find((c) => c.id === id);
       if (!connection) return null;
       const Connection = connection.component as unknown as React.ComponentType;
-      return <Connection key={connection.id} />;
+      return (
+        <div key={connection.id} className="space-y-6">
+          <ToyFeeds tab={selectedTab} />
+          <Connection />
+        </div>
+      );
     }
     if (kind === 'import') {
       const plugin = IMPORT_PLUGINS.find((p) => p.id === id);
       if (!plugin) return null;
       return (
         <div key={plugin.id} className="space-y-6">
+          <ToyFeeds tab={selectedTab} />
           {(plugin.client.importers ?? []).map((importer) => {
             const Importer = importer.component as unknown as React.ComponentType<PluginImporterProps>;
             const queued = job && job.target.key === `${plugin.id}/${importer.id}` ? job : null;

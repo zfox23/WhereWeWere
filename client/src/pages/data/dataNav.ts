@@ -10,6 +10,7 @@ import type { CheckinTypeClient, PluginConnection } from 'wwp-shared';
 import { allClientPlugins } from '../../plugins/registry';
 import { CORE_CONNECTIONS } from './coreConnections';
 import type { SectionGroup, SectionItem } from '../../components/sectionedPage/SectionedPage';
+import { toysUsing } from '../../toyNeeds/usedBy';
 
 type IconComponent = SectionItem['icon'];
 
@@ -55,7 +56,7 @@ export function buildDataGroups(): SectionGroup[] {
         value: `connection:${c.id}`,
         label: c.title,
         icon: (c.icon ?? Link2) as IconComponent,
-        keywords: c.keywords ?? [],
+        keywords: [...(c.keywords ?? []), ...toysUsing(`connection:${c.id}`).map((t) => t.title)],
       })),
     },
     {
@@ -64,7 +65,10 @@ export function buildDataGroups(): SectionGroup[] {
         value: `import:${p.id}`,
         label: p.strings.title,
         icon: p.client.icon as IconComponent,
-        keywords: (p.client.importers ?? []).flatMap((i) => [i.title, ...(i.keywords ?? [])]),
+        keywords: [
+          ...(p.client.importers ?? []).flatMap((i) => [i.title, ...(i.keywords ?? [])]),
+          ...toysUsing(`import:${p.id}`).map((t) => t.title),
+        ],
       })),
     },
     {

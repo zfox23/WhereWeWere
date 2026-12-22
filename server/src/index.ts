@@ -8,6 +8,7 @@ import { jobsRouter } from './routes/jobs';
 import { immichRouter } from './routes/immich';
 import { sharingRouter } from './routes/sharing';
 import { futureRouter } from './routes/future';
+import { toysRouter } from './routes/toys';
 import { timelineRouter } from './routes/timeline';
 import { backupRouter } from './routes/backup';
 import { llmRouter } from './routes/llm';
@@ -155,6 +156,7 @@ export function createApp() {
   app.use('/api/v1/notifications', notificationsRouter);
   app.use('/api/v1/sharing', sharingRouter);
   app.use('/api/v1/future', futureRouter);
+  app.use('/api/v1/toys', toysRouter);
 
   // Plugin-owned API routes (custom-storage plugins mount their own CRUD).
   for (const plugin of allPlugins()) {

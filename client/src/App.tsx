@@ -8,6 +8,7 @@ import Home from './pages/Home';
 import { allClientPlugins, allToys, getClientPlugin } from './plugins/registry';
 import DataToys from './pages/toys/DataToys';
 import { ToyContext } from './toyExport/ToyContext';
+import { ToyGate } from './toyNeeds/ToyGate';
 import { AutoCheckInForm } from './plugins/autoForm';
 import PluginCheckInDetail from './pages/PluginCheckInDetail';
 import { CheckinListening } from './components/CheckinListening';
@@ -156,7 +157,9 @@ export default function App() {
             path={`${toy.path}/*`}
             element={
               <ToyContext.Provider value={toy}>
-                <toy.page />
+                <ToyGate toy={toy}>
+                  <toy.page />
+                </ToyGate>
               </ToyContext.Provider>
             }
           />

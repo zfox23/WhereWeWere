@@ -124,6 +124,7 @@ import {
 } from './services/scrobbles';
 import { daySummary } from './daySummary';
 import { exportPreviews, getPreviewAudio, getTopSong, importPreviews } from './services/previews';
+import { bandNeeds } from './services/bandNeeds';
 
 const MAX_UTC_OFFSET_MS = 14 * 60 * 60 * 1000;
 const ALL_PER_PAGE = 1_000_000;
@@ -1108,6 +1109,7 @@ const MIN_TRACKS_SQL = `COALESCE(
   ${DEFAULT_MIN_SESSION_TRACKS})`;
 
 export const server: CheckinTypeServerPlugin = {
+  toyNeeds: { band: bandNeeds },
   daySummary,
 
   storage: 'custom',

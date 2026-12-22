@@ -111,7 +111,7 @@ profile tab (`AutoProfileTab`: total count + most recent entry). Custom
 components (`checkInForm`, `detailPage`, `timelineCard`, `filterSection`,
 `profileTab`, `settings`, `reflectionCard`, `notificationSettings`) slot in
 one at a time. Services the plugin connects to (`connections`) and its file
-importers (`importers`) are listed on the Data page (user menu › Data). Each importer declares `accept`, a one-line `formats` description and a `detect(sample)` function, so a file dropped on the Data page is routed to it and opened with `files` preloaded (see the create-checkin-plugin skill). `detailPath` (e.g. `/name-checkins/:id`)
+importers (`importers`) are listed on the Data page (user menu › Data). Each importer declares `accept`, a one-line `formats` description and a `detect(sample)` function, so a file dropped on the Data page is routed to it and opened with `files` preloaded (see the create-checkin-plugin skill). Data Toys (`toys`) declare the data they're made from in `needs` (Required / Better with / Best with / Automatic, with Data page sources), and the server half reports each need's live status in `toyNeeds`; a toy whose required needs aren't met shows its needs page and a drop zone instead. `detailPath` (e.g. `/name-checkins/:id`)
 overrides the generic `/checkins/<pluginId>/<id>` detail route. Note there is
 NO auto-generated settings form: a plugin that declares `settingsKeys` but
 ships no `settings` component simply gets no Settings tab (the settings
