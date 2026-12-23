@@ -29,7 +29,7 @@
  * student, or the whole class, to be started over (`fresh`): then the plan their
  * story came from goes too, and only the margin note stays.
  */
-import { CHARACTER_FIELDS, LIMITS, LOOK_KINDS, MAX_EXTRAS, MODIFIER_GROUPS, STORY_SECTIONS, characterOf, cleanText, plainText, renamedIn, effectiveItems, inClassRedraft, sanitizeCharacter, sanitizeLore, startedOver, storyPartsOf, } from '../core';
+import { CATALOG, CHARACTER_FIELDS, KITS, LIMITS, LOOK_KINDS, MAX_EXTRAS, MODIFIER_GROUPS, STORY_SECTIONS, characterOf, cleanText, plainText, renamedIn, effectiveItems, inClassRedraft, kitsByCategory, sanitizeCharacter, sanitizeLore, startedOver, storyPartsOf, } from '../core';
 import { loadState, memberSpans, noStats, updateState } from './class';
 import { fitFacts, lifeFacts, sharedArtists } from './facts';
 import { extractJson } from './json';
@@ -47,6 +47,13 @@ export function parseDraftParams(raw) {
     };
 }
 const fmtMonth = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+/** The rooms a student may be given, by the sort of place they are, with what's in each and the stories it suits. */
+export function roomsText(catalog, taken = new Set()) {
+    const indoor = new Map(KITS.map((k) => [k.id, k.indoor]));
+    return kitsByCategory(effectiveItems('kits', catalog).filter((i) => !i.off && !taken.has(i.id)))
+        .map((g) => `  ${g.label}:\n${g.kits.map((i) => `    ${i.id}: ${i.label}, ${indoor.get(i.id) ? 'indoors' : 'outdoors'}${i.hint ? ` (${i.hint})` : ''}`).join('\n')}`)
+        .join('\n');
+}
 function catalogText(state) {
     const list = (kind) => effectiveItems(kind, state.catalog)
         .filter((i) => !i.off && !i.own)
@@ -61,7 +68,7 @@ function catalogText(state) {
         return `  ${g.label} (pick ${g.max === 1 ? 'one' : `up to ${g.max}`}): ${on.map((i) => `${i.id}${i.hint ? ` (${i.hint})` : ''}`).join(', ')}`;
     }).join('\n');
     return [
-        `Rooms ("scene.kit"):\n${list('kits')}`,
+        `Rooms ("scene.kit"):\n${roomsText(state.catalog)}`,
         `Room modifiers ("scene.modifiers", ids from these groups):\n${mods}`,
         `Instruments:\n${list('instruments')}`,
         `Outfits ("look.outfit"):\n${list('outfits')}`,
@@ -117,7 +124,7 @@ ${CRAFT}
 
 You're given THE UNIVERSE and this student's part in it. Keep to it: use its places by the names they have there, and at least one tie to another student, by name. Their name is settled: use it exactly. WHAT IT WAS LIKE is the feeling to write from. It isn't a plot: don't retell it, find a story that feels that way.
 
-The room ("scene") is the nearest thing the band room has to their setting: choose the room id, then the hour, weather, light and props. The lists below may mention real places; your story may not. Instrument and outfit should suit the music and their work.
+The room ("scene") is the nearest thing the band room has to their setting: choose the room id, then the hour, weather, light and props. Each room below says what is in it, then the kinds of story it suits: hold them all against this student's work, want and mood, and take the one that fits best, not the first that would do. No two students share a room, so never choose one that's taken. The lists below may mention real places; your story may not. Instrument and outfit should suit the music and their work.
 
 Reply with ONE JSON object and nothing else:
 {
@@ -161,7 +168,7 @@ function musicText(s, before) {
         .join('\n');
 }
 export function userMessage(args) {
-    const { span, stats, before, character, keep, others, looks, neighbours, lore, essence } = args;
+    const { span, stats, before, character, keep, others, taken = [], looks, neighbours, lore, essence } = args;
     const what = span.kind === 'guest'
         ? 'a GUEST PERFORMER who visits the class, with a repertoire of their own'
         : span.kind === 'interlude'
@@ -193,6 +200,7 @@ export function userMessage(args) {
         neighbours.before ? `\nThe student before is ${neighbours.before}.` : '',
         neighbours.after ? `The student after is ${neighbours.after}.` : '',
         others.length ? `\nNames already taken: ${others.join(', ')}.` : '',
+        taken.length && !looks && !keep.includes('scene') ? `\nRooms already taken (choose another): ${taken.join(', ')}.` : '',
         looks ? `\nONLY A NEW LOOK IS WANTED: reply with {"look": {...}} and nothing else. Use the whole wardrobe, dress them boldly and to their music, and make them unlike the rest of the class:\n${looks.join('\n') || '(They’re the first.)'}` : '',
     ]
         .filter(Boolean)
@@ -423,6 +431,42 @@ export function calledRight(raw, name) {
     const { sections, details, blurb } = raw;
     return { ...raw, name, sections: walk(sections), details: walk(details), blurb: walk(blurb) };
 }
+// --- a room of their own ------------------------------------------------------------
+/** The rooms nobody's in yet, less those switched off. Every room, when the class has filled them all. */
+export function freeRooms(catalog, taken) {
+    const on = effectiveItems('kits', catalog).filter((i) => !i.off).map((i) => i.id);
+    const free = on.filter((id) => !taken.has(id));
+    return free.length ? free : on;
+}
+export const ROOM_SYSTEM = `Each student of a school band has a room of their own to play in, and no two share one. The room chosen for this student is taken. Read their story and choose the free room that is the nearest thing to where it happens and how it feels: the work they do and the mood they're in count for more than the scenery.
+
+Reply with ONE JSON object and nothing else: { "kit": "<room id>" }`;
+/**
+ * A story whose student has a room to themselves. When the writer has chosen
+ * one that's taken (or switched off, or that isn't one), the model is asked
+ * for another by itself: that's quick, and the story stands.
+ */
+export async function withOwnRoom(llm, raw, catalog, taken) {
+    const story = (raw && typeof raw === 'object' ? raw : {});
+    const scene = (story.scene && typeof story.scene === 'object' ? story.scene : {});
+    const free = freeRooms(catalog, taken);
+    if (!free.length || free.includes(scene.kit))
+        return raw;
+    const within = (kit) => ({ ...story, scene: { ...scene, kit } });
+    const about = JSON.stringify({ name: story.name, title: story.title, moods: story.moods, details: story.details, blurb: story.blurb, sections: story.sections });
+    const only = new Set(CATALOG.kits.map((k) => k.id).filter((id) => !free.includes(id)));
+    try {
+        const reply = (await askForJson(llm, ROOM_SYSTEM, `THE STUDENT\n${about}\n\nTHE FREE ROOMS\n${roomsText(catalog, only)}`, 3000, WANTED.room));
+        if (free.includes(reply.kit))
+            return within(reply.kit);
+    }
+    catch (err) {
+        console.warn('Band Class: no room was chosen, so one was found:', reason(err));
+    }
+    // Somewhere like the one they wanted, if there is one.
+    const like = KITS.find((k) => k.id === scene.kit)?.category;
+    return within(free.find((id) => KITS.find((k) => k.id === id)?.category === like) ?? free[0]);
+}
 /** A drafted choice the user switched off in the catalog doesn't count: the current one stays. */
 export function respectCatalog(drafted, current, catalog) {
     const off = (kind, id) => catalog[kind]?.[id]?.off === true;
@@ -528,6 +572,7 @@ const WANTED = {
     reading: { what: 'the feel of an era', lacks: (r) => (says(r, 'stage', 'light', 'weight', 'company', 'turn', 'textures') ? '' : 'nothing of the era in it') },
     universe: { what: 'the universe', lacks: (r) => (!says(r, 'premise') ? 'no premise in it' : Array.isArray(r.students) && r.students.length ? '' : 'no students in it') },
     plan: { what: 'a new student’s plan', lacks: (r) => (says(r.student, 'name') && says(r.student, 'role') && says(r.student, 'arc') ? '' : 'no new student in it') },
+    room: { what: 'a room', lacks: (r) => (says(r, 'kit') ? '' : 'no room in it') },
     story: { what: 'a story', lacks: (r) => (['name', 'title', 'instrument', 'look', 'scene', 'moods', 'details', 'blurb', 'sections'].some((k) => k in r) ? '' : 'nothing of a student in it') },
 };
 /** How often a reply with something real in it is sent back before the sentences are cut. */
@@ -727,6 +772,20 @@ export async function runDraft(host, userId, ctx) {
     const replies = new Map();
     let latest = state;
     let done = 0;
+    /** The rooms the others are in. Whoever is still to be written again in a class saved at the end gives theirs up. */
+    const roomsTaken = (span) => {
+        const rooms = new Set();
+        for (const s of spans) {
+            if (s.id === span.id)
+                continue;
+            const them = characterOf(latest, s.id);
+            const moving = whole && wanted.includes(s) && fields.includes('scene') && (params.fresh || params.force || !them.edited.includes('scene'));
+            const kit = moving ? replies.get(s.id)?.raw?.scene?.kit : them.drafted_at || them.edited.includes('scene') ? them.scene.kit : undefined;
+            if (kit)
+                rooms.add(kit);
+        }
+        return rooms;
+    };
     /** Ask for one member's story (or whatever part of them is wanted). */
     const compose = async (span) => {
         const existing = characterOf(latest, span.id);
@@ -798,8 +857,10 @@ export async function runDraft(host, userId, ctx) {
             if (!character.edited.includes(id))
                 sections[id] = veil.strip(sections[id]);
         const nameOf = (s) => (s ? (everyone && lore?.members[s.id]?.name) || characterOf(latest, s.id).name || null : null);
+        const taken = roomsTaken(span);
         const user = userMessage({
             span,
+            taken: [...taken],
             stats: stats.get(span.id),
             before: statsBefore(span),
             character: { ...character, sections },
@@ -836,6 +897,8 @@ export async function runDraft(host, userId, ctx) {
             const labels = STORY_SECTIONS.filter((x) => missing(raw).includes(x.id)).map((x) => `“${x.label}”`);
             throw new Error(`The model left out ${labels.join(', ')}.`);
         }
+        if (take.includes('scene'))
+            raw = await withOwnRoom(llm('room'), raw, state.catalog, taken);
         return { raw: calledRight(raw, name), name: name || settled, planned };
     };
     const labelOf = (span) => (whole && lore?.members[span.id]?.name) || characterOf(latest, span.id).name || `${fmtMonth(span.from)} – ${fmtMonth(span.to)}`;

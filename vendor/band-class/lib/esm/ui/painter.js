@@ -218,3 +218,34 @@ export class Painter {
         this.quick = this.full = this.showing = this.lighter = null;
     }
 }
+/** Paints one still picture after another, off the page where it can: for lists of them. */
+export class Stills {
+    hand = null;
+    constructor() {
+        if (isExported() || typeof Worker === 'undefined')
+            return;
+        try {
+            this.hand = new Hand(() => void (this.hand = null));
+        }
+        catch {
+            /* here, then */
+        }
+    }
+    /** (Asked for one at a time.) */
+    async paint(setting, shot) {
+        if (this.hand && (await this.hand.set(setting, timesAt(shot.hour), 0))) {
+            const f = await this.hand.shoot(shot);
+            if (f)
+                return f.px;
+        }
+        if (this.hand)
+            return null;
+        // A breath between them, for the page.
+        await new Promise((r) => setTimeout(r, 0));
+        return sceneFor(setting).shoot(shot).px;
+    }
+    end() {
+        this.hand?.end();
+        this.hand = null;
+    }
+}

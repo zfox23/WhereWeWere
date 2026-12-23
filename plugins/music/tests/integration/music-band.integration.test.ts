@@ -56,13 +56,14 @@ async function waitForJob(id: string) {
   throw new Error('job did not finish');
 }
 
-const studentReply = (name: string) =>
+/** (No two students share a room: the second of a pair asks for another.) */
+const studentReply = (name: string, kit = /(Two|Tarn|Holm)$/.test(name) ? 'lighthouse' : 'library') =>
   JSON.stringify({
     name,
     title: 'the quiet one',
     instrument: 'cello',
     look: { outfit: 'cardigan', hair: 'bun', hairColor: 'auburn', accessory: 'glasses' },
-    scene: { kit: 'library', modifiers: ['night', 'rain', 'warm', 'books', 'cat'] },
+    scene: { kit, modifiers: ['night', 'rain', 'warm', 'books', 'cat'] },
     moods: [['wistful', 4]],
     sections: { who: 'Sits by the window.', life: 'Long walks.', music: 'Strings.', ending: 'Moves on.' },
   });
@@ -216,6 +217,19 @@ describe('music: band class', () => {
     // A name typed by hand is theirs in the universe, too.
     await request(app).patch('/api/v1/music/band/characters/e-2020-01').send({ name: 'Typed' });
     expect((await request(app).get('/api/v1/music/band')).body.state.lore.members['e-2020-01'].name).toBe('Typed');
+  });
+
+  it('never gives two students the same room', async () => {
+    llm.replies = [loreReply('Ada Reef', 'Bo Tarn'), studentReply('Ada Reef', 'harbor'), studentReply('Bo Tarn', 'harbor'), JSON.stringify({ kit: 'observatory' })];
+    await waitForJob((await request(app).post('/api/v1/music/band/draft').send({})).body.job.id);
+    const [, first, second, room] = llm.prompts;
+    expect(first).not.toContain('Rooms already taken');
+    expect(second).toContain('Rooms already taken (choose another): harbor.');
+    expect(room).toContain('observatory: ');
+    expect(room).not.toContain('harbor: ');
+    const { members } = (await request(app).get('/api/v1/music/band')).body;
+    expect(members.map((m: any) => m.character.scene.kit)).toEqual(['harbor', 'observatory']);
+    expect(members[1].character.scene.modifiers).toContain('rain');
   });
 
   it('invents the universe once, and again only when the whole class is rewritten', async () => {

@@ -47,6 +47,8 @@ export interface DraftParams {
     fresh?: boolean;
 }
 export declare function parseDraftParams(raw: Record<string, unknown>): DraftParams;
+/** The rooms a student may be given, by the sort of place they are, with what's in each and the stories it suits. */
+export declare function roomsText(catalog: CatalogOverrides, taken?: ReadonlySet<string>): string;
 export declare function systemPrompt(state: BandState): string;
 export declare function userMessage(args: {
     span: MemberSpan;
@@ -55,6 +57,8 @@ export declare function userMessage(args: {
     character: Character;
     keep: CharacterField[];
     others: string[];
+    /** Rooms the rest of the class is in. */
+    taken?: string[];
     /** When only looks are asked for: what the rest of the class wears, so they come out different. */
     looks?: string[];
     neighbours: {
@@ -99,6 +103,15 @@ export declare function planMessage(source: LoreSource, lore: BandLore, old: Lor
 export declare function loreWithPlan(raw: unknown, source: LoreSource, lore: BandLore, old: LoreEntry | undefined): BandLore | null;
 /** A reply in which the student is called what the universe calls them, whatever the writer did. */
 export declare function calledRight(raw: unknown, name: string): unknown;
+/** The rooms nobody's in yet, less those switched off. Every room, when the class has filled them all. */
+export declare function freeRooms(catalog: CatalogOverrides, taken: ReadonlySet<string>): string[];
+export declare const ROOM_SYSTEM = "Each student of a school band has a room of their own to play in, and no two share one. The room chosen for this student is taken. Read their story and choose the free room that is the nearest thing to where it happens and how it feels: the work they do and the mood they're in count for more than the scenery.\n\nReply with ONE JSON object and nothing else: { \"kit\": \"<room id>\" }";
+/**
+ * A story whose student has a room to themselves. When the writer has chosen
+ * one that's taken (or switched off, or that isn't one), the model is asked
+ * for another by itself: that's quick, and the story stands.
+ */
+export declare function withOwnRoom(llm: BandLlm, raw: unknown, catalog: CatalogOverrides, taken: ReadonlySet<string>): Promise<unknown>;
 /** A drafted choice the user switched off in the catalog doesn't count: the current one stays. */
 export declare function respectCatalog(drafted: Character, current: Character, catalog: CatalogOverrides): Character;
 /** Take the drafted fields into the character, leaving the user's (unless forced) and those not asked for. */

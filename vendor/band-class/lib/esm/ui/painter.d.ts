@@ -10,6 +10,7 @@
  * are no workers (an exported file, an old browser), it's all done here.
  */
 import { type Touchable } from './art/stage';
+import { Px } from './pixel';
 import type { Sheets } from './room.worker';
 import { type Sheet } from './stack';
 import { type Frameful, type Setting, type Shot } from './scene';
@@ -64,5 +65,17 @@ export declare class Painter {
     rays(shot: Shot, t: number): Promise<RayFrame | null> | null;
     /** A new Stack: it has none of the still layers yet. */
     forget(): void;
+    end(): void;
+}
+/** Paints one still picture after another, off the page where it can: for lists of them. */
+export declare class Stills {
+    private hand;
+    constructor();
+    /** (Asked for one at a time.) */
+    paint(setting: Extract<Setting, {
+        kind: 'room';
+    }>, shot: Extract<Shot, {
+        kind: 'room';
+    }>): Promise<Px | null>;
     end(): void;
 }

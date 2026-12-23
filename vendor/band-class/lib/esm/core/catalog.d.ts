@@ -17,10 +17,47 @@ export interface CatalogItem {
     /** Only ever a person's own choice: the LLM isn't offered it. */
     own?: boolean;
 }
+/** What sort of place a room is: how the lists of rooms are divided up, in this order. */
+export declare const KIT_CATEGORIES: readonly [{
+    readonly id: 'home';
+    readonly label: 'Home & hangouts';
+}, {
+    readonly id: 'music';
+    readonly label: 'Stages & studios';
+}, {
+    readonly id: 'cities';
+    readonly label: 'Cities';
+}, {
+    readonly id: 'nature';
+    readonly label: 'Mountains, woods & wild places';
+}, {
+    readonly id: 'water';
+    readonly label: 'By the water';
+}, {
+    readonly id: 'old';
+    readonly label: 'Old & grand places';
+}, {
+    readonly id: 'days';
+    readonly label: 'Days & nights out';
+}, {
+    readonly id: 'travel';
+    readonly label: 'On the move';
+}];
+export type KitCategory = (typeof KIT_CATEGORIES)[number]['id'];
 export interface KitItem extends CatalogItem {
+    category: KitCategory;
     indoor: boolean;
 }
 export declare const KITS: KitItem[];
+/** Rooms by category, each category's by name (as they're called now: people rename them), so one is quick to find. */
+export declare function kitsByCategory<T extends {
+    id: string;
+    label: string;
+}>(kits: readonly T[]): {
+    id: KitCategory;
+    label: string;
+    kits: T[];
+}[];
 export interface ModifierGroup {
     id: 'time' | 'weather' | 'light' | 'props';
     label: string;

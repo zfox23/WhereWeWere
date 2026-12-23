@@ -5,8 +5,10 @@
  */
 import { type CatalogOverrides } from '../core/state';
 import type { Character, CharacterPatch } from './api';
-export declare function Pickers({ character, catalog, onPatch }: {
+/** `taken`: the rooms others in the class are in, and who. */
+export declare function Pickers({ character, catalog, taken, onPatch }: {
     character: Character;
     catalog: CatalogOverrides;
+    taken: ReadonlyMap<string, string>;
     onPatch: (p: CharacterPatch) => void;
 }): import("react").JSX.Element;
