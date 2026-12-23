@@ -5,12 +5,15 @@
  * move are drawn each frame, behind the foreground, on it, or in front of
  * the student. The still layers are painted once and kept.
  *
- * Rooms are composed in a 480×300 core and run on to a larger frame's edges.
+ * Rooms are composed round a 480×300 core and run on to a larger frame's
+ * edges. The page shows a part of the frame and looks around it: what's
+ * further off is on layers of its own (`distance`), which slide past slower,
+ * and what's close to us (`c.close`) quicker.
  */
 import { Px, hex, mix, rng } from '../pixel';
 import { blob, box, ell, flat, glow, limb, lightFigure, paint, poly, ramp, relight, screen } from './canvas';
 import { modifierGroupOf } from '../../core/catalog';
-import { ARC, bodyZone, castSprite, drawBody, drawShadows, findOpen, findUprights, layGround, nowAt, shownOf } from './heavens';
+import { ARC, FACE, bodyZone, castSprite, drawBody, drawShadows, findOpen, findUprights, layGround, nowAt } from './heavens';
 import { FIG_X, FIG_Y, feelOf, figureFrame } from './figure';
 export const CORE_W = 480;
 export const CORE_H = 300;
@@ -122,6 +125,7 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
         is: (id, usual = true) => usual !== !!visit?.flipped[id],
         touch: [], floor: [[60, 286], [420, 284], [100, 294], [380, 294]], wall: [[240, 60]], gear: [308, 280],
         outdoors: false, dark: false, fixed: false, heaven: null, ground: null, now: nowAt(TIMES.indexOf(time)),
+        close: sized({ ...f, w: f.w + CLOSE_PAD * 2, ox: f.ox + CLOSE_PAD }), layers: [], edge: { l: -f.ox - 0.4 * (f.reach ?? 0), r: f.w - f.ox + 0.4 * (f.reach ?? 0) }, rate: 0.62, reach: f.reach ?? 0, beyond: 0, from: -f.ox, to: f.w - f.ox,
     };
     art(c);
     if (c.heaven)
@@ -141,10 +145,14 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
         for (const e of c.emitNear)
             e(c.near);
     }
-    if (c.heaven)
-        findOpen(c.heaven, c.bg);
+    relight(c.close, c.ambient.map((v) => v * 0.62), []);
     fillGaps(c.bg);
-    return { c, rims: new Map() };
+    if (!c.fixed)
+        for (const p of [c.fg, c.near, c.close])
+            byRows(p);
+    if (c.ground)
+        c.ground.laid = new Uint32Array(0);
+    return { c, layers: layersOf(c), rims: new Map() };
 }
 /** Where the background was left unpainted, carry on what's above (or below) it. */
 function fillGaps(p) {
@@ -167,19 +175,160 @@ function fillGaps(p) {
         }
     }
 }
-/** Solid pixels of `src` onto `p` (same size). */
+/** `src` onto `p`, each where its own `ox`, `oy` say it is. */
 export function over(p, src) {
     const a = new Uint32Array(p.data.buffer);
     const b = new Uint32Array(src.data.buffer);
-    for (let i = 0; i < a.length; i++)
-        if (b[i] >>> 24 === 255)
-            a[i] = b[i];
-        else if (b[i] >>> 24) {
-            const k = (b[i] >>> 24) / 255;
-            for (let q = 0; q < 3; q++)
-                p.data[i * 4 + q] += (src.data[i * 4 + q] - p.data[i * 4 + q]) * k;
+    const dx = src.ox - p.ox;
+    const dy = src.oy - p.oy;
+    const from = Math.max(0, -dx);
+    const to = Math.min(p.w, src.w - dx);
+    if (to <= from)
+        return;
+    for (let y = Math.max(0, -dy); y < p.h && y + dy < src.h; y++) {
+        const kind = src.rows?.[y + dy];
+        if (kind === 0)
+            continue;
+        if (kind === 2) {
+            const j = (y + dy) * src.w + dx;
+            a.set(b.subarray(j + from, j + to), y * p.w + from);
+            continue;
         }
+        for (let x = from; x < to; x++) {
+            const j = (y + dy) * src.w + x + dx;
+            const v = b[j];
+            if (v >>> 24 === 255)
+                a[y * p.w + x] = v;
+            else if (v >>> 24) {
+                const i = y * p.w + x;
+                const k = (v >>> 24) / 255;
+                for (let q = 0; q < 3; q++)
+                    p.data[i * 4 + q] += (src.data[j * 4 + q] - p.data[i * 4 + q]) * k;
+            }
+        }
+    }
 }
+// --- looking around --------------------------------------------------------------------
+/** Note which rows of a finished layer are clear (0) and which are solid (2), so they're quick to lay down. */
+function byRows(p) {
+    const d = new Uint32Array(p.data.buffer);
+    p.rows = new Uint8Array(p.h);
+    for (let y = 0; y < p.h; y++) {
+        let [clear, solid] = [true, true];
+        for (let i = y * p.w; i < (y + 1) * p.w && (clear || solid); i++) {
+            if (d[i])
+                clear = false;
+            if (d[i] >>> 24 !== 255)
+                solid = false;
+        }
+        p.rows[y] = clear ? 0 : solid ? 2 : 1;
+    }
+    return p;
+}
+/** How fast the sky goes by, and what's close to us, against the ground's 1. */
+const SKY_RATE = 0.12;
+const CLOSE_RATE = 1.4;
+/** Room at the sides of the close layer, for how much further it slides. */
+const CLOSE_PAD = 140;
+/**
+ * Everything painted on the background since the last call (or since the sky)
+ * is this far away: it goes by at `rate` (0.12, the sky; 1, the ground) as we
+ * look around, with what was pushed onto `liveBg` meanwhile. What's painted
+ * after it is nearer. The last layer needs no call: it goes by at `c.rate`.
+ */
+export function distance(c, rate) {
+    if (!c.fixed)
+        c.layers.push({ rate, snap: new Uint32Array(c.bg.data.buffer).slice(), live: c.liveBg.length, touch: c.touch.length });
+}
+/**
+ * Paint something `dx` px along from where it's drawn: all of it, its lights,
+ * what moves, and where it's touched. For spreading a room out. (Things in
+ * `draw` that run the whole width of the room belong outside it.)
+ */
+export function moved(c, dx, draw) {
+    const lists = [c.liveBg, c.live, c.front];
+    const painted = [c.emit, c.emitNear];
+    const from = [...lists, ...painted].map((l) => l.length);
+    const [touch, lights] = [c.touch.length, c.lights.length];
+    const all = [c.bg, c.fg, c.near, c.close];
+    for (const p of all)
+        p.ox += dx;
+    draw();
+    for (const p of all)
+        p.ox -= dx;
+    lists.forEach((l, k) => {
+        for (let i = from[k]; i < l.length; i++) {
+            const d = l[i];
+            l[i] = (p, m) => {
+                p.ox += dx;
+                d(p, m);
+                p.ox -= dx;
+            };
+        }
+    });
+    painted.forEach((l, k) => {
+        for (let i = from[lists.length + k]; i < l.length; i++) {
+            const d = l[i];
+            l[i] = (p) => {
+                p.ox += dx;
+                d(p);
+                p.ox -= dx;
+            };
+        }
+    });
+    for (const z of c.touch.slice(touch))
+        z.x += dx;
+    for (const l of c.lights.slice(lights))
+        l.x += dx;
+}
+/** Take the painted background apart into its layers, each with what it hid of the one behind. */
+function layersOf(c) {
+    const { w, h, ox, oy } = c.bg;
+    const f = { w, h, ox, oy };
+    const out = [];
+    const sky = c.heaven;
+    if (sky)
+        findOpen(sky);
+    let before = new Uint32Array(w * h);
+    const skyPx = sized(f);
+    if (sky) {
+        new Uint32Array(skyPx.data.buffer).set(sky.clouded);
+        before = sky.clouded;
+        out.push({ px: skyPx, rate: SKY_RATE });
+    }
+    const cuts = [...c.layers.map((l) => ({ rate: l.rate, d: l.snap })), { rate: c.rate, d: new Uint32Array(c.bg.data.buffer) }];
+    for (const { rate, d } of cuts) {
+        const px = sized(f);
+        const q = new Uint32Array(px.data.buffer);
+        for (let i = 0; i < d.length; i++) {
+            if (d[i] === before[i] || !d[i])
+                continue;
+            q[i] = d[i];
+        }
+        // (One that only things drawn live are on has nothing to lay down.)
+        if (q.some((v) => v) || !out.length)
+            out.push({ px, rate });
+        before = d;
+    }
+    // Never a hole behind something that has slid aside.
+    if (out.length)
+        fillGaps(out[0].px);
+    if (!c.fixed)
+        for (const l of out)
+            byRows(l.px);
+    c.layers = c.layers.map((l) => ({ ...l, snap: new Uint32Array(0) }));
+    if (sky)
+        sky.bare = sky.clouded = new Uint32Array(0);
+    return out;
+}
+/** How far something going by at `rate` has slid, looking `pan` px along. Indoors, what's outside keeps within what was painted of it. */
+function slid(c, rate, pan, far) {
+    if (rate === 1 || c.outdoors || !far)
+        return Math.round(pan * rate);
+    return Math.round(pan * (1 - Math.min(0.55, c.beyond / Math.max(1, c.reach))));
+}
+/** The rate of whatever was `n`th to be added to a list of the background's, by the layers' counts of it. */
+const rateOf = (c, n, of) => c.layers.find((l) => n < l[of])?.rate ?? c.rate;
 /** Grass and the like: what `draw` paints on the ground is part of it, for shadows to fall on, not something standing there. */
 export function growing(c, draw) {
     const now = new Uint32Array(c.fg.data.buffer);
@@ -196,34 +345,57 @@ export function stands(c, s, foot) {
     const { ox, oy } = c.fg;
     c.ground?.uprights.push({ x: s.x + ox, y: s.y + oy, w: s.w, h: s.h, foot: foot + oy, solid: (x, y) => s.has(x - ox, y - oy) });
 }
-/** The light on the student: its edge is on the side the sun's on, and thinner when it's overhead. */
-function lightOn({ c, rims }) {
+/** The light on the student: its edge is on the side the sun's on (`off` px away), and thinner when it's overhead. */
+function lightOn({ c, rims }, off) {
     if (!c.heaven || !c.outdoors)
         return c.figure;
-    const off = Math.max(-3, Math.min(3, Math.round((c.now.x - STAND[0]) / 30))) || 1;
-    let l = rims.get(off);
+    const n = Math.max(-3, Math.min(3, Math.round(off / 30))) || 1;
+    let l = rims.get(n);
     if (!l)
-        rims.set(off, (l = { ...c.figure, rim: c.figure.rim && { ...c.figure.rim, side: off < 0 ? -1 : 1, a: c.figure.rim.a * (0.4 + 0.2 * Math.abs(off)) } }));
+        rims.set(n, (l = { ...c.figure, rim: c.figure.rim && { ...c.figure.rim, side: n < 0 ? -1 : 1, a: c.figure.rim.a * (0.4 + 0.2 * Math.abs(n)) } }));
     return l;
 }
-/** One frame of a room. `hours`: how far round the day it is (0 dawn, 1 day, 2 dusk, 3 night), for the sun, the moon and shadows; its own time of day if not said. */
-export function drawRoom(room, who, m, hours = TIMES.indexOf(room.c.time)) {
+/**
+ * One frame of a room. `hours`: how far round the day it is (0 dawn, 1 day,
+ * 2 dusk, 3 night), for the sun, the moon and shadows; its own time of day if
+ * not said. `view`: the part of it to show; all of it if not said.
+ */
+export function drawRoom(room, who, m, hours = TIMES.indexOf(room.c.time), view) {
     const { c } = room;
-    const { heaven, ground } = c;
-    const now = (c.now = nowAt(hours, heaven?.arc ?? ARC, heaven?.r));
-    const p = sized({ w: c.bg.w, h: c.bg.h, ox: c.bg.ox, oy: c.bg.oy });
-    p.data.set(c.bg.data);
-    if (heaven)
-        drawBody(p, heaven, now);
-    for (const d of c.liveBg)
+    const { heaven, ground, fg } = c;
+    const v = view ?? { w: fg.w, h: fg.h, ox: fg.ox, oy: fg.oy, pan: 0 };
+    const now = nowAt(hours, heaven?.arc ?? ARC, heaven?.r);
+    const p = sized(v);
+    /** Look at what goes by at `rate`: from here on, drawing on `p` lands where that is. */
+    const at = (rate, far = true) => {
+        p.ox = v.ox - slid(c, rate, v.pan, far);
+        c.from = Math.max(c.L, -p.ox);
+        c.to = Math.min(c.R, v.w - p.ox);
+        // The sun, from where this is.
+        c.now = { ...now, x: sunX - p.ox };
+    };
+    // Where the sun is in the picture.
+    const sunX = now.x + v.ox - slid(c, SKY_RATE, v.pan, true);
+    for (const [k, l] of room.layers.entries()) {
+        at(l.rate);
+        over(p, l.px);
+        if (k === 0 && heaven)
+            drawBody(p, heaven, c.now, l.px);
+    }
+    c.liveBg.forEach((d, i) => {
+        at(rateOf(c, i, 'live'));
         d(p, m);
-    over(p, c.fg);
-    const fig = who && figureFrame(who.character, who.pal, feelOf(m.t, m.on ? m.energy : null, m.clock, c.seed, who.look), lightOn(room));
+    });
+    at(1, false);
+    over(p, fg);
+    const x = STAND[0] + Math.round(who?.along ?? 0);
+    const feel = who && feelOf(m.t, m.on ? m.energy : null, m.clock, c.seed, who.look);
+    const fig = who && feel && figureFrame(who.character, who.pal, who.walk ? { ...feel, step: (who.stride ?? 0) & 7, walk: who.walk, look: who.walk } : feel, lightOn(room, c.now.x - x));
     if (ground && heaven) {
         // Behind a hill or a tower, the sun throws next to nothing.
-        const a = (now.kind === 'sun' ? 0.44 : 0.26) * now.a * (0.25 + 0.75 * shownOf(heaven, p, c.fg, now));
-        p.casting = { ground, sun: { x: now.x + p.ox, y: now.y + p.oy }, hz: ground.hz + p.oy, a };
-        drawShadows(p, p.casting, fig ? { px: fig, x: STAND[0] - FIG_X + p.ox, y: STAND[1] - FIG_Y + p.oy, foot: FIG_Y } : undefined);
+        const a = (now.kind === 'sun' ? 0.44 : 0.26) * now.a * (0.25 + 0.75 * shown(room, v, sunX, now.y + v.oy));
+        p.casting = { ground, sun: { x: c.now.x + fg.ox, y: now.y + fg.oy }, hz: ground.hz + fg.oy, a, w: fg.w, h: fg.h, dx: fg.ox - p.ox, dy: fg.oy - p.oy };
+        drawShadows(p, p.casting, fig ? { px: fig, x: x - FIG_X + p.ox, y: STAND[1] - FIG_Y + p.oy, foot: FIG_Y } : undefined);
     }
     for (const d of c.live)
         d(p, m);
@@ -231,13 +403,38 @@ export function drawRoom(room, who, m, hours = TIMES.indexOf(room.c.time)) {
         // Touched, they hop.
         const s = m.since('student');
         const hop = s < 0.5 ? Math.round(9 * Math.sin((s / 0.5) * Math.PI)) : 0;
-        shadow(p, STAND[0], STAND[1], 20 - (hop >> 1));
-        p.blit(fig, STAND[0] - FIG_X, STAND[1] - FIG_Y - hop);
+        shadow(p, x, STAND[1], 20 - (hop >> 1));
+        p.blit(fig, x - FIG_X, STAND[1] - FIG_Y - hop);
     }
+    // (With nowhere to look, as in a thumbnail, what's at the edges would only be in the way.)
+    if (c.reach) {
+        at(CLOSE_RATE, false);
+        over(p, c.close);
+    }
+    at(1, false);
     for (const d of c.front)
         d(p, m);
     p.casting = undefined;
     return p;
+}
+/** How much of the sun or moon can be seen past what's in front of it, 0..1, at (x, y) of the picture. */
+function shown({ c, layers }, v, x, y) {
+    let sum = 0;
+    for (const [a, b] of FACE) {
+        const i = Math.round(x + a * c.heaven.r);
+        const j = Math.round(y + b * c.heaven.r);
+        const solid = (q, ox) => {
+            const [s, t] = [i + q.ox - ox, j + q.oy - v.oy];
+            return s >= 0 && t >= 0 && s < q.w && t < q.h && q.data[(t * q.w + s) * 4 + 3] >= 200;
+        };
+        if (solid(c.fg, v.ox - v.pan) || layers.some((l, k) => k > 0 && solid(l.px, v.ox - slid(c, l.rate, v.pan, true))))
+            continue;
+        // (Out of the picture, nothing's known to be in the way.)
+        const q = layers[0].px;
+        const s = (j + q.oy - v.oy) * q.w + i + q.ox - (v.ox - slid(c, SKY_RATE, v.pan, true));
+        sum += j < 0 ? 1 : 0.5 + (c.heaven.open[s] ?? 255) / 510;
+    }
+    return sum / FACE.length;
 }
 // --- shared pieces ---------------------------------------------------------------
 export const mod = (a, n) => ((a % n) + n) % n;
@@ -279,12 +476,14 @@ export function cast(p, pts, y, dx, dy, a = 0.3) {
         p.set(x1, y1, [24, 12, 34], a * (1 - Math.min(0.6, up / 260)));
     }
 }
-/** What can be touched in a room just now: the sun or moon is where it was last drawn. */
-export function touchable({ c }) {
-    if (!c.heaven)
-        return c.touch;
-    const at = bodyZone(c.now, c.heaven.r);
-    return c.touch.flatMap((z) => (z.id !== 'sky' ? [z] : at ? [{ ...z, ...at }] : []));
+/** What can be touched in a room, looking `pan` px along, each where it is against the ground: the sun or moon is where it was last drawn. */
+export function touchable({ c }, pan = 0) {
+    const at = c.heaven && bodyZone(c.now, c.heaven.r);
+    return c.touch.flatMap((z, i) => {
+        if (z.id === 'sky' && c.heaven)
+            return at ? [{ ...z, ...at }] : [];
+        return z.far ? [{ ...z, x: z.x + pan - slid(c, rateOf(c, i, 'touch'), pan, true) }] : [z];
+    });
 }
 /** From `shown` hours toward `target`, the short way round the day, `dt` seconds on. */
 export function easeHours(shown, target, dt) {

@@ -17,13 +17,17 @@ export declare const textWidth: (s: string) => number;
 export declare class Px {
     readonly w: number;
     readonly h: number;
-    readonly data: Uint8ClampedArray<ArrayBuffer>;
+    data: Uint8ClampedArray<ArrayBuffer>;
     /** Shift applied to every draw (for sprites drawn into a scene). */
     ox: number;
     oy: number;
     /** The light things drawn on this throw shadows in, if any. */
     casting?: Casting;
+    /** Of a finished layer: which rows have nothing on them (0), and which are solid all along (2). */
+    rows?: Uint8Array;
     constructor(w: number, h: number);
+    /** One made of pixels there already. */
+    static of(w: number, h: number, data: Uint8ClampedArray<ArrayBuffer>): Px;
     set(x: number, y: number, c: RGB, a?: number): void;
     get(x: number, y: number): RGB | null;
     rect(x: number, y: number, w: number, h: number, c: RGB, a?: number): void;

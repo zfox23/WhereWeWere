@@ -8,5 +8,7 @@
  * that slides up from the bottom, the student kept in view above it. The
  * room starts at the time of day they were drafted with; scrolling their page
  * moves it on, through night and day, the sun and moon crossing the sky.
+ * The room is wider than the picture: the cursor, a dragging finger or a
+ * tilted phone looks around it (look.ts).
  */
 export default function StudentPage(): import("react").JSX.Element;

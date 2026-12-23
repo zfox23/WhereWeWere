@@ -27,7 +27,7 @@ export interface Heaven {
     /** The bare sky, and the sky with its clouds, as they were painted (0: no sky there). */
     bare: Uint32Array;
     clouded: Uint32Array;
-    /** How much of what's behind shows at each pixel (0: something stands in front). */
+    /** How much of what's behind the clouds shows at each pixel (0: no sky there). */
     open: Uint8Array;
 }
 /** The sun or moon just now. */
@@ -56,12 +56,12 @@ export declare const bodyZone: (n: Now, r: number) => {
 export declare function newHeaven(p: Px, arc: Arc, r: number): Heaven;
 /** Remember part of the sky as painted so far: `bare` before its clouds go on, then with them. */
 export declare function skyPainted(h: Heaven, p: Px, x: number, y: number, w: number, hh: number, bare: boolean): void;
-/** With everything painted: where the sky still shows, and how much of it through cloud. */
-export declare function findOpen(h: Heaven, p: Px): void;
-/** How much of the sun or moon can be seen past what's in front of it, 0..1. */
-export declare function shownOf(h: Heaven, p: Px, front: Px, n: Now): number;
-/** Draw the sun or moon, and the glow round it, wherever the sky is open. */
-export declare function drawBody(p: Px, h: Heaven, n: Now): void;
+/** With the sky painted: how much shows through its clouds. */
+export declare function findOpen(h: Heaven): void;
+/** Points over the face of the sun or moon, for telling how much of it can be seen. */
+export declare const FACE: readonly (readonly [number, number])[];
+/** Draw the sun or moon, and the glow round it, wherever there's sky: what stands in front of it is laid over them after. */
+export declare function drawBody(p: Px, h: Heaven, n: Now, world: Px): void;
 /** Something upright that throws a shadow: which of its pixels are solid, and the row its foot is on (canvas coordinates). */
 export interface Upright {
     x: number;
@@ -103,6 +103,11 @@ export interface Casting {
     };
     hz: number;
     a: number;
+    /** The whole of the ground's size, and how far into it the picture starts. The sun and `hz` are in its coordinates. */
+    w: number;
+    h: number;
+    dx: number;
+    dy: number;
 }
 /** Everything standing in the room, and `who` (a sprite with its top-left at x, y and its foot `foot` down): their shadows, on `p`. */
 export declare function drawShadows(p: Px, c: Casting, who?: {

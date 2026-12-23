@@ -5,7 +5,10 @@
  * move are drawn each frame, behind the foreground, on it, or in front of
  * the student. The still layers are painted once and kept.
  *
- * Rooms are composed in a 480×300 core and run on to a larger frame's edges.
+ * Rooms are composed round a 480×300 core and run on to a larger frame's
+ * edges. The page shows a part of the frame and looks around it: what's
+ * further off is on layers of its own (`distance`), which slide past slower,
+ * and what's close to us (`c.close`) quicker.
  */
 import { Px, type RGB } from '../pixel';
 import { blob, box, ell, flat, limb, paint, poly, ramp, screen, type Light, type Pt, type Shape } from './canvas';
@@ -84,6 +87,8 @@ export interface Touchable {
     y: number;
     w: number;
     h: number;
+    /** It's out in the distance, on the layer being painted when it was added: it moves with that. */
+    far?: boolean;
 }
 /** Touch something: what it does to the visit. */
 export declare function touch(v: Visit, z: Touchable, time: Time, clock: number): void;
@@ -92,6 +97,8 @@ export interface Frame {
     h: number;
     ox: number;
     oy: number;
+    /** How far there is to look, to either side (none, if not said). */
+    reach?: number;
 }
 export interface Ctx {
     time: Time;
@@ -135,10 +142,38 @@ export interface Ctx {
     ground: Ground | null;
     /** The sun or moon in the frame being drawn. */
     now: Now;
+    /** Close to us, in front of everybody: it slides past quicker than the ground. It's lit darker. Keep to the first or last 110 px inside `edge`, and low. */
+    close: Px;
+    /** The picture's left and right edges on the close layer, when looking as far as there is. */
+    edge: {
+        l: number;
+        r: number;
+    };
+    /** The background's layers so far, furthest first (see `distance`). */
+    layers: {
+        rate: number;
+        snap: Uint32Array;
+        live: number;
+        touch: number;
+    }[];
+    /** How the rest of the background moves, once the room is painted. */
+    rate: number;
+    /** How far there is to look, either way (px). */
+    reach: number;
+    /** Indoors: how far (px) what's outside is painted past the edges of the windows, so it can slide behind them. */
+    beyond: number;
+    /** The part of the room in the picture, for what's drawn live all the way across it: `x` from `from` to `to`. */
+    from: number;
+    to: number;
 }
 export type RoomArt = (c: Ctx) => void;
 export interface Room {
     c: Ctx;
+    /** What's behind the foreground, furthest first; how fast each goes by. */
+    layers: {
+        px: Px;
+        rate: number;
+    }[];
     /** The light on the student, by where the sun is. */
     rims: Map<number, FigureLight>;
 }
@@ -163,18 +198,45 @@ export declare function lightAt(start: Time, steps: number): {
 export declare function fade(p: Px, q: Px, k: number): Px;
 /** Paint a room's still layers. `dress` adds the student's props, weather and lighting before the light is worked out. */
 export declare function buildRoom(art: RoomArt, time: Time, pal: Palette, seed: number, f?: Frame, visit?: Visit, dress?: (c: Ctx) => void): Room;
-/** Solid pixels of `src` onto `p` (same size). */
+/** `src` onto `p`, each where its own `ox`, `oy` say it is. */
 export declare function over(p: Px, src: Px): void;
+/** What a page shows of a room: this much of it, with the core at `ox`, `oy` when looking straight ahead, and looking `pan` px to the right. */
+export interface View extends Frame {
+    pan: number;
+}
+/**
+ * Everything painted on the background since the last call (or since the sky)
+ * is this far away: it goes by at `rate` (0.12, the sky; 1, the ground) as we
+ * look around, with what was pushed onto `liveBg` meanwhile. What's painted
+ * after it is nearer. The last layer needs no call: it goes by at `c.rate`.
+ */
+export declare function distance(c: Ctx, rate: number): void;
+/**
+ * Paint something `dx` px along from where it's drawn: all of it, its lights,
+ * what moves, and where it's touched. For spreading a room out. (Things in
+ * `draw` that run the whole width of the room belong outside it.)
+ */
+export declare function moved(c: Ctx, dx: number, draw: () => void): void;
 /** Grass and the like: what `draw` paints on the ground is part of it, for shadows to fall on, not something standing there. */
 export declare function growing(c: Ctx, draw: () => void): void;
 /** Something that's drawn live stands on the ground too, its foot at `foot`: throw this shape's shadow. */
 export declare function stands(c: Ctx, s: Shape, foot: number): void;
-/** One frame of a room. `hours`: how far round the day it is (0 dawn, 1 day, 2 dusk, 3 night), for the sun, the moon and shadows; its own time of day if not said. */
-export declare function drawRoom(room: Room, who: {
+export interface Who {
     character: Character;
     pal: Palette;
     look?: -1 | 0 | 1;
-} | null, m: Music, hours?: number): Px;
+    /** Where they stand, along from their usual place. */
+    along?: number;
+    /** Walking there: which way, and where they are in their stride. */
+    walk?: -1 | 0 | 1;
+    stride?: number;
+}
+/**
+ * One frame of a room. `hours`: how far round the day it is (0 dawn, 1 day,
+ * 2 dusk, 3 night), for the sun, the moon and shadows; its own time of day if
+ * not said. `view`: the part of it to show; all of it if not said.
+ */
+export declare function drawRoom(room: Room, who: Who | null, m: Music, hours?: number, view?: View): Px;
 export declare const mod: (a: number, n: number) => number;
 export declare const INK: RGB;
 /**
@@ -189,8 +251,8 @@ export declare function shadow(p: Px, x: number, y: number, r: number, a?: numbe
  * its foot at `y`. Every px of height falls `dx` across and `dy` down.
  */
 export declare function cast(p: Px, pts: Iterable<Pt>, y: number, dx: number, dy: number, a?: number): void;
-/** What can be touched in a room just now: the sun or moon is where it was last drawn. */
-export declare function touchable({ c }: Room): Touchable[];
+/** What can be touched in a room, looking `pan` px along, each where it is against the ground: the sun or moon is where it was last drawn. */
+export declare function touchable({ c }: Room, pan?: number): Touchable[];
 /** From `shown` hours toward `target`, the short way round the day, `dt` seconds on. */
 export declare function easeHours(shown: number, target: number, dt: number): number;
 /** How the light from the window leans now, on this side of it: `most` at sunrise, across to -`most` at sunset. */

@@ -1,8 +1,8 @@
 /** Band Class art — places for a crowd: the concert stage, the arcade, the festival, the fairground, and a station in space. */
-import { hex, mix, rng } from '../pixel';
+import { Px, hex, mix, rng } from '../pixel';
 import { beam, bayer, vivid } from './canvas';
-import { laid, INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, limb, mod, motes, paint, poly, ramp, screen, shadow } from './stage';
-import { bigText, daylight, hills, isDark, sky } from './scenery';
+import { laid, distance, growing, moved, over, stands, INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, limb, mod, motes, paint, poly, ramp, screen, shadow } from './stage';
+import { HOURS, bigText, daylight, hills, isDark, sky } from './scenery';
 import { balloon, clouds, dye, leafy, tones } from './land';
 const tintOf = (c) => (v) => v.map((q, i) => (q * Math.min(255, c.figure.ambient[i])) / 255);
 const DECK = {
@@ -14,12 +14,12 @@ const HAIRS = ['#2b2333', '#c8662c', '#e0bd6a', '#4a2f22', '#ec7fb2'];
 const someone = (q, arms, shade) => ({
     top: TOPS[q % 8], bottom: q % 3 ? '#4a4e70' : '#6a5a8a', skin: SKINS[q % 5], hair: HAIRS[(q * 3) % 5], hairStyle: ['short', 'long', 'bun', 'cap'][q % 4], arms, shade,
 });
-/** A front row of heads and hands, dark, rim-lit in `cols`. */
-function frontRow(c, cols, y0, clear = 46) {
+/** A front row of heads and hands, dark, rim-lit in `cols`; nobody stands in the `gaps`. */
+function frontRow(c, cols, y0, clear = 46, gaps = []) {
     c.front.push((p, m) => {
         for (let q = 0, x0 = c.L + 12; x0 < c.R + 10; q++, x0 += 33) {
             const x = Math.round(x0 + ((q * 13) % 9));
-            if (Math.abs(x - 240) < clear)
+            if (Math.abs(x - 240) < clear || gaps.some(([a, b]) => x > a && x < b))
                 continue;
             const bob = m.on ? Math.round(Math.max(0, 1 - mod(m.t + (q % 2) * 0.08, 1) * 1.7) * 4 * m.energy) : 0;
             const y = y0 + bob + (q % 3) * 3;
@@ -49,7 +49,7 @@ export function stage(c) {
     c.dark = true;
     const showOn = c.is('stage-lights', time !== 'day' && time !== 'dawn');
     c.figure = { ambient: showOn ? [236, 214, 226] : [232, 220, 214], rim: { col: showOn ? vivid(pal.accent, 0.68) : [255, 244, 224], a: showOn ? 0.8 : 0.4, side: 1 } };
-    c.floor = [[172, 262], [404, 262], [112, 270], [356, 270]];
+    c.floor = [[158, 264], [366, 266], [8, 284], [476, 282]];
     c.wall = [[200, 60], [280, 60]];
     const neon = [vivid(pal.accent), vivid(pal.primary), vivid(pal.secondary), [255, 220, 150]];
     // The back wall: brick and a painted flat, a scaffold of lights.
@@ -57,7 +57,8 @@ export function stage(c) {
     for (let y = Math.floor(T / 8) * 8, row = 0; y < 214; y += 8, row++)
         for (let x = Math.floor(L / 18) * 18 - (row % 2) * 9; x < R; x += 18)
             paint(fg, box(x, y, 17, 7), ramp((x / 9 + row * 3) % 5 < 1 ? '#5a4a66' : '#4d4060'), { sh: 1, hi: 1, line: false });
-    // Drapes, tab after tab.
+    // Drapes either side of the arch; past it, the wings.
+    const [PL, PR] = [-84, 564];
     const vel = ramp(mix(hex('#a8283c'), pal.primary, 0.2));
     const drape = (x, w, y1, amp) => {
         for (let i = 0; i < w; i++) {
@@ -66,13 +67,20 @@ export function stage(c) {
             fg.rect(x + i, T, 1, y1 - T + Math.round(Math.sin((x + i) * 0.26) * amp), col);
         }
     };
-    drape(L, 84 - L, 226, 1);
-    drape(396, R - 396, 226, 1);
-    c.touch.push({ id: 'curtain', kind: 'poke', x: L, y: 40, w: 84 - L, h: 160 });
-    for (const x of [80, 393]) {
+    drape(PL, 24 - PL, 226, 1);
+    drape(456, PR - 456, 226, 1);
+    c.touch.push({ id: 'curtain', kind: 'poke', x: PL, y: 40, w: 24 - PL, h: 160 });
+    const lit = (v) => v.map((q, i) => Math.min(255, (q * c.ambient[i]) / 255));
+    for (const x of [20, 453]) {
         paint(fg, box(x, 126, 9, 7), ramp('#e3ab3a'), { sh: 1, hi: 1 });
-        for (let k = 0; k < 5; k++)
-            fg.rect(x + 1 + k * 2, 133, 1, 9 + (k % 2) * 3, hex('#e3ab3a'));
+        // Its tassel swings when the curtain's tugged.
+        c.live.push((p, m) => {
+            const s = m.since('curtain');
+            const sway = s < 3 ? Math.sin(s * 7) * (1 - s / 3) * 0.6 : m.on ? 0.06 * Math.sin(Math.PI * m.t) : 0;
+            for (let k = 0; k < 5; k++)
+                for (let j = 0; j < 9 + (k % 2) * 3; j++)
+                    p.set(x + 1 + k * 2 + sway * j, 133 + j, lit(hex('#e3ab3a')));
+        });
     }
     // A painted cloth behind: a sunburst in the student's colours, their name in lights.
     const cloth = box(112, 54, 256, 122);
@@ -91,22 +99,31 @@ export function stage(c) {
         }
     // The proscenium: gilt, with bulbs that chase.
     const gilt = ramp('#c9963e');
-    paint(fg, box(L - 2, 28, R - L + 4, 12), gilt, { sh: 3, hi: 2 });
-    for (let x = Math.floor(L / 24) * 24; x < R; x += 24)
+    paint(fg, box(PL, 28, PR - PL, 12), gilt, { sh: 3, hi: 2 });
+    for (let x = PL; x < PR; x += 24)
         paint(fg, blob([[x, 40], [x + 3, 30], [x + 12, 27], [x + 21, 30], [x + 24, 40], [x + 12, 47]]), gilt, { sh: 2, hi: 1 });
-    drape(L, R - L, 27, 0);
-    for (let x = Math.floor(L / 40) * 40; x < R; x += 40)
+    drape(PL, PR - PL, 27, 0);
+    for (let x = PL + 4; x < PR - 30; x += 40)
         paint(fg, blob([[x, 24], [x + 40, 24], [x + 36, 36], [x + 20, 44], [x + 4, 36]]), vel, { sh: 3, hi: 1 });
     c.live.push((p, m) => {
-        for (let x = Math.floor(L / 12) * 12, k = 0; x < R; x += 12, k++) {
+        for (let x = PL, k = 0; x < PR; x += 12, k++) {
             const on = showOn && (m.on ? mod(k - Math.floor(m.t * 2), 3) === 0 : mod(k - Math.floor(m.clock * 2), 4) === 0);
             p.rect(x + 5, 33, 3, 3, on ? [255, 248, 214] : [170, 130, 80]);
             if (on)
                 glowAt(p, x + 6, 34, 9, 9, [255, 220, 140], 0.7);
         }
     });
-    // The kit on risers behind: drums, keys, backing band; amps stacked either side.
     boards(c, 214, 142, hex('#8a5f48'), 14);
+    // Its two columns, fluted.
+    for (const x of [PL - 18, PR - 2]) {
+        paint(fg, box(x, T - 2, 20, 218 - T), gilt, { sh: 4, hi: 2 });
+        for (const u of [5, 9, 13])
+            fg.rect(x + u, 54, 1, 146, gilt[1]);
+        for (const [y, h] of [[40, 8], [204, 14]])
+            paint(fg, box(x - 4, y, 28, h), gilt, { sh: 2, hi: 2 });
+    }
+    wings(c, showOn, lit);
+    // The kit on risers behind: drums, keys, backing band; amps stacked either side.
     paint(fg, box(150, 190, 180, 30), ramp('#4a4060'), { sh: 4, hi: 2 });
     for (let x = 156; x < 326; x += 12)
         fg.rect(x, 196, 1, 22, hex('#3a3250'));
@@ -140,7 +157,7 @@ export function stage(c) {
         paint(p, limb([[290, 176], [316, 166]], [2, 1.5]), ramp(t(hex('#6a4030'))), { sh: 0 });
         paint(p, blob([[282, 184], [284, 172], [294, 172], [298, 180], [292, 186]]), ramp(t(pal.secondary)), { sh: 2, hi: 1 });
     });
-    for (const x of [96, 344])
+    for (const x of [32, 408])
         for (const [k, y] of [[0, 178], [1, 146], [2, 120]]) {
             const h = k === 2 ? 26 : 32;
             paint(fg, box(x, y, 40, h), ramp('#3b3448'), { sh: 3, hi: 1 });
@@ -154,14 +171,14 @@ export function stage(c) {
             });
         }
     // The rig: a truss with moving heads, washes, and a followspot on the student.
-    c.touch.push({ id: 'stage-lights', kind: 'flip', x: 90, y: 40, w: 300, h: 24 });
-    fg.rect(84, 48, 312, 2, hex('#a9a4c0'));
-    fg.rect(84, 56, 312, 2, hex('#7d7896'));
-    for (let x = 84; x < 394; x += 9)
+    c.touch.push({ id: 'stage-lights', kind: 'flip', x: 48, y: 40, w: 384, h: 24 });
+    fg.rect(42, 48, 396, 2, hex('#a9a4c0'));
+    fg.rect(42, 56, 396, 2, hex('#7d7896'));
+    for (let x = 42; x < 434; x += 9)
         fg.line(x, 50, x + 9, 56, hex('#8f8aa8'));
     c.live.push((p, m) => {
         const s = showOn ? (m.on ? 0.35 + 0.65 * m.energy : 0.3) : 0;
-        [104, 146, 188, 292, 334, 376].forEach((x, q) => {
+        [62, 114, 166, 314, 366, 418].forEach((x, q) => {
             const swing = Math.sin((Math.PI * m.t) / 2 + q * 1.1) * (0.3 + 0.3 * m.energy) + (240 - x) / 380;
             const col = neon[mod(q + Math.floor(m.t), 4)];
             if (s) {
@@ -184,7 +201,7 @@ export function stage(c) {
                     screen(p, 240 + Math.cos(g + 0.1 * Math.sin(m.t)) * d, 178 + Math.sin(g) * d, neon[q % 3], a * (1 - d / 180));
             }
         if (s && m.energy > 0.82)
-            for (const x of [128, 352])
+            for (const x of [96, 384])
                 for (let k = -4; k <= 4; k++) {
                     const hh = (46 - Math.abs(k) * 8) * m.pulse;
                     for (let j = 0; j < hh; j++)
@@ -207,14 +224,14 @@ export function stage(c) {
         // A ghost light at dawn; a ladder, cases and a stagehand by day.
         c.live.push((p, m) => {
             if (time === 'dawn') {
-                p.rect(338, 216, 2, 42, t(hex('#8a84a0')));
-                p.rect(331, 257, 16, 3, t(hex('#8a84a0')));
-                paint(p, ell(339, 212, 4, 5), ramp([255, 244, 200]), { sh: 0, hi: 0 });
-                glowAt(p, 339, 212, 90, 70, [255, 226, 160], 0.75);
+                p.rect(416, 216, 2, 42, t(hex('#8a84a0')));
+                p.rect(409, 257, 16, 3, t(hex('#8a84a0')));
+                paint(p, ell(417, 212, 4, 5), ramp([255, 244, 200]), { sh: 0, hi: 0 });
+                glowAt(p, 417, 212, 90, 70, [255, 226, 160], 0.75);
             }
             else {
-                extra(p, 366, 246, { top: '#3a3448', skin: '#b97a52', hair: '#2b2333', hairStyle: 'cap', arms: 'mop', shade: { ambient: c.figure.ambient, rim: [255, 244, 224], a: 0.2, side: 1 } }, m.t, 0.4 * m.energy);
-                for (const [x, y, w, h] of [[84, 228, 40, 24], [92, 212, 28, 17]]) {
+                extra(p, 432, 250, { top: '#3a3448', skin: '#b97a52', hair: '#2b2333', hairStyle: 'cap', arms: 'mop', shade: { ambient: c.figure.ambient, rim: [255, 244, 224], a: 0.2, side: 1 } }, m.t, 0.4 * m.energy);
+                for (const [x, y, w, h] of [[-60, 228, 40, 24], [-52, 212, 28, 17]]) {
                     paint(p, box(x, y, w, h), ramp(t(hex('#5a5474'))), { sh: 3, hi: 2 });
                     for (const i of [1, w - 4])
                         for (const j of [1, h - 4])
@@ -237,6 +254,123 @@ export function stage(c) {
     }
     if (time === 'night' || time === 'dusk')
         frontRow(c, neon, Math.max(286, B - 22));
+    // We're looking from a box: its curtain hangs down either side.
+    for (const [e, d] of [[c.edge.l, 1], [c.edge.r, -1]])
+        for (let i = 0; i < 84; i++) {
+            const v = i / 84;
+            const f = Math.sin(i * 0.42 + v * 3) + 0.4 * Math.sin(i * 0.19);
+            const y1 = T + (1 - v) ** 1.5 * 176 + Math.sin(i * 0.42) * 2;
+            c.close.rect(e + d * i, T, 1, y1 - T, vel[f > 0.7 ? 3 : f > -0.3 ? 2 : f > -0.9 ? 1 : 0]);
+            c.close.rect(e + d * i, y1, 1, 3, gilt[i % 4 ? 2 : 1]);
+            if (i % 3 === 0)
+                c.close.rect(e + d * i, y1 + 3, 1, 4, gilt[1]);
+        }
+}
+/** Backstage, past the arch: ropes and costumes on the left, the stage manager and some guitars on the right. */
+function wings(c, showOn, lit) {
+    const { fg, T, pal } = c;
+    const t = tintOf(c);
+    // The ropes that fly the scenery, tied off at a rail; two have sandbags on.
+    c.touch.push({ id: 'ropes', kind: 'poke', x: -236, y: 40, w: 116, h: 100 });
+    c.live.push((p, m) => {
+        for (let k = 0; k < 9; k++) {
+            const x = -232 + k * 13;
+            const buzz = m.on ? Math.sin(m.clock * 30 + k) * m.bass * m.pulse : 0;
+            for (let y = T; y < 146; y++)
+                p.set(x + buzz * Math.sin(((y - T) / (146 - T)) * Math.PI) * 1.6, y, lit(hex((y + k * 3) % 5 < 2 ? '#a98a5c' : '#d9bd88')));
+        }
+        const s = m.since('ropes');
+        for (const [x, y, k] of [[-206, 84, 0], [-141, 104, 1]]) {
+            const yy = Math.round(y + (s < 3 ? Math.sin(s * 8 + k * 2) * 12 * (1 - s / 3) : m.on ? 2 * Math.sin((Math.PI * m.t) / 2 + k * 2) : 0));
+            paint(p, blob([[x - 3, yy], [x + 3, yy], [x + 9, yy + 14], [x + 6, yy + 24], [x - 6, yy + 24], [x - 9, yy + 14]]), ramp(lit(hex('#b09a78'))), { sh: 3, hi: 1 });
+            p.rect(x - 4, yy, 9, 2, lit(hex('#6a4a3a')));
+        }
+    });
+    paint(fg, box(-242, 146, 128, 8), ramp('#8a5f48'), { sh: 2, hi: 1 });
+    for (let k = 0; k < 9; k++) {
+        const x = -232 + k * 13;
+        fg.rect(x - 1, 141, 3, 18, hex('#e0b070'));
+        paint(fg, ell(x, 166, 4, 8), ramp(k % 2 ? '#c0a070' : '#d9bd88'), { sh: 1, hi: 1 });
+        fg.rect(x, 162, 1, 9, hex('#4a3f58'));
+    }
+    // A rail of costumes, sequins and all.
+    shadow(fg, -178, 252, 46, 0.26);
+    const rail = ramp('#b9bfd0');
+    for (const x of [-222, -134]) {
+        paint(fg, limb([[x, 250], [x, 186]], [1.4, 1.4]), rail, { sh: 0 });
+        for (const e of [-6, 6])
+            paint(fg, ell(x + e, 251, 2), ramp('#3a3448'), { sh: 0, hi: 0 });
+        fg.rect(x - 7, 248, 15, 2, rail[1]);
+    }
+    paint(fg, box(-224, 184, 92, 3), rail, { sh: 1, hi: 1 });
+    const racks = [[-210, pal.primary, 48], [-194, hex('#f0c653'), 34], [-178, pal.accent, 54], [-162, hex('#efe6f4'), 38], [-147, pal.secondary, 46]];
+    for (const [x, col, long] of racks) {
+        fg.line(x, 184, x, 189, INK);
+        const flare = long > 45 ? 11 : 8;
+        paint(fg, blob([[x - 3, 189], [x + 3, 189], [x + 8, 194], [x + 6, 206], [x + flare, 189 + long], [x - flare, 189 + long], [x - 6, 206], [x - 8, 194]], 4), ramp(col), { sh: 3, hi: 1 });
+    }
+    c.live.push((p, m) => {
+        for (const [x, , long] of racks)
+            for (let k = 0; k < 7; k++)
+                if (mod(k * 5 + x + Math.floor(m.clock * 3 + m.t), 7) === 0) {
+                    const [i, j] = [x - 5 + ((k * 7) % 11), 198 + ((k * 13) % (long - 14))];
+                    p.rect(i - 1, j, 3, 1, [255, 250, 226]);
+                    p.rect(i, j - 1, 1, 3, [255, 250, 226]);
+                }
+    });
+    // A blue working light, so nobody trips in the dark.
+    if (showOn)
+        c.lights.push({ x: -178, y: 190, rx: 120, ry: 110, col: [120, 150, 255], a: 0.7 }, { x: 712, y: 214, rx: 70, ry: 60, col: [120, 150, 255], a: 0.7 });
+    // A top hat on the end.
+    paint(fg, box(-190, 174, 13, 10), ramp('#3a3050'), { sh: 2, hi: 1 });
+    paint(fg, box(-194, 182, 21, 3), ramp('#3a3050'), { sh: 0, hi: 1 });
+    // The stage manager's desk: the show on a little screen, a shaded lamp, a sign over it.
+    c.touch.push({ id: 'cue', kind: 'poke', x: 608, y: 96, w: 52, h: 24 });
+    paint(fg, box(606, 96, 56, 22), ramp('#2c2438'), { sh: 1, hi: 1 });
+    c.lights.push({ x: 634, y: 206, rx: 70, ry: 54, col: [255, 206, 130], a: 0.9 });
+    c.live.push((p, m) => {
+        const go = m.since('cue') < 3;
+        const on = showOn || go;
+        const col = go ? [110, 255, 160] : [255, 90, 80];
+        const s = go ? 'GO' : 'QUIET';
+        bigText(p, 634 - s.length * 4, 102, s, on ? mix(col, [255, 255, 255], 0.2 + 0.3 * m.pulse) : [96, 66, 80], 2);
+        if (on)
+            glowAt(p, 634, 107, 44, 26, col, 0.4 + 0.2 * m.pulse);
+        extra(p, 640, 244, { top: '#2f2a3a', skin: '#8d5636', hair: '#2b2333', hairStyle: 'bun', arms: go ? 'one' : 'glass', shade: { ambient: showOn ? [170, 148, 168] : [220, 208, 204], rim: [255, 206, 130], a: 0.6, side: -1 } }, m.t, 0.1);
+        // (On a headset.)
+        for (const e of [-11, 10])
+            p.rect(640 + e, 209, 3, 5, INK);
+        p.line(630, 214, 634, 219, INK);
+        const wood = ramp(t(hex('#7a5444')));
+        paint(p, box(602, 224, 64, 5), wood, { sh: 1, hi: 1 });
+        paint(p, box(605, 229, 58, 26), wood, { sh: 4, hi: 1 });
+        p.rect(610, 233, 48, 1, wood[1]);
+        paint(p, box(606, 204, 26, 19), ramp(t(hex('#4a4460'))), { sh: 1, hi: 1 });
+        p.rect(608, 206, 22, 14, [44, 26, 50]);
+        p.rect(608, 216, 22, 4, [96, 60, 56]);
+        p.rect(618, 211, 2, 5, pal.accent);
+        if (showOn)
+            for (const u of [611, 619, 627])
+                p.line(u, 206, u + Math.round(Math.sin(Math.PI * m.t + u) * 2), 215, [255, 236, 170], 0.5 + 0.5 * m.pulse);
+        glowAt(p, 619, 213, 22, 18, [190, 160, 255], 0.35);
+        p.line(660, 224, 656, 210, INK);
+        paint(p, poly([[650, 214], [653, 207], [661, 209], [663, 216]]), ramp(t(hex('#3f8a6a'))), { sh: 1, hi: 1 });
+        glowAt(p, 655, 220, 22, 12, [255, 220, 150], 0.6);
+    });
+    // Tonight's guitars, tuned and waiting.
+    shadow(fg, 709, 250, 32, 0.26);
+    for (const [k, col] of [pal.accent, hex('#e8dcc4'), pal.primary].entries()) {
+        const x = 688 + k * 21;
+        paint(fg, limb([[x, 226], [x - 3, 184]], [2, 1.6]), ramp('#8a5a40'), { sh: 1, hi: 1 });
+        paint(fg, box(x - 6, 176, 6, 9), ramp('#3a2f40'), { sh: 1, hi: 1 });
+        paint(fg, blob([[x - 9, 244], [x - 10, 234], [x - 6, 228], [x - 7, 219], [x, 222], [x + 7, 218], [x + 6, 228], [x + 10, 235], [x + 8, 245], [x, 247]]), ramp(col), { sh: 3, hi: 1 });
+        fg.rect(x - 4, 229, 8, 2, INK);
+        fg.rect(x - 4, 237, 8, 2, hex('#c9ced8'));
+        fg.line(x, 237, x - 3, 186, hex('#d8d2e0'));
+    }
+    paint(fg, box(676, 246, 66, 4), ramp('#4a4460'), { sh: 1, hi: 1 });
+    for (const x of [678, 737])
+        fg.rect(x, 250, 3, 4, INK);
 }
 export function arcade(c) {
     const { fg, L, R, T, pal, time } = c;
@@ -244,8 +378,8 @@ export function arcade(c) {
     c.ambient = amb[time];
     c.dark = true;
     c.figure = { ambient: time === 'day' ? [246, 238, 246] : [212, 194, 234], rim: { col: [90, 240, 230], a: 0.7, side: 1 } };
-    c.floor = [[172, 268], [404, 274], [112, 292], [370, 292]];
-    c.wall = [[150, 26], [330, 26]];
+    c.floor = [[158, 268], [372, 276], [22, 288], [472, 288]];
+    c.wall = [[112, 28], [370, 28]];
     const neon = [hex('#ff5fa2'), hex('#5ff2e6'), vivid(pal.accent), hex('#f2e65f')];
     const wall = ramp('#3f3266');
     fg.rect(L, T, R - L, 216 - T, wall[2]);
@@ -280,10 +414,10 @@ export function arcade(c) {
     if (signed)
         c.lights.push({ x: 240, y: 60, rx: 200, ry: 120, col: [255, 110, 200], a: 0.6 });
     // Cabinets in a row, every one running its own game, with people at some.
-    const xs = [14, 66, 118, 318, 370, 422];
-    for (let x = -38; x > L - 50; x -= 52)
+    const xs = [-172, 40, 92, 340, 392, 606, 658, -224];
+    for (let x = -276; x > L - 50; x -= 52)
         xs.push(x);
-    for (let x = 474; x < R; x += 52)
+    for (let x = 710; x < R; x += 52)
         xs.push(x);
     const NAMES = ['INVADE', 'MAZE', 'TENNIS', 'RACER', 'BLOX', 'SNAKE'];
     xs.forEach((x, k) => {
@@ -390,7 +524,7 @@ export function arcade(c) {
             glowAt(p, x + 24, 126, 38, 34, neon[k % 4], 0.22 + 0.1 * m.highs);
         });
     });
-    // Between them: a prize counter by the door, a claw machine in the middle.
+    // A claw machine in the middle.
     c.touch.push({ id: 'claw', kind: 'poke', x: 190, y: 70, w: 100, h: 140 });
     paint(fg, box(192, 66, 96, 152), ramp(vivid(pal.primary, 0.55)), { sh: 5, hi: 2 });
     paint(fg, box(196, 58, 88, 14), ramp(vivid(pal.accent, 0.6)), { sh: 2, hi: 2 });
@@ -466,27 +600,199 @@ export function arcade(c) {
         const shade = { ambient: time === 'day' ? [224, 214, 226] : [136, 118, 178], rim: neon[1], a: 0.7, side: 1 };
         const here = { dawn: [1], day: [0, 2, 4], dusk: [0, 1, 3, 5], night: [0, 1, 2, 3, 4, 5] }[time];
         for (const k of here) {
-            const x = [38, 90, 146, 338, 396, 448][k];
+            const x = [64, 116, -148, 364, 418, -200][k];
             shadow(p, x, 238, 10, 0.3);
             extra(p, x, 237 + (k % 2) * 4, someone(k + 2, m.energy > 0.7 && k % 2 ? 'up' : 'glass', shade), m.t + k * 0.5, 0.25 + 0.75 * m.energy);
         }
     });
     if (time === 'dawn')
         c.live.push((p) => {
-            p.rect(388, 239, 22, 2, hex('#3a3350'));
-            paint(p, poly([[384, 256], [394, 232], [404, 256]]), ramp('#f7d23c'), { sh: 2, hi: 1 });
+            p.rect(422, 243, 22, 2, hex('#3a3350'));
+            paint(p, poly([[418, 260], [428, 236], [438, 260]]), ramp('#f7d23c'), { sh: 2, hi: 1 });
         });
+    stepMachine(c, neon);
+    photoBooth(c, neon);
+    airHockey(c, neon);
     for (let x = Math.floor(L / 80) * 80 + 40; x < R; x += 80)
         c.live.push((p, m) => {
             p.rect(x - 24, 4, 48, 3, mix(hex('#8a5aff'), [255, 255, 255], 0.2 + 0.3 * m.pulse));
             glowAt(p, x, 7, 52, 26, hex('#8a5aff'), 0.4);
         });
+    // Close to: the controls of the machine we're at, and a drink left on a table.
+    const [l, r] = [c.edge.l, c.edge.r];
+    const { B, close } = c;
+    paint(close, poly([[l - 4, B - 62], [l + 66, B - 48], [l + 84, B - 22], [l + 84, B + 4], [l - 4, B + 4]]), ramp('#5a4a8a'), { sh: 4, hi: 2 });
+    paint(close, poly([[l - 4, B - 18], [l + 84, B - 16], [l + 84, B + 4], [l - 4, B + 4]]), ramp('#3a3064'), { sh: 0, hi: 2 });
+    paint(close, limb([[l + 26, B - 38], [l + 31, B - 66]], [2, 2]), ramp('#8a84a8'), { sh: 1 });
+    paint(close, ell(l + 32, B - 72, 9), ramp('#e2574c'), { sh: 4, hi: 2 });
+    for (const [x, y, k] of [[52, 38, 0], [66, 32, 1], [57, 26, 3]])
+        paint(close, ell(l + x, B - y, 6, 4), ramp(neon[k]), { sh: 2, hi: 1 });
+    paint(close, ell(r - 26, B - 8, 78, 12), ramp('#6a5a9a'), { sh: 3, hi: 2 });
+    paint(close, poly([[r - 46, B - 50], [r - 14, B - 50], [r - 19, B - 10], [r - 41, B - 10]]), ramp('#e2657a'), { sh: 5, hi: 2 });
+    close.rect(r - 42, B - 38, 24, 9, hex('#f4ecdc'));
+    paint(close, ell(r - 30, B - 51, 17, 4), ramp('#f4ecdc'), { sh: 1, hi: 1 });
+    paint(close, limb([[r - 28, B - 52], [r - 24, B - 76], [r - 12, B - 80]], [2, 2, 2]), ramp('#5ff2e6'), { sh: 1 });
+    for (let k = 0; k < 4; k++)
+        paint(close, ell(r - 82 + (k % 2), B - 13 - k * 4, 8, 3), ramp('#f0c653'), { sh: 1, hi: 1 });
+}
+/** Four arrows: which way each lane of the dance machine points. */
+const STEPS = [[-1, 0], [0, 1], [0, -1], [1, 0]];
+function arrow(p, x, y, k, r, col) {
+    const [a, b] = STEPS[k];
+    flat(p, poly([[x + a * r, y + b * r], [x - b * r, y - a * r], [x + b * r, y + a * r]]), col);
+}
+/** A dance machine, someone on it: its arrows climb on the beat, and the pad lights under their feet. */
+function stepMachine(c, neon) {
+    const { fg } = c;
+    const body = ramp('#c8386a');
+    c.touch.push({ id: 'dance', kind: 'poke', x: -108, y: 62, w: 92, h: 190 });
+    for (const x of [-108, -34]) {
+        paint(fg, box(x, 92, 18, 126), body, { sh: 4, hi: 2 });
+        for (const y of [112, 140, 168]) {
+            paint(fg, ell(x + 9, y, 7), ramp('#3a3350'), { sh: 1, hi: 1 });
+            flat(fg, ell(x + 9, y, 3), hex('#17131f'));
+        }
+    }
+    paint(fg, box(-90, 84, 56, 134), ramp('#3a3064'), { sh: 4, hi: 1 });
+    paint(fg, blob([[-108, 92], [-104, 66], [-62, 60], [-20, 66], [-16, 92]], 4), body, { sh: 4, hi: 2 });
+    fg.rect(-86, 96, 48, 66, hex('#17131f'));
+    c.lights.push({ x: -62, y: 200, rx: 96, ry: 76, col: neon[0], a: 0.7 });
+    // The pad, and the rail behind it.
+    const pad = poly([[-104, 226], [-20, 226], [-8, 252], [-116, 252]]);
+    paint(fg, pad, ramp('#6a6284'), { sh: 0, hi: 2 });
+    paint(fg, box(-116, 252, 109, 6), ramp('#4a4460'), { sh: 2, hi: 1 });
+    c.live.push((p, m) => {
+        const won = m.since('dance') < 2.4;
+        const n = Math.floor(m.t);
+        const name = 'STEP UP';
+        bigText(p, -62 - name.length * 4, 73, name, mix(neon[3], [255, 255, 255], 0.2 + 0.6 * m.pulse), 2);
+        p.rect(-86, 96, 48, 66, mix([26, 16, 52], neon[mod(n, 3)], 0.12 + 0.12 * m.pulse));
+        // One arrow to a beat, up to the row at the top.
+        for (let k = 0; k < 4; k++)
+            arrow(p, -80 + k * 12, 103, k, 4, m.pulse > 0.3 && mod(n * 7, 4) === k ? [255, 255, 255] : [96, 88, 140]);
+        for (let q = 0; q < 6; q++) {
+            const k = mod((n + q) * 7 + (((n + q) >> 2) & 1), 4);
+            const y = 103 + (q - mod(m.t, 1)) * 13;
+            if (y > 98 && y < 158)
+                arrow(p, -80 + k * 12, Math.round(y), k, 4, neon[k]);
+        }
+        if (won) {
+            p.rect(-84, 122, 44, 12, neon[Math.floor(m.clock * 8) % 4]);
+            p.text(-77, 126, 'PERFECT', [40, 24, 56]);
+        }
+        glowAt(p, -62, 128, 52, 48, neon[mod(n, 3)], 0.25 + 0.15 * m.pulse);
+        for (let k = 0; k < 4; k++) {
+            const x = -102 + k * 21;
+            const x1 = -113 + k * 27;
+            const on = won || mod(n * 7 + ((n >> 2) & 1), 4) === k;
+            const col = on ? mix(neon[k], [255, 255, 255], 0.5 * m.pulse) : mix(neon[k], [50, 44, 76], 0.7);
+            flat(p, poly([[x, 229], [x + 18, 229], [x1 + 23, 249], [x1, 249]]), col);
+            arrow(p, Math.round((x + x1) / 2) + 10, 239, k, 5, on ? [255, 255, 255] : [40, 32, 66]);
+            if (on)
+                glowAt(p, x + 6, 236, 22, 20, neon[k], 0.5);
+        }
+        for (const x of [-98, -28])
+            p.rect(x, 200, 3, 28, [160, 156, 190]);
+        p.rect(-98, 199, 73, 3, [190, 186, 216]);
+        if (c.time === 'dawn')
+            return;
+        const jump = won ? Math.abs(Math.sin(m.clock * 9)) * 5 : 0;
+        shadow(p, -62, 244, 11, 0.3);
+        extra(p, -62 + Math.round(Math.sin(Math.PI * m.t) * 5 * m.energy), 243 - jump, { top: '#5ff2e6', bottom: '#4a4e70', skin: '#8d5636', hair: '#2b2333', hairStyle: 'long', arms: won || m.energy > 0.5 ? 'up' : 'one', shade: { ambient: c.time === 'day' ? [224, 214, 226] : [160, 138, 196], rim: neon[0], a: 0.7, side: 1 } }, m.t, 0.4 + 0.6 * m.energy);
+    });
+}
+/** A photo booth: touch it and it flashes, then drops the strip. */
+function photoBooth(c, neon) {
+    const { fg } = c;
+    c.touch.push({ id: 'booth', kind: 'poke', x: 484, y: 72, w: 82, h: 146 });
+    const body = ramp('#e8dcc4');
+    paint(fg, box(484, 86, 82, 132), body, { sh: 5, hi: 2 });
+    paint(fg, box(480, 74, 90, 18), ramp('#2a2438'), { sh: 1, hi: 1 });
+    fg.rect(520, 98, 40, 116, hex('#1c1730'));
+    paint(fg, box(532, 188, 16, 4), ramp('#e2574c'), { sh: 1, hi: 1 });
+    fg.rect(539, 192, 3, 20, hex('#8a84a0'));
+    // Strips from earlier, and the slot the next one comes out of.
+    for (const [x, y] of [[490, 100], [504, 104]]) {
+        paint(fg, box(x, y, 11, 38), ramp('#fbf6ee'), { sh: 0, hi: 0 });
+        for (let k = 0; k < 4; k++) {
+            fg.rect(x + 2, y + 2 + k * 9, 7, 7, mix(neon[k], hex('#3a3350'), 0.5));
+            flat(fg, ell(x + 5, y + 6 + k * 9, 2), hex(SKINS[(k + x) % 5]));
+            fg.rect(x + 3, y + 3 + k * 9, 5, 2, hex(HAIRS[(k * 2 + x) % 5]));
+        }
+    }
+    paint(fg, box(492, 158, 18, 30), ramp('#8a84a0'), { sh: 1, hi: 1 });
+    fg.rect(495, 161, 12, 24, hex('#2a2438'));
+    c.lights.push({ x: 525, y: 100, rx: 80, ry: 60, col: [255, 236, 210], a: 0.6 });
+    c.live.push((p, m) => {
+        const s = m.since('booth');
+        const flash = s < 2.4 && mod(s, 0.6) < 0.16;
+        'PHOTOS'.split('').forEach((ch, k) => bigText(p, 502 + k * 8, 79, ch, m.on && mod(k + Math.floor(m.t), 3) === 0 ? [255, 255, 255] : [255, 214, 120], 2));
+        glowAt(p, 525, 84, 60, 22, [255, 214, 120], 0.35);
+        const day = c.time === 'day';
+        const dim = (v) => mix(v, [40, 28, 70], day ? 0.1 : 0.42);
+        if (c.time !== 'dawn' || s < 8)
+            for (const [x, col] of [[531, '#4a4e70'], [545, '#6a5a8a']])
+                for (const e of [0, 5]) {
+                    p.rect(x + e, 184, 4, 28, dim(hex(col)));
+                    p.rect(x + e - 1, 211, 6, 3, INK);
+                }
+        // The curtain, stirring.
+        const r = ramp(dim(hex('#3f5ac8')));
+        for (let i = 0; i < 40; i++) {
+            const f = Math.sin(i * 0.8 + Math.sin(m.clock * 0.9) * 0.4 + (m.on ? m.pulse * 0.5 : 0));
+            p.rect(520 + i, 98, 1, 84 + Math.round(f), r[f > 0.5 ? 3 : f > -0.5 ? 2 : 1]);
+        }
+        p.rect(518, 97, 44, 2, [200, 196, 220]);
+        if (flash) {
+            p.rect(520, 98, 40, 84, [255, 255, 255], 0.5);
+            glowAt(p, 540, 140, 110, 100, [255, 255, 255], 0.8);
+        }
+        if (s > 2.6 && s < 12) {
+            const y = 162 + Math.min(18, (s - 2.6) * 16) - 18;
+            for (let k = 0; k < 24; k++)
+                if (y + k > 161 && y + k < 184)
+                    p.rect(498, y + k, 7, 1, k % 6 < 1 ? [250, 246, 238] : neon[(k / 6) | 0]);
+        }
+    });
+}
+/** Air hockey: the puck crosses once a beat, and somebody's always there to send it back. */
+function airHockey(c, neon) {
+    const { fg } = c;
+    c.touch.push({ id: 'puck', kind: 'poke', x: 596, y: 226, w: 108, h: 44 });
+    shadow(fg, 650, 276, 56, 0.36);
+    for (const x of [606, 686])
+        paint(fg, box(x, 258, 9, 18), ramp('#2a2438'), { sh: 2, hi: 1 });
+    paint(fg, poly([[610, 230], [690, 230], [706, 256], [594, 256]]), ramp('#3f6fd0'), { sh: 0, hi: 2 });
+    paint(fg, box(594, 255, 113, 10), ramp('#2f4fa0'), { sh: 3, hi: 1 });
+    c.lights.push({ x: 650, y: 240, rx: 84, ry: 40, col: [190, 224, 255], a: 0.9 });
+    c.live.push((p, m) => {
+        flat(p, poly([[615, 233], [685, 233], [698, 253], [602, 253]]), mix([206, 226, 250], [96, 90, 160], c.time === 'day' ? 0.1 : 0.35));
+        p.rect(650, 233, 1, 20, neon[0]);
+        for (let k = 0; k < 40; k++)
+            p.set(650 + Math.cos(k * 0.157) * 12, 243 + Math.sin(k * 0.157) * 5, neon[0]);
+        const s = m.since('puck');
+        // (Touched, a rally twice as quick, a whole number of times across.)
+        const at = m.t + (s < 4 ? 8 * (1 - (1 - s / 4) ** 2) : 0);
+        const u = Math.abs(mod(at, 2) - 1);
+        const y = 243 + 6 * Math.sin((at * Math.PI * 3) / 4);
+        const look = (rim, side) => ({ ambient: c.time === 'day' ? [224, 214, 226] : [150, 132, 190], rim, a: 0.7, side });
+        for (const [x, q, k, d] of [[584, 4, 1 - u, 1], [716, 7, u, -1]]) {
+            shadow(p, x, 264, 11, 0.3);
+            if (c.time !== 'dawn' || s < 4)
+                extra(p, x + d * Math.round(4 * k), 263, someone(q, d > 0 ? 'one' : 'glass', look(neon[d > 0 ? 1 : 0], d > 0 ? 1 : -1)), m.t + q, 0.4 * m.energy);
+            const mx = Math.round(650 - d * (40 - 4 * k));
+            paint(p, ell(mx, Math.round(y) + 1, 5, 3), ramp(neon[d > 0 ? 0 : 2]), { sh: 1, hi: 1 });
+            paint(p, ell(mx, Math.round(y) - 2, 2, 2), ramp(neon[d > 0 ? 0 : 2]), { sh: 0, hi: 1 });
+        }
+        paint(p, ell(Math.round(617 + u * 66), Math.round(y), 3, 2), ramp('#e2342c'), { sh: 0, hi: 1 });
+        glowAt(p, 650, 243, 70, 26, [190, 220, 255], 0.22);
+    });
 }
 export function festival(c) {
     const { bg, fg, L, R, T, B, pal, time } = c;
     const h = daylight(c);
     c.outdoors = true;
-    c.floor = [[170, 270], [404, 268], [112, 272], [364, 270]];
+    c.floor = [[158, 272], [368, 272], [40, 284], [474, 284]];
     c.wall = [];
     const t = tintOf(c);
     const far = hex(h.far);
@@ -494,14 +800,13 @@ export function festival(c) {
     sky(c, L, T, R - L, 176 - T, { sun: time === 'day' ? [70, 40] : [60, 128], r: 15, clouds: 0, arc: { top: 168 } });
     clouds(c, { cols: DECK[time], cover: time === 'night' ? 0.1 : 0.45, to: 150, low: time === 'dawn' || time === 'dusk', hole: time === 'day' ? { x: 70, y: 40, r: 15 } : { x: 60, y: 128, r: 21 } });
     hills(bg, L, R, 146, 206, 14, mix(hex('#5f9a5a'), far, time === 'day' ? 0.35 : 0.7), 5, h.side);
+    distance(c, 0.28);
     hills(bg, L, R, 170, 220, 7, mix(hex('#6fae5a'), far, time === 'day' ? 0.12 : 0.55), 8, h.side);
     const neon = [vivid(pal.accent), vivid(pal.primary), vivid(pal.secondary), [255, 230, 150]];
     // Tents up the hill, a wheel turning beyond, a big top.
     for (let k = 0; k < Math.round((R - L) / 13); k++) {
         const x = L + ((k * 47) % (R - L));
         const y = 172 + ((k * 13) % 17);
-        if (x > 118 && x < 362)
-            continue;
         const s = 5 + (y - 170) * 0.28;
         paint(bg, poly([[x - s, y], [x, y - s * 1.1], [x + s * 1.2, y]]), ramp(t(hex(TOPS[k % 8]))), { sh: 2, hi: 1 });
         if (dark && k % 3 === 0)
@@ -509,7 +814,7 @@ export function festival(c) {
     }
     c.liveBg.push((p, m) => {
         const a0 = m.roll * 0.1;
-        const [cx, cy] = [438, 118];
+        const [cx, cy] = [582, 118];
         const st = t(hex('#e8e4ee'));
         p.line(cx, cy, cx - 14, 172, st);
         p.line(cx, cy, cx + 14, 172, st);
@@ -525,6 +830,13 @@ export function festival(c) {
                 glowAt(p, x, y + 1, 7, 7, mod(k + Math.floor(m.t), 2) ? neon[k % 3] : [255, 240, 190], 0.8);
         }
     });
+    distance(c, 0.5);
+    // Trees behind the stage. (After them, what lights the sky from it.)
+    const leaves = dye(tones('#26401f', '#3c6030', '#5c8a44', '#8ab45c', '#c0dc88'), h.amb, far, time === 'day' ? 0.06 : 0.2);
+    for (const [x, s] of [[-262, 58], [-228, 46], [-30, 40], [6, 54], [58, 44], [420, 40], [452, 56], [650, 60], [686, 48]])
+        leafy(bg, x, 212, s, leaves, h.side, 300 + x, { full: 0.5 });
+    distance(c, 0.76);
+    c.rate = 1;
     // The main stage: a great arch, a screen, line arrays, a DJ in the middle.
     const steel = ramp('#5a5474');
     paint(fg, blob([[112, 208], [108, 96], [132, 52], [184, 30], [240, 24], [296, 30], [348, 52], [372, 96], [368, 208]], 7), ramp(mix(pal.primary, hex('#3a3454'), 0.45)), { sh: 6, hi: 3 });
@@ -622,11 +934,13 @@ export function festival(c) {
         }
     });
     // Flags on tall poles; balloons let go over the crowd.
-    const poles = [30, 74, 410, 456];
-    for (let x = -20; x > L; x -= 50)
+    const poles = [22, 62, 414, 458, -82];
+    for (let x = -330; x > L; x -= 90)
         poles.push(x);
-    for (let x = 506; x < R; x += 50)
+    for (let x = 800; x < R; x += 90)
         poles.push(x);
+    danceTent(c, neon);
+    trucks(c, neon);
     poles.forEach((x, k) => {
         fg.rect(x, 74 + (k % 2) * 16, 2, 150, hex('#d9d4e2'));
         c.live.push((p, m) => {
@@ -653,6 +967,8 @@ export function festival(c) {
             const step = 13 + r * 3;
             for (let k = 0, x0 = L + (r % 2) * 7; x0 < R; k++, x0 += step) {
                 const x = Math.round(x0 + ((k * 7) % 5));
+                if (x < c.from - 10 || x > c.to + 10)
+                    continue;
                 const j = m.on && (k + r) % 2 === Math.floor(m.t) % 2 ? Math.round(6 * m.pulse * amp) : 0;
                 const s = 3 + r * 0.6;
                 const shirt = t(mix(hex(TOPS[(k * 3 + r) % 8]), [30, 24, 50], dark ? 0.35 : 0.1));
@@ -675,7 +991,7 @@ export function festival(c) {
     laid(c, 176, 207);
     c.live.push((p) => {
         const b = ramp(t(hex('#a9a4bc')));
-        for (let x = Math.floor(L / 46) * 46; x < R; x += 46) {
+        for (let x = Math.floor(c.from / 46) * 46; x < c.to; x += 46) {
             paint(p, box(x, 236, 44, 3), b, { sh: 1, hi: 1 });
             for (let i = 2; i < 44; i += 6)
                 p.rect(x + i, 239, 1, 13, b[1]);
@@ -684,8 +1000,7 @@ export function festival(c) {
             p.line(x + 41, 253, x + 46, 257, b[1]);
         }
     });
-    paint(fg, box(60, 266, 28, 17), ramp(pal.primary), { sh: 3, hi: 1 });
-    paint(fg, box(57, 261, 34, 6), ramp('#f4efe6'), { sh: 1, hi: 1 });
+    patch(c);
     const q = rng(c.seed + 2);
     for (let k = 0; k < 24; k++) {
         const x = L + q() * (R - L);
@@ -696,13 +1011,242 @@ export function festival(c) {
             fg.rect(x, y, 2, 1, hex(['#f0c653', '#f2a7c3', '#fbf6ee'][k % 3]));
     }
     if (time === 'night' || time === 'dusk')
-        frontRow(c, neon, Math.max(290, B - 16), 70);
+        frontRow(c, neon, Math.max(290, B - 16), 70, [[-196, -28], [540, 640]]);
+    // Bunting strung over our heads, and the long grass at the edge of the field.
+    const [l, e] = [c.edge.l, c.edge.r];
+    for (const [x0, d] of [[l, 1], [e, -1]])
+        for (let k = 0; k < 6; k++) {
+            const at = (u) => T + 58 - (u / 108) ** 0.7 * 64;
+            for (let i = 0; i < 18; i++)
+                c.close.rect(x0 + d * (k * 18 + i), at(k * 18 + i), 1, 2, INK);
+            const y = Math.round(at(k * 18 + 9));
+            const x = x0 + d * (k * 18 + 9);
+            paint(c.close, poly([[x - 8, y + 1], [x + 8, y + 1], [x, y + 20]]), ramp([pal.primary, hex('#f0c653'), pal.accent][k % 3]), { sh: 3, hi: 1 });
+        }
+    for (const [x0, d] of [[l, 1], [e, -1]])
+        for (let k = 0; k < 34; k++) {
+            const v = q();
+            const x = x0 + d * v * v * 92;
+            const up = (14 + q() * 34) * (1.1 - v * 0.7);
+            const bend = (q() - 0.5) * 22;
+            paint(c.close, limb([[x, B + 4], [x + bend * 0.3, B - up * 0.6], [x + bend, B - up]], [1.5, 1.2, 0.5]), ramp(k % 3 ? '#5f9a4a' : '#7fae52'), { sh: 1, hi: 1, line: false });
+            if (k % 6 === 0)
+                paint(c.close, ell(Math.round(x + bend), Math.round(B - up), 3), ramp(k % 4 ? '#f4efe6' : '#e2657a'), { sh: 1, hi: 1 });
+        }
+}
+/** The dance tent, off to the left: white peaks, dark inside, and its own lights going. */
+function danceTent(c, neon) {
+    const { fg, pal } = c;
+    const dark = isDark(c.time);
+    const t = tintOf(c);
+    const [x0, x1] = [-248, -112];
+    c.touch.push({ id: 'dance-tent', kind: 'poke', x: x0, y: 112, w: x1 - x0, h: 94 });
+    fg.rect(x0 + 6, 158, x1 - x0 - 12, 50, hex('#1c1730'));
+    const cloth = ramp('#f4efe6');
+    const top = (x) => {
+        // Three peaks, slack between them.
+        const u = mod((x - x0) / 45.4, 1);
+        return 154 - 38 * Math.abs(u * 2 - 1) ** 1.9 * (x - x0 < 12 || x1 - x < 12 ? 0.3 : 1);
+    };
+    for (let x = x0; x <= x1; x++) {
+        const y = Math.round(top(x));
+        const hem = 166 + Math.round(3 * Math.sin(((x - x0) / 15.1) * Math.PI));
+        const u = mod((x - x0) / 45.4, 1);
+        for (let j = y; j < hem; j++)
+            fg.set(x, j, j - y < 1 || hem - j < 2 ? cloth[0] : u < 0.5 ? cloth[bayer(x, j) < u * 1.4 ? 1 : 2] : cloth[bayer(x, j) < (u - 0.5) * 1.6 ? 3 : 2]);
+        if (hem - 5 > y)
+            fg.rect(x, hem - 5, 1, 3, Math.floor((x - x0) / 15.1) % 2 ? pal.primary : pal.accent);
+    }
+    for (const x of [x0 + 45, x0 + 91])
+        fg.rect(x, 98, 1, 20, INK);
+    for (const [x, d] of [[x0, -1], [x1, 1]]) {
+        paint(fg, limb([[x - d * 3, 166], [x - d * 3, 206]], [1.6, 1.6]), ramp('#b9bfd0'), { sh: 1, hi: 1 });
+        fg.line(x, 166, x + d * 18, 206, INK);
+    }
+    c.live.push((p, m) => {
+        const s = m.since('dance-tent');
+        const go = s < 3 ? 1 - s / 3 : 0;
+        const n = Math.floor(m.t + (go ? m.clock * 6 : 0));
+        const a = Math.min(1, (m.on ? 0.3 + 0.7 * m.energy : 0.25) + go);
+        for (const x of [x0 + 45, x0 + 91])
+            paint(p, poly([[x + 1, 98], [x + 13, 101 + Math.round(Math.sin(m.clock * 5 + x))], [x + 1, 106]]), ramp(t(pal.secondary)), { sh: 1, hi: 1 });
+        // A ball of light, its beams sweeping the inside.
+        for (let k = 0; k < 7; k++) {
+            const g = 0.35 + (k / 6) * 2.45 + 0.22 * Math.sin((Math.PI * m.t) / 2 + k);
+            const col = neon[mod(k + n, 4)];
+            for (let d = 8; d < 74; d++) {
+                const [x, y] = [-180 + Math.cos(g) * d, 172 + Math.sin(g) * d * 0.5];
+                const w = 1 + d * 0.07;
+                if (y < 206 && x > x0 + 12 && x < x1 - 12)
+                    for (let e = -w; e <= w; e++)
+                        screen(p, x, y + e, col, (0.25 + 0.35 * m.pulse) * a * (1 - d / 100));
+            }
+        }
+        flat(p, ell(-180, 172, 3), mix(neon[mod(n, 4)], [255, 255, 255], 0.7));
+        glowAt(p, -180, 186, 74, 26, neon[mod(n, 4)], (dark ? 0.55 : 0.35) * a);
+        // Hands up inside.
+        for (let k = 0; k < 13; k++) {
+            const x = x0 + 14 + k * 9;
+            const j = m.on && (k + Math.floor(m.t)) % 2 ? Math.round(3 * m.pulse) : 0;
+            flat(p, ell(x, 198 - j, 3), [14, 10, 26]);
+            p.rect(x - 4, 201 - j, 9, 6, [14, 10, 26]);
+            p.rect(x - 1, 195 - j, 3, 1, neon[mod(n + k, 4)]);
+            if (k % 3 === 0)
+                p.line(x + 4, 202 - j, x + 6, 190 - j, [14, 10, 26]);
+        }
+    });
+}
+/** Two food trucks on the right, hatches up and a string of bulbs between. */
+function trucks(c, neon) {
+    const { fg, pal } = c;
+    const dark = isDark(c.time);
+    const t = tintOf(c);
+    const trade = [[506, pal.accent, 'TACOS', '#c8662c', 2], [586, hex('#5fb8c0'), 'ICES', '#f2a7c3', 6]];
+    for (const [x, col, name] of trade) {
+        const r = ramp(col);
+        paint(fg, blob([[x, 206], [x, 150], [x + 4, 144], [x + 58, 144], [x + 62, 150], [x + 70, 172], [x + 71, 206]], 3), r, { sh: 5, hi: 2 });
+        fg.rect(x + 1, 186, 69, 6, hex('#f4efe6'));
+        // The hatch, a counter under it.
+        fg.rect(x + 8, 160, 42, 20, hex('#33263a'));
+        paint(fg, box(x + 5, 180, 48, 4), ramp('#c9ced8'), { sh: 1, hi: 1 });
+        paint(fg, poly([[x + 57, 156], [x + 62, 156], [x + 67, 174], [x + 57, 174]]), ramp('#8fc0d8'), { sh: 1, hi: 1 });
+        for (const e of [14, 56]) {
+            paint(fg, ell(x + e, 206, 8), ramp('#2f2a3a'), { sh: 1, hi: 1 });
+            flat(fg, ell(x + e, 206, 3), hex('#b9bfd0'));
+        }
+        paint(fg, box(x + 10, 128, 42, 13), ramp('#2c2438'), { sh: 1, hi: 1 });
+        for (const e of [16, 44])
+            fg.rect(x + e, 141, 2, 4, INK);
+        c.touch.push({ id: name === 'TACOS' ? 'tacos' : 'ices', kind: 'poke', x, y: 126, w: 72, h: 82 });
+    }
+    if (dark)
+        c.lights.push({ x: 577, y: 176, rx: 110, ry: 46, col: [255, 214, 140], a: 0.8 });
+    c.live.push((p, m) => {
+        for (const [x, col, name, filling, who] of trade) {
+            const s = m.since(name === 'TACOS' ? 'tacos' : 'ices');
+            if (dark)
+                p.rect(x + 8, 160, 42, 20, [220, 160, 96]);
+            // (Only what's above the counter shows.)
+            const crew = m.on ? Math.round(1.6 * m.pulse) : 0;
+            const hx = x + 22 + (name === 'ICES' ? 8 : 0);
+            paint(p, blob([[hx - 6, 180], [hx - 5, 173], [hx + 5, 173], [hx + 6, 180]]), ramp(t(hex('#f4f0ea'))), { sh: 1 });
+            paint(p, ell(hx, 169 + crew, 6, 6), ramp(mix(hex(SKINS[who % 5]), [40, 30, 50], dark ? 0.12 : 0)), { sh: 1, hi: 0 });
+            p.rect(hx - 6, 162 + crew, 13, 3, t(col));
+            for (const e of [-2, 2])
+                p.rect(hx + e, 169 + crew, 1, 2, INK);
+            if (s < 4) {
+                // One, coming right up.
+                const up = Math.round(26 * Math.sin(Math.min(1, s / 4) * Math.PI));
+                const fx = x + 40;
+                if (name === 'TACOS') {
+                    paint(p, blob([[fx - 8, 180 - up], [fx - 7, 173 - up], [fx, 170 - up], [fx + 7, 173 - up], [fx + 8, 180 - up]]), ramp(t(hex('#f0c653'))), { sh: 1, hi: 1 });
+                    for (let k = -5; k < 6; k += 3)
+                        p.rect(fx + k, 170 - up - (k & 1), 3, 2, t(hex(k % 2 ? '#5f9a4a' : filling)));
+                }
+                else {
+                    paint(p, poly([[fx - 4, 174 - up], [fx + 4, 174 - up], [fx, 184 - up]]), ramp(t(hex('#d9a468'))), { sh: 1, hi: 0 });
+                    paint(p, ell(fx, 171 - up, 5), ramp(t(hex(filling))), { sh: 1, hi: 1 });
+                }
+            }
+            const r = ramp(t(col));
+            const w = ramp(t(hex('#fbf4e8')));
+            for (let k = 0; k < 6; k++)
+                paint(p, poly([[x + 5 + k * 8, 154], [x + 13 + k * 8, 154], [x + 13 + k * 8, 162], [x + 9 + k * 8, 164], [x + 5 + k * 8, 162]]), k % 2 ? r : w, { sh: 1, hi: 0, line: false });
+            bigText(p, x + 31 - name.length * 4, 130, name, mix(t([255, 226, 150]), [255, 255, 255], dark ? 0.6 * m.pulse : 0), 2);
+            if (dark) {
+                glowAt(p, x + 31, 134, 40, 18, [255, 214, 130], 0.35);
+                glowAt(p, x + 29, 172, 40, 24, [255, 200, 120], 0.45);
+            }
+        }
+        // Something on the grill.
+        for (let q = 0; q < 5; q++) {
+            const age = mod(m.clock * 0.3 + q / 5, 1);
+            flat(p, ell(Math.round(564 + age * 9 + Math.sin(age * 6 + q) * 3), Math.round(142 - age * 30), 2 + Math.round(age * 4)), t([236, 232, 244]), 0.3 * (1 - age));
+        }
+        for (let i = 0; i <= 200; i++) {
+            const u = mod(i, 100) / 100;
+            const y = 122 + 48 * 0.5 * u * (1 - u);
+            p.set(472 + i, y, INK, 0.8);
+            if (i % 14 === 7) {
+                const on = dark && (!m.on || mod((i / 14) | 0, 2) === mod(Math.floor(m.t), 2));
+                p.rect(471 + i, y + 1, 3, 3, on ? [255, 248, 214] : t([236, 200, 140]));
+                if (on)
+                    glowAt(p, 472 + i, y + 2, 10, 10, neon[3], 0.6);
+            }
+        }
+    });
+    for (const x of [472, 572, 672])
+        fg.rect(x, 120, 2, 88, hex('#8a6a4a'));
+}
+/** Our patch of grass: friends on a blanket with the cooler to the left, our tent to the right. */
+function patch(c) {
+    const { fg, near, pal } = c;
+    const dark = isDark(c.time);
+    const h = HOURS[c.time];
+    const t = tintOf(c);
+    const rug = poly([[-176, 262], [-84, 262], [-72, 288], [-190, 288]]);
+    growing(c, () => {
+        for (let y = 262; y < 288; y++)
+            for (let x = -190; x < -72; x++)
+                if (rug.has(x, y)) {
+                    const u = Math.floor((x + 131) / (4 + (y - 250) * 0.16)) & 1;
+                    const v = Math.floor((y - 262) / 5) & 1;
+                    fg.set(x, y, u && v ? ramp(pal.accent)[1] : u || v ? pal.accent : hex('#f4efe6'));
+                }
+    });
+    paint(fg, box(-66, 262, 28, 17), ramp(pal.primary), { sh: 3, hi: 1 });
+    paint(fg, box(-69, 257, 34, 6), ramp('#f4efe6'), { sh: 1, hi: 1 });
+    paint(fg, box(-60, 249, 4, 8), ramp('#5f9a6a'), { sh: 1, hi: 1 });
+    paint(fg, box(-52, 251, 5, 6), ramp('#e2574c'), { sh: 1, hi: 1 });
+    c.touch.push({ id: 'friends', kind: 'poke', x: -168, y: 228, w: 80, h: 54 });
+    c.live.push((p, m) => {
+        // Sitting down, legs out; up on their feet when it's loud, or when they're called.
+        const up = m.energy > 0.72 || m.since('friends') < 5;
+        const shade = { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side };
+        for (const [x, q, col, legs, d] of [[-150, 4, '#f0c653', '#4a5a8a', 1], [-108, 3, '#5a9ad0', '#8a4a5a', -1]]) {
+            const l = { ...someone(q, up ? 'up' : 'glass', shade), top: col, bottom: legs };
+            if (up)
+                extra(p, x, 276, l, m.t + q, 0.4 + 0.6 * m.energy);
+            else {
+                shadow(p, x + d * 5, 278, 17, 0.26);
+                const bob = m.on ? Math.round(m.pulse * 1.5) : 0;
+                extra(p, x, 288 + bob, { ...l, bottom: legs }, m.t + q, 0.05);
+                // (Folded away under them.)
+                for (let y = 278; y < 290; y++)
+                    for (let i = x - 12; i < x + 13; i++)
+                        if (rug.has(i, y)) {
+                            const u = Math.floor((i + 131) / (4 + (y - 250) * 0.16)) & 1;
+                            const v = Math.floor((y - 262) / 5) & 1;
+                            p.set(i, y, t(u && v ? ramp(pal.accent)[1] : u || v ? pal.accent : hex('#f4efe6')));
+                        }
+                paint(p, limb([[x, 276], [x + d * 14, 273], [x + d * 25, 278]], [4, 3.4, 2.8]), ramp(t(hex(legs))), { sh: 1, hi: 1 });
+                paint(p, box(x + d * 27 - 3, 273, 5, 6), ramp(t(hex('#3a3448'))), { sh: 1, hi: 0 });
+            }
+        }
+    });
+    // The tent, in front of the barrier: touch it for the lantern inside.
+    const on = c.is('our-tent', dark);
+    c.touch.push({ id: 'our-tent', kind: 'flip', x: 548, y: 226, w: 100, h: 56 });
+    const cloth = ramp(on && dark ? '#ffb45a' : '#e88a3c');
+    paint(near, poly([[600, 228], [648, 276], [624, 282], [582, 232]]), ramp(mix(hex('#e88a3c'), hex('#7a3a3a'), 0.3)), { sh: 4, hi: 0 });
+    paint(near, poly([[588, 226], [602, 226], [626, 282], [548, 282]]), cloth, { sh: 5, hi: 2 });
+    paint(near, poly([[588, 238], [604, 281], [572, 281]]), ramp(on ? '#fff0b8' : '#4a2f3a'), { sh: on ? 0 : 2, hi: 0 });
+    near.line(588, 226, 588, 238, cloth[0]);
+    for (const [a, b, u, v] of [[548, 282, 536, 288], [648, 276, 658, 281], [588, 226, 560, 286]])
+        near.line(a, b, u, v, hex('#e8e2f0'));
+    if (on) {
+        c.lights.push({ x: 588, y: 276, rx: 90, ry: 40, col: [255, 200, 110], a: dark ? 1.3 : 0.2 });
+        c.live.push((p, m) => glowAt(p, 588, 262, 44, 34, [255, 210, 130], (dark ? 0.5 : 0.2) + 0.12 * m.pulse));
+    }
+    // Boots left outside.
+    for (const x of [610, 618])
+        paint(near, blob([[x - 3, 288], [x - 3, 278], [x + 2, 278], [x + 2, 284], [x + 6, 286], [x + 6, 288]], 3), ramp('#4f86b8'), { sh: 1, hi: 1 });
 }
 export function carnival(c) {
     const { bg, fg, L, R, T, B, pal, time } = c;
     const h = daylight(c);
     c.outdoors = true;
-    c.floor = [[172, 276], [388, 282], [116, 290], [424, 292]];
+    c.floor = [[156, 280], [366, 280], [44, 290], [434, 290]];
     c.wall = [];
     const t = tintOf(c);
     const far = hex(h.far);
@@ -712,9 +1256,33 @@ export function carnival(c) {
     clouds(c, { cols: DECK[time], cover: time === 'night' ? 0.1 : 0.45, to: 160, low: time === 'dawn' || time === 'dusk', hole: time === 'day' ? { x: 40, y: 36, r: 15 } : { x: 46, y: 118, r: 21 } });
     for (let x = L; x < R; x += 15)
         leafy(bg, x, 206, 38 + (Math.abs(x * 7) % 19), dye(tones('#26401f', '#3c6030', '#5c8a44', '#8ab45c', '#c0dc88'), h.amb, far, time === 'day' ? 0.16 : 0.3), h.side, 40 + x, { full: 0.5 });
+    if (time === 'night') {
+        // Fireworks when it gets loud.
+        c.liveBg.push((p, m) => {
+            const k = Math.floor(m.t / 2);
+            const u = mod(m.t / 2, 1);
+            if (!m.on || m.energy < 0.4)
+                return;
+            const x = 20 + mod(k * 163, 440);
+            const y = 40 + mod(k * 37, 36);
+            const col = [vivid(pal.accent), vivid(pal.primary), [255, 226, 140]][mod(k, 3)];
+            for (let i = 0; i < 26; i++) {
+                const a = (i / 26) * Math.PI * 2;
+                for (let s = 0; s < 4; s++) {
+                    const r = (6 + 34 * u ** 0.5) * (1 - s * 0.13);
+                    p.set(x + Math.cos(a) * r, y + Math.sin(a) * r + u * u * 13, s ? col : [255, 255, 255], (1 - u) * (1 - s * 0.2));
+                }
+            }
+            glowAt(p, x, y, 60, 50, col, 0.5 * (1 - u));
+        });
+    }
+    distance(c, 0.32);
+    // The coaster, and a slide to come down on a mat.
+    coaster(c);
+    helter(c, lights);
     // Balloons tethered behind the tents, glowing in turn when their burners go.
     const envelopes = [[hex('#e8482c'), hex('#f0b42c'), hex('#e87a2c'), hex('#8a8a34')], [vivid(pal.accent, 0.56), hex('#f4e8d0')], [vivid(pal.primary, 0.5), hex('#f0c43c'), hex('#d8402c')]];
-    c.touch.push({ id: 'balloons', kind: 'poke', x: 150, y: 40, w: 100, h: 90 });
+    c.touch.push({ id: 'balloons', kind: 'poke', x: 116, y: 40, w: 130, h: 90, far: true });
     c.liveBg.push((p, m) => {
         for (const [k, x, y, r] of [[2, 132, 66, 15], [1, 226, 104, 20], [0, 178, 82, 30]]) {
             const s = m.since('balloons');
@@ -725,10 +1293,12 @@ export function carnival(c) {
             balloon(p, x + sway, y, r, envelopes[k], fire, t, h.side, k !== 2);
         }
     });
+    distance(c, 0.52);
+    c.rate = 0.7;
     const bulbs = [[255, 226, 140], [255, 130, 150], [130, 230, 255], [255, 255, 240]];
     // The wheel: big, slow, lit; its spokes chase on the beat. Touch it to send it round.
-    c.touch.push({ id: 'wheel', kind: 'poke', x: 258, y: 22, w: 160, h: 160 }, { id: 'fair-lights', kind: 'flip', x: 100, y: 40, w: 130, h: 30 });
-    const [cx, cy, RR] = [338, 104, 78];
+    c.touch.push({ id: 'wheel', kind: 'poke', x: 270, y: 22, w: 160, h: 160, far: true }, { id: 'fair-lights', kind: 'flip', x: 112, y: 92, w: 150, h: 22 });
+    const [cx, cy, RR] = [350, 104, 78];
     c.liveBg.push((p, m) => {
         // (A whole turn, so it ends where it would have been.)
         const push = m.since('wheel') < 8 ? Math.PI * 2 * (1 - (1 - m.since('wheel') / 8) ** 2) : 0;
@@ -782,21 +1352,6 @@ export function carnival(c) {
                 flat(p, ell(x, y + 6, 2, 2), t(hex(SKINS[(k / 4) % 5])));
         }
     });
-    // A coaster's hump, a car over it now and then.
-    const track = (x) => 150 - 40 * Math.exp(-(((x - 440) / 26) ** 2)) - 22 * Math.exp(-(((x - 500) / 22) ** 2)) + 12;
-    for (let x = 392; x < R; x++) {
-        bg.rect(x, track(x), 1, 2, t(hex('#f4efe6')));
-        if (x % 9 === 0)
-            bg.rect(x, track(x) + 2, 1, 212 - track(x), t(hex('#b9b0c0')));
-    }
-    c.liveBg.push((p, m) => {
-        const u = mod(m.clock * 60, Math.max(520, R - 392 + 60));
-        for (let k = 0; k < 4; k++) {
-            const x = 392 + u - k * 11;
-            if (x > 394 && x < R)
-                paint(p, box(Math.round(x), Math.round(track(x)) - 7, 9, 7), ramp(t(pal.accent)), { sh: 1, hi: 1 });
-        }
-    });
     // Ground: trodden, with straw. Stalls and the big top.
     const gr = ramp('#c39a6a');
     floor3d(c, fg, 210, 150, (u, v, x, y) => (bayer(x, y) < 0.2 + 0.1 * Math.sin(u * 0.1 + v * 0.4) ? gr[3] : bayer(x + 1, y + 2) < 0.12 ? gr[1] : gr[2]));
@@ -834,13 +1389,12 @@ export function carnival(c) {
         if (lights)
             c.lights.push({ x, y: 226, rx: 90, ry: 50, col: [255, 204, 120], a: dark ? 1.2 : 0.4 });
     };
-    top(74, 132, 0);
-    for (let x = -90; x > L - 60; x -= 150)
+    top(-72, 132, 0);
+    for (let x = -238; x > L - 60; x -= 150)
         top(x, 120, 1);
     // A hoopla stall and a popcorn cart, someone running each.
-    c.touch.push({ id: 'popcorn', kind: 'poke', x: 158, y: 176, w: 48, h: 64 });
-    c.live.push((p, m) => {
-        const shade = { ambient: dark ? [204, 176, 186] : h.fig, rim: dark ? [255, 206, 130] : h.rim, a: 0.5, side: h.side };
+    const shade = { ambient: dark ? [204, 176, 186] : h.fig, rim: dark ? [255, 206, 130] : h.rim, a: 0.5, side: h.side };
+    moved(c, 86, () => c.live.push((p, m) => {
         extra(p, 408, 236, { top: '#e2574c', skin: '#d9a07a', hair: '#c8662c', hairStyle: 'cap', arms: m.energy > 0.5 ? 'one' : 'glass', shade }, m.t, 0.4 + 0.5 * m.energy);
         const st = ramp(t(pal.accent));
         const wh = ramp(t(hex('#fbf4e8')));
@@ -865,46 +1419,63 @@ export function carnival(c) {
             for (const e of [-2, 2])
                 p.set(x + e, y - 1, INK);
         }
-        // Popcorn, jumping.
-        const px = 182;
-        paint(p, box(px - 19, 212, 38, 20), ramp(t(hex('#d8404a'))), { sh: 3, hi: 1 });
-        for (const x of [px - 11, px + 11]) {
-            paint(p, ell(x, 235, 6), ramp(t(hex('#4a4460'))), { sh: 1 });
-            flat(p, ell(x, 235, 2), t(hex('#e3ab3a')));
-        }
-        p.rect(px - 17, 186, 34, 26, mix(t(hex('#d8ecf2')), [255, 226, 160], lights ? 0.6 : 0.1));
-        for (let k = 0; k < 40; k++) {
-            const jump = k % 4 === 0 ? (m.on ? 12 * m.pulse * (0.4 + 0.6 * m.highs) : 3 * Math.abs(Math.sin(m.clock * 2 + k))) + (m.since('popcorn') < 2 ? 9 * Math.abs(Math.sin(m.clock * 9 + k)) : 0) : 0;
-            p.rect(px - 16 + ((k * 11) % 31), 210 - (k % 5) * 2 - Math.min(18, jump), 2, 2, k % 3 ? [255, 246, 214] : [250, 214, 130]);
-        }
-        for (const x of [px - 18, px + 17])
-            p.rect(x, 184, 2, 30, t(hex('#e3ab3a')));
-        paint(p, blob([[px - 23, 186], [px - 16, 176], [px + 16, 176], [px + 23, 186]]), ramp(t(hex('#d8404a'))), { sh: 2, hi: 1 });
-        p.text(px - 11, 219, 'CORN', t([255, 246, 220]));
-        if (lights)
-            glowAt(p, px, 198, 40, 30, [255, 220, 140], 0.4);
-        // People about: a child with a balloon, a pair sharing floss.
+    }));
+    moved(c, -96, () => {
+        c.touch.push({ id: 'popcorn', kind: 'poke', x: 158, y: 176, w: 48, h: 64 });
+        stands(c, box(163, 178, 38, 62), 240);
+        c.live.push((p, m) => {
+            // Popcorn, jumping.
+            const px = 182;
+            paint(p, box(px - 19, 212, 38, 20), ramp(t(hex('#d8404a'))), { sh: 3, hi: 1 });
+            for (const x of [px - 11, px + 11]) {
+                paint(p, ell(x, 235, 6), ramp(t(hex('#4a4460'))), { sh: 1 });
+                flat(p, ell(x, 235, 2), t(hex('#e3ab3a')));
+            }
+            p.rect(px - 17, 186, 34, 26, mix(t(hex('#d8ecf2')), [255, 226, 160], lights ? 0.6 : 0.1));
+            for (let k = 0; k < 40; k++) {
+                const jump = k % 4 === 0 ? (m.on ? 12 * m.pulse * (0.4 + 0.6 * m.highs) : 3 * Math.abs(Math.sin(m.clock * 2 + k))) + (m.since('popcorn') < 2 ? 9 * Math.abs(Math.sin(m.clock * 9 + k)) : 0) : 0;
+                p.rect(px - 16 + ((k * 11) % 31), 210 - (k % 5) * 2 - Math.min(18, jump), 2, 2, k % 3 ? [255, 246, 214] : [250, 214, 130]);
+            }
+            for (const x of [px - 18, px + 17])
+                p.rect(x, 184, 2, 30, t(hex('#e3ab3a')));
+            paint(p, blob([[px - 23, 186], [px - 16, 176], [px + 16, 176], [px + 23, 186]]), ramp(t(hex('#d8404a'))), { sh: 2, hi: 1 });
+            p.text(px - 11, 219, 'CORN', t([255, 246, 220]));
+            if (lights)
+                glowAt(p, px, 198, 40, 30, [255, 220, 140], 0.4);
+        });
+    });
+    stands(c, box(456, 170, 82, 76), 246);
+    // People about: a child with a balloon, a pair sharing floss.
+    c.live.push((p, m) => {
         if (time !== 'dawn') {
-            extra(p, 140, 240, { top: '#f0c653', bottom: '#5a6a9a', skin: '#8d5636', hair: '#2b2333', hairStyle: 'bun', arms: 'one', shade }, m.t, 0.3 + 0.6 * m.energy);
+            extra(p, 556, 244, { top: '#f0c653', bottom: '#5a6a9a', skin: '#8d5636', hair: '#2b2333', hairStyle: 'bun', arms: 'one', shade }, m.t, 0.3 + 0.6 * m.energy);
             const by = 176 - (m.on ? 2 * m.pulse : 0) + Math.sin(m.clock) * 2;
-            p.line(154, 208, 157, by + 10, t([240, 236, 246]));
-            paint(p, ell(157, Math.round(by), 8, 10), ramp(t(pal.primary)), { sh: 3, hi: 2 });
-            extra(p, 36, 244, someone(2, 'glass', shade), m.t, 0.5 * m.energy);
-            extra(p, 56, 246, someone(5, 'down', shade), m.t + 1, 0.5 * m.energy);
-            paint(p, ell(47, 216, 7, 6), ramp(t(hex('#f7a9cc'))), { sh: 2, hi: 2 });
-            p.line(47, 222, 46, 230, t([250, 246, 240]));
+            p.line(570, 212, 573, by + 10, t([240, 236, 246]));
+            paint(p, ell(573, Math.round(by), 8, 10), ramp(t(pal.primary)), { sh: 3, hi: 2 });
+            extra(p, -34, 246, someone(2, 'glass', shade), m.t, 0.5 * m.energy);
+            extra(p, -14, 248, someone(5, 'down', shade), m.t + 1, 0.5 * m.energy);
+            paint(p, ell(-23, 218, 7, 6), ramp(t(hex('#f7a9cc'))), { sh: 2, hi: 2 });
+            p.line(-23, 224, -24, 232, t([250, 246, 240]));
         }
         else
-            extra(p, 120, 244, { top: '#5a7a8a', skin: '#d9a07a', hair: '#a3a3ab', hairStyle: 'cap', arms: 'mop', shade }, m.t, 0.3 * m.energy);
+            extra(p, -8, 246, { top: '#5a7a8a', skin: '#d9a07a', hair: '#a3a3ab', hairStyle: 'cap', arms: 'mop', shade }, m.t, 0.3 * m.energy);
     });
-    // Bunting and festoon bulbs from the tent to the wheel.
+    striker(c, lights, shade);
+    carousel(c, lights, bulbs);
+    // Bunting and festoon bulbs from tent to post to post to the carousel.
+    for (const x of [104, 432]) {
+        paint(fg, limb([[x, 232], [x, 82]], [1.8, 1.4]), ramp('#8a5a3c'), { sh: 1, hi: 1 });
+        paint(fg, ell(x, 80, 3), ramp(pal.accent), { sh: 1, hi: 1 });
+    }
     c.live.push((p, m) => {
-        for (const [a, b, y, sag] of [[L, 74, 104, 14], [74, 232, 96, 26], [232, R, 74, 34]]) {
+        for (const [a, b, y, y1, sag] of [[L, -238, 100, 100, 14], [-238, -72, 100, 100, 24], [-72, 104, 100, 84, 24], [104, 432, 84, 84, 30], [432, 640, 84, 104, 26]]) {
+            if (b < c.from || a > c.to)
+                continue;
             const n = Math.round(b - a);
             for (let i = 0; i <= n; i++) {
                 const u = i / n;
                 const x = a + i;
-                const yy = y + sag * 4 * u * (1 - u);
+                const yy = y + (y1 - y) * u + sag * 4 * u * (1 - u);
                 p.set(x, yy, INK, 0.7);
                 if (i % 14 === 7) {
                     const k = Math.floor(i / 14);
@@ -926,26 +1497,200 @@ export function carnival(c) {
         const y = 238 + q() * (B - 240);
         fg.line(x, y, x + 3 + q() * 4, y + (q() - 0.5) * 3, hex(k % 3 ? '#e8cf8a' : '#d9b46a'));
     }
-    if (time === 'night') {
-        // Fireworks when it gets loud.
-        c.liveBg.push((p, m) => {
-            const k = Math.floor(m.t / 2);
-            const u = mod(m.t / 2, 1);
-            if (!m.on || m.energy < 0.4)
-                return;
-            const x = 90 + mod(k * 83, 170);
-            const y = 40 + mod(k * 37, 36);
-            const col = [vivid(pal.accent), vivid(pal.primary), [255, 226, 140]][mod(k, 3)];
-            for (let i = 0; i < 26; i++) {
-                const a = (i / 26) * Math.PI * 2;
-                for (let s = 0; s < 4; s++) {
-                    const r = (6 + 34 * u ** 0.5) * (1 - s * 0.13);
-                    p.set(x + Math.cos(a) * r, y + Math.sin(a) * r + u * u * 13, s ? col : [255, 255, 255], (1 - u) * (1 - s * 0.2));
-                }
-            }
-            glowAt(p, x, y, 60, 50, col, 0.5 * (1 - u));
-        });
+    // Close to: a string of big bulbs low over us, straw bales to sit on.
+    const { close } = c;
+    for (const [e, d] of [[c.edge.l, 1], [c.edge.r, -1]]) {
+        for (let i = 0; i < 104; i++)
+            close.rect(e + d * i, T + 44 - (i / 104) ** 0.7 * 48, 1, 2, INK);
+        for (let k = 0; k < 4; k++) {
+            const [x, y] = [e + d * (12 + k * 24), Math.round(T + 47 - ((12 + k * 24) / 104) ** 0.7 * 48)];
+            close.rect(x - 2, y, 5, 4, hex('#4a4460'));
+            paint(close, ell(x, y + 9, 5, 6), ramp(lights ? '#ffe9a0' : '#c8b8b0'), { sh: lights ? 0 : 2, hi: 2, line: !lights });
+        }
+        paint(close, poly([[e - d * 6, B - 40], [e + d * 58, B - 38], [e + d * 66, B - 30], [e + d * 66, B + 4], [e - d * 6, B + 4]]), ramp('#d8b060'), { sh: 5, hi: 2 });
+        for (let k = 0; k < 60; k++) {
+            const [x, y] = [e + d * q() * 62, B - 34 + q() * 38];
+            close.line(x, y, x + (q() - 0.5) * 12, y + (q() - 0.5) * 4, hex(k % 2 ? '#f0d488' : '#a87c3c'));
+        }
+        for (const x of [18, 46])
+            close.rect(e + d * x, B - 39, 2, 43, hex('#8a4a3a'));
     }
+}
+/** The coaster: up out of the trees, two humps and away, a train on it now and then. */
+function coaster(c) {
+    const { bg, R, pal } = c;
+    const t = tintOf(c);
+    const x0 = 474;
+    const track = (x) => 162 - 58 * Math.exp(-(((x - 560) / 28) ** 2)) - 34 * Math.exp(-(((x - 630) / 24) ** 2)) + 46 * Math.max(0, 1 - (x - x0) / 26) ** 2;
+    for (let x = x0; x < R; x++) {
+        bg.rect(x, track(x), 1, 2, t(hex('#f4efe6')));
+        if (x % 9 === 0)
+            bg.rect(x, track(x) + 2, 1, 212 - track(x), t(hex('#b9b0c0')));
+    }
+    c.liveBg.push((p, m) => {
+        const u = mod(m.clock * 60, Math.max(520, R - x0 + 60));
+        for (let k = 0; k < 4; k++) {
+            const x = x0 + u - k * 11;
+            if (x > x0 + 2 && x < R)
+                paint(p, box(Math.round(x), Math.round(track(x)) - 7, 9, 7), ramp(t(pal.accent)), { sh: 1, hi: 1 });
+        }
+    });
+}
+/** A helter-skelter beyond the tents: someone's always on their way down. */
+function helter(c, lights) {
+    const { bg, pal } = c;
+    const t = tintOf(c);
+    const x = -18;
+    const half = (y) => 9 + (y - 92) * 0.1;
+    const a = ramp(t(hex('#fbf4e8')));
+    const b = ramp(t(pal.secondary));
+    for (let y = 92; y < 214; y++)
+        for (let i = -Math.round(half(y)); i <= half(y); i++) {
+            const r = Math.floor((y + i * 0.4) / 9) & 1 ? a : b;
+            bg.set(x + i, y, Math.abs(i) > half(y) - 1 ? r[0] : i > half(y) * 0.4 ? r[1] : i < -half(y) * 0.5 ? r[3] : r[2]);
+        }
+    paint(bg, box(x - 13, 88, 27, 5), ramp(t(pal.accent)), { sh: 1, hi: 1 });
+    paint(bg, box(x - 7, 74, 15, 14), a, { sh: 3, hi: 1 });
+    bg.rect(x - 3, 78, 6, 10, t(hex('#5a3a44')));
+    paint(bg, poly([[x - 12, 75], [x, 56], [x + 12, 75]]), ramp(t(pal.accent)), { sh: 3, hi: 1 });
+    // The slide winds down round it: three turns, the far side of each hidden.
+    const at = (u) => {
+        const y = 96 + u * 106;
+        return [x + Math.sin(u * Math.PI * 6) * (half(y) + 7), y, Math.cos(u * Math.PI * 6)];
+    };
+    const chute = ramp(t(hex('#e8a13a')));
+    for (let k = 0; k < 900; k++) {
+        const [i, y, z] = at(k / 900);
+        if (z < -0.1)
+            continue;
+        bg.rect(i - 1, y - 2, 3, 1, chute[4]);
+        bg.rect(i - 1, y - 1, 3, 3, chute[2]);
+        bg.rect(i - 1, y + 2, 3, 2, chute[0]);
+    }
+    c.liveBg.push((p, m) => {
+        for (const o of [0, 0.5]) {
+            const [i, y, z] = at(mod(m.clock * 0.09 + o, 1));
+            if (z < 0)
+                continue;
+            p.rect(i - 2, y - 5, 5, 5, t(hex(o ? '#5a9ad0' : '#e2657a')));
+            p.rect(i - 1, y - 9, 4, 4, t(hex(SKINS[o ? 1 : 0])));
+        }
+        if (lights)
+            for (let k = 0; k < 24; k++) {
+                const [i, y, z] = at((k + 0.5) / 24);
+                const on = mod(k + Math.floor(m.t * 2), 3) === 0;
+                if (z > 0)
+                    p.rect(i, y + 1, 2, 2, on ? [255, 250, 214] : [230, 150, 90]);
+            }
+        if (lights)
+            glowAt(p, x, 80, 24, 24, [255, 226, 150], 0.4);
+    });
+}
+/** Test your strength: the mallet comes down every other bar, further up the louder it is. Touch it and the bell rings. */
+function striker(c, lights, shade) {
+    const { fg, pal } = c;
+    const t = tintOf(c);
+    const [x, foot, bell] = [-170, 250, 104];
+    c.touch.push({ id: 'striker', kind: 'poke', x: x - 16, y: 92, w: 60, h: 162 });
+    paint(fg, box(x - 22, foot - 4, 58, 8), ramp('#8a5a3c'), { sh: 2, hi: 1 });
+    paint(fg, box(x - 9, bell + 6, 19, foot - bell - 8), ramp(pal.primary), { sh: 3, hi: 2 });
+    fg.rect(x - 4, bell + 12, 9, foot - bell - 20, hex('#fbf4e8'));
+    for (let k = 0; k < 11; k++)
+        fg.rect(x - 4, 236 - k * 11, 9, 5, mix(hex('#f0c653'), hex('#d8344e'), k / 10));
+    fg.rect(x, bell + 10, 1, foot - bell - 18, INK);
+    paint(fg, box(x + 16, foot - 9, 14, 5), ramp('#4a4460'), { sh: 1, hi: 1 });
+    c.live.push((p, m) => {
+        const s = m.since('striker');
+        // Eight beats to a go: the blow lands on the first.
+        const g = s < 4 ? s * 2 : mod(m.t, 8);
+        const high = s < 4 ? 1 : 0.35 + 0.5 * m.energy;
+        const u = g < 4 ? Math.sin((g / 4) * Math.PI) ** 0.7 : 0;
+        const y = foot - 14 - u * high * (foot - bell - 26);
+        paint(p, box(x - 4, Math.round(y), 9, 4), ramp(t(hex('#3a3448'))), { sh: 1, hi: 1 });
+        const ring = s < 4 && s > 0.9 && s < 2.2;
+        const wob = ring ? Math.round(Math.sin(s * 40) * 2) : 0;
+        paint(p, blob([[x - 10 + wob, bell + 6], [x - 7 + wob, bell - 4], [x + wob, bell - 8], [x + 7 + wob, bell - 4], [x + 10 + wob, bell + 6]]), ramp(t(hex('#e3ab3a'))), { sh: 2, hi: 2 });
+        if (ring) {
+            glowAt(p, x, bell, 46, 40, [255, 236, 160], 0.8 * (1 - (s - 0.9) / 1.3));
+            for (let k = 0; k < 10; k++)
+                p.line(x + Math.cos(k * 0.628) * 14, bell + Math.sin(k * 0.628) * 12, x + Math.cos(k * 0.628) * (16 + s * 7), bell + Math.sin(k * 0.628) * (13 + s * 6), [255, 244, 190]);
+        }
+        if (lights)
+            for (let k = 0; k < 11; k++)
+                for (const e of [-8, 8]) {
+                    const on = k / 11 < u * high || (!u && mod(k - Math.floor(m.t * 2), 4) === 0);
+                    p.rect(x + e, 238 - k * 11, 2, 2, on ? [255, 250, 214] : [190, 110, 80]);
+                }
+        if (c.time === 'dawn' && s > 4)
+            return;
+        // Whoever's having a go, mallet over the shoulder and down.
+        const down = g < 1.2;
+        extra(p, x + 46, 252, { top: '#5a9ad0', bottom: '#4a4e70', skin: '#d9a07a', hair: '#c8662c', hairStyle: 'short', arms: down ? 'fold' : 'one', shade }, m.t, 0.4 * m.energy);
+        const [a, b] = down ? [[x + 40, 234], [x + 24, 240]] : [[x + 58, 220], [x + 68, 200]];
+        paint(p, limb([a, b], [1.3, 1.3]), ramp(t(hex('#c99a62'))), { sh: 0, hi: 1 });
+        paint(p, down ? box(b[0] - 5, b[1] - 5, 9, 9) : box(b[0] - 7, b[1] - 5, 14, 9), ramp(t(hex('#8a4a3a'))), { sh: 2, hi: 1 });
+    });
+}
+/** The carousel, on the right: horses going round and up and down with the song. */
+function carousel(c, lights, bulbs) {
+    const { fg, pal } = c;
+    const t = tintOf(c);
+    const dark = isDark(c.time);
+    const [x, w] = [640, 62];
+    c.touch.push({ id: 'carousel', kind: 'poke', x: x - w, y: 112, w: w * 2, h: 136 });
+    const cloth = [ramp(pal.secondary), ramp('#fbf4e8')];
+    paint(fg, ell(x, 238, w + 4, 11), ramp('#8a5a6a'), { sh: 3, hi: 2 });
+    paint(fg, box(x - 12, 150, 24, 82), ramp(pal.accent), { sh: 5, hi: 2 });
+    for (const y of [160, 184, 208])
+        paint(fg, box(x - 7, y, 14, 18), ramp('#d8ecf2'), { sh: 2, hi: 2 });
+    // Its roof, in gores, scalloped at the edge.
+    for (let y = 108; y < 146; y++) {
+        const half = 4 + ((y - 108) / 38) ** 1.3 * w;
+        for (let i = -half; i <= half; i++) {
+            const g = cloth[Math.floor((Math.asin(i / (half + 0.5)) / Math.PI + 0.5) * 9) & 1];
+            fg.set(x + i, y, Math.abs(i) > half - 1.2 ? g[0] : i > half * 0.5 ? g[1] : i < -half * 0.55 ? g[3] : g[2]);
+        }
+    }
+    paint(fg, box(x - w - 4, 144, w * 2 + 9, 9), ramp('#e3ab3a'), { sh: 2, hi: 2 });
+    for (let k = 0; k < 11; k++)
+        paint(fg, blob([[x - w - 3 + k * 12, 152], [x - w + 9 + k * 12, 152], [x - w + 7 + k * 12, 159], [x - w + 3 + k * 12, 161], [x - w - 1 + k * 12, 159]]), cloth[k & 1], { sh: 1, hi: 1 });
+    paint(fg, ell(x, 105, 4), ramp('#e3ab3a'), { sh: 1, hi: 1 });
+    if (lights)
+        c.lights.push({ x, y: 200, rx: 100, ry: 70, col: [255, 214, 140], a: dark ? 1.3 : 0.4 });
+    const coats = ['#fbf4e8', '#8a5a3c', '#f2a7c3', '#5a4a5a', '#7fc4e0', '#f0c653'].map((v) => ramp(t(hex(v))));
+    c.live.push((p, m) => {
+        // (Touched, once round quicker; it ends where it would have been.)
+        const s = m.since('carousel');
+        const turn = m.clock * 0.16 + m.roll * 0.1 + (s < 5 ? Math.PI * 2 * (1 - (1 - s / 5) ** 2) : 0);
+        const ride = coats.map((r, k) => ({ r, k, a: turn + (k / coats.length) * Math.PI * 2 })).sort((u, v) => Math.sin(u.a) - Math.sin(v.a));
+        for (const { r, k, a } of ride) {
+            const z = Math.sin(a);
+            const hx = Math.round(x + Math.cos(a) * (w - 9));
+            const hy = Math.round(214 + z * 7 + Math.sin(turn * 5 + k * 2) * 6);
+            // (Behind the middle, it's hidden.)
+            if (z < 0 && Math.abs(hx - x) < 17)
+                continue;
+            const d = z > 0 ? -1 : 1;
+            p.rect(hx, 160, 2, 78 + z * 7, t(hex('#e3ab3a')));
+            for (const [i, j] of [[-7, 8], [-3, 10], [4, 10], [8, 7]])
+                paint(p, limb([[hx + d * i * 0.7, hy + 3], [hx + d * i, hy + j]], [1.5, 1.1]), r, { sh: 0, hi: 0 });
+            paint(p, blob([[hx - d * 9, hy - 3], [hx + d * 7, hy - 4], [hx + d * 9, hy + 2], [hx + d * 5, hy + 5], [hx - d * 8, hy + 5]]), r, { sh: 2, hi: 1 });
+            paint(p, limb([[hx + d * 7, hy - 1], [hx + d * 11, hy - 9]], [3.4, 2.4]), r, { sh: 1, hi: 1 });
+            paint(p, limb([[hx + d * 11, hy - 10], [hx + d * 16, hy - 7]], [2.6, 1.8]), r, { sh: 0, hi: 1 });
+            p.line(hx - d * 9, hy - 2, hx - d * 13, hy + 5, r[1]);
+            p.rect(hx - 3, hy - 5, 7, 3, t([pal.primary, pal.accent, pal.secondary][k % 3]));
+            p.set(hx + d * 12, hy - 10, INK);
+        }
+        if (lights)
+            for (let k = 0; k < 16; k++) {
+                const on = mod(k - Math.floor(m.t * 2), 3) === 0;
+                p.rect(x - w - 1 + k * 8, 147, 3, 3, on ? [255, 250, 220] : [230, 150, 90]);
+                if (on)
+                    glowAt(p, x - w + k * 8, 148, 9, 9, bulbs[k % 4], 0.6);
+            }
+        if (lights && dark)
+            glowAt(p, x, 190, 84, 56, [255, 214, 140], 0.28 + 0.12 * m.pulse);
+    });
 }
 export function space(c) {
     const { bg, fg, L, R, T, pal, time } = c;
@@ -953,32 +1698,48 @@ export function space(c) {
     const amb = { dawn: [170, 158, 186], day: [222, 226, 236], dusk: [142, 122, 160], night: [86, 92, 146] };
     c.ambient = amb[time];
     c.figure = { ambient: time === 'night' ? [184, 190, 230] : [240, 236, 246], rim: { col: time === 'dawn' ? [255, 210, 160] : time === 'dusk' ? [255, 150, 120] : [130, 210, 255], a: 0.65, side: -1 } };
-    c.floor = [[172, 284], [336, 292], [112, 292], [398, 292]];
-    c.wall = [[404, 56], [76, 56]];
+    c.floor = [[156, 284], [368, 290], [22, 290], [462, 288]];
+    c.wall = [[446, 52], [34, 52]];
     bg.rect(L, T, R - L, 232 - T, hex('#05060f'));
     const q = rng(c.seed + 50);
-    // Nebula and stars, always there; the planet turning below.
-    for (let y = 30; y < 200; y++)
-        for (let x = 90; x < 392; x++) {
+    // What's outside goes by at its own rates: the near stars with the background, and `k` of the way to standing still, these.
+    c.beyond = 150;
+    const drift = (k) => Math.round((c.from - L - c.reach) * k);
+    // Nebula and stars, all but still; a few nearer ones in front.
+    const deep = new Px(bg.w, bg.h);
+    [deep.ox, deep.oy] = [bg.ox, bg.oy];
+    for (let y = 14; y < 210; y++)
+        for (let x = L; x < R; x++) {
             const n = Math.sin(x * 0.021 + y * 0.034) + Math.sin(x * 0.043 - y * 0.027 + 2) * 0.6 + Math.sin(y * 0.06 + x * 0.008) * 0.4;
             if (n > 0.5 && bayer(x, y) < (n - 0.5) * 0.55)
-                bg.set(x, y, mix(vivid(pal.accent, 0.5), vivid(pal.primary, 0.5), y / 200), 0.4);
+                deep.set(x, y, mix(hex('#05060f'), mix(vivid(pal.accent, 0.5), vivid(pal.primary, 0.5), y / 200), 0.4));
         }
-    for (let k = 0; k < 420; k++)
-        bg.set(80 + q() * 320, 24 + q() * 180, k % 7 ? [226, 230, 255] : [255, 220, 170], 0.3 + q() * 0.7);
+    const many = (R - L) / 320;
+    for (let k = 0; k < 330 * many; k++)
+        deep.set(L + q() * (R - L), 24 + q() * 180, mix(hex('#05060f'), k % 7 ? [226, 230, 255] : [255, 220, 170], 0.3 + q() * 0.6));
+    for (let k = 0; k < 90 * many; k++)
+        bg.set(L + q() * (R - L), 24 + q() * 180, k % 7 ? [226, 230, 255] : [255, 220, 170], 0.6 + q() * 0.4);
     const lit = { dawn: 0.3, day: 0.95, dusk: 0.42, night: 0.05 }[time];
     const land = ramp(mix(hex('#6fae7a'), pal.primary, 0.35));
     const seaC = ramp(mix(hex('#3f86c0'), pal.secondary, 0.2));
     c.touch.push({ id: 'sky', kind: 'sky', x: 120, y: 120, w: 240, h: 80 });
-    c.liveBg.push((p, m) => {
+    /** Draw what's `k` of the way to standing still. */
+    const still = (p, k, draw) => {
+        const d = drift(k);
+        p.ox += d;
+        draw();
+        p.ox -= d;
+    };
+    c.liveBg.push((p) => still(p, 0.75, () => over(p, deep)));
+    c.liveBg.push((p, m) => still(p, 0.3, () => {
         // Its curve fills the bottom of the window: seas, lands, cloud, and city lights after dark.
         const RR = 260;
         const cy = 124 + RR;
         const spin = m.clock * 2.2;
-        for (let x = 86; x < 396; x += 1) {
+        for (let x = 50; x < 431; x += 1) {
             const dx = x - 240;
             const top = cy - Math.sqrt(RR * RR - dx * dx);
-            for (let y = Math.floor(top); y < 206; y += 1) {
+            for (let y = Math.floor(top); y < 214; y += 1) {
                 const d = y - top;
                 const u = dx * (1 + d * 0.004) + spin;
                 const v = d * 1.5;
@@ -1003,16 +1764,20 @@ export function space(c) {
             glowAt(p, sx, sy, 130, 70, time === 'dawn' ? [255, 226, 180] : [255, 150, 100], 0.9);
             flat(p, ell(Math.round(sx), Math.round(sy), 7), [255, 252, 236]);
         }
+    }));
+    c.liveBg.push((p, m) => {
         // A ringed moon; ships; stars that streak when the song opens up.
-        const rc = ramp(mix(pal.accent, hex('#e8c89a'), 0.4));
-        paint(p, ell(316, 70, 17), rc, { sh: 6, hi: 2, line: false });
-        for (let k = 0; k < 90; k++) {
-            const a = (k / 90) * Math.PI * 2;
-            if (Math.sin(a) < -0.1 && Math.abs(Math.cos(a) * 32) < 17)
-                continue;
-            for (const r of [28, 31, 33])
-                p.set(316 + Math.cos(a) * r, 70 + Math.sin(a) * r * 0.24 - Math.cos(a) * 5, r === 31 ? rc[4] : rc[2]);
-        }
+        still(p, 0.55, () => {
+            const rc = ramp(mix(pal.accent, hex('#e8c89a'), 0.4));
+            paint(p, ell(316, 70, 17), rc, { sh: 6, hi: 2, line: false });
+            for (let k = 0; k < 90; k++) {
+                const a = (k / 90) * Math.PI * 2;
+                if (Math.sin(a) < -0.1 && Math.abs(Math.cos(a) * 32) < 17)
+                    continue;
+                for (const r of [28, 31, 33])
+                    p.set(316 + Math.cos(a) * r, 70 + Math.sin(a) * r * 0.24 - Math.cos(a) * 5, r === 31 ? rc[4] : rc[2]);
+            }
+        });
         const go = m.on ? m.energy : 0;
         for (let k = 0; k < 44; k++) {
             const a = k * 2.39;
@@ -1020,16 +1785,39 @@ export function space(c) {
             const x = 240 + Math.cos(a) * d;
             const y = 92 + Math.sin(a) * d * 0.55;
             const len = 1 + 12 * go * (d / 170) * (0.5 + 0.5 * m.pulse);
-            const top = 124 + RR - Math.sqrt(Math.max(0, RR * RR - (x - 240) ** 2));
-            if (y < top - 2 && x > 88 && x < 392)
+            const top = 384 - Math.sqrt(Math.max(0, 260 ** 2 - (x - 240 - drift(0.3)) ** 2));
+            if (y < top - 2 && x > 60 && x < 420)
                 for (let j = 0; j < len; j++)
                     p.set(x + Math.cos(a) * j, y + Math.sin(a) * j * 0.55, [240, 246, 255], (d / 170) * (1 - j / (len + 1)));
         }
-        const ship = Math.round(mod(m.clock * 15, 480) + 10);
-        const sy = Math.round(50 + ship * 0.07);
+        const ship = Math.round(mod(m.clock * 15, 1100) - 310);
+        const sy = Math.round(50 + ship * 0.05);
         paint(p, poly([[ship, sy], [ship + 13, sy + 3], [ship, sy + 7], [ship + 3, sy + 3.5]]), ramp('#c9d0e0'), { sh: 1, hi: 1 });
         for (let j = 0; j < 14; j++)
             p.set(ship - j, sy + 4, [120, 220, 255], 1 - j / 14);
+    });
+    c.liveBg.push((p, m) => {
+        // Out of the left porthole, one of the station's own wings; out of the right, a small blue world.
+        const cell = ramp('#3a5ab8');
+        p.rect(-96, 97, 84, 3, [150, 158, 184]);
+        for (const y of [79, 103])
+            for (let k = 0; k < 6; k++) {
+                paint(p, box(-94 + k * 14, y, 13, 15), cell, { sh: 2, hi: 1 });
+                p.rect(-88 + k * 14, y + 1, 1, 13, cell[1]);
+                p.rect(-93 + k * 14, y + 7, 11, 1, cell[1]);
+            }
+        if (mod(m.clock, 2) < 0.3)
+            glowAt(p, -53, 98, 12, 12, [255, 90, 80], 0.9);
+        const w = ell(533, 102, 13);
+        const blue = ramp(mix(hex('#4f9ad8'), pal.primary, 0.25));
+        paint(p, w, blue, { sh: 5, hi: 2, line: false });
+        for (let j = -12; j < 13; j++)
+            for (let i = -12; i < 13; i++)
+                if (w.has(533 + i, 102 + j) && Math.sin(j * 0.9 + Math.sin(i * 0.3 + m.clock * 0.1) * 0.8) > 0.75)
+                    p.set(533 + i, 102 + j, i > 5 ? blue[2] : blue[4]);
+        const a = m.clock * 0.25;
+        if (Math.sin(a) > -0.3 || Math.abs(Math.cos(a)) > 0.72)
+            flat(p, ell(Math.round(533 + Math.cos(a) * 19), Math.round(102 + Math.sin(a) * 6), 2), [226, 224, 232]);
     });
     // The hull round a wide window; ribs, panels, pipes, lockers.
     const hull = ramp(mix(hex('#b9c0d4'), pal.secondary, 0.12));
@@ -1058,6 +1846,17 @@ export function space(c) {
                 const k = (Math.round(win.y + j + fg.oy) * fg.w + Math.round(win.x + i + fg.ox)) * 4;
                 fg.data[k + 3] = 0;
             }
+    // A porthole down the corridor, either way.
+    for (const x of [-196, 676]) {
+        paint(fg, ell(x, 100, 34), ramp('#7d86a0'), { sh: 4, hi: 3 });
+        for (let k = 0; k < 8; k++)
+            paint(fg, ell(Math.round(x + Math.cos(k * 0.785 + 0.39) * 30), Math.round(100 + Math.sin(k * 0.785 + 0.39) * 30), 2), ramp('#c9d0e0'), { sh: 1, hi: 0 });
+        paint(fg, ell(x, 100, 26), ramp('#4a5268'), { sh: 0, hi: 0 });
+        for (let j = -25; j <= 25; j++)
+            for (let i = -25; i <= 25; i++)
+                if (i * i + j * j < 600)
+                    fg.data[((100 + j + fg.oy) * fg.w + x + i + fg.ox) * 4 + 3] = 0;
+    }
     for (const [a, b] of [[176, 14], [300, 14]])
         paint(fg, limb([[a, b], [a + (a < 240 ? -8 : 8), 212]], [3, 3]), ramp('#7d86a0'), { sh: 2, hi: 1 });
     for (const x of [22, 34, 446, 458])
@@ -1065,49 +1864,59 @@ export function space(c) {
     for (const y of [70, 150])
         for (const x of [15, 440])
             paint(fg, box(x, y, 26, 7), ramp('#5f6880'), { sh: 1, hi: 1 });
+    // Strip lights up the walls: touch one to switch them all.
+    const strips = [60, 416, -92, 606];
+    const stripsOn = c.is('strips');
+    for (const x of strips)
+        c.touch.push({ id: 'strips', kind: 'flip', x: x - 5, y: 20, w: 14, h: 206 });
     // Hydroponics on the left, a hatch on the right.
-    paint(fg, box(44, 100, 36, 90), ramp('#dfe5f0'), { sh: 3, hi: 1 });
-    c.touch.push({ id: 'grow', kind: 'flip', x: 44, y: 100, w: 36, h: 90 }, { id: 'hatch', kind: 'poke', x: 408, y: 104, w: 60, h: 112 });
-    const grow = c.is('grow');
-    c.live.push((p, m) => {
-        for (let s = 0; s < 3; s++) {
-            const y = 104 + s * 29;
-            p.rect(48, y, 28, 25, grow ? [92, 44, 110] : [40, 44, 66]);
-            p.rect(48, y, 28, 2, grow ? [255, 150, 240] : [90, 90, 110]);
-            for (let k = 0; k < 6; k++) {
-                const hh = 7 + ((k * 5 + s * 3) % 7) + (m.on && k % 2 === Math.floor(m.t) % 2 ? m.pulse * 2 : 0);
-                p.line(51 + k * 4, y + 23, 50 + k * 4 + (k % 3), y + 23 - hh, grow ? [120, 220, 120] : [60, 110, 80]);
-                p.rect(48 + k * 4 + (k % 3), y + 21 - hh, 4, 3, grow ? [150, 240, 130] : [70, 130, 90]);
+    moved(c, -118, () => {
+        paint(fg, box(44, 100, 36, 90), ramp('#dfe5f0'), { sh: 3, hi: 1 });
+        c.touch.push({ id: 'grow', kind: 'flip', x: 44, y: 100, w: 36, h: 90 });
+        const grow = c.is('grow');
+        c.live.push((p, m) => {
+            for (let s = 0; s < 3; s++) {
+                const y = 104 + s * 29;
+                p.rect(48, y, 28, 25, grow ? [92, 44, 110] : [40, 44, 66]);
+                p.rect(48, y, 28, 2, grow ? [255, 150, 240] : [90, 90, 110]);
+                for (let k = 0; k < 6; k++) {
+                    const hh = 7 + ((k * 5 + s * 3) % 7) + (m.on && k % 2 === Math.floor(m.t) % 2 ? m.pulse * 2 : 0);
+                    p.line(51 + k * 4, y + 23, 50 + k * 4 + (k % 3), y + 23 - hh, grow ? [120, 220, 120] : [60, 110, 80]);
+                    p.rect(48 + k * 4 + (k % 3), y + 21 - hh, 4, 3, grow ? [150, 240, 130] : [70, 130, 90]);
+                }
+                if (grow)
+                    glowAt(p, 62, y + 10, 32, 24, [255, 120, 230], 0.35);
             }
-            if (grow)
-                glowAt(p, 62, y + 10, 32, 24, [255, 120, 230], 0.35);
-        }
+        });
     });
-    paint(fg, blob([[410, 216], [410, 120], [422, 106], [454, 106], [466, 120], [466, 216]]), ramp('#7d86a0'), { sh: 3, hi: 2 });
-    c.live.push((p, m) => {
-        // The hatch slides, and a crewmate floats by.
-        const s = m.since('hatch');
-        const k = s < 4 ? Math.min(1, s * 2) * Math.min(1, (4 - s) * 2) : 0;
-        p.rect(416, 116, 45, 98, [42, 48, 78]);
-        if (k > 0) {
-            extra(p, 438, 206 + Math.sin(m.clock * 2) * 4, { top: '#f4f0ea', bottom: '#e8e4ee', skin: '#5e3a26', hair: '#2b2333', hairStyle: 'short', arms: 'one', shade: { ambient: [226, 230, 246], rim: [130, 210, 255], a: 0.6, side: -1 } }, m.t, 0.6);
-        }
-        const d = ramp(tintOf(c)(hex('#a9b2c8')));
-        for (const e of [-1, 1]) {
-            const x = e < 0 ? 416 - k * 20 : 439 + k * 20;
-            const x0 = Math.max(416, x);
-            const x1 = Math.min(461, x + 22);
-            if (x1 > x0)
-                paint(p, box(Math.round(x0), 116, Math.round(x1 - x0), 98), d, { sh: 2, hi: 1 });
-        }
-        if (k < 0.1) {
-            for (let j = 0; j < 98; j += 1)
-                if (Math.floor((j + 0) / 7) % 2)
-                    p.rect(436, 116 + j, 6, 1, [240, 200, 70]);
-                else
-                    p.rect(436, 116 + j, 6, 1, [50, 46, 60]);
-        }
-        p.rect(434, 109, 10, 3, k ? [120, 255, 160] : m.pulse > 0.3 ? [255, 120, 100] : [150, 60, 60]);
+    moved(c, 112, () => {
+        c.touch.push({ id: 'hatch', kind: 'poke', x: 408, y: 104, w: 60, h: 112 });
+        paint(fg, blob([[410, 216], [410, 120], [422, 106], [454, 106], [466, 120], [466, 216]]), ramp('#7d86a0'), { sh: 3, hi: 2 });
+        c.live.push((p, m) => {
+            // The hatch slides, and a crewmate floats by.
+            const s = m.since('hatch');
+            const k = s < 4 ? Math.min(1, s * 2) * Math.min(1, (4 - s) * 2) : 0;
+            p.rect(416, 116, 45, 98, [42, 48, 78]);
+            if (k > 0) {
+                extra(p, 438, 206 + Math.sin(m.clock * 2) * 4, { top: '#f4f0ea', bottom: '#e8e4ee', skin: '#5e3a26', hair: '#2b2333', hairStyle: 'short', arms: 'one', shade: { ambient: [226, 230, 246], rim: [130, 210, 255], a: 0.6, side: -1 } }, m.t, 0.6);
+            }
+            const d = ramp(tintOf(c)(hex('#a9b2c8')));
+            for (const e of [-1, 1]) {
+                const x = e < 0 ? 416 - k * 20 : 439 + k * 20;
+                const x0 = Math.max(416, x);
+                const x1 = Math.min(461, x + 22);
+                if (x1 > x0)
+                    paint(p, box(Math.round(x0), 116, Math.round(x1 - x0), 98), d, { sh: 2, hi: 1 });
+            }
+            if (k < 0.1) {
+                for (let j = 0; j < 98; j += 1)
+                    if (Math.floor((j + 0) / 7) % 2)
+                        p.rect(436, 116 + j, 6, 1, [240, 200, 70]);
+                    else
+                        p.rect(436, 116 + j, 6, 1, [50, 46, 60]);
+            }
+            p.rect(434, 109, 10, 3, k ? [120, 255, 160] : m.pulse > 0.3 ? [255, 120, 100] : [150, 60, 60]);
+        });
     });
     // The console: lights, dials, a radar, someone at the helm.
     floor3d(c, fg, 230, 156, (u, v) => (mod(u, 24) < 1.4 || mod(v, 7) < 0.4 ? hex('#4a5268') : (Math.floor(u / 24) + Math.floor(v / 7)) % 2 ? hex('#737c94') : hex('#6a738a')));
@@ -1143,12 +1952,14 @@ export function space(c) {
             p.rect(x, y, 2, 1, [255, 240, 150]);
         glowAt(p, 240, 224, 70, 26, [100, 240, 200], 0.25 + 0.15 * m.pulse);
     });
-    // Strip lights in the ceiling and floor; a red alert if you touch the beacon.
+    spacesuit(c);
+    helper(c);
+    // The strip lights run; a red alert if you touch the beacon.
     c.touch.push({ id: 'beacon', kind: 'poke', x: 226, y: T, w: 28, h: 18 - T });
-    for (const x of [L + 6, R - 10])
+    for (const x of strips)
         c.live.push((p, m) => {
             for (let y = 20; y < 226; y += 12)
-                p.rect(x, y, 4, 8, mod(Math.floor(y / 12) - Math.floor(m.t * 2), 5) === 0 ? vivid(pal.accent, 0.7) : [96, 104, 130]);
+                p.rect(x, y, 4, 8, stripsOn && mod(Math.floor(y / 12) - Math.floor(m.t * 2), 5) === 0 ? vivid(pal.accent, 0.7) : [96, 104, 130]);
         });
     c.live.push((p, m) => {
         const s = m.since('beacon');
@@ -1160,11 +1971,11 @@ export function space(c) {
         const w = (k) => [Math.sin(m.clock * 0.3 + k * 2) * 24, Math.cos(m.clock * 0.41 + k) * 10 - (m.on ? 3 * m.pulse * m.bass : 0)];
         const t = tintOf(c);
         const [ax, ay] = w(1);
-        paint(p, box(Math.round(112 + ax), Math.round(66 + ay), 9, 9), ramp(t(pal.accent)), { sh: 2, hi: 1 });
-        p.rect(121 + ax, 68 + ay, 2, 4, t(pal.accent));
+        paint(p, box(Math.round(44 + ax), Math.round(76 + ay), 9, 9), ramp(t(pal.accent)), { sh: 2, hi: 1 });
+        p.rect(53 + ax, 78 + ay, 2, 4, t(pal.accent));
         for (let k = 0; k < 4; k++)
-            flat(p, ell(Math.round(117 + ax + Math.sin(m.clock + k) * 4), Math.round(58 + ay - k * 4), 1 + (k % 2)), t(hex('#8a5a3c')));
-        const [bx, by] = w(4).map(Math.round);
+            flat(p, ell(Math.round(49 + ax + Math.sin(m.clock + k) * 4), Math.round(68 + ay - k * 4), 1 + (k % 2)), t(hex('#8a5a3c')));
+        const [bx, by] = w(4).map((v, k) => Math.round(v) + (k ? 6 : 112));
         const dk = ramp(t(hex('#f5c83a')));
         paint(p, blob([[356 + bx, 104 + by], [360 + bx, 97 + by], [370 + bx, 98 + by], [374 + bx, 103 + by], [368 + bx, 108 + by]]), dk, { sh: 2, hi: 1 });
         paint(p, ell(Math.round(359 + bx), Math.round(94 + by), 4), dk, { sh: 1, hi: 1 });
@@ -1172,4 +1983,86 @@ export function space(c) {
         p.set(358 + bx, 93 + by, INK);
     });
     c.lights.push({ x: 240, y: 250, rx: 240, ry: 70, col: [130, 220, 255], a: time === 'day' ? 0.15 : 0.5 }, { x: 240, y: 40, rx: 260, ry: 120, col: [220, 234, 255], a: time === 'night' ? 0.3 : 0.2 });
+    // Close to: the back of the captain's chair, and a grab rail with a strap adrift from it.
+    const { close, B } = c;
+    const [l, r] = [c.edge.l, c.edge.r];
+    const seat = ramp(mix(pal.accent, hex('#5a6480'), 0.55));
+    paint(close, blob([[l - 10, B + 4], [l - 10, B - 78], [l + 10, B - 92], [l + 44, B - 88], [l + 58, B - 66], [l + 64, B + 4]]), seat, { sh: 6, hi: 3 });
+    paint(close, blob([[l + 2, B - 16], [l + 2, B - 66], [l + 14, B - 76], [l + 36, B - 73], [l + 45, B - 58], [l + 48, B - 16]]), ramp(mix(pal.accent, hex('#3a4058'), 0.7)), { sh: 3, hi: 0 });
+    paint(close, limb([[l + 60, B - 30], [l + 86, B - 28], [l + 90, B + 4]], [5, 5, 4]), ramp('#8f98b0'), { sh: 3, hi: 1 });
+    paint(close, limb([[r - 92, T - 2], [r - 88, T + 20], [r - 8, T + 26], [r - 4, T - 2]], [4, 4, 4, 4]), ramp('#8f98b0'), { sh: 3, hi: 1 });
+    paint(close, limb([[r - 60, T + 24], [r - 66, T + 48], [r - 52, T + 66], [r - 58, T + 86]], [2.4, 2.4, 2.4, 2.4]), ramp('#e8a13a'), { sh: 1, hi: 1 });
+    paint(close, box(r - 64, T + 84, 12, 8), ramp('#c9d0e0'), { sh: 1, hi: 1 });
+}
+/** A spacesuit in its locker: touch it and the visor lights up and it waves. */
+function spacesuit(c) {
+    const { fg, pal } = c;
+    const t = tintOf(c);
+    const x = -134;
+    c.touch.push({ id: 'suit', kind: 'poke', x: x - 24, y: 100, w: 48, h: 118 });
+    paint(fg, blob([[x - 24, 220], [x - 24, 110], [x - 16, 100], [x + 16, 100], [x + 24, 110], [x + 24, 220]], 4), ramp('#7d86a0'), { sh: 3, hi: 2 });
+    fg.rect(x - 19, 108, 39, 108, hex('#2a3048'));
+    c.lights.push({ x, y: 150, rx: 56, ry: 70, col: [200, 226, 255], a: c.time === 'day' ? 0.2 : 0.7 });
+    c.live.push((p, m) => {
+        const s = m.since('suit');
+        const hi = s < 3;
+        const w = ramp(t(hex('#eef0f6')));
+        const col = ramp(t(pal.accent));
+        p.rect(x - 17, 108, 35, 2, [214, 236, 255]);
+        glowAt(p, x, 112, 34, 40, [190, 224, 255], 0.3);
+        for (const e of [-1, 1]) {
+            paint(p, limb([[x + e * 5, 178], [x + e * 7, 206]], [6, 5.4]), w, { sh: 2, hi: 1 });
+            paint(p, box(x + e * 7 - 6, 206, 12, 7), ramp(t(hex('#8a92aa'))), { sh: 1, hi: 1 });
+            paint(p, box(x + e * 6 - 6, 190, 11, 3), col, { sh: 0, hi: 0, line: false });
+        }
+        const wave = hi ? Math.sin(s * 12) * 3 : 0;
+        paint(p, limb([[x - 11, 148], [x - 15, 172]], [4.6, 4]), w, { sh: 1, hi: 1 });
+        paint(p, hi ? limb([[x + 11, 148], [x + 16, 138], [x + 13 + wave, 124]], [4.6, 4, 4]) : limb([[x + 11, 148], [x + 15, 172]], [4.6, 4]), w, { sh: 1, hi: 1 });
+        paint(p, blob([[x - 13, 182], [x - 14, 146], [x - 7, 140], [x + 7, 140], [x + 14, 146], [x + 13, 182]], 4), w, { sh: 3, hi: 1 });
+        paint(p, box(x - 8, 154, 17, 11), ramp(t(hex('#5a6480'))), { sh: 1, hi: 1 });
+        for (let k = 0; k < 3; k++)
+            p.rect(x - 5 + k * 5, 158, 3, 3, mod(k + Math.floor(m.t), 3) === 0 ? [[120, 255, 170], [255, 214, 90], [255, 110, 100]][k] : t(hex('#343a52')));
+        paint(p, ell(x, 129, 14, 13), w, { sh: 3, hi: 2 });
+        const visor = ell(x, 129, 10, 8);
+        paint(p, visor, ramp(hi ? [255, 214, 120] : t(hex('#c98a3a'))), { sh: 2, hi: 2 });
+        if (hi) {
+            // (Nobody's in there. It seems pleased, though.)
+            for (const e of [-4, 3])
+                p.rect(x + e, 126, 2, 3, INK);
+            p.line(x - 3, 132, x + 3, 132, INK);
+            glowAt(p, x, 129, 34, 30, [255, 220, 140], 0.6);
+        }
+        else
+            p.line(x - 6, 126, x - 2, 123, [255, 250, 226]);
+    });
+}
+/** The station's little helper, sweeping up and down on the right; touch it for a spin and a beep. */
+function helper(c) {
+    const { pal } = c;
+    const t = tintOf(c);
+    c.touch.push({ id: 'helper', kind: 'poke', x: 560, y: 234, w: 130, h: 46 });
+    c.live.push((p, m) => {
+        const s = m.since('helper');
+        const u = Math.sin(m.clock * 0.35);
+        const x = Math.round(625 + u * 48);
+        const y = 272 - (m.on ? Math.round(2 * m.pulse) : 0) - (s < 1.2 ? Math.round(9 * Math.sin((s / 1.2) * Math.PI)) : 0);
+        const d = s < 1.2 ? Math.round(Math.cos(s * 16) * 5) : Math.round(Math.cos(m.clock * 0.35) * 4);
+        shadow(p, x, 276, 17, 0.32);
+        const w = ramp(t(hex('#e8ecf4')));
+        for (const e of [-9, 9])
+            paint(p, ell(x + e, y, 4), ramp(t(hex('#3a4058'))), { sh: 1, hi: 1 });
+        paint(p, blob([[x - 15, y - 2], [x - 14, y - 14], [x - 6, y - 21], [x + 6, y - 21], [x + 14, y - 14], [x + 15, y - 2]], 4), w, { sh: 3, hi: 2 });
+        p.rect(x - 14, y - 7, 29, 2, t(pal.accent));
+        paint(p, box(x + d - 8, y - 17, 17, 9), ramp(hex('#1c2438')), { sh: 0, hi: 0 });
+        const blink = mod(m.clock, 4) < 0.15;
+        for (const e of [-4, 3])
+            p.rect(x + d + e, y - (blink ? 13 : 15), 3, blink ? 1 : 4, [120, 240, 255]);
+        p.line(x, y - 21, x, y - 28, INK);
+        const on = m.pulse > 0.3 || s < 1.2;
+        p.rect(x - 1, y - 31, 3, 3, on ? [255, 120, 100] : t(hex('#8a4a50')));
+        if (on)
+            glowAt(p, x, y - 30, 11, 11, [255, 120, 100], 0.6);
+        if (s < 1.6)
+            p.text(x + 14, Math.round(y - 32 - s * 5), 'BEEP', [190, 250, 255], Math.min(1, 1.6 - s));
+    });
 }

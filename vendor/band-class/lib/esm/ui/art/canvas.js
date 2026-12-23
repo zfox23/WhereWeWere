@@ -254,6 +254,25 @@ export function noise(x, y, seed = 0) {
     const b = speck(i, j + 1, seed) * (1 - u) + speck(i + 1, j + 1, seed) * u;
     return a * (1 - v) + b * v;
 }
+/**
+ * Smooth noise along a row, for what's drawn live over a wide stretch: worked
+ * out every `step` px (as `at` says) and drawn straight between, so keep the
+ * bumps a few steps wide. Ask for x going up.
+ */
+export function gently(at, step = 4) {
+    let i = NaN;
+    let a = 0;
+    let b = 0;
+    return (x) => {
+        const j = Math.floor(x / step);
+        if (j !== i) {
+            a = j === i + 1 ? b : at(j * step);
+            b = at((j + 1) * step);
+            i = j;
+        }
+        return a + (b - a) * (x / step - j);
+    };
+}
 /** Noise on noise, finer and fainter each time: rock, cloud, dirt. About 0..1, mostly near a half. */
 export function rough(x, y, seed = 0, octaves = 4) {
     let sum = 0;

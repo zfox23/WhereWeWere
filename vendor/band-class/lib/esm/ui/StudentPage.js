@@ -9,10 +9,12 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
  * that slides up from the bottom, the student kept in view above it. The
  * room starts at the time of day they were drafted with; scrolling their page
  * moves it on, through night and day, the sun and moon crossing the sky.
+ * The room is wider than the picture: the cursor, a dragging finger or a
+ * tilted phone looks around it (look.ts).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, BookOpen, ChevronUp, ExternalLink, Pause, PenLine, Play, RefreshCw, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, ChevronUp, ExternalLink, Pause, PenLine, Play, RefreshCw, Search, Smartphone } from 'lucide-react';
 import { albumArtUrl } from './media';
 import { INSTRUMENTS, STORY_SECTIONS } from '../core/catalog';
 import { effectiveItems } from '../core/state';
@@ -28,9 +30,10 @@ import { InlineConfirm } from './InlineConfirm';
 import { bandApi } from './api';
 import { PixelCanvas } from './PixelCanvas';
 import { AppLink, ArtistList, albumTo, artistTo, dayTo, genreTo, songTo } from './links';
-import { CORE_H, CORE_W, STAND, TIMES, drawRoom, easeHours, fade, hoursScrolled, lightAt, musicOf, newVisit, timeOf, touch, touchable } from './art/stage';
-import { roomFor } from './art/rooms';
+import { CORE_H, CORE_W, STAND, TIMES, easeHours, hoursScrolled, musicOf, newVisit, timeOf, touch } from './art/stage';
+import { Painter } from './painter';
 import { devicePixelRatio, fitArt, useBoxSize } from './fit';
+import { cursorLooks, glide, outlook, strollTo, tiltLooks, useTilt, viewOf } from './look';
 import { fallbackPalette } from './palette';
 import { AMBER, HAND, STORY } from './theme';
 import { useBandContext } from './useBand';
@@ -197,7 +200,9 @@ export default function StudentPage() {
         const free = wide ? { x: 0, y: top, w: box.w - PANEL_W, h: box.h - top } : { x: 0, y: top, w: box.w, h: Math.max(40, roomH - top) };
         return fitArt(CORE_W, CORE_H, box.w, box.h, free, devicePixelRatio());
     }, [box, nav, wide, roomH]);
-    const frame = useMemo(() => (fit ? { w: fit.w, h: fit.h, ox: fit.ox, oy: fit.oy } : undefined), [fit]);
+    // The room goes on past the picture, to either side.
+    const out = useMemo(() => (fit && box ? outlook(fit, wide ? box.w - PANEL_W : box.w) : null), [fit, box, wide]);
+    const frame = out?.world;
     // The room, as they left it or as the visitor has: painted again when something's switched.
     // Only the time of day starts over each time their page is opened.
     const visit = useMemo(() => {
@@ -206,52 +211,66 @@ export default function StudentPage() {
         return v;
     }, [id]);
     const [rev, setRev] = useState(0);
-    // The room at each time of day, painted when it's first needed.
-    const roomAt = useMemo(() => {
-        void rev;
-        const painted = new Map();
-        return (time) => {
-            let r = painted.get(time);
-            if (!r)
-                painted.set(time, (r = roomFor(character, palette, index, frame, visit, time)));
-            return r;
-        };
-    }, [character, palette, index, frame, visit, rev]);
-    // The hours to come are painted ahead, one at a time, so scrolling doesn't wait for them.
-    useEffect(() => {
-        if (!character)
-            return;
-        const start = TIMES.indexOf(timeOf(character, visit));
-        let n = 0;
-        let timer;
-        const ahead = () => {
-            if (++n >= TIMES.length)
-                return;
-            roomAt(TIMES[(start + n) % TIMES.length]);
-            timer = setTimeout(ahead, 250);
-        };
-        timer = setTimeout(ahead, 250);
-        return () => clearTimeout(timer);
-    }, [character, visit, roomAt]);
     // Times of day gone by, for how far their page is scrolled.
     const hoursRef = useRef(0);
     // The hour as it's shown (0 dawn, 1 day, 2 dusk, 3 night), gliding after it, so the sun never jumps.
     const shownRef = useRef(null);
     useLayoutEffect(() => void (shownRef.current = null), [id]);
+    // Painting it is done off the page; what's switched in it, or a new look, is painted in when it's ready.
+    const painter = useRef(null);
+    useEffect(() => {
+        const p = (painter.current = new Painter());
+        return () => p.end();
+    }, []);
+    const paintedFor = useRef('');
+    useEffect(() => {
+        if (!character || !frame)
+            return;
+        const hour = shownRef.current?.hour ?? TIMES.indexOf(timeOf(character, visit));
+        const what = `${id}|${frame.w}|${frame.h}`;
+        void painter.current?.set({ character, pal: palette, seed: index, world: frame, flipped: { ...visit.flipped } }, hour, paintedFor.current !== what);
+        paintedFor.current = what;
+    }, [id, character, palette, index, frame, visit, rev]);
+    // What the last frame showed that can be touched, and how much of the picture isn't under the sheet (CSS px).
+    const touchRef = useRef([]);
+    const clearRef = useRef(Infinity);
+    // Looking around: how far each way of doing it says to (-1..1 of what there is), and where the view has got to (px).
+    const looking = useRef({ cursor: 0, drag: 0, tilt: 0, pan: 0, along: 0, held: false });
+    useLayoutEffect(() => void (looking.current = { cursor: 0, drag: 0, tilt: looking.current.tilt, pan: 0, along: 0, held: false }), [id]);
+    const tilt = useTilt((degrees) => {
+        looking.current.tilt = tiltLooks(degrees, 1);
+        livelyFor(500);
+    });
     // They dance, and the room moves, to whatever of theirs is playing (a play button's song, else their mix).
     const lookRef = useRef(0);
     const draw = useCallback((_tick, still) => {
-        const who = { character: character, pal: palette, look: still ? 0 : lookRef.current };
         const m = still ? musicOf(null, 0) : musicOf(mix.hearing(), performance.now() / 1000, visit.poked, visit.flow);
         const target = TIMES.indexOf(timeOf(character, visit)) + hoursRef.current;
         const at = performance.now() / 1000;
         const was = shownRef.current;
         const hour = still || !was ? target % TIMES.length : easeHours(was.hour, target, Math.min(0.25, at - was.at));
         shownRef.current = { hour, at };
-        const { from, to, k } = lightAt(TIMES[0], hour);
-        const p = drawRoom(roomAt(from), who, m, hour);
-        return k > 0 ? fade(p, drawRoom(roomAt(to), who, m, hour), k) : p;
-    }, [roomAt, character, palette, mix, visit]);
+        // Where we're looking, and the student coming along.
+        const l = looking.current;
+        const dt = was ? Math.min(0.25, at - was.at) : 0;
+        const aim = Math.max(-1, Math.min(1, l.cursor + l.drag + l.tilt));
+        if (out)
+            l.pan = still ? aim * out.reach : glide(l.pan, aim * out.reach, dt, l.held ? 0.05 : 0.16);
+        const stroll = out ? strollTo(out, l.pan, l.along) : { along: 0, walk: 0, stride: 0 };
+        l.along = stroll.along;
+        const who = { ...stroll, look: still ? 0 : lookRef.current, walk: still ? 0 : stroll.walk };
+        const seen = out ? viewOf(out, l.pan) : undefined;
+        if (seen)
+            seen.h = Math.max(1, Math.min(seen.h, Math.ceil(clearRef.current / fit.scale)));
+        const { since: _, ...music } = m;
+        const keep = (f) => {
+            if (f)
+                touchRef.current = f.touch;
+            return f && f.px;
+        };
+        const got = painter.current?.shoot({ hour, music, poked: { ...visit.poked }, who, view: seen }) ?? null;
+        return got instanceof Promise ? got.then(keep) : keep(got);
+    }, [character, mix, visit, out, fit]);
     // Things in the room answer a touch: lamps, curtains, pets, the sun and moon, and the student.
     const [onThing, setOnThing] = useState(false);
     const [lively, setLively] = useState(false);
@@ -268,23 +287,63 @@ export default function StudentPage() {
     };
     const thingAt = (e) => {
         const r = e.currentTarget.getBoundingClientRect();
-        const f = frame ?? { w: CORE_W, h: CORE_H, ox: 0, oy: 0 };
-        const x = ((e.clientX - r.left) / r.width) * f.w - f.ox;
+        const f = out?.view ?? { w: CORE_W, h: CORE_H, ox: 0, oy: 0 };
+        const { pan, along } = looking.current;
+        const x = ((e.clientX - r.left) / r.width) * f.w - f.ox + pan;
         const y = ((e.clientY - r.top) / r.height) * f.h - f.oy;
-        if (Math.abs(x - STAND[0]) < 26 && y > STAND[1] - 78 && y < STAND[1] + 2)
+        if (Math.abs(x - STAND[0] - along) < 26 && y > STAND[1] - 78 && y < STAND[1] + 2)
             return { thing: { id: 'student', kind: 'poke', x, y, w: 1, h: 1 }, x };
-        if (!character)
-            return { thing: null, x };
-        const { from, to, k } = lightAt(TIMES[0], shownRef.current?.hour ?? TIMES.indexOf(timeOf(character, visit)));
-        const hit = touchable(roomAt(k > 0.5 ? to : from)).filter((z) => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h).sort((a, b) => a.w * a.h - b.w * b.h);
+        const hit = touchRef.current.filter((z) => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h).sort((a, b) => a.w * a.h - b.w * b.h);
         return { thing: hit[0] ?? null, x };
     };
     const onRoomMove = (e) => {
         const { thing, x } = thingAt(e);
         setOnThing(!!thing);
-        lookRef.current = Math.abs(x - STAND[0]) < 40 ? 0 : x < STAND[0] ? -1 : 1;
+        const at = STAND[0] + looking.current.along;
+        lookRef.current = Math.abs(x - at) < 40 ? 0 : x < at ? -1 : 1;
+        if (!out)
+            return;
+        const l = looking.current;
+        const d = dragging.current;
+        if (d?.id === e.pointerId) {
+            // The room comes with the finger, and stays where it's let go.
+            const by = (d.x - e.clientX) / (fit.scale * out.reach);
+            if (Math.abs(d.x - e.clientX) > 6)
+                d.moved = true;
+            if (d.moved)
+                l.drag = Math.max(-1 - l.tilt, Math.min(1 - l.tilt, d.from + by));
+        }
+        else if (e.pointerType === 'mouse') {
+            const r = e.currentTarget.getBoundingClientRect();
+            // (A drag before it, on a screen with both, is let go of.)
+            l.drag = 0;
+            l.cursor = cursorLooks((e.clientX - r.left) / ((out.free.to - out.free.from) * fit.scale), 1);
+        }
+        else
+            return;
+        livelyFor(900);
+    };
+    const dragging = useRef(null);
+    const dragged = useRef(false);
+    const onRoomDown = (e) => {
+        dragged.current = false;
+        if (e.pointerType === 'mouse' || dragging.current)
+            return;
+        dragging.current = { id: e.pointerId, x: e.clientX, from: looking.current.drag, moved: false };
+        looking.current.held = true;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+    };
+    const onRoomUp = (e) => {
+        if (dragging.current?.id !== e.pointerId)
+            return;
+        dragged.current = dragging.current.moved;
+        dragging.current = null;
+        looking.current.held = false;
     };
     const onRoomClick = (e) => {
+        // (A drag that ends on a lamp isn't a touch of it.)
+        if (dragged.current)
+            return;
         const { thing } = thingAt(e);
         if (!thing || !character)
             return;
@@ -302,7 +361,9 @@ export default function StudentPage() {
         const el = scrollRef.current;
         const gap = wide ? 0 : sheetGap;
         hoursRef.current = el ? hoursScrolled(el.scrollTop - gap, el.scrollHeight - el.clientHeight - gap) : 0;
-    }, [wide, sheetGap]);
+        // What the sheet covers needn't be painted.
+        clearRef.current = wide || !box ? Infinity : Math.max(roomH, box.h - PEEK - (el?.scrollTop ?? 0)) + 24;
+    }, [wide, sheetGap, box, roomH]);
     useLayoutEffect(readHours, [readHours, id]);
     const onScroll = (e) => {
         // (A text box scrolling inside the page isn't the page.)
@@ -369,13 +430,15 @@ export default function StudentPage() {
             return;
         el.scrollTo({ top: el.scrollTop < sheetGap - 4 ? sheetGap : 0, behavior: 'smooth' });
     };
-    return (_jsxs("div", { ref: boxRef, className: "relative overflow-hidden", style: { height: 'calc(100dvh - var(--toy-top))', background: '#1b1822' }, children: [_jsx(PixelCanvas, { width: frame?.w ?? CORE_W, height: frame?.h ?? CORE_H, draw: draw, fps: lively ? 30 : listening ? 24 : 12, onPointerMove: onRoomMove, onPointerLeave: () => {
+    return (_jsxs("div", { ref: boxRef, className: "relative overflow-hidden", style: { height: 'calc(100dvh - var(--toy-top))', background: '#1b1822' }, children: [_jsx(PixelCanvas, { width: out?.view.w ?? CORE_W, height: out?.view.h ?? CORE_H, draw: draw, fps: lively ? 30 : listening ? 24 : 12, onPointerMove: onRoomMove, onPointerLeave: () => {
                     lookRef.current = 0;
                     setOnThing(false);
-                }, onClick: onRoomClick, label: `${name} in their room`, className: "absolute left-0 top-0", style: { cursor: onThing ? 'pointer' : 'default', ...(fit ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : { width: '100%', height: '100%' }) } }), _jsxs("nav", { ref: navRef, className: "pointer-events-none absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 [&>a]:pointer-events-auto [&>button]:pointer-events-auto [&>div]:pointer-events-auto gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6", style: { right: wide ? PANEL_W : 0 }, children: [_jsxs(Link, { to: "..", relative: "path", className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [_jsx(ArrowLeft, { size: 14 }), " ", view.state.title || view.default_title] }), _jsx("span", { className: "flex-1" }), _jsx(SoundControl, { engine: mix, onChange: (on) => {
+                    looking.current.cursor = 0;
+                    livelyFor(900);
+                }, onPointerDown: onRoomDown, onPointerUp: onRoomUp, onPointerCancel: onRoomUp, onClick: onRoomClick, label: `${name} in their room`, className: "absolute left-0 top-0", style: { touchAction: 'pan-y', cursor: onThing ? 'pointer' : 'default', ...(fit ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : { width: '100%', height: '100%' }) } }), _jsxs("nav", { ref: navRef, className: "pointer-events-none absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 [&>a]:pointer-events-auto [&>button]:pointer-events-auto [&>div]:pointer-events-auto gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6", style: { right: wide ? PANEL_W : 0 }, children: [_jsxs(Link, { to: "..", relative: "path", className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [_jsx(ArrowLeft, { size: 14 }), " ", view.state.title || view.default_title] }), _jsx("span", { className: "flex-1" }), _jsx(SoundControl, { engine: mix, onChange: (on) => {
                             setListening(on);
                             readNow();
-                        }, listeningLabel: "Their mix \u00B7 mute" }), prev && (_jsxs("button", { type: "button", onClick: () => navigate(`../${prev.id}`, { relative: 'path' }), className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [_jsx(ArrowLeft, { size: 13 }), " ", displayName(prev, eras.indexOf(prev))] })), next && (_jsxs("button", { type: "button", onClick: () => navigate(`../${next.id}`, { relative: 'path' }), className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [displayName(next, eras.indexOf(next)), " ", _jsx(ArrowRight, { size: 13 })] })), !readOnly && (_jsxs("button", { type: "button", onClick: () => setEditing(!editing), "aria-pressed": editing, className: "flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-stone-300 hover:text-white", children: [editing ? _jsx(BookOpen, { size: 14 }) : _jsx(PenLine, { size: 14 }), editing ? 'Done editing' : 'Edit'] })), wide && strip && _jsx("div", { className: "min-w-0 basis-full", children: strip })] }), wide ? (_jsx("aside", { ref: scrollRef, onScroll: onScroll, className: "absolute bottom-0 right-0 top-0 z-10 overflow-y-auto border-l border-white/10 bg-[#15131b]/80 backdrop-blur-md", style: { width: PANEL_W }, children: panel }, m.id)) : (_jsxs("div", { ref: scrollRef, onScroll: onScroll, className: "absolute inset-x-0 bottom-0 z-10 overflow-y-auto overscroll-contain", style: { top: roomH }, children: [_jsx("div", { "aria-hidden": true, style: { height: sheetGap } }), _jsxs("div", { className: "rounded-t-2xl border-t border-white/10 bg-[#15131b]/90 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md", style: { minHeight: box ? box.h - roomH : undefined }, children: [_jsx("button", { type: "button", onClick: toggleSheet, "aria-label": "Slide the page up or down", className: "flex w-full justify-center pb-1 pt-2.5", children: _jsx("span", { className: "h-1 w-10 rounded-full bg-white/30" }) }), panel] })] }, m.id))] }));
+                        }, listeningLabel: "Their mix \u00B7 mute" }), tilt.can && (_jsxs("button", { type: "button", onClick: () => void tilt.toggle(), "aria-pressed": tilt.on, "aria-label": "Look around by tilting the phone", className: `flex items-center gap-1 rounded-full border px-2.5 py-1.5 ${tilt.on ? 'border-amber-300 text-amber-200' : 'border-white/10 bg-black/30 text-stone-300'}`, children: [_jsx(Smartphone, { size: 13 }), " Tilt"] })), prev && (_jsxs("button", { type: "button", onClick: () => navigate(`../${prev.id}`, { relative: 'path' }), className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [_jsx(ArrowLeft, { size: 13 }), " ", displayName(prev, eras.indexOf(prev))] })), next && (_jsxs("button", { type: "button", onClick: () => navigate(`../${next.id}`, { relative: 'path' }), className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [displayName(next, eras.indexOf(next)), " ", _jsx(ArrowRight, { size: 13 })] })), !readOnly && (_jsxs("button", { type: "button", onClick: () => setEditing(!editing), "aria-pressed": editing, className: "flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-stone-300 hover:text-white", children: [editing ? _jsx(BookOpen, { size: 14 }) : _jsx(PenLine, { size: 14 }), editing ? 'Done editing' : 'Edit'] })), wide && strip && _jsx("div", { className: "min-w-0 basis-full", children: strip })] }), wide ? (_jsx("aside", { ref: scrollRef, onScroll: onScroll, className: "absolute bottom-0 right-0 top-0 z-10 overflow-y-auto border-l border-white/10 bg-[#15131b]/80 backdrop-blur-md", style: { width: PANEL_W }, children: panel }, m.id)) : (_jsxs("div", { ref: scrollRef, onScroll: onScroll, className: "absolute inset-x-0 bottom-0 z-10 overflow-y-auto overscroll-contain", style: { top: roomH }, children: [_jsx("div", { "aria-hidden": true, style: { height: sheetGap } }), _jsxs("div", { className: "rounded-t-2xl border-t border-white/10 bg-[#15131b]/90 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md", style: { minHeight: box ? box.h - roomH : undefined }, children: [_jsx("button", { type: "button", onClick: toggleSheet, "aria-label": "Slide the page up or down", className: "flex w-full justify-center pb-1 pt-2.5", children: _jsx("span", { className: "h-1 w-10 rounded-full bg-white/30" }) }), panel] })] }, m.id))] }));
 }
 function NoteField({ value, onSave }) {
     const [draft, setDraft] = useState(value);

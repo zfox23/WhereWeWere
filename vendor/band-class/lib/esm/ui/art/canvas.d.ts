@@ -58,6 +58,12 @@ export declare const bayer: (x: number, y: number) => number;
 export declare function speck(x: number, y: number, seed?: number): number;
 /** Smooth noise, 0..1, a bump about every unit. */
 export declare function noise(x: number, y: number, seed?: number): number;
+/**
+ * Smooth noise along a row, for what's drawn live over a wide stretch: worked
+ * out every `step` px (as `at` says) and drawn straight between, so keep the
+ * bumps a few steps wide. Ask for x going up.
+ */
+export declare function gently(at: (x: number) => number, step?: number): (x: number) => number;
 /** Noise on noise, finer and fainter each time: rock, cloud, dirt. About 0..1, mostly near a half. */
 export declare function rough(x: number, y: number, seed?: number, octaves?: number): number;
 /** One of several tones, dark to light: `v` 0..1, dithered from each to the next. */

@@ -91,10 +91,17 @@ export class Px {
     oy = 0;
     /** The light things drawn on this throw shadows in, if any. */
     casting;
+    /** Of a finished layer: which rows have nothing on them (0), and which are solid all along (2). */
+    rows;
     constructor(w, h) {
         this.w = w;
         this.h = h;
         this.data = new Uint8ClampedArray(new ArrayBuffer(w * h * 4));
+    }
+    /** One made of pixels there already. */
+    static of(w, h, data) {
+        const p = new Px(0, 0);
+        return Object.assign(p, { w, h, data });
     }
     set(x, y, c, a = 1) {
         x = Math.round(x + this.ox);

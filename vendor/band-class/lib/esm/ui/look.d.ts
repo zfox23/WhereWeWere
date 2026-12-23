@@ -1,0 +1,46 @@
+/**
+ * Band Class — looking around a student's room: where the cursor is, how far
+ * a finger has dragged, or how the phone is tilted says how far along to
+ * look, and the view glides there. The student strolls after it, so they're
+ * always in the picture. All in art px; pure, but for `useTilt`.
+ */
+import { type Frame, type View } from './art/stage';
+import type { ArtFrame } from './fit';
+/** What the page shows of the room, and the whole room that's painted for it. */
+export interface Outlook {
+    view: Frame;
+    world: Frame;
+    /** The part of the picture nothing covers (the panel does), in core coordinates when looking ahead. */
+    free: {
+        from: number;
+        to: number;
+    };
+    /** How far there is to look, either way. */
+    reach: number;
+}
+/** `freeW`: how much of the picture's width (CSS px, from its left) is clear. */
+export declare function outlook(fit: ArtFrame, freeW: number): Outlook;
+/** Where the cursor looks to: `x` across the clear part (0..1). Near the middle, straight ahead; at its edges, as far as there is. */
+export declare function cursorLooks(x: number, reach: number): number;
+/** How far a phone turned by `degrees` from how it was held looks. */
+export declare const tiltLooks: (degrees: number, reach: number) => number;
+/** From `now` toward `to`, `dt` seconds on. */
+export declare const glide: (now: number, to: number, dt: number, slow?: number) => number;
+export interface Stroll {
+    along: number;
+    walk: -1 | 0 | 1;
+    stride: number;
+}
+/** Where the student is, with the view `pan` px along: at home if that's in the picture, else as near to it as is. */
+export declare function strollTo(o: Outlook, pan: number, was: number): Stroll;
+export declare const viewOf: (o: Outlook, pan: number) => View;
+/**
+ * Looking around by tilting the phone. `can`: whether it's worth offering (a
+ * touch screen, on an address the browser trusts with its sensors).
+ * `degrees`: how far it's turned, left or right, since it was switched on.
+ */
+export declare function useTilt(onTilt: (degrees: number) => void): {
+    can: boolean;
+    on: boolean;
+    toggle: () => Promise<void>;
+};

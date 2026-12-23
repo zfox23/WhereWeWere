@@ -6,11 +6,13 @@
  */
 import { hex, mix, rng } from '../pixel';
 import { beam, bayer, noise, rough, speck, tone, vivid } from './canvas';
-import { laid, stands, INK, blob, box, ell, extra, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow } from './stage';
-import { along, clouds, inside, milkyWay, onlooker, walker } from './land';
+import { distance, laid, moved, stands, INK, blob, box, ell, extra, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow } from './stage';
+import { along, clouds, dye, inside, milkyWay, onlooker, walker } from './land';
 import { daylight, isDark, sky } from './scenery';
 /** Where the plain meets the mountains. */
 const HORIZON = 180;
+/** Where the ground we're on begins: the camp is out beyond it, on flats of its own. */
+const brow = (x) => Math.round(HORIZON + 5 + 3 * (rough(x / 30, 2, 6) - 0.5) * 2);
 const LOOK = {
     dawn: { hour: { sky: ['#8d8fb6', '#c3a7b8', '#e8b09e', '#ea9aa4', '#bb8cc2'], cloud: '#e3a0b4', amb: [206, 176, 186] }, sun: [214, 134], r: 9, hi: '#f0907a', mid: '#b66c80', lo: '#74588c', foot: '#947098', far: '#8a78a8', dust: [255, 206, 190], cloud: ['#8f7aa6', '#cf94ae', '#ffd4b6'], cover: 0.5, throws: [0.004, 0.42] },
     day: { hour: { sky: ['#5f94c6', '#93bbd6', '#c9d8d6', '#efe0c6'], cloud: '#f2efe8', amb: [250, 240, 226] }, sun: [318, 40], r: 13, hi: '#cbb099', mid: '#9c8780', lo: '#6d6a80', foot: '#a89a8c', far: '#7c97bc', dust: [255, 240, 214], cloud: ['#a3b4c8', '#d9e2e8', '#fffdf4'], cover: 0.44, throws: [-0.34, 0.14] },
@@ -28,7 +30,7 @@ export function desert(c) {
     const h = daylight(c, k.hour);
     const dark = isDark(time);
     c.outdoors = true;
-    c.floor = [[164, 284], [376, 284], [98, 292], [424, 294]];
+    c.floor = [[164, 284], [364, 284], [14, 292], [506, 292]];
     c.gear = [302, 282];
     c.wall = [];
     const tint = (v) => v.map((q, i) => (q * Math.min(255, c.figure.ambient[i])) / 255);
@@ -39,10 +41,6 @@ export function desert(c) {
     const high = time === 'day' || time === 'night';
     clouds(c, { cols: k.cloud, cover: k.cover, to: HORIZON - 8, low: !high, hole: { x: k.sun[0], y: k.sun[1], r: k.r * (high ? 1 : 1.35) + 1 } });
     mountains(c, k, h);
-    // --- the plain ---
-    ground(c, time);
-    laid(c, HORIZON - 7, HORIZON);
-    farCamp(c, dark);
     c.liveBg.push((p, m) => {
         // Light comes over the walls in shafts, when the sun's low.
         if (time === 'dusk' || time === 'dawn')
@@ -51,33 +49,46 @@ export function desert(c) {
                 beam(p, [[x, y], [x + w * 0.4, y], [x + lean + w * 2.4, HORIZON + 2], [x + lean - w * 1.4, HORIZON + 2]], h.sun, (0.08 + 0.08 * m.mids) * c.now.a, 0.5);
             }
     });
-    fort(c, 455, 198, tint, dark);
-    face(c, 366, 198);
-    arch(c, tint);
+    distance(c, 0.46);
+    c.rate = 0.68;
+    farCamp(c, dark, k);
+    // --- the plain ---
+    ground(c, time);
+    laid(c, HORIZON - 7, brow);
+    // Ahead: the wheel, the bow with its swing, and the lattice, with room between them.
     passersBy(c, tint, k.dust, dark);
-    wheel(c, tint, dark);
-    pyramids(c, dark);
-    thorns(c, h.side, dark, tint);
-    lattice(c, tint, dark);
-    mushroom(c, 398, 215, tint, dark);
+    moved(c, 22, () => face(c, 452, 198));
+    moved(c, -76, () => arch(c, tint));
+    moved(c, -88, () => wheel(c, tint, dark));
+    moved(c, 66, () => lattice(c, tint, dark));
+    // Off to the left: the wind pump, the thorns, the little pyramids.
+    windpump(c, -206, 238, tint, dark);
+    moved(c, -156, () => thorns(c, h.side, dark, tint));
+    moved(c, -158, () => pyramids(c, dark));
+    bicycle(c, -66, 270);
+    // Off to the right: somewhere to live, the fort, springbok, somebody's van.
+    mushroom(c, 512, 215, tint, dark);
+    fort(c, 678, 198, tint, dark);
+    moved(c, 604, () => springbok(c, tint));
+    van(c, 656, 274, tint, dark);
     rug(c);
-    bicycle(c, 58, 269);
     // --- who's about ---
+    const WX = 546;
     c.live.push((p, m) => {
         // Two watching the tower, in furs and tulle; after dark one of them spins fire.
         const sway = m.on && mod(m.t, 2) < 1 ? 1 : 0;
-        onlooker(p, 338, 219, 27, { coat: tint(hex('#8a5a44')), legs: tint(hex('#2c2632')), hair: tint(hex('#d8b070')), fur: true }, sway, h.rim);
-        const [sx, sy, ss] = time === 'night' ? [366, 229, 30] : [354, 223, 28];
+        onlooker(p, 404, 219, 27, { coat: tint(hex('#8a5a44')), legs: tint(hex('#2c2632')), hair: tint(hex('#d8b070')), fur: true }, sway, h.rim);
+        const [sx, sy, ss] = time === 'night' ? [432, 229, 30] : [420, 223, 28];
         onlooker(p, sx, sy, ss, { coat: tint(hex('#4a3f6e')), legs: tint(hex('#d08a68')), hair: tint(hex('#2b2333')), hat: time === 'night' ? undefined : tint(hex('#d94f70')), tutu: tint(hex('#a07ad0')) }, 1 - sway, h.rim);
         if (time === 'night')
             spinner(p, sx, sy - ss + 12, m);
         // A wanderer in a silver jacket and a wide hat, looking out at it all.
-        shadow(p, 432, 244, 10, 0.26);
-        extra(p, 432, 244, { top: '#aebace', bottom: '#5a3aa0', skin: '#c08a64', hair: '#2b2333', hairStyle: 'long', arms: m.energy > 0.6 ? 'one' : 'down', shade: lit }, m.t, 0.4 * m.energy);
+        shadow(p, WX, 244, 10, 0.26);
+        extra(p, WX, 244, { top: '#aebace', bottom: '#5a3aa0', skin: '#c08a64', hair: '#2b2333', hairStyle: 'long', arms: m.energy > 0.6 ? 'one' : 'down', shade: lit }, m.t, 0.4 * m.energy);
         // Nebulas down the trousers.
         for (let i = 0; i < 12; i++)
-            p.set(427 + ((i * 7) % 11), 233 + ((i * 5) % 8), tint([hex('#ff7ac0'), hex('#7ad0ff'), hex('#fff4d0')][i % 3]), 0.8);
-        const hx = 432 + (m.energy > 0.3 ? (mod(m.t, 2) < 1 ? 1 : -1) : 0);
+            p.set(WX - 5 + ((i * 7) % 11), 233 + ((i * 5) % 8), tint([hex('#ff7ac0'), hex('#7ad0ff'), hex('#fff4d0')][i % 3]), 0.8);
+        const hx = WX + (m.energy > 0.3 ? (mod(m.t, 2) < 1 ? 1 : -1) : 0);
         paint(p, blob([[hx - 6, 204], [hx - 5, 197], [hx + 5, 197], [hx + 6, 204]]), ramp(tint(hex('#3a2c30'))), { sh: 1, hi: 1 });
         paint(p, ell(hx, 205, 14, 2), ramp(tint(hex('#3a2c30'))), { sh: 0, hi: 1 });
         p.rect(hx - 5, 202, 11, 1, tint(pal.accent));
@@ -90,7 +101,7 @@ export function desert(c) {
     c.live.push((p, m) => {
         for (let y = HORIZON - 6; y < HORIZON + 22; y++) {
             const near = 1 - Math.abs(y - HORIZON - 4) / 20;
-            for (let x = L; x < R; x++) {
+            for (let x = c.from; x < c.to; x++) {
                 const v = 0.5 + 0.3 * Math.sin(x * 0.017 - m.clock * 0.22 + y * 0.05) + 0.2 * Math.sin(x * 0.043 - m.clock * 0.35 - y * 0.11);
                 if (v * near * (0.55 + 0.35 * m.energy) > bayer(x, y))
                     p.set(x, y, k.dust, time === 'night' ? 0.12 : 0.24);
@@ -112,6 +123,25 @@ export function desert(c) {
             }
         }
     });
+    // Close to: dry grass, and at one side a string of flags off the corner of our own shade cloth.
+    const q = rng(c.seed + 33);
+    for (const [edge, side] of [[c.edge.l, 1], [c.edge.r, -1]])
+        for (let n = 0; n < 42; n++) {
+            const v = q();
+            const x = edge + side * v * v * 100;
+            const up = (16 + q() * 42) * (1.1 - v * 0.7);
+            const bend = (q() - 0.4) * 28;
+            paint(c.close, limb([[x, B + 4], [x + bend * 0.3, B - up * 0.6], [x + bend, B - up]], [1.5, 1.1, 0.5]), ramp(['#a8894f', '#c8a868', '#86704a'][n % 3]), { sh: 1, hi: 1, line: false });
+            if (n % 4 === 0)
+                paint(c.close, limb([[x + bend, B - up], [x + bend * 1.25, B - up - 7]], [1.6, 0.8]), ramp('#d8bf8a'), { sh: 1, hi: 0, line: false });
+        }
+    const cloth = ramp('#b08a62');
+    paint(c.close, poly([[c.edge.r + 6, T - 6], [c.edge.r - 74, T - 6], [c.edge.r - 40, T + 12], [c.edge.r + 6, T + 34]]), cloth, { sh: 4, hi: 1 });
+    for (let n = 0; n < 8; n++) {
+        const u = (n + 0.5) / 8;
+        const [x, y] = [c.edge.r - 72 + u * 74, T - 2 + 36 * u ** 1.4 + (u < 0.45 ? 4 : 0)];
+        paint(c.close, poly([[x - 4, y], [x + 4, y + 2], [x - 1, y + 12]]), ramp([pal.accent, pal.primary, hex('#e0b04a')][n % 3]), { sh: 1, hi: 0 });
+    }
 }
 /** The valley's walls: beds of rock, hard and soft, over slopes the weather has cut into spurs. */
 function mountains(c, k, h) {
@@ -136,6 +166,7 @@ function mountains(c, k, h) {
             }
         }
     }
+    distance(c, 0.28);
     // The beds: some thick and hard, some thin and soft.
     const q = rng(seed + 60);
     const beds = [];
@@ -209,6 +240,8 @@ function ground(c, time) {
     for (let y = HORIZON; y < B; y++) {
         const z = y - HORIZON + 7;
         for (let x = L; x < R; x++) {
+            if (y < brow(x))
+                continue;
             const u = ((x - 240) * 70) / z;
             const v = 1500 / z;
             const drift = rough(u / 46, v / 7, seed + 40);
@@ -227,7 +260,7 @@ function ground(c, time) {
         }
     }
     // Tyre tracks, from by our feet to the camp.
-    for (let y = HORIZON + 3; y < B; y++) {
+    for (let y = HORIZON + 9; y < B; y++) {
         const t = (y - HORIZON) / 120;
         const mid = 262 + 186 * t + 16 * Math.sin(t * 4);
         for (const s of [-1, 1]) {
@@ -253,7 +286,7 @@ function ground(c, time) {
     for (let i = 0; i < (R - L) * 0.5; i++) {
         const z = q() ** 0.9;
         const x = L + q() * (R - L);
-        const y = HORIZON + 6 + z * (B - HORIZON - 8);
+        const y = HORIZON + 10 + z * (B - HORIZON - 12);
         if (i % 5 < 3) {
             // Stones, with a face to the light and a shadow.
             const w = 1 + Math.round(z * 3.4 * q());
@@ -649,54 +682,61 @@ function fishCar(c, tint, dark) {
     });
 }
 /** The camp, a long way off: pale specks by day, a thread of coloured lights by night. */
-function farCamp(c, dark) {
-    const { fg, L, R, pal } = c;
+function farCamp(c, dark, k) {
+    const { bg, L, R, pal } = c;
+    const air = (v) => dye([v], c.ambient)[0];
+    // The flats it's on.
+    const flat = dye([hex('#86745c'), hex('#9a8568'), hex('#b09a7a')], c.ambient, hex(k.foot), 0.3);
+    for (let x = L; x < R; x++)
+        for (let y = HORIZON; y < HORIZON + 16; y++)
+            bg.set(x, y, tone(flat, 0.5 + (rough(x / 14, y / 1.6, 44) - 0.5) * 1.4, x, y));
     const q = rng(c.seed + 21);
     const specks = Array.from({ length: Math.round((R - L) / 11) }, () => [Math.round(L + q() * (R - L)), HORIZON + 1 + Math.floor(q() * 3), Math.floor(q() * 12)]).filter(([x]) => Math.sin(x * 0.019 + 1) > -0.25);
-    const cloth = [hex('#e9e4de'), hex('#cfc9c8'), hex('#8d8790'), hex('#b8a58e')];
+    const cloth = [hex('#e9e4de'), hex('#cfc9c8'), hex('#8d8790'), hex('#b8a58e')].map(air);
+    const ink = air(INK);
     for (const [x, y, k] of specks) {
         const col = cloth[k % 4];
         if (k % 3 === 0) {
             // A tent.
             for (let j = 0; j < 4; j++)
                 for (let i = -j; i <= j; i++)
-                    fg.set(x + i, y - 3 + j, i > 0 ? mix(col, INK, 0.3) : col);
-            fg.set(x, y - 4, INK, 0.6);
+                    bg.set(x + i, y - 3 + j, i > 0 ? mix(col, ink, 0.3) : col);
+            bg.set(x, y - 4, ink, 0.6);
         }
         else if (k % 3 === 1) {
             // A van or a car, with its windows.
             const w = 4 + (k % 4);
-            fg.rect(x, y - 3, w, 3, col);
-            fg.rect(x, y - 3, w, 1, mix(col, [255, 255, 255], 0.5));
+            bg.rect(x, y - 3, w, 3, col);
+            bg.rect(x, y - 3, w, 1, mix(col, air([255, 255, 255]), 0.5));
             for (let i = 1; i < w - 1; i += 2)
-                fg.set(x + i, y - 2, hex('#4a5666'));
-            fg.rect(x + 1, y, 1, 1, INK);
-            fg.rect(x + w - 2, y, 1, 1, INK);
+                bg.set(x + i, y - 2, air(hex('#4a5666')));
+            bg.rect(x + 1, y, 1, 1, ink);
+            bg.rect(x + w - 2, y, 1, 1, ink);
         }
         else {
             // A shade cloth on poles, a flag beside it.
-            fg.rect(x - 3, y - 4, 7, 1, col);
-            fg.rect(x - 3, y - 3, 1, 3, INK, 0.7);
-            fg.rect(x + 3, y - 3, 1, 3, INK, 0.7);
-            fg.rect(x + 5, y - 9, 1, 9, INK, 0.6);
-            fg.rect(x + 6, y - 9, 2, 2, [pal.accent, pal.primary, pal.secondary][k % 3]);
+            bg.rect(x - 3, y - 4, 7, 1, col);
+            bg.rect(x - 3, y - 3, 1, 3, ink, 0.7);
+            bg.rect(x + 3, y - 3, 1, 3, ink, 0.7);
+            bg.rect(x + 5, y - 9, 1, 9, ink, 0.6);
+            bg.rect(x + 6, y - 9, 2, 2, air([pal.accent, pal.primary, pal.secondary][k % 3]));
         }
     }
     // Stretch tents among it, pulled up into peaks.
     const tents = [[334, 30, '#c42a3a'], [424, 24, '#b98a5a'], [150, 26, '#c42a3a'], [-60, 34, '#c42a3a'], [560, 34, '#c42a3a'], [640, 26, '#b98a5a']];
     for (const [x, w, col] of tents) {
-        const t = ramp(col);
+        const t = ramp(air(hex(col)));
         for (let i = 0; i < w; i++) {
             const peak = Math.abs(((i / w) * 3) % 1 - 0.5) * 2;
             const up = 3 + (1 - peak) ** 1.6 * 5 * Math.sin(((i + 1) / (w + 1)) * Math.PI) + 1;
             for (let j = 0; j < up; j++)
-                fg.set(x + i, HORIZON + 3 - j, j < 2 && i % 6 > 1 ? mix(t[0], INK, 0.4) : j > up - 1.5 ? t[3] : peak > 0.6 ? t[1] : t[2]);
+                bg.set(x + i, HORIZON + 3 - j, j < 2 && i % 6 > 1 ? mix(t[0], ink, 0.4) : j > up - 1.5 ? t[3] : peak > 0.6 ? t[1] : t[2]);
         }
     }
     if (!dark)
         return;
     const lights = [vivid(pal.accent), [255, 214, 130], vivid(pal.primary), [120, 240, 220], vivid(pal.secondary)];
-    c.live.push((p, m) => {
+    c.liveBg.push((p, m) => {
         specks.forEach(([x, y, k], i) => {
             const on = m.on ? (mod(i + Math.floor(m.t), 3) === 0 ? 0.6 + 0.4 * m.pulse : 0.45) : 0.55;
             p.rect(x, y - 2, 1 + (k % 2), 1, lights[k % 5], on);
@@ -721,6 +761,7 @@ function thorns(c, side, dark, tint) {
     const { fg, pal } = c;
     const all = [[58, 224, 84, 6], [118, 226, 74, 6], [20, 230, 122, 9], [84, 231, 126, 9], [38, 237, 146, 11], [102, 238, 112, 9]];
     const ROW = 9;
+    const { ox } = fg;
     const solid = [];
     const wood = ramp('#4d454f');
     const steel = ramp('#b4b8c6');
@@ -746,7 +787,7 @@ function thorns(c, side, dark, tint) {
                 if (!tip && u > 0.6 && gap && f > 0.3 && Math.abs(e) < 0.8)
                     continue;
                 const px = Math.round(cx + i);
-                if (px < c.L || px >= c.R)
+                if (px + ox < 0 || px + ox >= fg.w)
                     continue;
                 solid.push([px, y - j]);
                 if (tip) {
@@ -777,7 +818,7 @@ function thorns(c, side, dark, tint) {
     // (Whoever walks by goes behind them.)
     c.live.push((p) => {
         for (const [x, y] of solid) {
-            const i = ((y + fg.oy) * fg.w + x + fg.ox) * 4;
+            const i = ((y + fg.oy) * fg.w + x + ox) * 4;
             p.set(x, y, [fg.data[i], fg.data[i + 1], fg.data[i + 2]]);
         }
     });
@@ -808,6 +849,180 @@ function thorns(c, side, dark, tint) {
         });
         if (on)
             glowAt(p, 72, 206, 78, 48, vivid(pal.accent), (dark ? 0.2 : 0.06) + 0.12 * m.bass);
+    });
+}
+/** A wind pump on its lattice tower, and the round tank it fills. It turns quicker the more there is to the song; touched, it's caught a gust. */
+function windpump(c, x, y, tint, dark) {
+    const { fg } = c;
+    const [cy, R1] = [y - 92, 17];
+    const steel = ramp('#8a8890');
+    shadow(fg, x, y, 18, 0.28);
+    // Its tower: four legs going in to the head, braced crosswise.
+    const at = (u) => 13 - 10.5 * u;
+    for (let n = 0; n < 6; n++) {
+        const [u, v] = [n / 6, (n + 1) / 6];
+        const [a, b] = [y - 84 * u, y - 84 * v];
+        fg.line(x - at(u), a, x + at(v), b, steel[1]);
+        fg.line(x + at(u), a, x - at(v), b, steel[1]);
+        fg.line(x - at(v), b, x + at(v), b, steel[2]);
+    }
+    for (const e of [-1, 1]) {
+        fg.line(x + e * 13, y, x + e * 2.5, y - 84, steel[e * c.figure.rim.side > 0 ? 4 : 2]);
+        fg.line(x + e * 12, y, x + e * 1.5, y - 84, steel[0]);
+    }
+    fg.rect(x, y - 84, 1, 84, steel[0]);
+    paint(fg, box(x - 7, y - 80, 15, 2), ramp('#8a6844'), { sh: 1, hi: 1 });
+    stands(c, ell(x, cy, R1), y);
+    // The tank, galvanised, green where it's leaked.
+    const [tx, ty] = [x + 38, y + 6];
+    shadow(fg, tx, ty, 24, 0.3);
+    const tin = ramp('#a8aab0');
+    paint(fg, box(tx - 21, ty - 15, 42, 16), tin, { sh: 3, hi: 1 });
+    for (let i = -19; i < 20; i += 3)
+        fg.rect(tx + i, ty - 13, 1, 13, tin[i * c.figure.rim.side > 0 ? 3 : 1]);
+    paint(fg, ell(tx, ty - 15, 21, 4), tin, { sh: 1, hi: 1 });
+    paint(fg, ell(tx, ty - 15, 18, 2), ramp('#4f8a94'), { sh: 1, hi: 1, line: false });
+    for (let i = 0; i < 26; i++)
+        fg.rect(tx + 8 + ((i * 7) % 17), ty + 1 + (i % 3), 2, 1, hex(i % 2 ? '#6a7a3c' : '#8a9a4e'));
+    fg.line(x + 4, y - 14, tx - 14, y - 14, steel[1]);
+    fg.line(tx - 14, y - 14, tx - 14, ty - 16, steel[1]);
+    c.touch.push({ id: 'windpump', kind: 'poke', x: x - 20, y: cy - 20, w: 44, h: 112 });
+    c.live.push((p, m) => {
+        const s = m.since('windpump');
+        const turn = m.clock * 0.7 + m.ran.energy * 1.6 + (s < 5 ? Math.PI * 4 * (1 - (1 - s / 5) ** 3) : 0);
+        const blade = ramp(tint(hex('#c8ccd4')));
+        // The tail, to keep it in the wind.
+        const f = Math.round(Math.sin(m.clock * 0.7) * 2);
+        p.line(x, cy, x + 22 + f, cy + 2, blade[0]);
+        paint(p, poly([[x + 18 + f, cy - 4], [x + 31 + f, cy - 7], [x + 31 + f, cy + 9], [x + 18 + f, cy + 6]]), ramp(tint(hex('#b8443a'))), { sh: 1, hi: 1 });
+        for (let j = -R1; j <= R1; j++)
+            for (let i = -R1; i <= R1; i++) {
+                const d = Math.hypot(i, j);
+                if (d > R1 + 0.3)
+                    continue;
+                const a = mod((Math.atan2(j, i) - turn) / (Math.PI * 2), 1) * 14;
+                if (d > 6 && a % 1 < 0.66)
+                    p.set(x + i, cy + j, a % 1 < 0.2 ? blade[4] : a % 1 < 0.5 ? blade[2] : blade[1]);
+                else if (Math.abs(d - 12) < 0.6 || d < 2)
+                    p.set(x + i, cy + j, blade[0]);
+                else if (d <= 6 && a % 3.5 < 0.5)
+                    p.set(x + i, cy + j, blade[1]);
+            }
+        // The rod goes up and down, and with each stroke there's a little more water.
+        const up = Math.sin(turn);
+        p.rect(x - 1, y - 40 + up * 4, 3, 2, blade[3]);
+        if (up > 0)
+            for (let j = 0; j < 4; j++)
+                p.set(tx - 14, ty - 17 + j, tint([190, 226, 236]));
+        for (let i = 0; i < 4; i++)
+            p.rect(tx - 12 + mod(i * 9 + m.clock * 2, 24), ty - 16 + (i % 3), 4, 1, tint(dark ? hex('#8aa0d8') : [232, 246, 250]), 0.7);
+    });
+}
+/** Springbok, grazing. Touch them and they're off the ground. */
+function springbok(c, tint) {
+    c.touch.push({ id: 'springbok', kind: 'poke', x: -34, y: 198, w: 78, h: 26 });
+    c.live.push((p, m) => {
+        const s = m.since('springbok');
+        for (const [n, [x0, y0, d]] of [[-22, 211, 1], [-4, 217, -1], [16, 210, 1], [32, 219, 1]].entries()) {
+            // They pronk: straight up, stiff-legged, over and over.
+            const a = s < 3.6 ? Math.max(0, Math.sin((s - n * 0.12) * 5.2)) * (1 - s / 3.6) : 0;
+            const [x, y] = [x0, y0 - Math.round(a * 17)];
+            shadow(p, x, y0, 7, 0.22);
+            const put = (i, j, w, hh, col) => p.rect(d > 0 ? x + i : x - i - w + 1, y - j, w, hh, tint(col));
+            const [tan, dark, white] = [hex('#c08a52'), hex('#6a3f2c'), hex('#f6f0e4')];
+            const step = !a && mod(m.clock * 0.5 + n, 3) < 0.4 ? 1 : 0;
+            for (const [i, k] of [[-5, 0], [-4, 1], [3, step], [5, 0]]) {
+                put(i + k, 6, 1, 3, tan);
+                put(i + k, 3, 1, 4, i > 0 ? white : hex('#d8b088'));
+            }
+            put(-6, 12, 12, 4, tan);
+            put(-6, 8, 12, 1, dark);
+            put(-5, 7, 10, 1, white);
+            put(-7, 11, 1, 4, white);
+            if (a)
+                put(-5, 13, 7, 1, white);
+            // Head down to the scrub, or up for a look about.
+            const down = !a && mod(m.clock * 0.13 + n * 0.31, 1) < 0.6;
+            if (down) {
+                put(6, 11, 2, 5, tan);
+                put(7, 6, 3, 2, tan);
+                put(8, 4, 2, 2, white);
+                put(6, 7, 1, 2, dark);
+            }
+            else {
+                put(5, 16, 2, 6, tan);
+                put(5, 18, 3, 3, tan);
+                put(7, 17, 3, 2, white);
+                put(5, 22, 1, 4, dark);
+                put(7, 21, 1, 3, dark);
+            }
+        }
+    });
+}
+/** An old van that's come a long way, its awning out, a chair under it and water on the roof. Touch it for its lights. */
+function van(c, x, y, tint, dark) {
+    const { fg, pal } = c;
+    const paintwork = ramp(mix(pal.primary, hex('#b08a6a'), 0.35));
+    const cream = ramp('#e8dcc4');
+    shadow(fg, x + 2, y, 42, 0.32);
+    const shell = blob([[x - 38, y - 6], [x - 38, y - 26], [x - 33, y - 39], [x - 26, y - 42], [x + 32, y - 42], [x + 38, y - 36], [x + 39, y - 6], [x + 30, y - 4], [x - 30, y - 4]]);
+    paint(fg, shell, cream, { sh: 3, hi: 1 });
+    for (let j = y - 24; j < y - 3; j++)
+        for (let i = x - 40; i < x + 41; i++)
+            if (shell.has(i, j)) {
+                // Dust to its waist.
+                const col = paintwork[j < y - 22 ? 3 : j > y - 8 || !shell.has(i + 1, j) ? 1 : 2];
+                fg.set(i, j, bayer(i, j) < (j - y + 22) / 22 * 0.8 ? mix(col, hex('#b89a78'), 0.55) : col);
+            }
+    fg.rect(x - 38, y - 25, 77, 1, cream[4]);
+    const on = c.is('van', dark);
+    const glass = ramp(on ? '#ffd890' : '#6a8a9c');
+    for (const [i, w] of [[-33, 12], [-18, 14], [-1, 14], [16, 14]])
+        paint(fg, box(x + i, y - 38, w, 11), glass, { sh: 2, hi: 1 });
+    // Curtains, a door, a handle.
+    if (on)
+        for (const i of [-18, -1, 16])
+            for (const e of [1, 10])
+                fg.rect(x + i + e, y - 37, 3, 9, pal.accent);
+    fg.rect(x - 2, y - 24, 1, 19, paintwork[0]);
+    fg.rect(x + 15, y - 24, 1, 19, paintwork[0]);
+    fg.rect(x + 1, y - 20, 4, 1, cream[4]);
+    paint(fg, ell(x - 37, y - 17, 2, 3), ramp(on ? '#fff0c0' : '#e8e2d8'), { sh: 0, hi: 1 });
+    for (const i of [-22, 25]) {
+        paint(fg, ell(x + i, y - 4, 7), ramp('#2c2630'), { sh: 1, hi: 1 });
+        paint(fg, ell(x + i, y - 4, 3), ramp('#c9b6a2'), { sh: 1, hi: 0 });
+    }
+    // On the roof: cans, a crate, a rolled mat.
+    fg.rect(x - 24, y - 44, 52, 1, INK);
+    for (const [i, w, h, col] of [[-22, 7, 8, '#4f7a5a'], [-14, 7, 8, '#4f86b8'], [-4, 13, 6, '#b9854f'], [12, 14, 5, '#c8604a']])
+        paint(fg, box(x + i, y - 44 - h, w, h), ramp(col), { sh: 2, hi: 1 });
+    // The awning, out toward us on two poles, and who's not in the chair.
+    for (const i of [-80, -46])
+        fg.rect(x + i, y - 34, 1, 38, hex('#5a4a50'));
+    for (let i = -84; i < -34; i++) {
+        const u = (i + 84) / 50;
+        for (let j = 0; j < 6; j++)
+            fg.set(x + i, y - 34 - u * 7 + j + (j === 5 && mod(i, 6) < 3 ? 1 : 0), mix(mod(Math.floor(i / 5), 2) ? cream[2] : pal.accent, INK, j < 1 ? 0 : 0.06 + j * 0.03));
+    }
+    const canvas = ramp('#5f8f86');
+    shadow(fg, x - 60, y + 2, 11, 0.26);
+    paint(fg, poly([[x - 70, y - 19], [x - 66, y - 20], [x - 62, y - 8], [x - 51, y - 8], [x - 51, y - 5], [x - 64, y - 5]]), canvas, { sh: 1, hi: 1 });
+    for (const [a, b] of [[-64, -52], [-52, -65]])
+        fg.line(x + a, y - 5, x + b, y + 2, hex('#8a6844'));
+    c.touch.push({ id: 'van', kind: 'flip', x: x - 40, y: y - 52, w: 80, h: 52 });
+    if (!on)
+        return;
+    c.lights.push({ x: x - 50, y: y - 8, rx: 86, ry: 40, col: [255, 196, 120], a: dark ? 1 : 0.25 });
+    c.live.push((p, m) => {
+        // A row of bulbs along the awning, two by two with the beat.
+        for (let i = 0; i < 9; i++) {
+            const lit = !m.on || mod(i + Math.floor(m.t), 2) === 0;
+            const [bx, by] = [x - 82 + i * 6, y - 27 - i * 0.8];
+            p.rect(bx, by, 2, 2, lit ? [255, 240, 190] : tint(hex('#c88a5a')));
+            if (lit)
+                glowAt(p, bx, by, 8, 8, [255, 200, 120], (dark ? 0.35 : 0.12) + 0.2 * m.pulse);
+        }
+        glowAt(p, x, y - 32, 46, 18, [255, 206, 130], dark ? 0.22 : 0.05);
     });
 }
 const RAINBOW = ['#c8443a', '#d9853a', '#dcc04a', '#5fa35a', '#4a7fc0', '#5a4a9c'].map(hex);
