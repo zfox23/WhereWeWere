@@ -4,6 +4,7 @@
  * each time of day it's needed); then come frames of it, whole or in layers.
  * Pure: it runs in a worker (room.worker.ts), or on the page (painter.ts).
  */
+import type { Sight } from '../core/camp/sights';
 import type { Character } from '../core/state';
 import { type Camper } from './art/camp';
 import { type BoardSong, type ClassFrame, type ClassStudent, type Seat } from './art/classroom';
@@ -62,6 +63,7 @@ export type Shot = {
     } | null;
 } | {
     kind: 'camp';
+    sights: Sight[];
     music: Heard;
     poked: Record<string, number>;
     x0: number;

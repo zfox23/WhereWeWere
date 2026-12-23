@@ -28,5 +28,6 @@ __exportStar(require("./mood"), exports);
 __exportStar(require("./camp/ground"), exports);
 __exportStar(require("./camp/wander"), exports);
 __exportStar(require("./camp/jam"), exports);
+__exportStar(require("./camp/sights"), exports);
 __exportStar(require("./camp/common"), exports);
 __exportStar(require("./camp/live"), exports);

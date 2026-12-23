@@ -152,12 +152,12 @@ class CampShow extends WholeShow {
         return { ...s, x0: from, w: Math.min(this.camp.ctx.bg.w, s.x0 + s.w + SPARE) - from };
     }
     shoot(shot) {
-        const { music, poked, x0, w, campers, hovered, mine } = shot;
+        const { music, poked, x0, w, campers, hovered, mine, sights } = shot;
         const all = campers.flatMap((k) => {
             const who = this.cast.get(k.key);
             return who ? [{ ...k, character: who.character, palette: who.palette, music: musicFrom(k.music, {}) }] : [];
         });
-        return { px: drawCamp(this.camp, w, x0, all, musicFrom(music, poked), { hovered, mine }), touch: this.camp.touch };
+        return { px: drawCamp(this.camp, w, x0, all, musicFrom(music, poked), { hovered, mine, sights }), touch: this.camp.touch };
     }
 }
 export const sceneFor = (s) => (s.kind === 'room' ? new RoomShow(s) : s.kind === 'class' ? new ClassShow(s) : new CampShow(s));

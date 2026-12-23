@@ -12,5 +12,6 @@ export * from './mood';
 export * from './camp/ground';
 export * from './camp/wander';
 export * from './camp/jam';
+export * from './camp/sights';
 export * from './camp/common';
 export * from './camp/live';

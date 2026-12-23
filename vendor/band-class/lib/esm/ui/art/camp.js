@@ -6,28 +6,32 @@
  *
  * The still parts are painted once for the hour; each frame shows the part
  * of it in view, with whoever is there drawn in among the things that stand
- * on the ground, nearest last.
+ * on the ground, nearest last. The clouds, and what else comes and goes over
+ * the camp, are in campsights.ts.
  */
 import { CAMP_H, CAMP_W, FIRE, JETTY, SHORE, SPOTS, STAGE, TABLE } from '../../core/camp/ground';
 import { Px, hex, mix, rng } from '../pixel';
 import { bayer, lightFigure, noise, speck, tone } from './canvas';
 import { outlineOf } from './classroom';
 import { FIG_X, FIG_Y, feelOf, figureFrame, seedOf } from './figure';
-import { cat, cloud, daylight, hills, isDark, pine, ripples, sky, steam, tree, water } from './scenery';
+import { HOURS, cat, daylight, hills, isDark, pine, ripples, sky, steam, tree, water } from './scenery';
+import { HORIZON, drawSights } from './campsights';
 import { swing } from './dance';
+import { tinter } from './land';
 import { INK, blob, box, buildRoom, ell, flat, glowAt, limb, mod, motes, paint, passing, poly, ramp, shadow, wire } from './stage';
 const PAL = { primary: hex('#c8553d'), secondary: hex('#f2c46d'), accent: hex('#3f8f8a') };
-const HORIZON = 116;
 /** The grass's edge along the water. */
 const shoreAt = (x) => SHORE - 12 + Math.sin(x * 0.021) * 3 + Math.sin(x * 0.057 + 1) * 2;
 export function buildCamp(time, h, visit) {
     const top = Math.max(0, Math.round(h) - CAMP_H);
     const things = [];
-    const room = buildRoom((c) => paintCamp(c, things), time, PAL, 5, { w: CAMP_W, h: CAMP_H + top, ox: 0, oy: top }, visit);
+    const ridge = new Int16Array(CAMP_W);
+    let hour = HOURS[time];
+    const room = buildRoom((c) => void (hour = paintCamp(c, things, ridge)), time, PAL, 5, { w: CAMP_W, h: CAMP_H + top, ox: 0, oy: top }, visit);
     things.sort((a, b) => a.y - b.y);
-    return { time, top, ctx: room.c, things, touch: room.c.touch };
+    return { time, top, ctx: room.c, things, touch: room.c.touch, ridge, sights: { time, dark: isDark(time), hour, top, light: tinter(room.c), strips: new Map() } };
 }
-function paintCamp(c, things) {
+function paintCamp(c, things, ridge) {
     const { bg, fg, L, R, T, B, time } = c;
     const h = daylight(c);
     const dark = isDark(time);
@@ -36,8 +40,7 @@ function paintCamp(c, things) {
     // --- sky, far hills, and the lake -------------------------------------------------
     sky(c, L, T, R - L, HORIZON - T + 4, { sun: [time === 'dawn' ? 420 : 860, time === 'day' ? 30 : time === 'night' ? 26 : 92], r: 14, clouds: 0, hour: h });
     const r = rng(71);
-    for (let i = 0; i < 9; i++)
-        cloud(bg, 60 + i * 142 + r() * 60, T + (HORIZON - T) * (0.2 + r() * 0.35), 9 + r() * 9, h, i + 3);
+    const open = new Uint32Array(bg.data.buffer).slice();
     hills(bg, L, R, 92, HORIZON + 4, 22, mix(hex(h.far), hex(h.sky[h.sky.length - 1]), 0.25), 2.2, h.side, -0.35);
     hills(bg, L, R, 104, HORIZON + 4, 13, hex(h.far), 5.1, h.side, -0.2);
     // The far shore's trees, darker, and upside down in the water.
@@ -45,6 +48,14 @@ function paintCamp(c, things) {
     const wood = lit('#3f7358', 0.7);
     for (let x = L - 4; x < R + 6; x += 7)
         pine(bg, x + r() * 5, HORIZON + 1, 11 + noise(x / 60, 1, 3) * 20, x % 3 ? wood : mix(wood, hex(h.far), 0.25));
+    // Where the land starts: whatever's in the sky goes behind it.
+    const now = new Uint32Array(bg.data.buffer);
+    for (let x = 0; x < CAMP_W; x++) {
+        let y = 0;
+        while (y < HORIZON - T && now[y * bg.w + x] === open[y * bg.w + x])
+            y++;
+        ridge[x] = y;
+    }
     const far = mix(hex(h.sky[h.sky.length - 1]), hex(h.sky[1]), 0.35);
     const near = mix(hex(h.sky[0]), hex('#1f5a72'), time === 'day' ? 0.35 : 0.3);
     water(bg, L, R - L, HORIZON, SHORE + 8, near, far);
@@ -89,16 +100,6 @@ function paintCamp(c, things) {
             glowAt(p, x - 6, y - 3, 12, 9, [255, 200, 110], 0.7);
         }
     });
-    if (time !== 'night')
-        c.liveBg.push((p, m) => {
-            for (let k = 0; k < 7; k++) {
-                const x = L + mod(m.clock * (9 + (k % 3) * 2) + k * 190, R - L + 60) - 30;
-                const y = 52 + Math.sin(m.clock * 0.7 + k * 2) * 5 + (k % 3) * 9;
-                const f = Math.floor(m.clock * 4 + k) % 3;
-                p.line(x - 4, y - (f === 0 ? 2 : f === 1 ? 0 : -1), x, y, [70, 74, 100]);
-                p.line(x, y, x + 4, y - (f === 0 ? 2 : f === 1 ? 0 : -1), [70, 74, 100]);
-            }
-        });
     // --- the ground: sand at the water, grass, and trodden earth between the spots -------
     const grass = ['#3f6b3f', '#4f8048', '#5f9450', '#74a85a'].map(hex);
     const sand = ['#b48f68', '#cda87a', '#dfc193', '#ecd5ab'].map(hex);
@@ -167,6 +168,7 @@ function paintCamp(c, things) {
         });
     else
         c.front.push((p, m) => motes(p, L, 200, R - L, 80, 50, m.clock, [255, 250, 214], 0.5, 2));
+    return h;
 }
 /** A lamp's light, on what's painted and round it. */
 function lampLight(c, x, y, on, rx = 90, ry = 60, a = 0.9) {
@@ -462,6 +464,15 @@ function windowed(p, src, x0, whole = false) {
             }
     }
 }
+/** The land and the lake again, over whatever has been drawn in the sky. */
+function relayLand(p, bg, x0, ridge) {
+    const a = new Uint32Array(p.data.buffer);
+    const b = new Uint32Array(bg.data.buffer);
+    const end = Math.min(p.h, bg.h, SHORE + 10 + p.oy);
+    for (let x = 0; x < p.w; x++)
+        for (let y = ridge[x0 + x]; y < end; y++)
+            a[y * p.w + x] = b[y * bg.w + x0 + x];
+}
 /** Someone's stride: a step about every 7 px. */
 const strideOf = (w) => Math.floor(mod(w.x * 0.32 + w.y * 0.32, 8)) & 7;
 /**
@@ -470,15 +481,22 @@ const strideOf = (w) => Math.floor(mod(w.x * 0.32 + w.y * 0.32, 8)) & 7;
  */
 export function drawCamp(camp, w, x0, campers, m, o = {}) {
     const { ctx: c } = camp;
+    const sights = o.sights ?? [];
     const p = new Px(w, CAMP_H + camp.top);
     windowed(p, c.bg, x0, true);
     p.ox = -x0;
     p.oy = camp.top;
+    if (sights.length) {
+        drawSights(p, m, camp.sights, sights, 'sky', x0);
+        relayLand(p, c.bg, x0, camp.ridge);
+    }
     for (const d of c.liveBg)
         d(p, m);
+    drawSights(p, m, camp.sights, sights, 'lake', x0);
     windowed(p, c.fg, x0);
     for (const d of c.live)
         d(p, m);
+    drawSights(p, m, camp.sights, sights, 'ground', x0);
     const seen = (x, r) => x + r >= x0 && x - r < x0 + w;
     const order = [
         ...camp.things.filter((t) => seen(t.x, t.r)).map((t) => ({ y: t.y, draw: () => t.draw(p, m) })),
@@ -488,6 +506,7 @@ export function drawCamp(camp, w, x0, campers, m, o = {}) {
         t.draw();
     for (const d of c.front)
         d(p, m);
+    drawSights(p, m, camp.sights, sights, 'front', x0);
     return p;
 }
 function drawCamper(p, c, k, o) {

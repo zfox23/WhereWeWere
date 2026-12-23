@@ -11,6 +11,7 @@ import { ArrowLeft, BookText, Footprints, MessageCircle, Users, UsersRound, X } 
 import { LINE_MS } from '../core/people';
 import { CAMP_H, CAMP_W, spotById } from '../core/camp/ground';
 import { SONG_MS, TURN_MS, turnAt } from '../core/camp/jam';
+import { sightsAt } from '../core/camp/sights';
 import { besides, canTalk, everyoneAt, gatherings } from '../core/camp/wander';
 import { hourOf } from './art/classroom';
 import { BODY_H, BODY_W } from './art/figure';
@@ -220,9 +221,10 @@ export default function CampPage() {
                     playing: !!song && playing?.player === card.key,
                 }];
         });
-        const place = still ? quiet : musicOf(audio.hearing(), clock, visit.poked, visit.flow);
+        const place = still ? quiet : musicOf(song, clock, visit.poked, visit.flow);
         return {
             kind: 'camp',
+            sights: view ? sightsAt(view.seed, t, lit) : [],
             music: heardOf(place),
             poked: { ...visit.poked },
             x0,
@@ -231,7 +233,7 @@ export default function CampPage() {
             hovered: pick.current.hovered ?? pick.current.chosen,
             mine: walkerRef.current && steers.current.get(walkerRef.current)?.until === null ? walkerRef.current : null,
         };
-    }, [cast, now, audio, w, turnNow, nextTurn, visit]);
+    }, [view, lit, cast, now, audio, w, turnNow, nextTurn, visit]);
     const scenes = useMemo(() => ({ painter, look, shot, touch: (z) => void (things.current = z) }), [look, shot]);
     // What's heard, in words; and whose line it is, in a conversation being told.
     const songs = useMemo(() => new Map(cast.flatMap((c) => c.card.songs.map((s) => [s.song_key, s]))), [cast]);
