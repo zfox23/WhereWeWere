@@ -46,9 +46,9 @@ export function SoundControl({ engine, onChange, listeningLabel = 'Listening · 
     }, [armed, engine]);
     const toggle = (e) => {
         e?.stopPropagation();
-        if (on || armed) {
+        // (Waiting for the first click isn't being on: this may be that click.)
+        if (on) {
             engine.stop();
-            setArmed(false);
             setSoundLive(false);
             rememberSound(false);
             turn(false);
