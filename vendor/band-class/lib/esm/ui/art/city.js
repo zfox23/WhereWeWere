@@ -6,7 +6,7 @@ import { facade } from './lights';
 import { distance, moved, laid, glint, INK, blob, boards, box, bricks, ell, extra, flat, glowAt, limb, mod, paint, passing, plant, poly, ramp, shadow, wire, within } from './stage';
 import { bigText, cat, daylight, isDark, ripples, sky, steam } from './scenery';
 import { COATS, block, boulder, clouds, dye, empire, fir, folk, inside, leafy, mirror, skyline, soil, suspension, tinter, tones } from './land';
-const CITY = {
+export const CITY = {
     dawn: { wall: tones('#5f5482', '#84709a', '#aa8ea8', '#dcb4b0'), on: hex('#ffe0a8'), off: hex('#54487a'), lit: 0.12, haze: hex('#f0b8a8'), mist: 0.6 },
     day: { wall: tones('#56678a', '#7a8ca8', '#a2b2c6', '#d0dae2'), on: hex('#d4e8f2'), off: hex('#3e5070'), lit: 0.16, haze: hex('#bcd4e4'), mist: 0.5 },
     dusk: { wall: tones('#382450', '#563464', '#7e4c74', '#c07c80'), on: hex('#ffd27e'), off: hex('#2a1c42'), lit: 0.36, haze: hex('#e8937c'), mist: 0.5 },
@@ -17,10 +17,16 @@ const ROSE = {
     dawn: { sky: ['#6a78b4', '#a894c0', '#e4a8b4', '#ffc8a4', '#ffe4bc'] },
     dusk: { sky: ['#4a4088', '#94589c', '#dc7090', '#ff9a68', '#ffcc84'], cloud: '#b8588c' },
 };
-const DECK = {
+export const DECK = {
     dawn: ['#8a80aa', '#d09ab0', '#ffd8bc'], day: ['#a8b8cc', '#dfe6ec', '#ffffff'], dusk: ['#7a4478', '#d0607c', '#ffb87a'], night: ['#12153a', '#20244e', '#363a70'],
 };
-const low = (t) => t === 'dawn' || t === 'dusk';
+export const low = (t) => t === 'dawn' || t === 'dusk';
+/** What the towers that play are lit in: the student's colours, or an old meter's. */
+export const showLights = (pal) => [
+    [hex('#28d890'), hex('#f4dc4a'), hex('#ff4a5e')],
+    [vivid(pal.primary, 0.55), vivid(pal.accent, 0.62), [255, 244, 214]],
+    [hex('#3a7aff'), hex('#b65cff'), hex('#ff8ae0')],
+];
 /** The pixels of a layer as they are now. */
 const painted = (p) => new Uint32Array(p.data.buffer).slice();
 /**
@@ -28,12 +34,6 @@ const painted = (p) => new Uint32Array(p.data.buffer).slice();
  * water below `y0`: like `mirror`, but only that, so a reflection goes by with
  * what it's of and not with what's further away.
  */
-/** What the towers that play are lit in: the student's colours, or an old meter's. */
-const showLights = (pal) => [
-    [hex('#28d890'), hex('#f4dc4a'), hex('#ff4a5e')],
-    [vivid(pal.primary, 0.55), vivid(pal.accent, 0.62), [255, 244, 214]],
-    [hex('#3a7aff'), hex('#b65cff'), hex('#ff8ae0')],
-];
 function reflect(c, was, o) {
     const p = c.bg;
     const now = painted(p);

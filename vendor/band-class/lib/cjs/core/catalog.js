@@ -41,7 +41,7 @@ exports.KITS = [
     { id: 'space', label: 'Space station', indoor: true, hint: 'portholes onto stars and a planet; sci-fi, synths, escape, distance, big dreams' },
     { id: 'rink', label: 'Ice rink', indoor: false, hint: 'skating in a city park under towers and autumn trees, floodlights, a crowd going round; first cold days, crushes, holidays, joy' },
     { id: 'square', label: 'Times Square', indoor: false, hint: 'a canyon of screens, yellow cabs, a crossing full of people; arriving, overwhelm, spectacle, fame, pop' },
-    { id: 'lanterns', label: 'Lantern street', indoor: false, hint: 'a street in Taiwan strung with red lanterns, signs, a food stall, scooters; travel, appetite, nights abroad, new year' },
+    { id: 'lanterns', label: 'Taipei', indoor: false, hint: 'the lookout on Elephant Mountain over Taipei: Taipei 101 standing over the whole city, tiers of it lighting up, deep green hills, red lanterns, photographers in a row; travel, appetite, nights abroad, new year, ambition' },
     { id: 'castle', label: 'Castle moat', indoor: false, hint: 'a white Japanese castle lit up over still water, cherry blossom, candle boats, koi; reflection, elegance, patience, old places' },
     { id: 'reef', label: 'Coral reef', indoor: false, hint: 'the sea floor among coral, jellyfish that open and close in time, a turtle, two divers waving; weightless, dreamy, ambient, another world' },
     { id: 'waterfall', label: 'Kirkjufellsfoss', indoor: false, hint: 'the falls in Iceland below Kirkjufell, a peak like a hat, with a small bridge over them, shaggy horses, the northern lights; awe, epic, cold air, road trips' },
@@ -54,6 +54,7 @@ exports.KITS = [
     { id: 'nursery', label: 'Nursery', indoor: true, hint: 'a crib, a turning mobile, a moon night light, a rocking chair; small children, lullabies, tenderness, long nights in' },
     { id: 'pinenest', label: 'Nest in the pines', indoor: false, hint: 'a mossy bough high among misty pines, an owl on a great nest, lanterns; sheltering, waiting, preparing, quiet' },
     { id: 'themepark', label: 'Coaster park', indoor: false, hint: 'five great roller coasters on one skyline (Twisted Colossus, Wildcat\'s Revenge, Takabisha, Mystic Timbers, Kingda Ka), trains full of people with their hands up, lights chasing along the tracks; thrills, adrenaline, summer trips, big drops, being brave' },
+    { id: 'capetown', label: 'Cape Town', indoor: false, hint: 'Signal Hill over Cape Town: cloud pouring off the flat top of Table Mountain, Lion\'s Head, the city bowl and its harbour, proteas, somebody going over on a paraglider; far from home, awe, adventure, starting again, golden evenings' },
 ];
 exports.MODIFIER_GROUPS = [
     {
