@@ -5,20 +5,26 @@
  * character's page opens only to those its person lets into their classroom.
  */
 import { randomInt } from 'crypto';
-import { LINE_MS, MAX_BROUGHT, MAX_CAMP_NAME, MAX_CAMP_PEOPLE, charKey, cleanText, commonGround, everyoneAt, gatherings, nearestStanding, poseOf, spotAt, spotById, wayBetween, whereIs, } from '../core';
+import { LINE_MS, MAX_BROUGHT, MAX_CAMP_NAME, MAX_CAMP_PEOPLE, charKey, cleanText, commonGround, everyoneAt, gatherings, nearestStanding, poseOf, spotAt, spotById, wayBetween, whereIs, cleanShares, } from '../core';
 import { classHas, classOf } from './class';
 import { askForJson } from './draft';
 import { Refusal } from './http';
 import { CampHub } from './hub';
 import { findOther, mayVisit, peopleById } from './people';
 import { TALK_SYSTEM, linesFromReply, talkMessage } from './talk';
+import { forgetDisguises, tellsOf } from './tells';
+import { makeVeil } from './veil';
 /** Camps one person may run. */
 const MAX_CAMPS = 10;
 /** Conversations people may ask for at one camp in a day. */
 const TALKS_A_DAY = 40;
 /** Conversations characters have by themselves in a day, and how far apart. */
-const ALONE_A_DAY = 3;
-const ALONE_APART_H = 5;
+const ALONE_A_DAY = 12;
+const ALONE_APART_H = 1;
+/** One in this many of them is between classmates, where other people's characters are about. */
+const CLASSMATES_ONE_IN = 4;
+/** One in about this many talks between classmates has one of them wonder where they know the other from. (Left to the LLM, it's all of them.) */
+const FLICKER_ONE_IN = 8;
 /** A camp nobody has looked at for this long goes quiet. */
 const QUIET_AFTER_DAYS = 3;
 const LOOK_ROUND_MS = 15 * 60_000;
@@ -109,6 +115,7 @@ export class Camps {
         if (personId === camp.host_id)
             throw new Refusal(400, 'The host can’t leave: close the camp instead');
         await this.db.query('DELETE FROM band_camp_people WHERE camp_id = $1 AND person_id::text = $2', [campId, personId]);
+        await forgetDisguises(this.db, personId);
         this.hub.dismiss(campId, personId);
         this.hub.send(campId, { type: 'changed' });
     }
@@ -119,27 +126,28 @@ export class Camps {
         for (const c of Array.isArray(raw) ? raw : []) {
             const r = (c && typeof c === 'object' ? c : {});
             if (typeof r.member_id === 'string' && mine.has(r.member_id))
-                chosen.set(r.member_id, r.story === true);
+                chosen.set(r.member_id, cleanShares(r.shares));
         }
         if (chosen.size > MAX_BROUGHT)
             throw new Refusal(400, `Up to ${MAX_BROUGHT} characters each`);
         await this.db.transaction(async (db) => {
             await db.query('DELETE FROM band_camp_characters WHERE camp_id = $1 AND person_id = $2', [campId, me]);
-            for (const [id, story] of chosen)
-                await db.query('INSERT INTO band_camp_characters (camp_id, person_id, member_id, story) VALUES ($1, $2, $3, $4)', [campId, me, id, story]);
+            for (const [id, shares] of chosen)
+                await db.query('INSERT INTO band_camp_characters (camp_id, person_id, member_id, story, shares) VALUES ($1, $2, $3, $4, $5::text[])', [campId, me, id, shares.includes('story'), shares.filter((s) => s !== 'story')]);
+            await forgetDisguises(db, me);
         });
         this.hub.send(campId, { type: 'changed' });
     }
     // --- the camp as it is -----------------------------------------------------------
     async present(campId) {
-        const rows = (await this.db.query(`SELECT c.person_id::text AS person_id, c.member_id, c.story FROM band_camp_characters c
+        const rows = (await this.db.query(`SELECT c.person_id::text AS person_id, c.member_id, c.story, c.shares FROM band_camp_characters c
            JOIN band_camp_people p ON p.camp_id = c.camp_id AND p.person_id = c.person_id AND p.status = 'joined'
           WHERE c.camp_id = $1 ORDER BY 1, 2`, [campId])).rows;
         const active = await peopleById(this.host, rows.map((r) => r.person_id));
         const classes = new Map(await Promise.all([...active.keys()].map(async (id) => [id, await classOf(this.host, id)])));
         return rows.flatMap((r) => {
             const member = classes.get(r.person_id)?.members.find((m) => m.id === r.member_id);
-            return member ? [{ key: charKey(r.person_id, r.member_id), personId: r.person_id, member, story: r.story === true }] : [];
+            return member ? [{ key: charKey(r.person_id, r.member_id), personId: r.person_id, member, shares: cleanShares([...(r.story === true ? ['story'] : []), ...(r.shares ?? [])]) }] : [];
         });
     }
     async view(me, campId) {
@@ -234,7 +242,7 @@ export class Camps {
             throw new Refusal(404, 'That conversation is gone');
         this.hub.send(campId, { type: 'untalk', id });
     }
-    /** One of mine gets talking to someone else's. Answers at once; the words come when they're written. */
+    /** One of mine gets talking to someone else's, or to a classmate. Answers at once; the words come when they're written. */
     async talk(me, campId, raw) {
         const camp = await this.at(me, campId);
         const { present, a, b } = await this.pair(campId, raw.mine, raw.other);
@@ -300,12 +308,28 @@ export class Camps {
                 OR (a_person::text = $4 AND a_member = $5 AND b_person::text = $2 AND b_member = $3))
             ORDER BY created_at DESC LIMIT 2`, [camp.id, a.personId, a.member.id, b.personId, b.member.id]),
             ]);
-            const speaker = (p) => ({ person: (people.get(p.personId)?.name ?? 'someone').split(/\s+/)[0], member: p.member, story: p.story });
-            const raw = await askForJson(llm, TALK_SYSTEM, talkMessage(speaker(a), speaker(b), common, {
+            // One after the other: either may need an LLM, likely the same one.
+            const [ta, tb] = [await tellsOf(this.host, a.personId, a.member.id, a.shares), await tellsOf(this.host, b.personId, b.member.id, b.shares)];
+            const speaker = (p, tells) => ({ person: (people.get(p.personId)?.name ?? 'someone').split(/\s+/)[0], member: p.member, story: p.shares.includes('story'), tells: tells.tells });
+            const classmates = a.personId === b.personId;
+            const message = talkMessage(speaker(a, ta), speaker(b, tb), common, {
+                classmates,
+                flicker: classmates && randomInt(FLICKER_ONE_IN) === 0,
                 spot: spotById(talk.spot ?? '')?.label ?? null,
                 before: before.rows.reverse().map((r) => ({ a: r.a_name, b: r.b_name, lines: r.lines })),
-            }), 6000, { what: 'a conversation', lacks: (r) => (Array.isArray(r.lines) && r.lines.length ? '' : 'no lines in it') });
-            row = (await this.db.query(`UPDATE band_talks SET status = 'done', lines = $2::jsonb, told_at = NOW() WHERE id = $1 RETURNING ${TALK_COLUMNS}`, [talk.id, JSON.stringify(linesFromReply(raw))])).rows[0];
+            });
+            const veil = makeVeil({ lives: [], notes: [], reals: [...ta.reals, ...tb.reals], music: [a.member.stats, b.member.stats], dates: false });
+            let lines = [];
+            let again = '';
+            for (let i = 0; i < 2; i++) {
+                lines = linesFromReply(await askForJson(llm, TALK_SYSTEM, message + again, 8000, { what: 'a conversation', lacks: (r) => (Array.isArray(r.lines) && r.lines.length ? '' : 'no lines in it') }));
+                // (Never which: it may be somebody else's LLM than the one that knows.)
+                if (!veil.find(lines).length)
+                    break;
+                again = '\n\nONE MORE TIME\nYour last try named a real place, or an illness. Name none.';
+            }
+            lines = linesFromReply({ lines: veil.strip(lines) });
+            row = (await this.db.query(`UPDATE band_talks SET status = 'done', lines = $2::jsonb, told_at = NOW() WHERE id = $1 RETURNING ${TALK_COLUMNS}`, [talk.id, JSON.stringify(lines)])).rows[0];
         }
         catch (err) {
             console.error('Band Camp: a conversation wasn’t written:', err);
@@ -338,7 +362,7 @@ export class Camps {
                 if (await this.host.jobs.activeDraft(camp.host_id))
                     continue;
                 const present = await this.present(camp.id);
-                if (new Set(present.map((p) => p.personId)).size < 2 || !(await this.host.llm(camp.host_id)))
+                if (present.length < 2 || !(await this.host.llm(camp.host_id)))
                     continue;
                 const pair = await this.standingTogether(camp, present);
                 if (pair)
@@ -350,10 +374,19 @@ export class Camps {
             }
         }
     }
+    /** Mostly two people's characters; now and then (or when there's only one person's here) two classmates. */
     async standingTogether(camp, present) {
         const by = new Map(present.map((p) => [p.key, p]));
         const groups = [...gatherings(everyoneAt(camp.seed, [...by.keys()], Date.now(), this.hub.steers(camp.id))).values()];
-        const pairs = groups.flatMap((keys) => keys.flatMap((x, i) => keys.slice(i + 1).map((y) => [by.get(x), by.get(y)]))).filter(([x, y]) => x.personId !== y.personId);
+        const all = groups.flatMap((keys) => keys.flatMap((x, i) => keys.slice(i + 1).map((y) => [by.get(x), by.get(y)])));
+        const across = all.filter(([x, y]) => x.personId !== y.personId);
+        const classmates = all.filter(([x, y]) => x.personId === y.personId);
+        let pairs = classmates;
+        if (new Set(present.map((p) => p.personId)).size > 1) {
+            const day = (await this.db.query(`SELECT COUNT(*)::int AS n, (COUNT(*) FILTER (WHERE a_person = b_person))::int AS same FROM band_talks WHERE camp_id = $1 AND alone AND created_at > NOW() - INTERVAL '1 day'`, [camp.id])).rows[0];
+            const theirTurn = (day.same + 1) * CLASSMATES_ONE_IN <= day.n + 1;
+            pairs = theirTurn && classmates.length ? classmates : across;
+        }
         if (!pairs.length)
             return null;
         const rows = (await this.db.query(`SELECT a_person::text AS ap, a_member AS am, b_person::text AS bp, b_member AS bm, COUNT(*)::int AS n FROM band_talks WHERE camp_id = $1 GROUP BY 1, 2, 3, 4`, [camp.id])).rows;
@@ -423,6 +456,6 @@ function cardOf(p, me, open) {
         songs: stats.top_songs.map(({ song_key, title, artists, preview, art_id }) => ({ song_key, title, artists, preview, art_id })),
         art_id: stats.top_albums.find((a) => a.art_id)?.art_id ?? stats.top_songs.find((t) => t.art_id)?.art_id ?? null,
         can_open: mine || open.has(p.personId),
-        ...(mine ? { story: p.story } : {}),
+        ...(mine ? { shares: p.shares } : {}),
     };
 }

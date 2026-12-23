@@ -1,7 +1,7 @@
 /**
  * Band Class — asking the server. Paths are the band router's (server/*Routes.ts).
  */
-import type { BandGuest, BandSegment, BandView, CampSummary, CampView, CatalogOverrides, Character, CharacterField, ClassFile, Common, GuestNote, OpenLink, PeopleView, PickCandidates, Steer, Talk } from '../core';
+import type { BandGuest, BandSegment, BandView, CampSummary, CampView, CatalogOverrides, Character, CharacterField, ClassFile, Common, GuestNote, OpenLink, PeopleView, PickCandidates, ShareId, Steer, Talk } from '../core';
 export type { BandView, BandMember, BandStats, BandSong, PickCandidates } from '../core/types';
 export type { BandGuest, BandSegment, CatalogOverrides, Character, CharacterField } from '../core/state';
 export type { JobStatus } from './host';
@@ -96,7 +96,7 @@ export declare const campApi: {
     answer: (id: string, accept: boolean) => Promise<void>;
     bring: (id: string, characters: {
         member_id: string;
-        story: boolean;
+        shares: ShareId[];
     }[]) => Promise<void>;
     walk: (id: string, memberId: string, x: number, y: number) => Promise<Steer>;
     release: (id: string) => Promise<void>;

@@ -41,7 +41,7 @@ export declare class Camps {
     common(me: string, campId: string, keyA: unknown, keyB: unknown): Promise<Common>;
     talks(me: string, campId: string): Promise<Talk[]>;
     removeTalk(me: string, campId: string, id: string): Promise<void>;
-    /** One of mine gets talking to someone else's. Answers at once; the words come when they're written. */
+    /** One of mine gets talking to someone else's, or to a classmate. Answers at once; the words come when they're written. */
     talk(me: string, campId: string, raw: Record<string, unknown>): Promise<Omit<Talk, 'removable'>>;
     private begin;
     /** Writing in progress, for tests and shutdown. */
@@ -51,6 +51,7 @@ export declare class Camps {
     private compose;
     /** Characters standing together get talking now and then, at camps someone still looks in on. */
     lookRound(): Promise<void>;
+    /** Mostly two people's characters; now and then (or when there's only one person's here) two classmates. */
     private standingTogether;
     /** What was being written when the server stopped is written after all, if they're both still here. */
     pickUp(): Promise<void>;

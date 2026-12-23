@@ -14,6 +14,7 @@
  * holds: stories are read by visitors, by link, and out loud at Band Camp.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.isGentle = void 0;
 exports.gentleLife = gentleLife;
 exports.makeVeil = makeVeil;
 /** Entries about these are never sent, whatever else they say. */
@@ -28,6 +29,9 @@ const CLINICAL = new RegExp([
 ].join('|'), 'i');
 const MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December';
 const DATE = new RegExp(`\\b(?:19|20)\\d\\d\\b|\\b(?:${MONTHS}) \\d{1,2}(?:st|nd|rd|th)?\\b`);
+/** Whether a text keeps off the hardest subjects. */
+const isGentle = (text) => !HARD.test(text);
+exports.isGentle = isGentle;
 function gentleLife(l) {
     const ok = (...texts) => !texts.some((t) => t && HARD.test(t));
     return {
@@ -72,7 +76,7 @@ function* phrasesOf(text) {
             yield run.join(' ');
     }
 }
-function makeVeil({ lives, notes, reals, music, own = [] }) {
+function makeVeil({ lives, notes, reals, music, own = [], dates = true }) {
     const titles = music.flatMap((s) => [
         ...s.top_songs.flatMap((t) => [t.title, ...t.artists]),
         ...s.top_artists.map((a) => a.name),
@@ -145,7 +149,7 @@ function makeVeil({ lives, notes, reals, music, own = [] }) {
     const patterns = [
         ...(short.length ? [new RegExp(edge(short.join('|')), 'gu')] : []),
         ...(long.length ? [new RegExp(edge(long.join('|')), 'giu')] : []),
-        new RegExp(DATE.source, 'g'),
+        ...(dates ? [new RegExp(DATE.source, 'g')] : []),
         new RegExp(CLINICAL.source, 'gi'),
     ];
     const inText = (text) => {

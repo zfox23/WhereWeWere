@@ -72,8 +72,23 @@ CREATE TABLE IF NOT EXISTS band_camp_characters (
   person_id TEXT NOT NULL,
   member_id TEXT NOT NULL,
   story BOOLEAN NOT NULL DEFAULT FALSE,
+  -- What else may (SHARES in src/core/people.ts, all but 'story').
+  shares TEXT[] NOT NULL DEFAULT '{}',
   PRIMARY KEY (camp_id, person_id, member_id),
   FOREIGN KEY (camp_id, person_id) REFERENCES band_camp_people (camp_id, person_id) ON DELETE CASCADE
+);
+
+-- Trips and cities as places in an invented world, for conversations: made by
+-- their own person's LLM, and kept while any camp may hear of them. `reals` is
+-- what must never be said.
+CREATE TABLE IF NOT EXISTS band_disguises (
+  person_id TEXT NOT NULL,
+  member_id TEXT NOT NULL,
+  made_from TEXT NOT NULL,
+  tales JSONB NOT NULL DEFAULT '[]'::jsonb,
+  reals JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (person_id, member_id)
 );
 
 -- Conversations. They go when either character's person leaves.

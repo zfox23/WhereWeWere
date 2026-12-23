@@ -216,8 +216,8 @@ describe('music: band class with other people', () => {
       await as(liv).post(`${B}/camps/${id}/answer`, { accept: true }).expect(204);
       const mine = (await ids(ME)).slice(0, 2);
       const hers = (await ids(liv)).slice(0, 1);
-      await as(ME).put(`${B}/camps/${id}/characters`, { characters: mine.map((m) => ({ member_id: m, story: story.zach })) }).expect(204);
-      await as(liv).put(`${B}/camps/${id}/characters`, { characters: hers.map((m) => ({ member_id: m, story: story.liv })) }).expect(204);
+      await as(ME).put(`${B}/camps/${id}/characters`, { characters: mine.map((m) => ({ member_id: m, shares: story.zach ? ['story'] : [] })) }).expect(204);
+      await as(liv).put(`${B}/camps/${id}/characters`, { characters: hers.map((m) => ({ member_id: m, shares: story.liv ? ['story'] : [] })) }).expect(204);
       return { id, at: `${B}/camps/${id}`, mine: mine.map((m) => `${zach}:${m}`), hers: hers.map((m) => `${liv.id}:${m}`) };
     }
     const conversation = JSON.stringify({ lines: [{ by: 'a', text: 'You again.' }, { by: 'b', text: 'Me again.' }] });
@@ -246,8 +246,8 @@ describe('music: band class with other people', () => {
       const view = (await as(liv).get(c.at)).body;
       const wren = view.characters.find((x: any) => x.key === c.mine[0]);
       expect(wren).toMatchObject({ name: 'Wren', mood: 'low', can_open: false });
-      expect(wren).not.toHaveProperty('story');
-      expect(view.characters.find((x: any) => x.key === c.hers[0])).toMatchObject({ can_open: true, story: false });
+      expect(wren).not.toHaveProperty('shares');
+      expect(view.characters.find((x: any) => x.key === c.hers[0])).toMatchObject({ can_open: true, shares: [] });
       expect(JSON.stringify(view)).not.toMatch(/PRIVATE|STORY|homesick/);
       await letIn(ME, liv);
       expect((await as(liv).get(c.at)).body.characters.find((x: any) => x.key === c.mine[0]).can_open).toBe(true);
@@ -300,6 +300,62 @@ describe('music: band class with other people', () => {
       await as(ME).post(`${c.at}/talks`, { mine: c.mine[0], other: c.hers[0] }).expect(200);
       await band.camps.settled();
       expect(llm.prompts[1]).toContain('Otis: You again.');
+    });
+
+    it('lets classmates talk about their lives, as each other’s classmates', async () => {
+      const c = await camp();
+      await as(ME).patch(`${B}/characters/${c.mine[0].split(':')[1]}`, { name: 'Wren', sections: { who: 'WREN-STORY' } });
+      llm.replies = [conversation];
+      await as(ME).post(`${c.at}/talks`, { mine: c.mine[0], other: c.mine[1] }).expect(200);
+      await band.camps.settled();
+      expect((await as(liv).get(`${c.at}/talks`)).body).toMatchObject([{ status: 'done', a: { key: c.mine[0] }, b: { key: c.mine[1] } }]);
+      expect(llm.prompts[0]).toContain('They’re CLASSMATES');
+      expect(llm.prompts[0]).toContain('WREN-STORY');
+      // Alone at camp, they get talking by themselves.
+      await query('DELETE FROM band_talks');
+      await as(liv).del(`${c.at}/people/${liv.id}`).expect(204);
+      llm.replies = Array(4).fill(conversation);
+      const spy = vi.spyOn(Date, 'now');
+      const real = Date.now();
+      for (let i = 0; i < 40; i++) {
+        spy.mockReturnValue(real + i * 200_000);
+        await band.camps.lookRound();
+        if ((await query('SELECT 1 FROM band_talks')).rowCount) break;
+      }
+      spy.mockRestore();
+      await band.camps.settled();
+      expect((await as(ME).get(`${c.at}/talks`)).body).toMatchObject([{ alone: true, status: 'done' }]);
+    });
+
+    it('has one’s own LLM disguise a trip, and never tells the host’s where it was', async () => {
+      const c = await camp({ zach: false, liv: false });
+      llm.owners.add(liv.id);
+      const at = (n: number) => new Date(Date.UTC(2020, 4, n, 12)).toISOString();
+      const venue = async (name: string, city: string, lat: number) =>
+        (await query(`INSERT INTO venues (name, city, country, latitude, longitude) VALUES ($1, $2, 'Freedonia', $3, 10) RETURNING id`, [name, city, lat])).rows[0].id;
+      const [home, away] = [await venue('Corner Shop', 'Sampleville', 10), await venue('Example Crater', 'Port Sample', 30)];
+      for (const [v, days] of [[home, [1, 2, 3, 4, 5]], [away, [10, 11, 12]]] as const)
+        for (const d of days) await query(`INSERT INTO checkins (user_id, venue_id, checked_in_at, checkin_timezone) VALUES ($1, $2, $3, 'UTC')`, [liv.id, v, at(d)]);
+      const member = c.hers[0].split(':')[1];
+      await as(liv).put(`${c.at}/characters`, { characters: [{ member_id: member, shares: ['travels', 'nonsense'] }] }).expect(204);
+      expect((await as(liv).get(c.at)).body.characters.find((x: any) => x.key === c.hers[0]).shares).toEqual(['travels']);
+      llm.replies = [JSON.stringify({ places: [{ real: ['Port Sample'], tale: 'An island that glows at night.' }] }), conversation];
+      await as(ME).post(`${c.at}/talks`, { mine: c.mine[0], other: c.hers[0] }).expect(200);
+      await band.camps.settled();
+      expect(llm.prompts).toHaveLength(2);
+      expect(llm.prompts[0]).toContain('Port Sample');
+      expect(llm.prompts[1]).toContain('An island that glows at night.');
+      expect(llm.prompts[1]).not.toMatch(/Port Sample|Sampleville|Freedonia|Crater/);
+      // Kept for the next one; a line that names it anyway is asked for again, then cut.
+      const slip = JSON.stringify({ lines: [{ by: 'a', text: 'You again.' }, { by: 'b', text: 'Me again.' }, { by: 'a', text: 'Was it Port Sample?' }] });
+      llm.replies = [slip, slip];
+      await as(ME).post(`${c.at}/talks`, { mine: c.mine[0], other: c.hers[0] }).expect(200);
+      await band.camps.settled();
+      expect(llm.prompts).toHaveLength(4);
+      expect((await as(ME).get(`${c.at}/talks`)).body[0].lines).toHaveLength(2);
+      // Unticked, it's forgotten.
+      await as(liv).put(`${c.at}/characters`, { characters: [{ member_id: member, shares: [] }] }).expect(204);
+      expect((await query('SELECT 1 FROM band_disguises')).rowCount).toBe(0);
     });
 
     it('keeps to one conversation at a time, one’s own characters, and a host with an LLM', async () => {

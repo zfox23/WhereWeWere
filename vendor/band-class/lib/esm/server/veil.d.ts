@@ -14,6 +14,8 @@
  */
 import type { BandStats } from '../core';
 import type { LifeContext } from './facts';
+/** Whether a text keeps off the hardest subjects. */
+export declare const isGentle: (text: string) => boolean;
 export declare function gentleLife(l: LifeContext): LifeContext;
 export interface VeilSource {
     lives: LifeContext[];
@@ -25,6 +27,8 @@ export interface VeilSource {
     music: BandStats[];
     /** The universe as it stands. Its names were looked at when it was made: one that's also in a note is a coincidence. */
     own?: string[];
+    /** False: years and dates may be said. */
+    dates?: boolean;
 }
 export interface Veil {
     /** The real things in every string of a reply (except under a `real` key), each once. */
@@ -32,4 +36,4 @@ export interface Veil {
     /** The reply without the sentences they're in. */
     strip: <T>(v: T) => T;
 }
-export declare function makeVeil({ lives, notes, reals, music, own }: VeilSource): Veil;
+export declare function makeVeil({ lives, notes, reals, music, own, dates }: VeilSource): Veil;

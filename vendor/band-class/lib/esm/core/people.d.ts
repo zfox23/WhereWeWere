@@ -51,6 +51,42 @@ export interface GuestNote {
     /** Whether whoever asked may take it down. */
     removable: boolean;
 }
+/**
+ * What a character may draw on in conversation, beyond their card. Each is
+ * ticked by their person, for each character at each camp; all off at first.
+ * Hard subjects and margin notes are left out whatever is ticked.
+ */
+export declare const SHARES: readonly [{
+    readonly id: 'story';
+    readonly label: 'Their story may come up in conversation';
+    readonly hint: 'With their familiar, sidekick, room and the line that sums them up.';
+}, {
+    readonly id: 'universe';
+    readonly label: 'Their place in your universe';
+    readonly hint: 'Where they live, what they do, and how they’re tied to their classmates. Never their secret.';
+}, {
+    readonly id: 'essence';
+    readonly label: 'What the era felt like';
+    readonly hint: 'As the LLM summed it up for their story, with nothing real named.';
+}, {
+    readonly id: 'listening';
+    readonly label: 'Listening habits';
+    readonly hint: 'New favourites, who they stopped playing, and the hour they play most.';
+}, {
+    readonly id: 'media';
+    readonly label: 'Books, films and games';
+    readonly hint: 'Real titles from the era: finished, or liked.';
+}, {
+    readonly id: 'activities';
+    readonly label: 'Activities';
+    readonly hint: 'Running, swimming and so on: how much, and whether it was new. Never where.';
+}, {
+    readonly id: 'travels';
+    readonly label: 'Trips and cities, in disguise';
+    readonly hint: 'Your own LLM first turns each into a place in an invented world. Only that is passed on.';
+}];
+export type ShareId = (typeof SHARES)[number]['id'];
+export declare const cleanShares: (raw: unknown) => ShareId[];
 /** A character brought to camp, as everyone there sees them: a short card, never their story. */
 export interface CampCharacter {
     key: string;
@@ -68,8 +104,8 @@ export interface CampCharacter {
     art_id: string | null;
     /** Whether their page can be opened by whoever asked. */
     can_open: boolean;
-    /** Whether their story may come up in conversation: told only to their own person. */
-    story?: boolean;
+    /** What of theirs may come up in conversation: told only to their own person. */
+    shares?: ShareId[];
 }
 export interface CampPerson extends Person {
     status: 'invited' | 'joined';
@@ -126,7 +162,7 @@ export interface Talk {
     removable: boolean;
 }
 /** How long each line of a conversation stays up (ms). */
-export declare const LINE_MS = 4200;
+export declare const LINE_MS = 5000;
 /** The most characters one person brings to a camp. */
 export declare const MAX_BROUGHT = 5;
 export declare const MAX_CAMP_PEOPLE = 8;

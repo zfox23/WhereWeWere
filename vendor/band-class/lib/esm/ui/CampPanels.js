@@ -3,7 +3,7 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ExternalLink, Trash2, X } from 'lucide-react';
-import { INSTRUMENTS, MAX_BROUGHT, MAX_CAMP_NAME, firstLine, spotById, whenLine, } from '../core';
+import { INSTRUMENTS, MAX_BROUGHT, MAX_CAMP_NAME, SHARES, firstLine, spotById, whenLine, } from '../core';
 import { bandApi, campApi } from './api';
 import { displayName, firstName, longSpan, shortSpan } from './format';
 import { bandHost } from './host';
@@ -90,7 +90,7 @@ function PeopleTab({ camp, here, onChanged }) {
 }
 function BringTab({ camp, onChanged, onDone }) {
     const [klass, setKlass] = useState(null);
-    const [chosen, setChosen] = useState(() => new Map(camp.characters.filter((c) => c.person_id === camp.me).map((c) => [c.member_id, c.story === true])));
+    const [chosen, setChosen] = useState(() => new Map(camp.characters.filter((c) => c.person_id === camp.me).map((c) => [c.member_id, c.shares ?? []])));
     const [busy, setBusy] = useState(false);
     const { error, attempt } = useAttempt();
     useEffect(() => {
@@ -99,22 +99,31 @@ function BringTab({ camp, onChanged, onDone }) {
     }, []);
     const host = camp.people.find((p) => p.host);
     const eras = klass?.members.filter((m) => m.kind === 'era') ?? [];
-    const change = (id, story) => {
+    const change = (id, shares) => {
         const next = new Map(chosen);
-        if (story === null)
+        if (shares === null)
             next.delete(id);
         else
-            next.set(id, story);
+            next.set(id, shares);
         setChosen(next);
+    };
+    /** What there is to share: someone never given a place in the universe has none. */
+    const offered = (id) => {
+        const lore = klass?.state.lore?.members[id];
+        return SHARES.filter((s) => chosen.get(id)?.includes(s.id) || (s.id === 'universe' ? !!(lore?.setting || lore?.role || lore?.ties) : s.id === 'essence' ? !!lore?.essence : true));
     };
     return (_jsxs("div", { className: "space-y-4", children: [_jsxs("p", { className: "text-xs leading-relaxed text-stone-400", children: ["Bring up to ", MAX_BROUGHT, ". Everyone here sees their name, title, years and top songs. Their page opens only for people you\u2019ve let into your classroom."] }), _jsx(Problem, { text: error }), !klass && !error && _jsx("p", { className: "text-xs text-stone-500", children: "Taking the register\u2026" }), klass && klass.members.length === 0 && _jsx("p", { className: "text-sm text-stone-300", children: "You\u2019ve no students yet: they\u2019re made from your music. You can still look round and listen." }), _jsx("ul", { className: "space-y-1.5", children: klass?.members.map((m) => {
                     const on = chosen.has(m.id);
                     const name = displayName(m, Math.max(0, eras.indexOf(m)));
-                    return (_jsxs("li", { className: `rounded border px-3 py-2 ${on ? 'border-amber-300/40 bg-amber-300/5' : 'border-white/10'}`, children: [_jsxs("label", { className: "flex items-center gap-2 text-sm text-stone-100", children: [_jsx("input", { type: "checkbox", className: "accent-amber-300", checked: on, disabled: !on && chosen.size >= MAX_BROUGHT, onChange: (e) => change(m.id, e.target.checked ? false : null) }), _jsx("span", { className: "min-w-0 flex-1 truncate", children: name }), _jsx("span", { className: "text-[11px] text-stone-500", children: shortSpan(m.from, m.to) })] }), on && (_jsxs("label", { className: "mt-1.5 flex items-start gap-2 pl-6 text-xs text-stone-400", children: [_jsx("input", { type: "checkbox", className: "mt-0.5 accent-amber-300", checked: chosen.get(m.id), onChange: (e) => change(m.id, e.target.checked) }), "Their story may come up in conversation"] }))] }, m.id));
-                }) }), [...chosen.values()].some(Boolean) && (_jsxs("p", { className: "text-xs leading-relaxed text-amber-200", children: ["Those stories are read by ", camp.mine ? 'your' : `${host?.name ?? 'the host'}’s`, " LLM to write conversations, and everyone here can read what comes of it."] })), klass && (_jsx("button", { type: "button", disabled: busy, className: MAIN_BUTTON, onClick: async () => {
+                    return (_jsxs("li", { className: `rounded border px-3 py-2 ${on ? 'border-amber-300/40 bg-amber-300/5' : 'border-white/10'}`, children: [_jsxs("label", { className: "flex items-center gap-2 text-sm text-stone-100", children: [_jsx("input", { type: "checkbox", className: "accent-amber-300", checked: on, disabled: !on && chosen.size >= MAX_BROUGHT, onChange: (e) => change(m.id, e.target.checked ? [] : null) }), _jsx("span", { className: "min-w-0 flex-1 truncate", children: name }), _jsx("span", { className: "text-[11px] text-stone-500", children: shortSpan(m.from, m.to) })] }), on && (_jsxs("div", { className: "mt-2 space-y-1.5 pl-6", role: "group", "aria-label": `What ${name} may talk about`, children: [offered(m.id).map((s) => {
+                                        const ticked = chosen.get(m.id).includes(s.id);
+                                        const lacking = s.id === 'travels' && !klass.llm_configured;
+                                        return (_jsxs("div", { className: "text-xs", children: [_jsxs("label", { className: "flex items-start gap-2 text-stone-300", children: [_jsx("input", { type: "checkbox", className: "mt-0.5 accent-amber-300", checked: ticked, disabled: lacking && !ticked, onChange: (e) => change(m.id, e.target.checked ? [...chosen.get(m.id), s.id] : chosen.get(m.id).filter((x) => x !== s.id)) }), s.label] }), _jsx("p", { className: "pl-5 text-[11px] leading-snug text-stone-500", children: lacking ? 'Needs an LLM of your own, to disguise them.' : s.hint })] }, s.id));
+                                    }), chosen.size > 1 && (_jsx("button", { type: "button", className: PILL, onClick: () => setChosen(new Map([...chosen.keys()].map((id) => [id, chosen.get(m.id)]))), children: "Same for everyone I\u2019m bringing" }))] }))] }, m.id));
+                }) }), [...chosen.values()].some((s) => s.length > 0) && (_jsxs("p", { className: "text-xs leading-relaxed text-amber-200", children: ["What you\u2019ve ticked is read by ", camp.mine ? 'your' : `${host?.name ?? 'the host'}’s`, " LLM to write conversations, and everyone here can read what comes of it. Your margin notes are never sent."] })), klass && (_jsx("button", { type: "button", disabled: busy, className: MAIN_BUTTON, onClick: async () => {
                     setBusy(true);
                     await attempt(async () => {
-                        await campApi.bring(camp.id, [...chosen].map(([member_id, story]) => ({ member_id, story })));
+                        await campApi.bring(camp.id, [...chosen].map(([member_id, shares]) => ({ member_id, shares })));
                         await onChanged();
                         onDone();
                     });
@@ -125,7 +134,7 @@ const when = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', da
 function JournalTab({ camp, talks }) {
     const { error, attempt } = useAttempt();
     const [asking, setAsking] = useState(null);
-    return (_jsxs("div", { className: "space-y-5", children: [!camp.can_talk && _jsx("p", { className: "text-xs text-amber-200", children: camp.mine ? 'Set up an LLM and your camp’s characters can talk to each other.' : 'The host hasn’t set up an LLM, so nobody here can find the words yet.' }), _jsx(Problem, { text: error }), talks.length === 0 && (_jsx("p", { className: "text-sm text-stone-400", style: { fontFamily: STORY }, children: "Nothing written yet. Walk one of yours up to somebody else\u2019s and get them talking." })), talks.map((t) => (_jsxs("article", { className: "space-y-1.5 border-b border-white/5 pb-4 last:border-0", children: [_jsxs("header", { className: "flex items-start gap-2", children: [_jsxs("div", { className: "min-w-0 flex-1", children: [_jsxs("h3", { className: "text-sm text-stone-100", children: [firstName(t.a.name), " & ", firstName(t.b.name)] }), _jsx("p", { className: "text-[11px] text-stone-500", children: [spotById(t.spot ?? '') && `by ${spotById(t.spot).label}`, when(t.at), t.alone && 'by themselves'].filter(Boolean).join(' · ') })] }), t.removable && t.status !== 'writing' && (_jsx("button", { type: "button", onClick: () => setAsking(t.id), "aria-label": "Tear this page out", className: "p-1 text-stone-500 hover:text-red-200", children: _jsx(Trash2, { size: 13 }) }))] }), asking === t.id && (_jsx(InlineConfirm, { message: "Tear this page out, for everyone?", confirmLabel: "Tear it out", onConfirm: () => {
+    return (_jsxs("div", { className: "space-y-5", children: [!camp.can_talk && _jsx("p", { className: "text-xs text-amber-200", children: camp.mine ? 'Set up an LLM and your camp’s characters can talk to each other.' : 'The host hasn’t set up an LLM, so nobody here can find the words yet.' }), _jsx(Problem, { text: error }), talks.length === 0 && (_jsx("p", { className: "text-sm text-stone-400", style: { fontFamily: STORY }, children: "Nothing written yet. Walk one of yours up to somebody and get them talking." })), talks.map((t) => (_jsxs("article", { className: "space-y-1.5 border-b border-white/5 pb-4 last:border-0", children: [_jsxs("header", { className: "flex items-start gap-2", children: [_jsxs("div", { className: "min-w-0 flex-1", children: [_jsxs("h3", { className: "text-sm text-stone-100", children: [firstName(t.a.name), " & ", firstName(t.b.name)] }), _jsx("p", { className: "text-[11px] text-stone-500", children: [spotById(t.spot ?? '') && `by ${spotById(t.spot).label}`, when(t.at), t.alone && 'by themselves'].filter(Boolean).join(' · ') })] }), t.removable && t.status !== 'writing' && (_jsx("button", { type: "button", onClick: () => setAsking(t.id), "aria-label": "Tear this page out", className: "p-1 text-stone-500 hover:text-red-200", children: _jsx(Trash2, { size: 13 }) }))] }), asking === t.id && (_jsx(InlineConfirm, { message: "Tear this page out, for everyone?", confirmLabel: "Tear it out", onConfirm: () => {
                             setAsking(null);
                             void attempt(() => campApi.removeTalk(camp.id, t.id));
                         }, onCancel: () => setAsking(null) })), t.status === 'writing' && _jsx("p", { className: "text-xs text-stone-500", children: "They\u2019re finding the words\u2026" }), t.status === 'failed' && _jsx("p", { className: "text-xs text-stone-500", children: t.error ?? 'The words didn’t come.' }), _jsx("div", { className: "space-y-1.5 text-[14px] leading-relaxed text-stone-200", style: { fontFamily: STORY }, children: t.lines.map((l, i) => (_jsxs("p", { children: [_jsxs("span", { className: "font-sans text-[11px] text-amber-200/80", children: [firstName(t[l.by].name), " "] }), l.text] }, i))) })] }, t.id)))] }));

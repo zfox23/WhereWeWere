@@ -24,6 +24,8 @@ const CLINICAL = new RegExp([
 ].join('|'), 'i');
 const MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December';
 const DATE = new RegExp(`\\b(?:19|20)\\d\\d\\b|\\b(?:${MONTHS}) \\d{1,2}(?:st|nd|rd|th)?\\b`);
+/** Whether a text keeps off the hardest subjects. */
+export const isGentle = (text) => !HARD.test(text);
 export function gentleLife(l) {
     const ok = (...texts) => !texts.some((t) => t && HARD.test(t));
     return {
@@ -68,7 +70,7 @@ function* phrasesOf(text) {
             yield run.join(' ');
     }
 }
-export function makeVeil({ lives, notes, reals, music, own = [] }) {
+export function makeVeil({ lives, notes, reals, music, own = [], dates = true }) {
     const titles = music.flatMap((s) => [
         ...s.top_songs.flatMap((t) => [t.title, ...t.artists]),
         ...s.top_artists.map((a) => a.name),
@@ -141,7 +143,7 @@ export function makeVeil({ lives, notes, reals, music, own = [] }) {
     const patterns = [
         ...(short.length ? [new RegExp(edge(short.join('|')), 'gu')] : []),
         ...(long.length ? [new RegExp(edge(long.join('|')), 'giu')] : []),
-        new RegExp(DATE.source, 'g'),
+        ...(dates ? [new RegExp(DATE.source, 'g')] : []),
         new RegExp(CLINICAL.source, 'gi'),
     ];
     const inText = (text) => {
