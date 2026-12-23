@@ -14,7 +14,7 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { BookOpen, ChevronUp, ExternalLink, Pause, PenLine, Play, RefreshCw, Search, Smartphone } from 'lucide-react';
+import { BookOpen, ChevronUp, ExternalLink, Pause, PenLine, Play, RefreshCw, Search } from 'lucide-react';
 import { Cover } from './Cover';
 import { INSTRUMENTS, STORY_SECTIONS } from '../core/catalog';
 import { effectiveItems } from '../core/state';
@@ -237,9 +237,10 @@ export default function StudentPage() {
     const touchRef = useRef([]);
     const clearRef = useRef(Infinity);
     // Looking around: how far each way of doing it says to (-1..1 of what there is), and where the view has got to (px).
-    const looking = useRef({ cursor: 0, drag: 0, tilt: 0, pan: 0, along: 0, held: false });
-    useLayoutEffect(() => void (looking.current = { cursor: 0, drag: 0, tilt: looking.current.tilt, pan: 0, along: 0, held: false }), [id]);
-    const tilt = useTilt((degrees) => {
+    // `lean`: how much of that is the phone's tilt, which the student needn't walk after.
+    const looking = useRef({ cursor: 0, drag: 0, tilt: 0, lean: 0, aimed: 0, pan: 0, along: 0, held: false });
+    useLayoutEffect(() => void (looking.current = { cursor: 0, drag: 0, tilt: looking.current.tilt, lean: looking.current.lean, aimed: 0, pan: 0, along: 0, held: false }), [id]);
+    useTilt((degrees) => {
         looking.current.tilt = tiltLooks(degrees, 1);
     });
     // They dance, and the room moves, to whatever of theirs is playing (a play button's song, else their mix).
@@ -257,9 +258,11 @@ export default function StudentPage() {
         shownRef.current = { hour, at };
         // Where we're looking, and the student coming along.
         const l = looking.current;
-        const aim = Math.max(-1, Math.min(1, l.cursor + l.drag + l.tilt));
-        l.pan = still ? aim * out.reach : glide(l.pan, aim * out.reach, dt, l.held ? 0.05 : 0.16);
-        const stroll = strollTo(out, l.pan, l.along);
+        const aim = Math.max(-1, Math.min(1, l.cursor + l.drag));
+        l.aimed = still ? aim * out.reach : glide(l.aimed, aim * out.reach, dt, l.held ? 0.05 : 0.16);
+        l.lean = still ? 0 : l.lean + (l.tilt * out.reach - l.lean) * (1 - Math.exp(-dt / 0.3));
+        l.pan = Math.max(-out.reach, Math.min(out.reach, l.aimed + l.lean));
+        const stroll = strollTo(out, l.aimed, l.along);
         l.along = stroll.along;
         moment.current = { hour, walk: still ? 0 : stroll.walk, stride: stroll.stride };
         const { from, to, k } = lightAt(TIMES[0], hour);
@@ -303,7 +306,7 @@ export default function StudentPage() {
             if (Math.abs(d.x - e.clientX) > 6)
                 d.moved = true;
             if (d.moved)
-                l.drag = Math.max(-1 - l.tilt, Math.min(1 - l.tilt, d.from + by));
+                l.drag = Math.max(-1, Math.min(1, d.from + by));
         }
         else if (e.pointerType === 'mouse') {
             const r = e.currentTarget.getBoundingClientRect();
@@ -392,8 +395,8 @@ export default function StudentPage() {
         readNow();
     };
     const strip = _jsx(Strip, { members: members, palettes: palettes, current: m.id, room: view.state.title || view.default_title });
-    /** Floating in their room: how it sounds, and (on a phone) looking round it. */
-    const sound = (_jsxs(_Fragment, { children: [_jsx(SoundControl, { engine: mix, onChange: readNow, listeningLabel: "Their mix \u00B7 mute" }), tilt.can && (_jsxs("button", { type: "button", onClick: () => void tilt.toggle(), "aria-pressed": tilt.on, "aria-label": "Look around by tilting the phone", className: `flex h-12 items-center gap-1 rounded-full border px-3.5 shadow-lg ${tilt.on ? 'border-amber-300 bg-black/60 text-amber-200' : 'border-white/20 bg-black/60 text-stone-200'}`, children: [_jsx(Smartphone, { size: 15 }), " Tilt"] }))] }));
+    /** Floating in their room. */
+    const sound = _jsx(SoundControl, { engine: mix, onChange: readNow, listeningLabel: "Their mix \u00B7 mute" });
     const panel = (_jsxs("div", { className: "space-y-6 px-5 py-5 sm:px-6", children: [_jsxs("div", { children: [_jsx("p", { className: "text-[11px] uppercase tracking-[0.25em] text-stone-500", children: [
                             m.kind === 'interlude' ? (m.cast ? 'Interlude' : 'In the hallway') : m.kind === 'guest' ? 'Guest performer' : m.kind === 'junior' ? 'Junior member' : `Student ${eras.indexOf(m) + 1} of ${eras.length}`,
                             eraOf(m),

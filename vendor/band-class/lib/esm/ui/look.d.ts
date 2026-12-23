@@ -22,7 +22,7 @@ export interface Outlook {
 export declare function outlook(fit: ArtFrame, freeW: number): Outlook;
 /** Where the cursor looks to: `x` across the clear part (0..1). Near the middle, straight ahead; at its edges, as far as there is. */
 export declare function cursorLooks(x: number, reach: number): number;
-/** How far a phone turned by `degrees` from how it was held looks. */
+/** How far a phone turned by `degrees` from how it's being held moves the view: hardly, and less and less. */
 export declare const tiltLooks: (degrees: number, reach: number) => number;
 /** From `now` toward `to`, `dt` seconds on. */
 export declare const glide: (now: number, to: number, dt: number, slow?: number) => number;
@@ -35,12 +35,10 @@ export interface Stroll {
 export declare function strollTo(o: Outlook, pan: number, was: number): Stroll;
 export declare const viewOf: (o: Outlook, pan: number) => View;
 /**
- * Looking around by tilting the phone. `can`: whether it's worth offering (a
- * touch screen, on an address the browser trusts with its sensors).
- * `degrees`: how far it's turned, left or right, since it was switched on.
+ * The view leans a little as the phone is tilted: by itself, wherever there's
+ * a touch screen and the browser trusts the address with its sensors, unless
+ * they've asked for less motion. `onTilt` is told how far it's turned, left or
+ * right, from how it's being held. An iPhone wants to be asked, and only from
+ * a tap, so there it starts with the first one on the page.
  */
-export declare function useTilt(onTilt: (degrees: number) => void): {
-    can: boolean;
-    on: boolean;
-    toggle: () => Promise<void>;
-};
+export declare function useTilt(onTilt: (degrees: number) => void): void;

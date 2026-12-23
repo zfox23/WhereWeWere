@@ -4,7 +4,7 @@
  * look, and the view glides there. The student strolls after it, so they're
  * always in the picture. All in art px; pure, but for `useTilt`.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { STAND } from './art/stage';
 /** How far it swings to each side: a quarter of what can be seen, and no more than this (px). */
 const SWING = 0.25;
@@ -27,8 +27,10 @@ export function cursorLooks(x, reach) {
     const v = Math.max(0, Math.abs(u) - 0.1) / 0.85;
     return Math.sign(u) * Math.min(1, v) ** 1.3 * reach;
 }
-/** How far a phone turned by `degrees` from how it was held looks. */
-export const tiltLooks = (degrees, reach) => clamp(Math.max(0, Math.abs(degrees) - 1.5) / 22, 0, 1) * Math.sign(degrees) * reach;
+/** The most a tilted phone moves the view, of how far there is to look: just enough to feel that there's depth in it. */
+const LEAN = 0.1;
+/** How far a phone turned by `degrees` from how it's being held moves the view: hardly, and less and less. */
+export const tiltLooks = (degrees, reach) => Math.tanh(degrees / 20) * LEAN * reach;
 /** From `now` toward `to`, `dt` seconds on. */
 export const glide = (now, to, dt, slow = 0.16) => (Math.abs(to - now) < 0.3 ? to : now + (to - now) * (1 - Math.exp(-dt / slow)));
 /** Room for them at the picture's edge. */
@@ -42,48 +44,80 @@ export function strollTo(o, pan, was) {
     return { along, walk: Math.abs(d) < 0.35 ? 0 : d > 0 ? 1 : -1, stride: Math.floor(Math.abs(x) * 0.32) };
 }
 export const viewOf = (o, pan) => ({ ...o.view, pan: Math.round(clamp(pan, -o.reach, o.reach)) });
+/** However it's held for a while is straight ahead: how soon it gets used to it (ms). */
+const USED_TO = 6000;
+/** Somebody who said no to an iPhone's question isn't asked again. */
+const SAID_NO = 'wwp.band.tilt.no';
+const saidNo = (say) => {
+    try {
+        if (say)
+            localStorage.setItem(SAID_NO, '1');
+        return localStorage.getItem(SAID_NO) === '1';
+    }
+    catch {
+        return !!say;
+    }
+};
 /**
- * Looking around by tilting the phone. `can`: whether it's worth offering (a
- * touch screen, on an address the browser trusts with its sensors).
- * `degrees`: how far it's turned, left or right, since it was switched on.
+ * The view leans a little as the phone is tilted: by itself, wherever there's
+ * a touch screen and the browser trusts the address with its sensors, unless
+ * they've asked for less motion. `onTilt` is told how far it's turned, left or
+ * right, from how it's being held. An iPhone wants to be asked, and only from
+ * a tap, so there it starts with the first one on the page.
  */
 export function useTilt(onTilt) {
-    const [on, setOn] = useState(false);
-    const [can] = useState(() => typeof window !== 'undefined' && !!window.isSecureContext && 'DeviceOrientationEvent' in window && !!window.matchMedia?.('(pointer: coarse)').matches);
     const tell = useRef(onTilt);
     tell.current = onTilt;
     useEffect(() => {
-        if (!on)
+        if (!window.isSecureContext || !('DeviceOrientationEvent' in window) || !window.matchMedia?.('(pointer: coarse)').matches)
             return;
-        let start = null;
+        const less = window.matchMedia('(prefers-reduced-motion: reduce)');
+        const ask = window.DeviceOrientationEvent.requestPermission;
+        let allowed = !ask;
+        let held = null;
+        let last = 0;
         const turned = (e) => {
             if (e.gamma === null || e.beta === null)
                 return;
             // Held sideways, left and right are the phone's other axis.
             const angle = window.screen?.orientation?.angle ?? 0;
             const t = angle === 90 ? e.beta : angle === 270 ? -e.beta : e.gamma;
-            start ??= t;
-            tell.current(t - start);
+            const now = performance.now();
+            // (Turned round, or put down and picked up: start again from there.)
+            if (held === null || Math.abs(t - held) > 60)
+                held = t;
+            else
+                held += (t - held) * (1 - Math.exp(-(now - last) / USED_TO));
+            last = now;
+            tell.current(t - held);
         };
-        window.addEventListener('deviceorientation', turned);
-        return () => {
+        const listen = () => {
             window.removeEventListener('deviceorientation', turned);
+            held = null;
             tell.current(0);
+            if (allowed && !less.matches)
+                window.addEventListener('deviceorientation', turned);
         };
-    }, [on]);
-    /** Has to be called from a tap: an iPhone asks the user first. */
-    const toggle = useCallback(async () => {
-        if (on)
-            return setOn(false);
-        const ask = window.DeviceOrientationEvent.requestPermission;
-        try {
-            if (ask && (await ask.call(window.DeviceOrientationEvent)) !== 'granted')
+        const tapped = () => {
+            if (less.matches)
                 return;
-        }
-        catch {
-            return;
-        }
-        setOn(true);
-    }, [on]);
-    return { can, on, toggle };
+            document.removeEventListener('click', tapped);
+            ask.call(window.DeviceOrientationEvent).then((answer) => {
+                if (answer !== 'granted')
+                    return void saidNo(true);
+                allowed = true;
+                listen();
+            }, () => { });
+        };
+        if (ask && !saidNo())
+            document.addEventListener('click', tapped);
+        listen();
+        less.addEventListener?.('change', listen);
+        return () => {
+            allowed = false;
+            document.removeEventListener('click', tapped);
+            window.removeEventListener('deviceorientation', turned);
+            less.removeEventListener?.('change', listen);
+        };
+    }, []);
 }
