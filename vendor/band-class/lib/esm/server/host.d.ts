@@ -77,6 +77,7 @@ export interface BandHost {
     music: {
         /** What each month sounded like, in order. */
         months: (personId: string) => Promise<MonthFeatures[]>;
+        /** (With up to 50 top songs each, the most played first: a playlist is made from them.) */
         stats: (personId: string, ranges: StatsRange[]) => Promise<Map<string, BandStats>>;
         pick: (personId: string, from: string, to: string, q: string) => Promise<PickCandidates>;
         /** Songs by title and artist, as they'd be in the statistics (null for one it can't place), in the same order. */
@@ -84,6 +85,8 @@ export interface BandHost {
             title: string;
             artist: string;
         }[]) => Promise<(BandSong | null)[]>;
+        /** Look for a song's preview now: whether there is one, or null when that can't be found out just now. */
+        preview?: (personId: string, song: BandSong) => Promise<boolean | null>;
         /** Look up what the songs still lack (previews, art), in the background. */
         warm?: (personId: string, stats: Iterable<BandStats>) => void;
         /** Music both played, each within a span. */

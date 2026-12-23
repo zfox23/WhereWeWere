@@ -53,6 +53,7 @@ export declare const bandApi: {
     setSegments: (segments: BandSegment[]) => Promise<BandView>;
     resetSegments: () => Promise<BandView>;
     patchCharacter: (id: string, patch: CharacterPatch) => Promise<Character>;
+    reroll: (id: string, song_key: string) => Promise<BandView>;
     draft: (body: DraftRequest) => Promise<{
         job: {
             id: string;

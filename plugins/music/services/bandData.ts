@@ -19,8 +19,8 @@ import { getPreviewUrl } from './previews';
 
 // --- months -----------------------------------------------------------------
 
-/** How many of their most-played songs each student (and guest) has: their playlist. */
-export const TOP_SONGS = 15;
+/** How many of their most-played songs to give for each student (and guest): what their playlist is picked from. */
+export const TOP_SONGS = 50;
 const MAX_FEATURES_PER_MONTH = 40;
 const localMonth = `to_char(m.played_at AT TIME ZONE m.timezone, 'YYYY-MM')`;
 
@@ -257,6 +257,14 @@ export function warmPreviews(userId: string, stats: Iterable<BandStats>): void {
       }
     }
   })();
+}
+
+/** Whether a song has a preview, looked up now if it hasn't been; null when it can't be just now. */
+export async function findPreview(userId: string, song: { song_key: string; title: string; artists: string[]; album: string | null }): Promise<boolean | null> {
+  const { url, pending } = await getPreviewUrl(userId, song.song_key, song.title, song.artists[0] ?? '', song.album);
+  // (The statistics say which songs have one.)
+  forgetBandStats(userId);
+  return pending ? null : url !== null;
 }
 
 /** Songs by title and artist, as the statistics have them: played or not, with their key, cover and preview. */

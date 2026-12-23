@@ -11,6 +11,7 @@
  *   PUT    /segments              { segments: [{ id, start: YYYY-MM, kind }] } -> the class
  *   POST   /segments/reset        back to detected eras -> the class
  *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note
+ *   POST   /characters/:id/reroll { song_key } -> the class, with another of their songs in its place
  *   POST   /draft                 { ids?, fields?, force?, onlyNew? } -> { job }: the LLM writes them
  *   GET    /pick                  ?from&to&q: songs and artists played then, to make a guest from
  *   POST   /guests                { from, to, songs, artists } -> the class (with the new guest)

@@ -3,7 +3,7 @@
  * of it, the spans of its members, and the class as its page shows it, to
  * its owner or to somebody else.
  */
-import { type BandMember, type BandStats, type CastMember, type BandSegment, type BandState, type BandView, type Person } from '../core';
+import { type BandMember, type BandSong, type BandStats, type CastMember, type BandSegment, type BandState, type BandView, type Person } from '../core';
 import type { BandHost, Queryable, StatsRange } from './host';
 export declare function loadState(host: BandHost, personId: string, db?: Queryable): Promise<BandState>;
 export declare function saveState(host: BandHost, personId: string, state: BandState, db?: Queryable): Promise<void>;
@@ -58,12 +58,20 @@ interface Whole {
     spans: MemberSpan[];
     members: BandMember[];
     resolved: Awaited<ReturnType<typeof resolveSegments>>;
+    /** Everyone's most-played songs, as far down as a reroll goes. */
+    tops: Map<string, BandSong[]>;
 }
 export declare const noStats: () => BandStats;
 /** Which changes have happened, so work begun before one isn't kept after it. */
 export declare function forgetMembers(personId: string): void;
 /** Someone's class, kept for a couple of minutes: a camp and its pictures and songs ask for it again and again. */
 export declare function classOf(host: BandHost, personId: string): Promise<Whole>;
+/**
+ * Swap a song on someone's list for another of their era's fifty most played:
+ * one that can be heard, if there's one to be found. The list is theirs from
+ * then on.
+ */
+export declare function rerollSong(host: BandHost, personId: string, id: string, songKey: string): Promise<void>;
 /** The class for its owner, everything in it. */
 export declare function ownView(host: BandHost, personId: string): Promise<BandView>;
 /**

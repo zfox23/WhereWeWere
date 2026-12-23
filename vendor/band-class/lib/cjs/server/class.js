@@ -15,9 +15,11 @@ exports.nextDay = nextDay;
 exports.memberSpans = memberSpans;
 exports.forgetMembers = forgetMembers;
 exports.classOf = classOf;
+exports.rerollSong = rerollSong;
 exports.ownView = ownView;
 exports.viewFor = viewFor;
 exports.classHas = classHas;
+const node_crypto_1 = require("node:crypto");
 const core_1 = require("../core");
 const http_1 = require("./http");
 const tableOf = (host) => {
@@ -133,7 +135,14 @@ async function gather(host, personId) {
     const singers = spans.flatMap((s) => (s.cast?.song ? [{ id: s.id, song: s.cast.song }] : []));
     const found = singers.length && host.music.find ? await host.music.find(personId, singers.map((x) => x.song)) : [];
     const songs = new Map(singers.map((x, i) => [x.id, found[i]]));
-    const statsOf = new Map(spans.map((s) => [s.id, withSong(stats.get(s.id) ?? (0, exports.noStats)(), songs.get(s.id))]));
+    const tops = new Map(spans.map((s) => [s.id, stats.get(s.id)?.top_songs ?? []]));
+    const withList = (s, list) => {
+        const all = stats.get(s.id) ?? (0, exports.noStats)();
+        return withSong({ ...all, top_songs: (0, core_1.songsFor)(all.top_songs, list) }, songs.get(s.id));
+    };
+    const statsOf = new Map(spans.map((s) => [s.id, withList(s, (0, core_1.characterOf)(state, s.id).playlist)]));
+    // (What's said of their listening is of what was played, whatever's on their list.)
+    const played = new Map(spans.map((s) => [s.id, withList(s, [])]));
     host.music.warm?.(personId, statsOf.values());
     const eras = spans.filter((s) => s.kind === 'era');
     const members = spans.map((s) => ({
@@ -143,11 +152,11 @@ async function gather(host, personId) {
         to: s.to,
         stats: statsOf.get(s.id),
         character: (0, core_1.characterOf)(state, s.id),
-        auto: (0, core_1.writeUp)(statsOf.get(s.id), s.kind === 'era' ? (statsOf.get(eras[eras.indexOf(s) - 1]?.id) ?? null) : null),
+        auto: (0, core_1.writeUp)(played.get(s.id), s.kind === 'era' ? (played.get(eras[eras.indexOf(s) - 1]?.id) ?? null) : null),
         ...(s.cast ? { cast: { era: s.cast.era } } : {}),
         ...(s.kind === 'guest' ? { guest: state.guests.find((g) => g.id === s.id) } : {}),
     }));
-    return { state, spans, members, resolved };
+    return { state, spans, members, resolved, tops };
 }
 const KEEP_MS = 2 * 60_000;
 const kept = new Map();
@@ -169,6 +178,50 @@ function classOf(host, personId) {
     if (kept.size > 100)
         kept.delete(kept.keys().next().value);
     return whole;
+}
+/** How many songs that nobody's looked for a preview of to look for, before one will do without. */
+const LOOKED_FOR = 3;
+/**
+ * Swap a song on someone's list for another of their era's fifty most played:
+ * one that can be heard, if there's one to be found. The list is theirs from
+ * then on.
+ */
+async function rerollSong(host, personId, id, songKey) {
+    const { tops, members } = await classOf(host, personId);
+    const top = tops.get(id);
+    const member = members.find((m) => m.id === id);
+    if (!top || !member)
+        throw new http_1.Refusal(404, 'Nobody by that name in this class');
+    const chosen = member.character.playlist;
+    if (!(0, core_1.songsFor)(top, chosen).some((s) => s.song_key === songKey))
+        throw new http_1.Refusal(400, 'That song isn’t one of theirs to change');
+    const could = (0, core_1.shuffled)((0, core_1.couldPlay)(top, chosen), (s) => s.song_key, (0, node_crypto_1.randomInt)(2 ** 31));
+    if (!could.length)
+        throw new http_1.Refusal(409, 'There’s nothing else to pick from: every song of this era is on the list');
+    let next = could.find((s) => s.preview || !s.looked_up) ?? could[0];
+    let looked = 0;
+    for (const s of could) {
+        if (s.preview) {
+            next = s;
+            break;
+        }
+        if (s.looked_up || !host.music.preview || looked >= LOOKED_FOR)
+            continue;
+        looked++;
+        if (await host.music.preview(personId, s).catch(() => null)) {
+            next = s;
+            break;
+        }
+    }
+    await updateState(host, personId, (s) => {
+        const c = (0, core_1.characterOf)(s, id);
+        const list = (0, core_1.songsFor)(top, c.playlist).map((x) => x.song_key);
+        const at = list.indexOf(songKey);
+        if (at < 0 || list.includes(next.song_key))
+            return;
+        list[at] = next.song_key;
+        s.characters[id] = { ...c, playlist: list };
+    });
 }
 const defaultTitle = (w) => (w.resolved.firstMonth ? `Room ${w.resolved.firstMonth.slice(0, 4)}` : 'Room');
 /** The class for its owner, everything in it. */
@@ -258,6 +311,7 @@ async function viewFor(host, ownerId, owner, see) {
                     highlights: see.stories ? highlights : [],
                     data: notes ? data : '',
                     note: notes ? note : '',
+                    playlist: [],
                     edited: [],
                     drafted_at: null,
                     draft_error: null,

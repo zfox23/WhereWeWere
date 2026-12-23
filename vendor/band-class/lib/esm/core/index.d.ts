@@ -2,6 +2,7 @@ export * from './catalog';
 export * from './state';
 export * from './markup';
 export * from './writeup';
+export * from './playlist';
 export * from './file';
 export * from './eras';
 export * from './edit';

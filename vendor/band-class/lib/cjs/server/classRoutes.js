@@ -12,6 +12,7 @@
  *   PUT    /segments              { segments: [{ id, start: YYYY-MM, kind }] } -> the class
  *   POST   /segments/reset        back to detected eras -> the class
  *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note
+ *   POST   /characters/:id/reroll { song_key } -> the class, with another of their songs in its place
  *   POST   /draft                 { ids?, fields?, force?, onlyNew? } -> { job }: the LLM writes them
  *   GET    /pick                  ?from&to&q: songs and artists played then, to make a guest from
  *   POST   /guests                { from, to, songs, artists } -> the class (with the new guest)
@@ -76,6 +77,14 @@ function mountClassRoutes(router, host) {
                 s.lore = (0, core_1.renamedIn)(s.lore, id, next.name);
         });
         return state.characters[id];
+    }));
+    router.post('/characters/:id/reroll', (0, http_1.route)('picking another song', async (req) => {
+        const id = (0, http_1.param)(req, 'id');
+        const { song_key } = (0, http_1.bodyOf)(req);
+        if (!(0, core_1.isSegmentId)(id) || typeof song_key !== 'string')
+            throw new http_1.Refusal(400, 'Which song, and whose?');
+        await (0, class_1.rerollSong)(host, host.userId(req), id, song_key);
+        return (0, class_1.ownView)(host, host.userId(req));
     }));
     router.post('/draft', (0, http_1.route)('starting the draft', async (req, res) => {
         const me = host.userId(req);

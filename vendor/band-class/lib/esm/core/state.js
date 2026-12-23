@@ -113,6 +113,7 @@ export function defaultCharacter(id) {
         highlights: [],
         data: '',
         note: '',
+        playlist: [],
         edited: [],
         drafted_at: null,
         draft_error: null,
@@ -123,9 +124,9 @@ export function defaultJunior(id) {
     const c = defaultCharacter(id);
     return { ...c, instrument: 'rattle', look: { ...c.look, form: 'child', facialHair: 'none', layer: 'none', accessory: 'none' } };
 }
-/** Someone started over: nothing left of who they were but the margin note. */
+/** Someone started over: nothing left of who they were but the margin note, and the songs picked for them. */
 export function startedOver(current, id, kind) {
-    return { ...(kind === 'junior' ? defaultJunior(id) : defaultCharacter(id)), note: current.note };
+    return { ...(kind === 'junior' ? defaultJunior(id) : defaultCharacter(id)), note: current.note, playlist: current.playlist };
 }
 /**
  * Whether redrafting the whole class takes this member too. Someone put in by
@@ -211,6 +212,7 @@ export function sanitizeCharacter(raw, base) {
         highlights: Array.isArray(r.highlights) ? r.highlights.map((h) => cleanText(h, LIMITS.highlight)).filter(Boolean).slice(0, LIMITS.highlights) : base.highlights,
         data: text(r.data, LIMITS.data, base.data, true),
         note: text(r.note, LIMITS.note, base.note, true),
+        playlist: Array.isArray(r.playlist) ? [...new Set(r.playlist.filter((k) => typeof k === 'string' && k.length > 0 && k.length <= 1000))].slice(0, 15) : base.playlist,
         edited: Array.isArray(r.edited)
             ? CHARACTER_FIELDS.filter((f) => r.edited.includes(f))
             : base.edited,

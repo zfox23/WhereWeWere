@@ -18,6 +18,7 @@ __exportStar(require("./catalog"), exports);
 __exportStar(require("./state"), exports);
 __exportStar(require("./markup"), exports);
 __exportStar(require("./writeup"), exports);
+__exportStar(require("./playlist"), exports);
 __exportStar(require("./file"), exports);
 __exportStar(require("./eras"), exports);
 __exportStar(require("./edit"), exports);

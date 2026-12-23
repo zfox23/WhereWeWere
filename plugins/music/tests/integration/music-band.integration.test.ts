@@ -93,6 +93,33 @@ describe('music: band class', () => {
   });
   afterAll(teardownIntegrationDatabase);
 
+  it('swaps a song for another of the era’s fifty most played, and keeps it: in backups, too', async () => {
+    const B = '/api/v1/music/band';
+    for (let i = 0; i < 20; i++) await plays('2020-02', '2020-02', 'Folk Duo', `Extra ${String(i).padStart(2, '0')}`, 1);
+    forgetBand(DEFAULT_USER_ID);
+    const list = (v: any) => v.members[0].stats.top_songs.map((s: any) => s.song_key) as string[];
+    const before = (await request(app).get(B)).body;
+    expect(list(before)).toHaveLength(15);
+    const res = await request(app).post(`${B}/characters/e-2020-01/reroll`).send({ song_key: list(before)[2] });
+    expect(res.status).toBe(200);
+    const after = list(res.body);
+    expect(after.filter((k, i) => k !== list(before)[i])).toHaveLength(1);
+    expect(list(before)).not.toContain(after[2]);
+    // It stays: with new plays, when asked again, and through a backup.
+    await plays('2020-03', '2020-03', 'Folk Duo', 'Sudden Favourite', 9);
+    forgetBand(DEFAULT_USER_ID);
+    expect(list((await request(app).get(B)).body)).toEqual(after);
+    const { server } = await import('../../server');
+    const saved = JSON.parse(JSON.stringify(await server.backupExport!({ user_id: DEFAULT_USER_ID } as any)));
+    await server.deleteUserData!({ user_id: DEFAULT_USER_ID } as any);
+    await server.backupImport!({ user_id: DEFAULT_USER_ID } as any, saved);
+    expect(list((await request(app).get(B)).body)).toEqual(after);
+    expect((await request(app).post(`${B}/characters/e-2020-01/reroll`).send({ song_key: 'not|theirs' })).status).toBe(400);
+    // Nothing else was played in the second era.
+    const only = before.members[1].stats.top_songs[0].song_key;
+    expect((await request(app).post(`${B}/characters/e-2020-07/reroll`).send({ song_key: only })).status).toBe(409);
+  });
+
   it('detects eras from the plays and describes each', async () => {
     const res = await request(app).get('/api/v1/music/band');
     expect(res.status).toBe(200);

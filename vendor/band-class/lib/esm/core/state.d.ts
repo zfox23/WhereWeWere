@@ -55,6 +55,8 @@ export interface Character {
     data: string;
     /** The user's own note in the margin; the LLM may read it, never write it. */
     note: string;
+    /** Their songs (song_keys, in order), once one's been rerolled. Empty: whatever's played most. */
+    playlist: string[];
     edited: CharacterField[];
     drafted_at: string | null;
     draft_error: string | null;
@@ -197,7 +199,7 @@ export declare function hashString(s: string): number;
 export declare function defaultCharacter(id: string): Character;
 /** A junior before anything is known of them: small, with a rattle. */
 export declare function defaultJunior(id: string): Character;
-/** Someone started over: nothing left of who they were but the margin note. */
+/** Someone started over: nothing left of who they were but the margin note, and the songs picked for them. */
 export declare function startedOver(current: Character, id: string, kind: string): Character;
 /**
  * Whether redrafting the whole class takes this member too. Someone put in by

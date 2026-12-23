@@ -11,6 +11,7 @@
  *   PUT    /segments              { segments: [{ id, start: YYYY-MM, kind }] } -> the class
  *   POST   /segments/reset        back to detected eras -> the class
  *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note
+ *   POST   /characters/:id/reroll { song_key } -> the class, with another of their songs in its place
  *   POST   /draft                 { ids?, fields?, force?, onlyNew? } -> { job }: the LLM writes them
  *   GET    /pick                  ?from&to&q: songs and artists played then, to make a guest from
  *   POST   /guests                { from, to, songs, artists } -> the class (with the new guest)
@@ -20,7 +21,7 @@
  */
 import { randomBytes } from 'crypto';
 import { LIMITS, characterOf, cleanText, defaultJunior, editedFieldsOf, isDay, isSegmentId, renamedIn, toClassFile, sanitizeCatalog, sanitizeCharacter, sanitizeGuest, sanitizeSegments, } from '../core';
-import { openClassFile, ownView, updateState } from './class';
+import { openClassFile, ownView, rerollSong, updateState } from './class';
 import { parseDraftParams } from './draft';
 import { Refusal, bodyOf, param, route } from './http';
 const BAD_GUEST = 'A guest needs a date span (YYYY-MM-DD) and at least one song or artist.';
@@ -73,6 +74,14 @@ export function mountClassRoutes(router, host) {
                 s.lore = renamedIn(s.lore, id, next.name);
         });
         return state.characters[id];
+    }));
+    router.post('/characters/:id/reroll', route('picking another song', async (req) => {
+        const id = param(req, 'id');
+        const { song_key } = bodyOf(req);
+        if (!isSegmentId(id) || typeof song_key !== 'string')
+            throw new Refusal(400, 'Which song, and whose?');
+        await rerollSong(host, host.userId(req), id, song_key);
+        return ownView(host, host.userId(req));
     }));
     router.post('/draft', route('starting the draft', async (req, res) => {
         const me = host.userId(req);
