@@ -4,6 +4,7 @@ import { bedroom, cafe, diner, library, studio } from './homes';
 import { backroom } from './bar';
 import { cabin } from './cabin';
 import { castle, rink, rooftop, square } from './city';
+import { barcelona, sanfrancisco, seoul } from './overlooks';
 import { capetown, taipei } from './places';
 import { club } from './club';
 import { themepark } from './coasters';
@@ -15,7 +16,7 @@ import { nursery, pinenest, saloon, skatepark } from './liv';
 import { dressRoom } from './props';
 import { buildRoom, timeOf } from './stage';
 export const ROOMS = {
-    bedroom, rooftop, beach, forest, cafe, train, stage, observatory, cabin, desert, library, garden, subway, lighthouse, diner, harbor, club, arcade, festival, studio, carnival, space, rink, square, lanterns: taipei, castle, reef, waterfall: icefalls, hills, ruins, icecave, backroom, skatepark, saloon, nursery, pinenest, themepark, capetown,
+    bedroom, rooftop, beach, forest, cafe, train, stage, observatory, cabin, desert, library, garden, subway, lighthouse, diner, harbor, club, arcade, festival, studio, carnival, space, rink, square, lanterns: taipei, castle, reef, waterfall: icefalls, hills, ruins, icecave, backroom, skatepark, saloon, nursery, pinenest, themepark, capetown, seoul, barcelona, sanfrancisco,
 };
 export function roomFor(c, pal, seed, frame, visit, time = timeOf(c, visit)) {
     return buildRoom(ROOMS[c.scene.kit] ?? bedroom, time, pal, seed, frame, visit, (ctx) => dressRoom(ctx, c));

@@ -11,7 +11,7 @@ import { birds, daylight, isDark, ripples, sky } from './scenery';
 import { INK, blob, box, distance, ell, extra, glint, glowAt, growing, limb, mod, paint, passing, ramp, shadow, within } from './stage';
 const { abs, floor, hypot, max, min, round, sin } = Math;
 /** Streets and streets of it, row in front of row, bigger as they come. Returns where windows are lit. */
-function sprawl(p, o) {
+export function sprawl(p, o) {
     const lit = [];
     for (let y = o.y0, r = 0; y < o.y1; r++) {
         const v = (y - o.y0) / (o.y1 - o.y0);
@@ -60,7 +60,7 @@ function sprawl(p, o) {
     return lit;
 }
 /** The city's lights answer the beat: a ring of them brightening, out from (x, y). */
-function rippleOut(p, m, lit, x, y, cols) {
+export function rippleOut(p, m, lit, x, y, cols) {
     for (const [k, [a, b]] of lit.entries()) {
         const d = hypot(a - x, (b - y) * 3);
         const wave = m.on ? max(0, 1 - mod(m.t - d / 60, 4) / 1.1) : 0.2 + 0.2 * sin(m.clock * 1.3 + k);

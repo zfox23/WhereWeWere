@@ -150,6 +150,10 @@ export interface Bridge {
 }
 /** A suspension bridge: laced towers, cables slung between them, a deck hung from those. */
 export declare function suspension(p: Px, b: Bridge): void;
+/** How high a bridge's cable hangs at `x` (see `suspension`). */
+export declare function cableOf(b: Bridge): (x: number) => number;
+/** Lights along a bridge's cables, down its towers and its deck: each beat sends a wave of them out from the towers. */
+export declare function bridgeLights(p: Px, m: Music, b: Bridge, cols: readonly RGB[], every?: number): void;
 /** A hot air balloon: `r` its radius, (x, y) the middle of it. `fire` 0..1: how far its burner lights it. */
 export declare function balloon(p: Px, x: number, y: number, r: number, cols: Tones, fire: number, light: (v: RGB) => RGB, side: number, zig?: boolean): void;
 /** A fire of sticks. */

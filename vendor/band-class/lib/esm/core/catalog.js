@@ -48,6 +48,9 @@ export const KITS = [
     { id: 'pinenest', label: 'Nest in the pines', indoor: false, hint: 'a mossy bough high among misty pines, an owl on a great nest, lanterns; sheltering, waiting, preparing, quiet' },
     { id: 'themepark', label: 'Coaster park', indoor: false, hint: 'five great roller coasters on one skyline (Twisted Colossus, Wildcat\'s Revenge, Takabisha, Mystic Timbers, Kingda Ka), trains full of people with their hands up, lights chasing along the tracks; thrills, adrenaline, summer trips, big drops, being brave' },
     { id: 'capetown', label: 'Cape Town', indoor: false, hint: 'Signal Hill over Cape Town: cloud pouring off the flat top of Table Mountain, Lion\'s Head, the city bowl and its harbour, proteas, somebody going over on a paraglider; far from home, awe, adventure, starting again, golden evenings' },
+    { id: 'seoul', label: 'Seoul', indoor: false, hint: 'Namsan over Seoul: the tower on its hill, jagged mountains behind a sea of lights, a bridge that is a rainbow fountain, a fence of lovers\' padlocks, lotus lanterns; first times alone abroad, romance, K-pop, promises' },
+    { id: 'barcelona', label: 'Barcelona', indoor: false, hint: 'a winding bench of broken tiles over Barcelona: the Sagrada Família still going up, searchlights over Montjuïc, the sea, a mosaic dragon, parakeets; warmth, art, long evenings, colour, playfulness' },
+    { id: 'sanfrancisco', label: 'San Francisco', indoor: false, hint: 'a green slope thick with yellow flowers over the bay: the Golden Gate in the fog, the Transamerica Pyramid, painted houses, a cable car; new jobs, reinvention, optimism, hills, indie and house' },
 ];
 export const MODIFIER_GROUPS = [
     {

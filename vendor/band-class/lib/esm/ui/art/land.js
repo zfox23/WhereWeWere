@@ -374,6 +374,41 @@ export function suspension(p, b) {
         }
     }
 }
+/** How high a bridge's cable hangs at `x` (see `suspension`). */
+export function cableOf(b) {
+    const ends = [{ x: b.x0, top: b.deck(b.x0) }, ...b.towers, { x: b.x1, top: b.deck(b.x1) }];
+    return (x) => {
+        const k = Math.max(1, ends.findIndex((e, n) => n > 0 && x <= e.x));
+        const [a, z] = [ends[k - 1], ends[k]];
+        const u = Math.max(0, Math.min(1, (x - a.x) / Math.max(1, z.x - a.x)));
+        const low = b.deck(x) - 3;
+        const straight = a.top + (z.top - a.top) * u;
+        const sag = k > 1 && k < ends.length - 1 ? 4 * u * (1 - u) * (low - (a.top + z.top) / 2) : u * (1 - u) * 0.9 * Math.abs(z.top - a.top);
+        return Math.min(low, straight + sag);
+    };
+}
+/** Lights along a bridge's cables, down its towers and its deck: each beat sends a wave of them out from the towers. */
+export function bridgeLights(p, m, b, cols, every = 4) {
+    const cable = cableOf(b);
+    for (let x = b.x0; x <= b.x1; x += every) {
+        const d = Math.min(...b.towers.map((t) => Math.abs(t.x - x)));
+        const wave = m.on ? Math.max(0, 1 - mod(m.t - d / 26, 2) / 1.2) ** 1.5 : 0.3 + 0.2 * Math.sin(m.clock - d * 0.08);
+        const v = 0.35 + 0.65 * wave * (m.on ? 0.4 + 0.6 * m.energy : 1);
+        const col = cols[mod(Math.floor(d / 26 - (m.on ? Math.floor(m.t / 2) : 0)), cols.length)];
+        const y = cable(x);
+        p.rect(x, y, 1, 1, mix(col, [255, 255, 255], 0.5 * wave), v);
+        if (wave > 0.3)
+            glowAt(p, x, y, 5, 5, col, 0.7 * wave);
+        // And down the hangers, as deep as the music's loud.
+        if (x > b.towers[0].x && x < b.towers[b.towers.length - 1].x)
+            for (let j = 2; j < (b.deck(x) - y) * (m.on ? m.energy : 0.3); j += 3)
+                p.set(x, y + j, col, 0.5 * v);
+        if (x % (every * 2) === 0)
+            p.set(x, b.deck(x) - 2, [255, 226, 160], 0.9);
+    }
+    for (const t of b.towers)
+        glowAt(p, t.x, (t.top + b.deck(t.x)) / 2, t.w * 1.6, (b.deck(t.x) - t.top) * 0.6, cols[0], 0.3 + 0.35 * m.pulse);
+}
 // --- things in the air ------------------------------------------------------------------
 /** A hot air balloon: `r` its radius, (x, y) the middle of it. `fire` 0..1: how far its burner lights it. */
 export function balloon(p, x, y, r, cols, fire, light, side, zig = true) {
