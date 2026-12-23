@@ -129,7 +129,11 @@ export interface Wanted {
     what: string;
     lacks: (raw: any) => string;
 }
-export declare function askForJson(llm: BandLlm, system: string, user: string, tokens?: number, want?: Wanted): Promise<unknown>;
+/** Room for replies, kept by whoever asks more than once: one that had to grow stays grown. */
+export interface ReplyRoom {
+    tokens: number;
+}
+export declare function askForJson(llm: BandLlm, system: string, user: string, tokens?: number | ReplyRoom, want?: Wanted): Promise<unknown>;
 /**
  * Ask, and let nothing real through: `seen` is the part of the reply that will
  * be used. (What was found is only ever told to the user's own LLM.)

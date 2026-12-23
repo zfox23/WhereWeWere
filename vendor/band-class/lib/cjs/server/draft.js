@@ -607,11 +607,17 @@ function mergeDraft(current, raw, fields, force, catalog = {}) {
 }
 /** A reply is asked for this often, with more room each time it was cut off. */
 const TRIES = 3;
-/** Room for one reply, thinking included. Only what's used costs time. */
-const MOST_TOKENS = 40_000;
+/** The most room for one reply, thinking included. Only what's used costs time. */
+const MOST_TOKENS = 60_000;
+/**
+ * Room for the universe. The model thinks about it for longer than it writes
+ * (15,000 tokens and more, for a class of 16), and a reply that's cut off is
+ * minutes thrown away: so, plenty from the start.
+ */
+const UNIVERSE_TOKENS = 40_000;
 const REPAIR_SYSTEM = 'Turn the text below into ONE valid JSON object with the same content. Reply with the JSON only.';
 async function askForJson(llm, system, user, tokens = 3500, want = { what: 'a reply', lacks: () => '' }) {
-    let room = tokens;
+    const room = typeof tokens === 'number' ? { tokens } : tokens;
     let repaired = false;
     let wrong = '';
     for (let i = 1; i <= TRIES; i++) {
@@ -619,7 +625,7 @@ async function askForJson(llm, system, user, tokens = 3500, want = { what: 'a re
         const ask = async (sys, text) => {
             cut = false;
             try {
-                return await llm.ask(sys, text, room, () => {
+                return await llm.ask(sys, text, room.tokens, () => {
                     cut = true;
                 });
             }
@@ -632,7 +638,7 @@ async function askForJson(llm, system, user, tokens = 3500, want = { what: 'a re
         };
         const check = (reply) => {
             const found = cut ? null : (0, json_1.extractJson)(reply);
-            wrong = cut ? `cut off at ${room} tokens` : found ? want.lacks(found) : 'not whole JSON';
+            wrong = cut ? `cut off at ${room.tokens} tokens` : found ? want.lacks(found) : 'not whole JSON';
             // What was wrong, for whoever runs this; never what it said.
             if (wrong)
                 console.warn(`Band Class: ${want.what} couldn’t be used (try ${i} of ${TRIES}): ${wrong}; ${reply.length} characters.`);
@@ -643,7 +649,7 @@ async function askForJson(llm, system, user, tokens = 3500, want = { what: 'a re
         if (found)
             return found;
         if (cut)
-            room = Math.min(MOST_TOKENS, room * 2);
+            room.tokens = Math.min(MOST_TOKENS, room.tokens * 2);
         else if (!repaired && !(0, json_1.extractJson)(reply)) {
             repaired = true;
             const mended = check(await ask(REPAIR_SYSTEM, reply.slice(0, 80_000)));
@@ -672,11 +678,13 @@ const SEND_BACK = 2;
 async function askVeiled(llm, veil, system, user, tokens, want, seen = (raw) => raw) {
     let raw;
     let found = [];
+    // Sent back, a reply needs as much room as it did the first time.
+    const room = { tokens };
     for (let i = 0; i <= SEND_BACK; i++) {
         const again = found.length
             ? `\n\nYOUR LAST ANSWER USED REAL DETAILS, WHICH MAY NOT APPEAR: ${found.slice(0, 30).map((f) => `"${f}"`).join(', ')}. Answer again in full, with something invented (and not merely renamed) in place of each.`
             : '';
-        raw = await askForJson(llm, system, user + again, tokens, want);
+        raw = await askForJson(llm, system, user + again, room, want);
         found = veil.find(seen(raw));
         if (!found.length)
             return raw;
@@ -839,7 +847,7 @@ async function runDraft(host, userId, ctx) {
         stop();
         await ctx.updateProgress({ phase: 'writing', message: 'Inventing their universe', done: 0, total: wanted.length });
         try {
-            const raw = await askVeiled(llm('world'), veilOf(), exports.LORE_SYSTEM, loreMessage(sources, params.fresh ? state.lore : null, arcs), Math.min(MOST_TOKENS, 10_000 + 600 * sources.length), WANTED.universe);
+            const raw = await askVeiled(llm('world'), veilOf(), exports.LORE_SYSTEM, loreMessage(sources, params.fresh ? state.lore : null, arcs), UNIVERSE_TOKENS, WANTED.universe);
             const next = loreFromReply(raw, sources);
             if (!next)
                 throw new Error('The model’s reply had no universe in it.');
