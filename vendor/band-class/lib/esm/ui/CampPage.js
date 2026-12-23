@@ -2,7 +2,8 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
 /**
  * Band Camp — at a camp. The scene fills the window and is wider than it:
  * drag to look along it, or walk one of your characters (tap where they
- * should go) and it follows them. One song plays for the whole camp.
+ * should go) and it follows them. One song plays for the whole camp, from
+ * the speakers on the stage.
  * Tap a character for their card, what you have in common, and to talk.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -201,8 +202,11 @@ export default function CampPage() {
         const x0 = Math.round(cam.current);
         const spotOf = new Map([...gatherings(at)].flatMap(([spot, there]) => there.map((k) => [k, spot])));
         const playing = turnNow(t);
+        // Whoever one walks has one's ears; looking about, it's the middle of the view.
+        const me = walkerRef.current ? at.get(walkerRef.current) : undefined;
+        const ear = me && following.current ? { x: me.x, y: me.y } : { x: x0 + w / 2, y: 250 };
         const said = speechRef.current && speechRef.current.text !== '…' ? at.get(speechRef.current.key) : undefined;
-        audio.set(playing, nextTurn(playing), !!said && said.x >= x0 && said.x <= x0 + w);
+        audio.set(playing, nextTurn(playing), !!said && said.x >= x0 && said.x <= x0 + w, ear);
         const quiet = musicOf(null, still ? 0 : clock, visit.poked);
         // Between songs, everyone takes a breath.
         const song = !still && playing && t < playing.from + SONG_MS ? (audio.hearing() ?? unheard(playing, t)) : null;

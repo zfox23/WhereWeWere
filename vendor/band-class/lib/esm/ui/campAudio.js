@@ -1,13 +1,15 @@
 /**
  * Band Camp — its sound: one song at a time for the whole camp, by the camp's
  * clock (core/camp/jam.ts), so everyone listening hears the same thing at the
- * same moment, wherever they are in it. Each fades out before the next comes
+ * same moment. It comes from the two speakers on the stage (speakers.ts), so
+ * it sounds like where one is standing. Each fades out before the next comes
  * in; loud recordings are turned down to the quiet ones; and it all drops
  * while two characters are heard talking.
  */
 import { SONG_MS } from '../core/camp/jam';
 import { getVolume } from './audio';
 import { previewAudioUrl } from './media';
+import { Speakers } from './speakers';
 import { beatOf, beatPhase, hearingOf, knownBeat, loudnessOf } from './tempo';
 /** How far a song may drift from the camp's clock before it's put right (s). */
 const DRIFT = 0.4;
@@ -37,6 +39,10 @@ export class CampAudio {
     talking = false;
     timer = null;
     on = false;
+    /** Undefined: not tried yet. */
+    speakers;
+    ear = null;
+    woke = 0;
     /** `clock`: the camp's time now (ms). */
     constructor(clock) {
         this.clock = clock;
@@ -46,6 +52,9 @@ export class CampAudio {
     }
     start() {
         this.on = true;
+        if (this.speakers === undefined)
+            this.speakers = Speakers.make();
+        this.speakers?.wake();
         if (!this.timer)
             this.timer = setInterval(() => this.step(), STEP_MS);
     }
@@ -57,12 +66,16 @@ export class CampAudio {
         if (this.timer)
             clearInterval(this.timer);
         this.timer = null;
+        this.speakers?.rest();
     }
     destroy() {
         this.stop();
+        this.speakers?.close();
+        this.speakers = undefined;
     }
-    /** What the camp is playing, what's next, and whether a conversation is being heard. */
-    set(now, next, talking) {
+    /** What the camp is playing, what's next, whether a conversation is being heard, and where one listens from. */
+    set(now, next, talking, ear = null) {
+        this.ear = ear;
         this.now = now;
         this.next = next;
         this.talking = talking;
@@ -78,23 +91,37 @@ export class CampAudio {
             return;
         this.voices.delete(id);
         v.el.pause();
+        v.channel?.end();
         v.el.src = '';
     }
     fetch(turn) {
         if (this.voices.has(idOf(turn)))
             return;
         const el = new Audio(previewAudioUrl(turn.song));
-        const v = { turn, el, failed: false, checked: 0, gain: evenGain(loudnessOf(turn.song)) };
+        const v = { turn, el, failed: false, checked: 0, gain: evenGain(loudnessOf(turn.song)), channel: this.plugged(el) };
         el.preload = 'auto';
-        el.volume = 0;
+        el.volume = v.channel ? 1 : 0;
         el.addEventListener('error', () => (v.failed = true));
         el.addEventListener('loadedmetadata', () => this.align(v));
         this.voices.set(idOf(turn), v);
         // How loud it is, and its beat, are found while it's on its way.
         beatOf(turn.song);
     }
+    plugged(el) {
+        try {
+            return this.speakers?.plug(el) ?? null;
+        }
+        catch {
+            return null;
+        }
+    }
     step() {
         const now = this.clock();
+        if (this.ear)
+            this.speakers?.hear(this.ear);
+        // (A call, or another app, can put it to sleep.)
+        if (++this.woke % 20 === 0)
+            this.speakers?.wake();
         this.level = toward(this.level, 1, 0.05);
         this.duck = toward(this.duck, this.talking ? UNDER_TALK : 1, 0.03);
         if (this.now && now < this.now.from + SONG_MS)
@@ -110,7 +137,11 @@ export class CampAudio {
             if (now < v.turn.from)
                 continue;
             v.gain = toward(v.gain, evenGain(loudnessOf(v.turn.song)), 0.01);
-            v.el.volume = Math.max(0, Math.min(1, this.level * this.duck * v.gain * turnLevel(v.turn, now) * getVolume()));
+            const loud = Math.max(0, Math.min(1, this.level * this.duck * v.gain * turnLevel(v.turn, now) * getVolume()));
+            if (v.channel)
+                v.channel.volume(loud);
+            else
+                v.el.volume = loud;
             if (v.failed || v.el.ended)
                 continue;
             if (v.el.paused)

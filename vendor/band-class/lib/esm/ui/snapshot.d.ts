@@ -10,6 +10,8 @@ export declare function artIdsOf(m: BandMember): string[];
 /**
  * The class as the exported file shows it: previews only for the songs that
  * are carried, no job to follow, and no draft errors (there's no LLM there).
+ * Whoever has the file can read all of it, so nothing's in it that its pages
+ * don't show: no account, no plans or hints, nobody left out of the class.
  */
 export declare function viewForExport(view: BandView, carried: Set<string>): BandView;
 /** Where the host app keeps what an exported page will need. */

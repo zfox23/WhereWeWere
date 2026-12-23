@@ -1,11 +1,13 @@
 /**
  * Band Camp — its sound: one song at a time for the whole camp, by the camp's
  * clock (core/camp/jam.ts), so everyone listening hears the same thing at the
- * same moment, wherever they are in it. Each fades out before the next comes
+ * same moment. It comes from the two speakers on the stage (speakers.ts), so
+ * it sounds like where one is standing. Each fades out before the next comes
  * in; loud recordings are turned down to the quiet ones; and it all drops
  * while two characters are heard talking.
  */
 import { type Turn } from '../core/camp/jam';
+import { type Ear } from './speakers';
 import { type Hearing } from './tempo';
 /** How long a song takes to come in, and to go (ms). */
 export declare const FADE_MS = 1500;
@@ -26,18 +28,23 @@ export declare class CampAudio {
     private talking;
     private timer;
     private on;
+    /** Undefined: not tried yet. */
+    private speakers;
+    private ear;
+    private woke;
     /** `clock`: the camp's time now (ms). */
     constructor(clock: () => number);
     get playing(): boolean;
     start(): void;
     stop(): void;
     destroy(): void;
-    /** What the camp is playing, what's next, and whether a conversation is being heard. */
-    set(now: Turn | null, next: Turn | null, talking: boolean): void;
+    /** What the camp is playing, what's next, whether a conversation is being heard, and where one listens from. */
+    set(now: Turn | null, next: Turn | null, talking: boolean, ear?: Ear | null): void;
     /** The song as it sounds now; null when it isn't being heard. */
     hearing(): Hearing | null;
     private drop;
     private fetch;
+    private plugged;
     private step;
     /** Put a song where the camp's clock says it is. */
     private align;

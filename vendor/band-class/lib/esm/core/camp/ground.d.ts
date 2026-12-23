@@ -32,6 +32,14 @@ export declare const STAGE: {
     readonly w: 170;
     readonly h: 24;
 };
+/** The two speakers on it, left and right: where the camp's music comes from. */
+export declare const SPEAKERS: readonly [{
+    readonly x: number;
+    readonly y: 206;
+}, {
+    readonly x: number;
+    readonly y: 206;
+}];
 export declare function walkable(x: number, y: number): boolean;
 export interface Spot {
     id: string;

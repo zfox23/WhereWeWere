@@ -9,7 +9,7 @@
  * on the ground, nearest last. The clouds, and what else comes and goes over
  * the camp, are in campsights.ts.
  */
-import { CAMP_H, CAMP_W, FIRE, JETTY, SHORE, SPOTS, STAGE, TABLE } from '../../core/camp/ground';
+import { CAMP_H, CAMP_W, FIRE, JETTY, SHORE, SPEAKERS, SPOTS, STAGE, TABLE } from '../../core/camp/ground';
 import { Px, hex, mix, rng } from '../pixel';
 import { bayer, lightFigure, noise, speck, tone } from './canvas';
 import { outlineOf } from './classroom';
@@ -294,7 +294,8 @@ function stage(c, dark) {
         }
     paint(fg, box(x - 2, y + h - 2, w + 4, 7), ramp('#7d5640'), { sh: 2, hi: 1 });
     // Amps, a drum riser's worth of clutter, and a microphone.
-    for (const ax of [x + 12, x + w - 34]) {
+    for (const { x: mid } of SPEAKERS) {
+        const ax = mid - 11;
         paint(fg, box(ax, y - 26, 22, 26), ramp('#3f3a4c'), { sh: 2, hi: 1 });
         flat(fg, ell(ax + 11, y - 12, 8), hex('#5a5468'));
         flat(fg, ell(ax + 11, y - 12, 3), INK);

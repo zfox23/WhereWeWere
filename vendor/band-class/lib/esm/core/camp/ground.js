@@ -17,6 +17,8 @@ export const JETTY = { x: 548, y: 150, w: 44 };
 export const FIRE = [330, 244];
 export const TABLE = { x: 770, y: 246, rx: 40, ry: 9 };
 export const STAGE = { x: 940, y: 206, w: 170, h: 24 };
+/** The two speakers on it, left and right: where the camp's music comes from. */
+export const SPEAKERS = [{ x: STAGE.x + 23, y: STAGE.y }, { x: STAGE.x + STAGE.w - 23, y: STAGE.y }];
 /** Things one walks round. */
 const BLOCKS = [
     { x: FIRE[0], y: FIRE[1], rx: 26, ry: 11 },

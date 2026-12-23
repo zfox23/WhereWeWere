@@ -5,6 +5,7 @@
  * exported page is given back what's saved here in place of a server.
  */
 import { albumArtUrl, previewAudioUrl } from './media';
+import { EMPTY_STATE } from '../core';
 import { bandHost } from './host';
 import { songOf } from './format';
 import { EXPORT_BEATS_KEY, EXPORT_LEVELS_KEY, findBeats, packGrid, packedLevelsOf } from './tempo';
@@ -15,18 +16,30 @@ export function artIdsOf(m) {
 /**
  * The class as the exported file shows it: previews only for the songs that
  * are carried, no job to follow, and no draft errors (there's no LLM there).
+ * Whoever has the file can read all of it, so nothing's in it that its pages
+ * don't show: no account, no plans or hints, nobody left out of the class.
  */
 export function viewForExport(view, carried) {
     return {
         ...view,
-        state: { ...view.state, lore: null },
+        owner: view.owner && { id: '', handle: '', name: view.owner.name },
+        detected: [],
+        state: {
+            ...EMPTY_STATE,
+            title: view.state.title,
+            subtitle: view.state.subtitle,
+            cast_only: view.state.cast_only,
+            open_notes: view.state.open_notes,
+            // What they call their instruments; not what the LLM is told about them.
+            catalog: { instruments: Object.fromEntries(Object.entries(view.state.catalog.instruments ?? {}).flatMap(([id, o]) => (o.label ? [[id, { label: o.label }]] : []))) },
+        },
         draft_job_id: null,
         members: view.members.map((m) => ({
             ...m,
             // Notes and the write-up of the data are the owner's, unless visitors may read them.
             character: { ...m.character, draft_error: null, ...(view.state.open_notes ? {} : { data: '' }) },
             ...(m.auto ? { auto: { highlights: m.auto.highlights, data: view.state.open_notes ? m.auto.data : '' } } : {}),
-            stats: { ...m.stats, top_songs: m.stats.top_songs.map((s) => ({ ...s, preview: s.preview && carried.has(s.song_key) })) },
+            stats: { ...m.stats, first_play: null, last_play: null, top_albums: m.stats.top_albums.map((a) => ({ ...a, album_ref: null })), top_songs: m.stats.top_songs.map((s) => ({ ...s, album_ref: null, preview: s.preview && carried.has(s.song_key) })) },
         })),
     };
 }

@@ -8,7 +8,7 @@
  * jetty out over the water.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.spotById = exports.SPOTS = exports.STAGE = exports.TABLE = exports.FIRE = exports.JETTY = exports.EDGE = exports.NEAR = exports.SHORE = exports.CAMP_H = exports.CAMP_W = void 0;
+exports.spotById = exports.SPOTS = exports.SPEAKERS = exports.STAGE = exports.TABLE = exports.FIRE = exports.JETTY = exports.EDGE = exports.NEAR = exports.SHORE = exports.CAMP_H = exports.CAMP_W = void 0;
 exports.walkable = walkable;
 exports.spotAt = spotAt;
 exports.nearestStanding = nearestStanding;
@@ -26,6 +26,8 @@ exports.JETTY = { x: 548, y: 150, w: 44 };
 exports.FIRE = [330, 244];
 exports.TABLE = { x: 770, y: 246, rx: 40, ry: 9 };
 exports.STAGE = { x: 940, y: 206, w: 170, h: 24 };
+/** The two speakers on it, left and right: where the camp's music comes from. */
+exports.SPEAKERS = [{ x: exports.STAGE.x + 23, y: exports.STAGE.y }, { x: exports.STAGE.x + exports.STAGE.w - 23, y: exports.STAGE.y }];
 /** Things one walks round. */
 const BLOCKS = [
     { x: exports.FIRE[0], y: exports.FIRE[1], rx: 26, ry: 11 },
