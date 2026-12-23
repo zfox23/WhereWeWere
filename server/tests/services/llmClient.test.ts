@@ -1,3 +1,5 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { callLlm, reasoningFields, stripThinking, type LlmSettings } from '../../src/services/llmClient';
 
@@ -25,6 +27,29 @@ afterEach(() => {
 });
 
 describe('callLlm', () => {
+  it('waits its turn at a busy server: Node’s own five-minute limits are off, and an hour is ours', async () => {
+    const real = globalThis.fetch;
+    let sent: RequestInit & { dispatcher?: unknown } = {};
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => real(url, (sent = init)));
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    // A real server and Node's real fetch: an agent it didn't take would fail here.
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.end('data: {"choices":[{"delta":{"content":"At last."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    }).listen(0, '127.0.0.1');
+    try {
+      await new Promise((r) => server.once('listening', r));
+      const at = { ...llm, api_url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+      expect(await callLlm(at, 'sys', 'user', 100, { stream: true })).toBe('At last.');
+      const options = Object.getOwnPropertySymbols(sent.dispatcher!).map((s) => (sent.dispatcher as Record<symbol, unknown>)[s]).find((v) => v && typeof v === 'object' && 'headersTimeout' in v);
+      expect(options).toMatchObject({ headersTimeout: 0, bodyTimeout: 0 });
+      expect(timers.mock.calls.some(([, ms]) => ms === 60 * 60 * 1000)).toBe(true);
+    } finally {
+      timers.mockRestore();
+      server.close();
+    }
+  });
+
   it('returns the content on a successful response', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockCompletion('Hello there.')));
     const out = await callLlm(llm, 'sys', 'user', 1024);

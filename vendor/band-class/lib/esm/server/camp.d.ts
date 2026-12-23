@@ -52,6 +52,8 @@ export declare class Camps {
     /** Characters standing together get talking now and then, at camps someone still looks in on. */
     lookRound(): Promise<void>;
     private standingTogether;
+    /** What was being written when the server stopped is written after all, if they're both still here. */
+    pickUp(): Promise<void>;
     /** Look round every so often; returns how to stop. */
     start(): () => void;
 }

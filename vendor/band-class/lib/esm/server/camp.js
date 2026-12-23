@@ -334,6 +334,9 @@ export class Camps {
             AND NOT EXISTS (SELECT 1 FROM band_talks t WHERE t.camp_id = c.id AND t.alone AND t.created_at > NOW() - make_interval(hours => $3))`, [QUIET_AFTER_DAYS, ALONE_A_DAY, ALONE_APART_H])).rows;
         for (const camp of camps) {
             try {
+                // While their class is being written, the LLM is busy for a long time: nobody starts anything of their own accord.
+                if (await this.host.jobs.activeDraft(camp.host_id))
+                    continue;
                 const present = await this.present(camp.id);
                 if (new Set(present.map((p) => p.personId)).size < 2 || !(await this.host.llm(camp.host_id)))
                     continue;
@@ -363,10 +366,24 @@ export class Camps {
         const fresh = pairs.filter(([x, y]) => met(x, y) === least);
         return fresh[randomInt(fresh.length)];
     }
+    /** What was being written when the server stopped is written after all, if they're both still here. */
+    async pickUp() {
+        const rows = (await this.db.query(`SELECT ${TALK_COLUMNS.split(', ').map((c) => `t.${c}`).join(', ')}, t.camp_id, c.host_id::text AS host_id, c.name AS camp_name, c.seed
+           FROM band_talks t JOIN band_camps c ON c.id = t.camp_id WHERE t.status = 'writing'`)).rows;
+        for (const r of rows) {
+            const camp = { id: r.camp_id, host_id: r.host_id, name: r.camp_name, seed: r.seed };
+            const present = await this.present(camp.id);
+            const a = present.find((p) => p.key === charKey(r.a_person, r.a_member));
+            const b = present.find((p) => p.key === charKey(r.b_person, r.b_member));
+            if (a && b)
+                void this.write(camp, toTalk(r), a, b);
+            else
+                await this.db.query(`UPDATE band_talks SET status = 'failed', error = 'One of them had gone before the words came.' WHERE id = $1`, [r.id]);
+        }
+    }
     /** Look round every so often; returns how to stop. */
     start() {
-        // Whatever was being written when the server stopped never will be.
-        void this.db.query(`UPDATE band_talks SET status = 'failed', error = 'The words didn’t come this time.' WHERE status = 'writing'`).catch((err) => console.error('Band Camp: tidying conversations failed:', err));
+        void this.pickUp().catch((err) => console.error('Band Camp: picking conversations up again failed:', err));
         const timer = setInterval(() => void this.lookRound().catch((err) => console.error('Band Camp: looking round failed:', err)), LOOK_ROUND_MS);
         timer.unref?.();
         return () => clearInterval(timer);

@@ -45,7 +45,7 @@ How `start.sh` runs the server, and what that means for WhereWeWere:
 | `HOST` / `PORT` | `0.0.0.0` / `8000` | Listens on the LAN. API URL: `http://<llm-machine-ip>:8000/v1`. |
 | `--alias qwen4` | | Model name to enter in Settings: `qwen4`. |
 | `CTX` | `262144` | Context window. Enter the same number in Settings (the app's default is 262144). The model's native context is 1,048,576, but `UD-Q6_K_XL` plus vision doesn't fit 1M in 2×24 GB. For a bigger context, start with `CTX=...` (or use `QUANT=UD-Q5_K_XL`, downloaded with `install.sh`, for the full 1M) and raise the Settings value to match. A Settings value above the server's `CTX` makes long periods fail with a context-size error. |
-| `-np 1` | | One request slot. Requests run one at a time; when a long period is condensed in chunks, the chunks queue rather than run in parallel. Each request may take up to 15 minutes, queue time included. |
+| `-np 1` | | One request slot. Requests run one at a time; when a long period is condensed in chunks, the chunks queue rather than run in parallel. A request may wait up to an hour for its turn, and once a streamed reply has started, up to 15 minutes between pieces of it. |
 | `--jinja` | | Uses the model's chat template, so the reasoning level `none` can turn thinking off (see below). |
 | `MTP_DRAFT` | `1` | Speculative decoding with the model's MTP head; speed only. |
 | Sampling | temp 1.0, top-p 0.95, top-k 20, min-p 0 | Set on the server; WhereWeWere sends no sampling parameters. |

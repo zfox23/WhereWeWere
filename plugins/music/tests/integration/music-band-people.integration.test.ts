@@ -338,6 +338,36 @@ describe('music: band class with other people', () => {
       expect((await query('SELECT 1 FROM band_talks')).rowCount).toBe(0);
     });
 
+    it('writes a conversation after all when the server stopped partway through it', async () => {
+      const c = await camp();
+      llm.replies = [conversation];
+      await as(liv).post(`${c.at}/talks`, { mine: c.hers[0], other: c.mine[0] });
+      await band.camps.settled();
+      await query(`UPDATE band_talks SET status = 'writing', lines = '[]'::jsonb, told_at = NULL`);
+      llm.replies = [conversation];
+      await band.camps.pickUp();
+      await band.camps.settled();
+      expect((await as(ME).get(`${c.at}/talks`)).body).toMatchObject([{ status: 'done', lines: [{ text: 'You again.' }, { text: 'Me again.' }] }]);
+      // One of them has left the class since: it's said so, not left hanging.
+      await query(`UPDATE band_talks SET status = 'writing', a_member = 'e-gone'`);
+      await band.camps.pickUp();
+      expect((await as(ME).get(`${c.at}/talks`)).body).toMatchObject([{ status: 'failed' }]);
+    });
+
+    it('leaves them quiet while the host’s class is being written', async () => {
+      await camp();
+      llm.replies = Array(4).fill(conversation);
+      await query(`INSERT INTO jobs (user_id, type, status) VALUES ($1, 'music-band-draft', 'running')`, [zach]);
+      const spy = vi.spyOn(Date, 'now');
+      const real = Date.now();
+      for (let i = 0; i < 40; i++) {
+        spy.mockReturnValue(real + i * 200_000);
+        await band.camps.lookRound();
+      }
+      spy.mockRestore();
+      expect((await query('SELECT 1 FROM band_talks')).rowCount).toBe(0);
+    });
+
     it('takes someone’s characters and conversations with them when they go', async () => {
       const c = await camp();
       llm.replies = [conversation];

@@ -5,6 +5,7 @@
  */
 
 import type Anthropic from '@anthropic-ai/sdk';
+import { Agent } from 'undici7';
 import { llmConfigFor, type LlmFeature } from './llmConfigs';
 import { anthropicClient, anthropicErrorMessage, baseUrlFor, errorDetail, providerInfo, type LlmProvider } from './llmProviders';
 import {
@@ -95,6 +96,18 @@ export interface LlmContentPart {
 }
 
 const LLM_REQUEST_TIMEOUT_MS = 15 * 60 * 1000;
+/**
+ * A model at home takes one request at a time, and says nothing at all to the
+ * ones waiting: behind a long reply that can be a quarter of an hour or more.
+ */
+const LLM_QUEUE_TIMEOUT_MS = 60 * 60 * 1000;
+
+/**
+ * Node's fetch gives up by itself when nothing arrives for five minutes,
+ * which is shorter than either wait above. Those decide, so its own are off.
+ * (undici 7 is the version inside Node 24: its fetch refuses another's agent.)
+ */
+const patient = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
 
 /**
  * Cloud models count their hidden thinking towards the token limit, and some
@@ -112,10 +125,7 @@ function tokenLimit(llm: LlmSettings, maxTokens: number): number {
 }
 
 export interface LlmCallOptions {
-  /**
-   * Take the reply as it's written. Node's fetch gives up when nothing arrives
-   * for five minutes, which a long reply that comes all at once can exceed.
-   */
+  /** Take the reply as it's written, so that a long one isn't taken for a dead server. */
   stream?: boolean;
   /** Called when the last attempt ran into its token limit (what there is of the reply is still returned). */
   onCut?: () => void;
@@ -185,15 +195,18 @@ async function attemptLlmCall(
   // Streamed, the clock is for silence rather than for the whole reply.
   const silence = new AbortController();
   let timer: NodeJS.Timeout | undefined;
-  const heard = () => {
+  const wait = (ms: number) => {
     clearTimeout(timer);
-    timer = setTimeout(() => silence.abort(new Error('The LLM stopped responding.')), LLM_REQUEST_TIMEOUT_MS);
+    timer = setTimeout(() => silence.abort(new Error('The LLM stopped responding.')), ms);
   };
-  if (stream) heard();
+  const heard = () => wait(LLM_REQUEST_TIMEOUT_MS);
+  // Until it starts, it may only be waiting its turn.
+  const turn = isCloud(llm) ? LLM_REQUEST_TIMEOUT_MS : LLM_QUEUE_TIMEOUT_MS;
+  if (stream) wait(turn);
   const limit = tokenLimit(llm, maxTokens);
   try {
     if (llm.provider === 'anthropic') return await requestAnthropic(llm, systemPrompt, userContent, limit, silence.signal, heard);
-    return await requestCompletion(llm, systemPrompt, userContent, limit, stream, stream ? silence.signal : AbortSignal.timeout(LLM_REQUEST_TIMEOUT_MS), heard);
+    return await requestCompletion(llm, systemPrompt, userContent, limit, stream, stream ? silence.signal : AbortSignal.timeout(turn), heard);
   } finally {
     clearTimeout(timer);
   }
@@ -309,6 +322,7 @@ async function requestCompletion(
     // Generation on a local model can legitimately take minutes; the cap only
     // keeps a dead endpoint from holding the request open indefinitely.
     signal,
+    dispatcher: patient,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(llm.api_key ? { Authorization: `Bearer ${llm.api_key}` } : {}) },
     body: JSON.stringify({
@@ -322,7 +336,7 @@ async function requestCompletion(
       ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
       ...reasoningFields(llm.reasoning_level ?? '', llm.provider),
     }),
-  });
+  } as RequestInit);
 
   if (!llmResponse.ok) {
     const body = await llmResponse.text();
