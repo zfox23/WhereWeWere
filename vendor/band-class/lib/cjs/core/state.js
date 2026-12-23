@@ -90,6 +90,8 @@ function hashString(s) {
     }
     return h >>> 0;
 }
+/** Whoever isn't written yet gets one of the first so many rooms. Never more as rooms are added (at the end of the list), or everyone would move. */
+const DEALT = 36;
 /** Before the LLM (or the user) has said otherwise: a look and room chosen from the id. */
 function defaultCharacter(id) {
     const h = hashString(id);
@@ -119,7 +121,7 @@ function defaultCharacter(id) {
             colours: {},
         },
         scene: {
-            kit: catalog_1.KITS[r(8, catalog_1.KITS.length)].id,
+            kit: catalog_1.KITS[r(8, DEALT)].id,
             modifiers: (0, catalog_1.cleanModifiers)([
                 catalog_1.MODIFIER_GROUPS[0].items[r(9, 4)].id,
                 catalog_1.MODIFIER_GROUPS[1].items[r(10, 3) === 0 ? r(11, catalog_1.MODIFIER_GROUPS[1].items.length) : 0].id,

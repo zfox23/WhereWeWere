@@ -53,6 +53,7 @@ exports.KITS = [
     { id: 'saloon', label: 'Frontier saloon', indoor: true, hint: 'swing doors onto red mesas, a long bar, a piano that plays by itself, a wagon-wheel lamp; the West, loops, old songs made strange, waking up' },
     { id: 'nursery', label: 'Nursery', indoor: true, hint: 'a crib, a turning mobile, a moon night light, a rocking chair; small children, lullabies, tenderness, long nights in' },
     { id: 'pinenest', label: 'Nest in the pines', indoor: false, hint: 'a mossy bough high among misty pines, an owl on a great nest, lanterns; sheltering, waiting, preparing, quiet' },
+    { id: 'themepark', label: 'Coaster park', indoor: false, hint: 'five great roller coasters on one skyline (Twisted Colossus, Wildcat\'s Revenge, Takabisha, Mystic Timbers, Kingda Ka), trains full of people with their hands up, lights chasing along the tracks; thrills, adrenaline, summer trips, big drops, being brave' },
 ];
 exports.MODIFIER_GROUPS = [
     {
