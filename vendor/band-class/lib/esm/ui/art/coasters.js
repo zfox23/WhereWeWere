@@ -280,7 +280,7 @@ export function themepark(c) {
             }
             glowAt(p, 393, 8, 12, 10, [255, 70, 60], 0.35 + 0.5 * m.pulse);
         });
-    distance(c, 0.3);
+    distance(c, 0.1);
     // --- Twisted Colossus, and Takabisha ---
     woods(210, 24, 12, 0.34, 740);
     const white = at(tones('#7c8698', '#a4aebc', '#ccd4dc', '#eef2f4', '#ffffff'), 0.12);
@@ -319,7 +319,7 @@ export function themepark(c) {
     within(c, (p, m) => trains(p, takabisha, m, { car: ramp('#c8342c'), nose: hex('#f4f0ea') }, lit(0.06), dark));
     if (lights)
         within(c, (p, m) => chase(p, takabisha, m, [[190, 120, 255], [255, 110, 200]]));
-    distance(c, 0.45);
+    distance(c, 0.2);
     // --- Wildcat's Revenge ---
     woods(212, 22, 11, 0.18, 780);
     const tan = at(tones('#4c4438', '#7a6c56', '#a8967a', '#d0bf9e', '#e8dabc'), 0.06);
@@ -345,7 +345,7 @@ export function themepark(c) {
             for (let k = 0; k < 5; k++)
                 glowAt(p, 246 + k * 40, 206, 24, 12 + 36 * bar(m, k + 1, 6), [255, 90, 60], 0.18 + 0.28 * bar(m, k + 1, 6));
         });
-    distance(c, 0.62);
+    distance(c, 0.35);
     // --- Mystic Timbers, half lost in the trees ---
     const pine = at(tones('#4e3a20', '#7e602e', '#ae8a44', '#d2b064', '#ecd492'), 0.02);
     timber(bg, [mystic], 214, pine, h.side, 6);
@@ -359,7 +359,7 @@ export function themepark(c) {
         leafy(bg, x, 216, 20 + mod(x * 7, 16), dye(mod(x, 4) ? leaves : gold, h.amb, hz, 0.06), h.side, 860 + x, { full: 0.75 });
     for (let x = L - 10; x < -146; x += 15)
         leafy(bg, x, 216, 34 + mod(x * 5, 18), dye(mod(x, 4) ? leaves : gold, h.amb, hz, 0.04), h.side, 900 + x, { full: 0.75 });
-    c.rate = 0.76;
+    c.rate = 0.55;
     // --- the midway ---
     // Paved: courses of brick, a paler band every so often, worn here and there.
     const brick = tones('#8a7a72', '#a0908a', '#b4a69c', '#c8bcb0', '#dad0c4');

@@ -93,7 +93,7 @@ export function tokyo(c) {
         }
         glowAt(p, X, 28, 12, 12, [255, 80, 60], 0.35 + 0.5 * m.pulse);
     });
-    distance(c, 0.2);
+    distance(c, 0.06);
     // --- the street, narrowing to it ---
     const row = (x0, wide, lows, more, far, seed, plays) => {
         const l = { ...look, wall: look.wall.map((v) => mix(v, look.haze, far)), mist: far };
@@ -135,7 +135,7 @@ export function tokyo(c) {
         for (let k = 0; k < 4; k++)
             far.push({ x: 250 + e * (30 + k * 13) - (e < 0 ? 12 : 0), y: 138 + ((k * 17 + (e > 0 ? 9 : 0)) % 34), s: WORDS[(k * 3 + (e > 0 ? 1 : 0)) % 6], k: k * 3 + (e > 0 ? 2 : 0), z: 1 });
     within(c, signs(far));
-    distance(c, 0.36);
+    distance(c, 0.15);
     // The Yamanote line, over the street on its viaduct.
     row(70, 30, 104, 40, 0.14, 22, [0, 3]);
     const conc = at(tones('#4c4a52', '#6e6c74', '#94929a', '#bcbac0'), 0.08);
@@ -167,7 +167,7 @@ export function tokyo(c) {
                 glowAt(p, x + 26, 166, 34, 12, [255, 240, 200], 0.4);
         }
     });
-    c.rate = 0.6;
+    c.rate = 0.35;
     for (let x = L; x < R; x++)
         for (let y = GROUND; y < 218; y++)
             bg.set(x, y, tone(at(tones('#2a2832', '#3c3a46', '#52505c'), 0.1), rough(x / 8, y / 2, 1131), x, y));

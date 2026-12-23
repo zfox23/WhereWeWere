@@ -8,6 +8,7 @@ export * from './edit';
 export * from './types';
 export * from './people';
 export * from './hash';
+export * from './covers';
 export * from './mood';
 export * from './camp/ground';
 export * from './camp/wander';

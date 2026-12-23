@@ -226,7 +226,7 @@ export function over(p, src) {
 }
 // --- looking around --------------------------------------------------------------------
 /** Note which rows of a finished layer are clear (0) and which are solid (2), so they're quick to lay down. */
-function byRows(p) {
+export function byRows(p) {
     const d = new Uint32Array(p.data.buffer);
     p.rows = new Uint8Array(p.h);
     for (let y = 0; y < p.h; y++) {
@@ -242,7 +242,7 @@ function byRows(p) {
     return p;
 }
 /** How fast the sky goes by, and what's close to us, against the ground's 1. */
-const SKY_RATE = 0.12;
+const SKY_RATE = 0.02;
 const CLOSE_RATE = 1.4;
 /** Room at the sides of the close layer, for how much further it slides. */
 const CLOSE_PAD = 140;
@@ -250,7 +250,7 @@ const CLOSE_PAD = 140;
 const TUCKED = 38;
 /**
  * Everything painted on the background since the last call (or since the sky)
- * is this far away: it goes by at `rate` (0.12, the sky; 1, the ground) as we
+ * is this far away: it goes by at `rate` (0.02, the sky; 1, the ground) as we
  * look around, with what was pushed onto `liveBg` meanwhile. What's painted
  * after it is nearer. The last layer needs no call: it goes by at `c.rate`.
  */
@@ -360,7 +360,7 @@ function layersOf(c) {
 function slideOf(c, rate, far) {
     if (rate === 1 || c.outdoors || !far)
         return rate;
-    return 1 - Math.min(0.55, c.beyond / Math.max(1, c.reach));
+    return Math.max(rate, 1 - c.beyond / Math.max(1, c.reach));
 }
 const slid = (c, rate, pan, far) => Math.round(pan * slideOf(c, rate, far));
 /** The rate of whatever was `n`th to be added to a list of the background's, by the layers' counts of it. */

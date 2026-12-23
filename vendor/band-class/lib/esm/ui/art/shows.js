@@ -802,7 +802,7 @@ export function festival(c) {
     sky(c, L, T, R - L, 176 - T, { sun: time === 'day' ? [70, 40] : [60, 128], r: 15, clouds: 0, arc: { top: 168 } });
     clouds(c, { cols: DECK[time], cover: time === 'night' ? 0.1 : 0.45, to: 150, low: time === 'dawn' || time === 'dusk', hole: time === 'day' ? { x: 70, y: 40, r: 15 } : { x: 60, y: 128, r: 21 } });
     hills(bg, L, R, 146, 206, 14, mix(hex('#5f9a5a'), far, time === 'day' ? 0.35 : 0.7), 5, h.side);
-    distance(c, 0.28);
+    distance(c, 0.06);
     hills(bg, L, R, 170, 220, 7, mix(hex('#6fae5a'), far, time === 'day' ? 0.12 : 0.55), 8, h.side);
     const neon = [vivid(pal.accent), vivid(pal.primary), vivid(pal.secondary), [255, 230, 150]];
     // Lasers are always the colours lasers are, whatever the student wears.
@@ -836,12 +836,12 @@ export function festival(c) {
                 glowAt(p, x, y + 1, 7, 7, mod(k + Math.floor(m.t), 2) ? neon[k % 3] : [255, 240, 190], 0.8);
         }
     });
-    distance(c, 0.5);
+    distance(c, 0.2);
     // Trees behind the stage. (After them, what lights the sky from it.)
     const leaves = dye(tones('#26401f', '#3c6030', '#5c8a44', '#8ab45c', '#c0dc88'), h.amb, far, time === 'day' ? 0.06 : 0.2);
     for (const [x, s] of [[-262, 58], [-228, 46], [-30, 40], [6, 54], [58, 44], [420, 40], [452, 56], [650, 60], [686, 48]])
         leafy(bg, x, 212, s, leaves, h.side, 300 + x, { full: 0.5 });
-    distance(c, 0.76);
+    distance(c, 0.5);
     c.rate = 1;
     // The main stage: a great arch, a screen, line arrays, a DJ in the middle.
     const steel = ramp('#5a5474');
@@ -1382,6 +1382,11 @@ export function carnival(c) {
     const lights = c.is('fair-lights', time !== 'day');
     sky(c, L, T, R - L, 190 - T, { sun: time === 'day' ? [40, 36] : [46, 118], r: 15, clouds: 0 });
     clouds(c, { cols: DECK[time], cover: time === 'night' ? 0.1 : 0.45, to: 160, low: time === 'dawn' || time === 'dusk', hole: time === 'day' ? { x: 40, y: 36, r: 15 } : { x: 46, y: 118, r: 21 } });
+    // (Undergrowth, so that there's no sky between their feet.)
+    const under = dye(tones('#1c3018', '#2c4824', '#3f6430'), h.amb, far, time === 'day' ? 0.2 : 0.34);
+    for (let x = L; x < R; x++)
+        for (let y = Math.round(190 + 5 * Math.sin(x * 0.21) + 3 * Math.sin(x * 0.083)); y < 212; y++)
+            bg.set(x, y, under[(x * 7 + y * 5) % 11 < 4 ? 2 : (x + y * 3) % 5 < 2 ? 0 : 1]);
     for (let x = L; x < R; x += 15)
         leafy(bg, x, 206, 38 + (Math.abs(x * 7) % 19), dye(tones('#26401f', '#3c6030', '#5c8a44', '#8ab45c', '#c0dc88'), h.amb, far, time === 'day' ? 0.16 : 0.3), h.side, 40 + x, { full: 0.5 });
     if (time === 'night') {
@@ -1404,7 +1409,7 @@ export function carnival(c) {
             glowAt(p, x, y, 60, 50, col, 0.5 * (1 - u));
         });
     }
-    distance(c, 0.32);
+    distance(c, 0.15);
     // The coaster, and a slide to come down on a mat.
     coaster(c);
     helter(c, lights);
@@ -1421,8 +1426,8 @@ export function carnival(c) {
             balloon(p, x + sway, y, r, envelopes[k], fire, t, h.side, k !== 2);
         }
     });
-    distance(c, 0.52);
-    c.rate = 0.7;
+    distance(c, 0.35);
+    c.rate = 0.55;
     const bulbs = [[255, 226, 140], [255, 130, 150], [130, 230, 255], [255, 255, 240]];
     // The wheel: big, slow, lit; its spokes chase on the beat. Touch it to send it round.
     c.touch.push({ id: 'wheel', kind: 'poke', x: 270, y: 22, w: 160, h: 160, far: true }, { id: 'fair-lights', kind: 'flip', x: 112, y: 92, w: 150, h: 22 });
@@ -1831,7 +1836,8 @@ export function space(c) {
     bg.rect(L, T, R - L, 232 - T, hex('#05060f'));
     const q = rng(c.seed + 50);
     // What's outside goes by at its own rates: the near stars with the background, and `k` of the way to standing still, these.
-    c.beyond = 150;
+    c.beyond = 400;
+    c.rate = 0.1;
     const drift = (k) => Math.round(c.past * k);
     // Nebula and stars, all but still; a few nearer ones in front.
     const deep = new Px(bg.w, bg.h);
@@ -1864,7 +1870,7 @@ export function space(c) {
         const RR = 260;
         const cy = 124 + RR;
         const spin = m.clock * 2.2;
-        for (let x = 50; x < 431; x += 1) {
+        for (let x = -18; x < 499; x += 1) {
             const dx = x - 240;
             const top = cy - Math.sqrt(RR * RR - dx * dx);
             for (let y = Math.floor(top); y < 214; y += 1) {

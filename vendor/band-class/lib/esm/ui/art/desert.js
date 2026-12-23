@@ -50,8 +50,8 @@ export function desert(c) {
                 beam(p, [[x, y], [x + w * 0.4, y], [x + lean + w * 2.4, HORIZON + 2], [x + lean - w * 1.4, HORIZON + 2]], h.sun, (0.08 + 0.08 * m.mids) * c.now.a, 0.5);
             }
     });
-    distance(c, 0.46);
-    c.rate = 0.68;
+    distance(c, 0.07);
+    c.rate = 0.25;
     farCamp(c, dark, k);
     // --- the plain ---
     ground(c, time);
@@ -168,7 +168,7 @@ function mountains(c, k, h) {
             }
         }
     }
-    distance(c, 0.28);
+    distance(c, 0.04);
     // The beds: some thick and hard, some thin and soft.
     const q = rng(seed + 60);
     const beds = [];

@@ -61,7 +61,7 @@ export async function snapshotCamp(ctx, klass) {
         const { name, title, instrument, look, mood, art_id } = c;
         return {
             key: keyOf(c), person_id: ids.get(c.person_id), member_id: c.member_id, from: c.from, to: c.to, name, title, instrument, look, mood, art_id,
-            songs: shown.map((s) => ({ song_key: s.song_key, title: s.title, artists: s.artists, art_id: s.art_id, preview: has && s === song })),
+            songs: shown.map((s) => ({ song_key: s.song_key, title: s.title, artists: s.artists, album: s.album, art_id: s.art_id, preview: has && s === song })),
             can_open: mine && klass.members.some((m) => m.id === c.member_id),
         };
     }));

@@ -3,7 +3,7 @@ import { hex, mix, rng } from '../pixel';
 import { beam, speck, stroke, vivid } from './canvas';
 import { swing } from './dance';
 import { bar } from './lights';
-import { INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, leaning, limb, mod, motes, moved, paint, plant, poly, ramp, screen, shadow } from './stage';
+import { distance, INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, leaning, limb, mod, motes, moved, paint, plant, poly, ramp, screen, shadow } from './stage';
 import { hang } from './prints';
 import { BOOKS, HOURS, bigText, cat, curtains, hills, indoorLight, isDark, lamp, shelves, sky, snooze, steam, table, tree, window_ } from './scenery';
 const INDOOR = { dawn: [184, 162, 186], day: [242, 232, 220], dusk: [150, 114, 134], night: [84, 76, 122] };
@@ -35,23 +35,25 @@ export function bedroom(c) {
     indoorLight(c, INDOOR);
     c.floor = [[144, 286], [354, 290], [-150, 292], [600, 292]];
     c.wall = [[208, 34], [262, 26], [300, 78], [592, 58]];
-    c.beyond = 50;
+    c.beyond = 150;
     moved(c, -64, () => {
         // Out of the window: the street's roofs, a tree, someone going by.
         // (`moved` leaves the sun's way across alone: that's where it really is.)
-        sky(c, -22, 30, 220, 104, { sun: time === 'day' ? [118, 52] : [112, 78], r: 8, clouds: 3, arc: { x0: -48, x1: 96 } });
-        hills(bg, -22, 198, 112, 136, 8, mix(hex('#5f8f5a'), hex(HOURS[time].far), 0.5), 3, 1);
-        for (const [x, w, col] of [[-20, 24, '#8a9a7a'], [32, 30, '#b5655a'], [70, 26, '#7f8fb0'], [104, 34, '#c9a06a'], [164, 30, '#b07a8a']]) {
+        sky(c, -124, 30, 424, 104, { sun: time === 'day' ? [118, 52] : [112, 78], r: 8, clouds: 6, arc: { x0: -48, x1: 96 } });
+        hills(bg, -124, 300, 112, 136, 8, mix(hex('#5f8f5a'), hex(HOURS[time].far), 0.5), 3, 1);
+        distance(c, 0.05);
+        c.rate = 0.3;
+        for (const [x, w, col] of [[-122, 28, '#b07a8a'], [-88, 34, '#7f8fb0'], [-48, 24, '#c9a06a'], [198, 28, '#8a9a7a'], [230, 34, '#b5655a'], [270, 28, '#7f8fb0'], [-20, 24, '#8a9a7a'], [32, 30, '#b5655a'], [70, 26, '#7f8fb0'], [104, 34, '#c9a06a'], [164, 30, '#b07a8a']]) {
             const k = mix(hex(col), hex(HOURS[time].far), time === 'day' ? 0.15 : 0.55);
             paint(bg, box(x, 106, w, 30), ramp(k), { sh: 3 });
             paint(bg, poly([[x - 3, 107], [x + w / 2, 92], [x + w + 3, 107]]), ramp(mix(k, [70, 50, 70], 0.4)), { sh: 3 });
             for (const u of [5, w - 11])
                 bg.rect(x + u, 113, 6, 7, isDark(time) ? hex('#ffd27a') : hex('#cfe3ee'));
         }
-        for (const [x, s] of [[17, 34], [146, 46]])
+        for (const [x, s] of [[-60, 40], [17, 34], [146, 46], [264, 36]])
             tree(bg, x, 138, s, mix(hex('#4f9a55'), hex(HOURS[time].far), time === 'day' ? 0 : 0.5));
         c.liveBg.push((p, m) => {
-            const x = -30 + mod(m.clock * 9, 240);
+            const x = -130 + mod(m.clock * 9 + 100, 440);
             if (time !== 'night') {
                 p.rect(x, 122, 3, 6, pal.accent);
                 p.rect(x, 119, 3, 3, hex('#e9c2a2'));
@@ -329,17 +331,18 @@ export function cafe(c) {
     indoorLight(c, { ...INDOOR, day: [248, 236, 218], night: [104, 80, 92] });
     c.floor = [[142, 288], [350, 288], [-64, 294], [582, 290]];
     c.wall = [[146, 40], [322, 36], [656, 44]];
-    c.beyond = 50;
+    c.beyond = 150;
+    c.rate = 0.35;
     moved(c, -96, () => {
         // The street outside, with people going by.
         // (`moved` leaves the sun's way across alone.)
-        sky(c, -34, 40, 264, 60, { sun: [142, 62], r: 7, clouds: 3, arc: { x0: -92, x1: 96 } });
+        sky(c, -138, 40, 472, 60, { sun: [142, 62], r: 7, clouds: 5, arc: { x0: -92, x1: 96 } });
         const far = hex(HOURS[time].far);
         const dim = (v) => mix(v.map((q, i) => (q * Math.min(255, HOURS[time].amb[i] + 24)) / 255), far, 0.08);
         const shop = isDark(time) || time === 'dawn';
         // The shop, between a taller building and a lower one with the sky over it.
         for (let y = 40; y < 141; y++)
-            for (let x = -34; x < 230; x++) {
+            for (let x = -138; x < 334; x++) {
                 if (x >= 158 && y < 62)
                     continue;
                 const [row, j] = [Math.floor(y / 4), y % 4];
@@ -347,14 +350,14 @@ export function cafe(c) {
                 const seam = j === 0 || mod(x + (row % 2) * 4, 8) === 0;
                 bg.set(x, y, dim(mix(hex(red ? '#c42a2e' : x < 49 ? '#4a4450' : '#b0503e'), INK, (seam ? 0.3 : 0) + speck(Math.floor((x + (row % 2) * 4) / 8), row, 5) * 0.2)));
             }
-        paint(bg, box(157, 59, 74, 5), ramp(dim(hex('#d8b89a'))), { sh: 2, hi: 1 });
-        for (const x of [-26, 8, 28, 170, 194, 216])
+        paint(bg, box(157, 59, 178, 5), ramp(dim(hex('#d8b89a'))), { sh: 2, hi: 1 });
+        for (const x of [-118, -94, -70, -48, -26, 8, 28, 170, 194, 216, 240, 264, 284, 308])
             for (const y of x < 100 ? [50, 78] : [72]) {
                 paint(bg, box(x, y, 13, 19), ramp(dim(hex('#d8c8b4'))), { sh: 1, hi: 0 });
                 bg.rect(x + 2, y + 2, 9, 15, isDark(time) && (x + y) % 3 ? hex('#ffd27a') : dim(hex('#8fb0c4')));
                 bg.rect(x + 2, y + 9, 9, 1, dim(hex('#d8c8b4')));
             }
-        for (const [x, col] of [[-28, '#4f7a5a'], [168, '#3f6f9a']]) {
+        for (const [x, col] of [[-96, '#8a5a7a'], [-28, '#4f7a5a'], [168, '#3f6f9a'], [236, '#a8743a']]) {
             bg.rect(x, 108, 58, 32, dim(hex('#2c2a38')));
             bg.rect(x + 3, 111, 36, 26, isDark(time) ? hex('#e8a850') : dim(hex('#86a4b0')));
             bg.rect(x + 43, 111, 12, 29, dim(hex(col)));
@@ -387,11 +390,11 @@ export function cafe(c) {
         bg.rect(58, 133, 52, 2, dim(hex('#d83034')));
         for (const x of [60, 106])
             bg.rect(x, 135, 2, 6, dim(hex('#a02024')));
-        bg.rect(-34, 140, 264, 20, mix(hex('#8d8796'), far, 0.25));
+        bg.rect(-138, 140, 472, 20, mix(hex('#8d8796'), far, 0.25));
         c.liveBg.push((p, m) => {
             for (let k = 0; k < 4; k++) {
                 const d = k % 2 ? 1 : -1;
-                const x = -56 + mod(d * m.clock * (7 + k * 2) + k * 80 + 40, 310);
+                const x = -156 + mod(d * m.clock * (7 + k * 2) + k * 126 + 70, 508);
                 extra(p, x, 160, { top: ['#c8483f', '#4f86b8', '#e0b04a', '#5f9a6a'][k], skin: ['#eec1a0', '#8d5636', '#d9a07a', '#5e3a26'][k], hairStyle: ['short', 'long', 'cap', 'bun'][k], shade: { ambient: HOURS[time].fig, rim: HOURS[time].rim, a: 0.3, side: 1 } }, m.clock * 1.6 + k, 0.7);
             }
         });
@@ -609,20 +612,22 @@ export function library(c) {
     indoorLight(c, { dawn: [168, 138, 142], day: [214, 188, 160], dusk: [134, 92, 92], night: [78, 60, 84] });
     c.floor = [[144, 280], [352, 288], [-116, 292], [594, 290]];
     c.wall = [[140, 132], [340, 132], [240, 146]];
-    c.beyond = 50;
+    c.beyond = 150;
     // Two tall arched windows, one at the end of the stacks and one over a seat to read in: the same garden outside both.
     const [ax, bx] = [196, -206];
-    sky(c, -262, 18, 604, 132, { sun: time === 'day' ? [258, 44] : [240, 92], r: 9, clouds: 4, arc: { x0: 187, x1: 293, hz: 136, top: 90 } });
+    sky(c, -364, 18, 808, 132, { sun: time === 'day' ? [258, 44] : [240, 92], r: 9, clouds: 6, arc: { x0: 187, x1: 293, hz: 136, top: 90 } });
     const leaf = (col) => mix(hex(col), hex(HOURS[time].far), time === 'day' ? 0 : 0.55);
-    hills(bg, -262, 342, 120, 156, 6, mix(hex('#5f8f5a'), hex(HOURS[time].far), 0.62), 8, 1);
-    for (const [x, y, s, col, sd] of [[214, 140, 60, '#5f9a55', 1], [306, 146, 74, '#6fa05a', 4], [152, 142, 48, '#5a8f5f', 6], [-232, 152, 70, '#5a8f5f', 3], [-128, 152, 88, '#6fa05a', 5], [-86, 150, 56, '#5f9a55', 2]])
+    hills(bg, -364, 444, 120, 156, 6, mix(hex('#5f8f5a'), hex(HOURS[time].far), 0.62), 8, 1);
+    distance(c, 0.05);
+    c.rate = 0.3;
+    for (const [x, y, s, col, sd] of [[214, 140, 60, '#5f9a55', 1], [306, 146, 74, '#6fa05a', 4], [152, 142, 48, '#5a8f5f', 6], [-232, 152, 70, '#5a8f5f', 3], [-128, 152, 88, '#6fa05a', 5], [-86, 150, 56, '#5f9a55', 2], [-322, 148, 62, '#6fa05a', 7], [-18, 146, 66, '#5a8f5f', 8], [64, 150, 58, '#5f9a55', 9], [400, 148, 68, '#5a8f5f', 10]])
         tree(bg, x, y, s, leaf(col), hex('#7a4f38'), sd);
-    hills(bg, -262, 342, 130, 156, 6, mix(hex('#5f8f5a'), hex(HOURS[time].far), 0.5), 5, 1);
+    hills(bg, -364, 444, 130, 156, 6, mix(hex('#5f8f5a'), hex(HOURS[time].far), 0.5), 5, 1);
     // A path, and somebody going along it.
-    for (let x = -262; x < 342; x++)
+    for (let x = -364; x < 444; x++)
         bg.rect(x, 141 + Math.sin(x * 0.03) * 1.4, 1, 3, mix(hex('#d8c4a0'), hex(HOURS[time].far), isDark(time) ? 0.6 : 0.2));
     c.liveBg.push((p, m) => {
-        const x = -262 + mod(m.clock * 7 + 90, 604);
+        const x = -364 + mod(m.clock * 7 + 190, 808);
         const y = 143 + Math.round(Math.sin(x * 0.03) * 1.4);
         p.rect(x, y - 7, 3, 5, pal.accent);
         p.rect(x, y - 10, 3, 3, hex('#e9c2a2'));
@@ -1221,19 +1226,21 @@ export function diner(c) {
     indoorLight(c, { dawn: [196, 174, 190], day: [248, 240, 230], dusk: [170, 126, 146], night: [128, 104, 136] }, { rim: { night: [255, 90, 160], dusk: [255, 130, 130] }, side: 1 });
     c.floor = [[140, 284], [350, 286], [-108, 294], [600, 292]];
     c.wall = [[124, 50], [372, 40], [248, 90], [566, 40]];
-    c.beyond = 50;
+    c.beyond = 150;
     moved(c, -112, () => {
         // The highway outside, past both windows. (`moved` leaves the sun's way across alone.)
-        sky(c, -160, 46, 402, 60, { sun: [150, 72], r: 8, clouds: 4, arc: { x0: -118, x1: 94, hz: 106, top: 46 } });
+        sky(c, -264, 46, 610, 60, { sun: [150, 72], r: 8, clouds: 5, arc: { x0: -118, x1: 94, hz: 106, top: 46 } });
         const far = hex(HOURS[time].far);
-        hills(bg, -160, 242, 104, 124, 8, mix(hex('#a9805a'), far, 0.55), 2, 1);
-        bg.rect(-160, 122, 402, 30, mix(hex('#5a5564'), far, 0.25));
-        for (let x = -160; x < 242; x += 18)
+        hills(bg, -264, 346, 104, 124, 8, mix(hex('#a9805a'), far, 0.55), 2, 1);
+        distance(c, 0.05);
+        c.rate = 0.35;
+        bg.rect(-264, 122, 610, 30, mix(hex('#5a5564'), far, 0.25));
+        for (let x = -268; x < 346; x += 18)
             bg.rect(x, 137, 10, 2, hex('#f0d35c'));
         bg.rect(132, 74, 2, 50, INK);
         // Telegraph poles, going off along it, and a water tower.
         const dusty = (col) => mix(hex(col), far, isDark(time) ? 0.6 : 0.3);
-        for (const x of [-144, -86, -28, 30, 88, 146, 204]) {
+        for (const x of [-318, -260, -202, -144, -86, -28, 30, 88, 146, 204, 262, 320]) {
             bg.rect(x, 78, 2, 44, dusty('#5a4438'));
             bg.rect(x - 6, 82, 14, 2, dusty('#5a4438'));
             for (let i = 0; i < 58; i++)
@@ -1250,7 +1257,7 @@ export function diner(c) {
             bigText(p, 123, 66, 'GAS', [255, 244, 220], 2, on);
             for (let k = 0; k < 3; k++) {
                 const d = k % 2 ? 1 : -1;
-                const x = Math.round(-180 + mod(d * m.clock * (34 + k * 9) + k * 150 + 130, 440));
+                const x = Math.round(-250 + mod(d * m.clock * (34 + k * 9) + k * 190 + 200, 580));
                 const y = d > 0 ? 146 : 132;
                 const col = ramp([hex('#d8282c'), hex('#e8e2ee'), hex('#4f86b8')][k]);
                 if (isDark(time))

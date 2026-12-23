@@ -212,13 +212,15 @@ export declare function fade(p: Px, q: Px, k: number): Px;
 export declare function buildRoom(art: RoomArt, time: Time, pal: Palette, seed: number, f?: Frame, visit?: Visit, dress?: (c: Ctx) => void): Room;
 /** `src` onto `p`, each where its own `ox`, `oy` say it is. */
 export declare function over(p: Px, src: Px): void;
+/** Note which rows of a finished layer are clear (0) and which are solid (2), so they're quick to lay down. */
+export declare function byRows(p: Px): Px;
 /** What a page shows of a room: this much of it, with the core at `ox`, `oy` when looking straight ahead, and looking `pan` px to the right. */
 export interface View extends Frame {
     pan: number;
 }
 /**
  * Everything painted on the background since the last call (or since the sky)
- * is this far away: it goes by at `rate` (0.12, the sky; 1, the ground) as we
+ * is this far away: it goes by at `rate` (0.02, the sky; 1, the ground) as we
  * look around, with what was pushed onto `liveBg` meanwhile. What's painted
  * after it is nearer. The last layer needs no call: it goes by at `c.rate`.
  */

@@ -4,11 +4,12 @@
  * sky; boats, birds and lamps on the lake; and a few things over the grass.
  * Much of it keeps time with the song, and nothing flashes.
  *
- * Each is drawn in the camp's own coordinates, from its seed and its age, so
- * it's in the same place for everyone.
+ * Each is drawn from its seed and its age, so it's in the same place for
+ * everyone. What's far away hardly moves as one looks along the camp: the sky
+ * is drawn in coordinates of its own, which slide at its own rate.
  */
-import { CAMP_W } from '../../core/camp/ground';
-import { Px, hex, mix, rng } from '../pixel';
+import { CAMP_W, SHORE } from '../../core/camp/ground';
+import { Px, hex, lay, mix, rng } from '../pixel';
 import { beam, speck } from './canvas';
 import { swing } from './dance';
 import { balloon, tones } from './land';
@@ -20,6 +21,14 @@ const clamp = (v) => max(0, min(1, v));
 const ease = (v) => v * v * (3 - 2 * v);
 /** Where the sky ends and the lake begins. */
 export const HORIZON = 116;
+// How fast each goes by as one looks along the camp, against the ground's 1.
+export const SKY_RATE = 0.02;
+export const CLOUD_RATE = 0.03;
+export const HILLS_RATE = 0.05;
+export const AIR_RATE = 0.09;
+export const FAR_SHORE = 0.12;
+/** The lake, by how far down the picture: from the far shore's rate to the near one's. */
+export const lakeRate = (y) => FAR_SHORE + (1 - FAR_SHORE) * clamp((y - HORIZON) / (SHORE - HORIZON)) ** 1.7;
 /** How long something takes to come, and to go (s). */
 const COMING = 14;
 /** How strongly the `k`th of `n` answers this beat: they take turns. Breathing slowly when nothing plays. */
@@ -28,14 +37,14 @@ const WIDE = CAMP_W + 240;
 /** Something that keeps going across, coming round again: where it is. */
 const across = (from, moved) => mod(from + moved, WIDE) - 120;
 /** A single pass over the camp, again after a while; null between, and when there isn't time for another. */
-function pass(s, speed, rest, room) {
-    const takes = (CAMP_W + room * 2) / speed;
+function pass({ s, lo, hi }, speed, rest, room) {
+    const takes = (hi - lo + room * 2) / speed;
     const n = floor(s.age / (takes + rest));
     const into = s.age - n * (takes + rest);
     if (into > takes || s.left < takes - into)
         return null;
     const d = (s.seed + n) % 2 ? 1 : -1;
-    return { x: d > 0 ? -room + into * speed : CAMP_W + room - into * speed, d, n };
+    return { x: d > 0 ? lo - room + into * speed : hi + room - into * speed, d, n };
 }
 // --- in the sky --------------------------------------------------------------------
 const SETS = [tones('#e8482c', '#f0b42c', '#f4ead0'), tones('#3f8f8a', '#f4ead0', '#f2c46d'), tones('#7a4f8f', '#e58aa8', '#f4d8c0'), tones('#2f5f9a', '#7fc4e0', '#f4f0e0'), tones('#5f9450', '#f2d060', '#e8733c')];
@@ -51,8 +60,9 @@ const balloons = ({ p, m, c, s, seen, high }) => {
         balloon(p, round(x), round(y), r, SETS[(k + s.seed) % SETS.length], fire, c.light, c.hour.side, k % 2 === 0);
     }
 };
-const jet = ({ p, m, c, s, x0, x1, high }) => {
-    const at = pass(s, 24, 26, 60);
+const jet = (a0) => {
+    const { p, m, c, s, x0, x1, high } = a0;
+    const at = pass(a0, 24, 26, 60);
     if (!at)
         return;
     const { x, d } = at;
@@ -85,10 +95,11 @@ const jet = ({ p, m, c, s, x0, x1, high }) => {
         }
 };
 const SAYS = ['ONE MORE SONG', 'BAND CAMP', 'PLAY IT AGAIN', 'EVERYBODY SING', 'TURN IT UP', 'SWIM AFTER LUNCH'];
-const biplane = ({ p, m, c, s, high }) => {
+const biplane = (a0) => {
+    const { p, m, c, s, high } = a0;
     const says = SAYS[s.seed % SAYS.length];
     const long = says.length * 4 + 10;
-    const at = pass(s, 17, 34, long + 50);
+    const at = pass(a0, 17, 34, long + 50);
     if (!at)
         return;
     const { x, d } = at;
@@ -126,8 +137,9 @@ function bird(p, x, y, up, span, col) {
     p.line(x, y, x + span, tip, col);
 }
 const dusky = (c) => mix(c.hour.far.startsWith('#') ? hex(c.hour.far) : INK, INK, 0.62);
-const geese = ({ p, m, c, s, seen, high }) => {
-    const at = pass(s, 19, 22, 130);
+const geese = (a0) => {
+    const { p, m, c, s, seen, high } = a0;
+    const at = pass(a0, 19, 22, 130);
     if (!at)
         return;
     const col = dusky(c);
@@ -153,11 +165,11 @@ const gulls = ({ p, m, c, s, seen, high }) => {
         bird(p, x, high(0.72) + sin(m.clock * 0.7 + k * 2) * 5 + (k % 3) * 9, m.on ? 1 - 2 * turn(m, k, 2) : sin(m.clock * 4 + k), 4, col);
     }
 };
-const starlings = ({ p, m, c, s, seen, high }) => {
+const starlings = ({ p, m, c, s, seen, high, lo, hi }) => {
     const col = dusky(c);
     // Two flocks, each a shape that turns itself inside out, and swells with the bass.
     for (const f of [0, 1]) {
-        const cx = 330 + f * 620 + sin(s.age * 0.09 + f * 2 + s.seed) * 190;
+        const cx = lo + (hi - lo) * (0.28 + f * 0.44 + 0.16 * sin(s.age * 0.09 + f * 2 + s.seed));
         if (!seen(cx, 110))
             continue;
         const cy = high(0.55) + sin(s.age * 0.17 + f) * 10;
@@ -200,9 +212,9 @@ const kites = ({ p, m, c, s, seen, high }) => {
     }
 };
 const BOW = [[232, 70, 70], [244, 140, 50], [250, 220, 80], [90, 200, 110], [70, 160, 235], [90, 90, 220], [160, 80, 200]];
-const rainbow = ({ p, m, s, c, x0, x1 }) => {
-    const cx = 330 + (s.seed % 620);
-    const [rx, ry] = [300, 92 + min(120, c.top * 0.5)];
+const rainbow = ({ p, m, s, c, x0, x1, lo, hi }) => {
+    const cx = round(lo + (hi - lo) * (0.3 + (s.seed % 41) / 100));
+    const [rx, ry] = [round(min(300, max(150, (hi - lo) * 0.45))), 92 + min(120, c.top * 0.5)];
     for (let x = max(floor(x0), cx - rx); x < min(x1, cx + rx); x++) {
         const e = 1 - ((x - cx) / rx) ** 2;
         if (e <= 0)
@@ -215,9 +227,9 @@ const rainbow = ({ p, m, s, c, x0, x1 }) => {
         }
     }
 };
-const airship = ({ p, m, c, s, seen, high }) => {
+const airship = ({ p, m, c, s, seen, high, lo, hi }) => {
     const d = s.seed % 2 ? 1 : -1;
-    const x = round(across(300 + (s.seed % 700), d * s.age * 5));
+    const x = round(lo - 60 + mod(60 + (s.seed % 300) + d * s.age * 5, hi - lo + 120));
     if (!seen(x, 60))
         return;
     const y = round(high(0.42) + sin(m.clock * 0.3) * 2);
@@ -294,15 +306,16 @@ const FLIGHTS = [
     (u) => (u < 0.62 ? [cos((u / 0.62) * 2 * PI), sin((u / 0.62) * 2 * PI)] : [0.5 * cos((u / 0.38) * 2 * PI), 0.5 * sin((u / 0.38) * 2 * PI)]),
 ];
 const LIT = [[110, 230, 255], [255, 120, 190], [255, 214, 110], [130, 255, 170], [190, 150, 255]];
-const drones = ({ p, m, c, s, seen, high }) => {
+const drones = ({ p, m, c, s, seen, high, lo, hi }) => {
     const N = 72;
     // Another picture every 16 beats, going over to it in three.
     const beats = m.roll / 16;
     const n = floor(beats);
     const go = ease(clamp((beats - n) * (16 / 3)));
     const size = 25 + min(16, c.top * 0.08);
-    for (const f of [0, 1, 2]) {
-        const cx = 200 + f * 430 + (s.seed % 60);
+    const flights = max(1, min(3, round((hi - lo) / 330)));
+    for (let f = 0; f < flights; f++) {
+        const cx = round(lo + ((hi - lo) * (f + 0.5)) / flights) - 30 + (s.seed % 60);
         if (!seen(cx, size * 1.6))
             continue;
         const cy = high(0.42) + sin(m.clock * 0.4 + f) * 2;
@@ -348,10 +361,11 @@ const JOINED = [
     // A trumpet.
     { at: [[-1, 0], [-0.3, 0], [0.4, 0], [0.95, -0.5], [0.95, 0.5], [-0.3, 0.5], [0.3, 0.5], [-0.1, -0.35], [0.12, -0.35]], to: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 2], [1, 5], [5, 6], [6, 2], [1, 7], [7, 8]] },
 ];
-const constellations = ({ p, m, c, s, x0, x1, seen, high }) => {
+const constellations = ({ p, m, c, s, x0, x1, seen, high, lo, hi }) => {
     const size = 27 + min(14, c.top * 0.06);
-    for (const f of [0, 1, 2, 3]) {
-        const cx = 170 + f * 310 + (s.seed % 40);
+    const many = max(1, min(4, round((hi - lo) / 250)));
+    for (let f = 0; f < many; f++) {
+        const cx = round(lo + ((hi - lo) * (f + 0.5)) / many) - 20 + (s.seed % 40);
         if (!seen(cx, size * 1.4))
             continue;
         const cy = high(0.32 + (f % 2) * 0.22);
@@ -404,11 +418,11 @@ const meteors = ({ p, m, c, s, seen, high }) => {
     if (c.dark)
         glowAt(p, 640, -c.top, 500, 40, [60, 70, 160], 0.1);
 };
-const saucer = ({ p, m, s, seen, high }) => {
+const saucer = ({ p, m, s, seen, high, lo, hi }) => {
     // It hangs about, then is somewhere else.
     const n = floor(m.roll / 32);
     const go = ease(clamp((m.roll / 32 - n) * 12));
-    const spot = (q) => [120 + speck(q, 1, s.seed % 967) * (CAMP_W - 240), high(0.2 + 0.45 * speck(q, 2, s.seed % 967))];
+    const spot = (q) => [lo + 40 + speck(q, 1, s.seed % 967) * (hi - lo - 80), high(0.2 + 0.45 * speck(q, 2, s.seed % 967))];
     const [a, b] = [spot(n - 1), spot(n)];
     const x = round(a[0] + (b[0] - a[0]) * go);
     const y = round(a[1] + (b[1] - a[1]) * go + sin(m.clock * 1.3) * 2 - 3 * m.dip);
@@ -494,6 +508,10 @@ function clouds({ p, m, c, s, x0 }, k) {
             const i = (row + sx) * 4;
             const a = (from[i + 3] / 255) * k;
             const w = lit[x];
+            if (p.glass) {
+                lay(to, o, from[i] + (190 - from[i]) * w, from[i + 1] + (180 - from[i + 1]) * w, from[i + 2] + (255 - from[i + 2]) * w, a);
+                continue;
+            }
             to[o] += (from[i] + (190 - from[i]) * w - to[o]) * a;
             to[o + 1] += (from[i + 1] + (180 - from[i + 1]) * w - to[o + 1]) * a;
             to[o + 2] += (from[i + 2] + (255 - from[i + 2]) * w - to[o + 2]) * a;
@@ -501,11 +519,11 @@ function clouds({ p, m, c, s, x0 }, k) {
     }
 }
 // --- on the lake -------------------------------------------------------------------
-const regatta = ({ p, m, c, s, seen }) => {
+const regatta = ({ p, m, c, s, seen, out }) => {
     const sails = ['#f4ead0', '#e8733c', '#7fc4e0', '#f2c46d', '#e58aa8', '#b8d8a0', '#f4ead0'];
     for (let k = 0; k < 7; k++) {
         const near = k % 3;
-        const x = across(k * 208 + (s.seed % 150), s.age * (3 + near));
+        const x = across(k * 208 + (s.seed % 150), s.age * (3 + near)) + out(126 + near * 9);
         if (!seen(x, 24))
             continue;
         const y = 124 + near * 9 + sin(m.clock + k * 2);
@@ -521,11 +539,11 @@ const regatta = ({ p, m, c, s, seen }) => {
             p.rect(x - 4 * z + sin(j + m.clock * 2) * 2, y + j, 8 * z, 1, cloth, 0.3);
     }
 };
-const swans = ({ p, m, c, s, seen }) => {
+const swans = ({ p, m, c, s, seen, out }) => {
     const white = c.light(hex('#fbf6f0'));
     for (let k = 0; k < 7; k++) {
         const d = k < 4 ? 1 : -1;
-        const x = round(across((k < 4 ? 260 : 900) + k * 34 + (s.seed % 260), d * s.age * 2.4));
+        const x = round(across((k < 4 ? 260 : 900) + k * 34 + (s.seed % 260), d * s.age * 2.4) + out(152 + (k % 3) * 9));
         // (Clear of the jetty, which is in front of them.)
         if (!seen(x, 20))
             continue;
@@ -543,9 +561,9 @@ const swans = ({ p, m, c, s, seen }) => {
         }
     }
 };
-const mist = ({ p, m, s, seen }) => {
+const mist = ({ p, m, s, seen, out }) => {
     for (let k = 0; k < 13; k++) {
-        const x = across(k * 121 + (s.seed % 100), s.age * (1.5 + (k % 3)));
+        const x = across(k * 121 + (s.seed % 100), s.age * (1.5 + (k % 3))) + out(122 + (k % 4) * 11);
         if (!seen(x, 120))
             continue;
         // It breathes with the middle of the song.
@@ -553,9 +571,9 @@ const mist = ({ p, m, s, seen }) => {
     }
 };
 /** A village on the far shore, every window of it in the song, and all of it again in the water. */
-const village = ({ p, m, s, seen }) => {
+const village = ({ p, m, s, seen, out }) => {
     for (let f = 0; f < 6; f++) {
-        const x = 60 + f * 212 + (s.seed % 60);
+        const x = 60 + f * 212 + (s.seed % 60) + out(HORIZON);
         if (!seen(x + 30, 60))
             continue;
         const cols = f % 2 ? [[255, 170, 90], [255, 236, 170]] : [[90, 220, 200], [255, 220, 140]];
@@ -571,12 +589,12 @@ const village = ({ p, m, s, seen }) => {
         glowAt(p, x + 34, HORIZON - 4, 56, 24, cols[0], 0.2 + 0.3 * m.energy);
     }
 };
-const floats = ({ p, m, s, seen }) => {
+const floats = ({ p, m, s, seen, out }) => {
     for (let k = 0; k < 64; k++) {
-        const x = mod(speck(k, 1, s.seed % 953) * CAMP_W + s.age * 0.9 + sin(m.clock * 0.2 + k) * 5, CAMP_W);
+        const far = speck(k, 2, s.seed % 953);
+        const x = mod(speck(k, 1, s.seed % 953) * CAMP_W + s.age * 0.9 + sin(m.clock * 0.2 + k) * 5, CAMP_W) + out(126 + far * 54);
         if (!seen(x, 16))
             continue;
-        const far = speck(k, 2, s.seed % 953);
         const y = 126 + far * 54 + sin(m.clock * 0.9 + k) * 0.9;
         const v = turn(m, k, 3);
         const z = far > 0.45 ? 1 : 0;
@@ -664,24 +682,33 @@ const bubbles = ({ p, m, s, seen }) => {
     }
 };
 const DRAWN = {
-    balloons: ['sky', balloons], jet: ['sky', jet], biplane: ['sky', biplane], geese: ['sky', geese], gulls: ['sky', gulls], starlings: ['sky', starlings],
-    kites: ['sky', kites], rainbow: ['sky', rainbow], airship: ['sky', airship], lanterns: ['sky', lanterns], drones: ['sky', drones], beams: ['sky', beams],
-    constellations: ['sky', constellations], aurora: ['sky', aurora], meteors: ['sky', meteors], saucer: ['sky', saucer],
+    balloons: ['air', balloons], jet: ['air', jet], biplane: ['air', biplane], geese: ['air', geese], gulls: ['air', gulls], starlings: ['air', starlings],
+    kites: ['air', kites], rainbow: ['far', rainbow], airship: ['air', airship], lanterns: ['air', lanterns], drones: ['air', drones], beams: ['air', beams],
+    constellations: ['far', constellations], aurora: ['far', aurora], meteors: ['far', meteors], saucer: ['air', saucer],
     regatta: ['lake', regatta], swans: ['lake', swans], mist: ['lake', mist], village: ['lake', village], floats: ['lake', floats],
     garlands: ['ground', garlands], pathlights: ['ground', pathlights], butterflies: ['front', butterflies], bubbles: ['front', bubbles],
 };
 /** What's far off comes first: lights in the sky are behind the clouds, and whatever flies is in front of them. */
 const BEHIND_CLOUDS = new Set(['aurora', 'constellations', 'meteors', 'rainbow']);
 const order = (s) => (BEHIND_CLOUDS.has(s.id) ? 0 : s.id in DRAWN ? 2 : 1);
-/** Draw those of one layer that are about. `x0`: the left of the view. */
-export function drawSights(p, m, c, sights, layer, x0) {
+const layerOf = (id) => (id in DRAWN ? DRAWN[id][0] : 'far');
+export const anySights = (sights, layer) => sights.some((s) => s.id !== 'clear' && layerOf(s.id) === layer);
+/**
+ * Draw those of one layer that are about, where `p` is at the layer's own rate.
+ * `x0`: the left of the picture, as the layer has it. `look`: the middle of the view along the camp, and its width.
+ */
+export function drawSights(p, m, c, sights, layer, x0, look) {
     const x1 = x0 + p.w;
+    const rate = layer === 'far' ? CLOUD_RATE : layer === 'air' ? AIR_RATE : 1;
+    const half = (look.w + rate * (CAMP_W - look.w)) / 2;
+    const [lo, hi] = [CAMP_W / 2 - half, CAMP_W / 2 + half];
+    const out = (y) => round((1 - lakeRate(y)) * (look.mid - CAMP_W / 2));
     const high = (u) => -c.top + 14 + u * (c.top + 58);
     for (const s of [...sights].sort((a, b) => order(a) - order(b))) {
         const k = ease(clamp(min(s.age, s.left) / COMING));
-        const at = { p, m, c, s, x0, x1, high, seen: (x, r) => x + r >= x0 && x - r <= x1 };
+        const at = { p, m, c, s, x0, x1, lo, hi, out, high, seen: (x, r) => x + r >= x0 && x - r <= x1 };
         if (!(s.id in DRAWN)) {
-            if (layer === 'sky')
+            if (layer === 'far')
                 clouds(at, k);
             continue;
         }

@@ -126,7 +126,7 @@ export function capetown(c) {
     const at = (v, far) => dye(v, h.amb, hz, far);
     // Across the bay and the Flats, the Hottentots Holland, going blue.
     range(bg, c, { top: (x) => 160 - 10 * noise(x / 46, 2, 301) - 4 * noise(x / 15, 3, 301) - max(0, 6 - abs(x - 6) / 5), to: 178, cols: at(tones('#34466a', '#4e6284', '#7488a4', '#a0b0c0'), 0.45), side: h.side, seed: 302, relief: 1.4 });
-    distance(c, 0.16);
+    distance(c, 0.03);
     // --- the mountain ---
     range(bg, c, { top: along([[376, 140], [392, 124], [416, 120], [440, 126], [466, 140], [510, 158]]), to: 176, from: 376, till: 510, cols: at(tones('#34384a', '#505468', '#747688', '#a0a0a8'), 0.34), side: h.side, seed: 303, relief: 2 });
     sandstone(bg, { top: TABLE, from: 84, till: 470, to: 178, cliff: 0.46, side: h.side, seed: 310, dyed: at });
@@ -176,7 +176,7 @@ export function capetown(c) {
             }
         }
     });
-    distance(c, 0.28);
+    distance(c, 0.05);
     // --- Lion's Head ---
     sandstone(bg, { top: LION, from: 352, till: min(R, 1000), to: 204, cliff: 0.24, side: h.side, seed: 330, dyed: (v, far) => at(v, far * 0.6) });
     within(c, (p, m) => {
@@ -189,7 +189,7 @@ export function capetown(c) {
             p.set(x, LION(x) + 26 * (1 - u) ** 1.4 + 3, [255, 240, 190], 0.6 + 0.4 * m.pulse);
         }
     });
-    distance(c, 0.38);
+    distance(c, 0.09);
     // --- the city bowl, and the harbour ---
     const quay = (x) => 186 - max(0, x + 60) * 0.12;
     const water = (x, y) => x < 16 && y < quay(x);
@@ -252,7 +252,7 @@ export function capetown(c) {
         p.rect(x - 2, y + 27, 5, 5, t(hex('#c83a3a')));
         p.line(x + 1, y + 32, x + 5, y + 33, t(INK));
     });
-    c.rate = 0.55;
+    c.rate = 0.16;
     // --- our side of the hill ---
     const brow = (x) => 224 - 7 * sin(x * 0.011 + 1.2) + (rough(x / 12, 1, 360, 2) - 0.5) * 5;
     soil(fg, c, { y0: brow, cols: tones('#3a3a22', '#5a5630', '#7c7242', '#a09058', '#c4b078'), horizon: 176, seed: 361, grit: 0.006 });
@@ -374,7 +374,7 @@ export function taipei(c) {
     const ridge = (y, amp, far, seed) => range(bg, c, { top: (x) => y - amp * noise(x / 58, 1, seed) - amp * 0.3 * noise(x / 17, 2, seed) + max(0, 150 - x) * 0.05, to: 172, cols: at(tones('#2a4458', '#3e5c70', '#5c7c8c', '#8aa4ac'), far), side: h.side, seed, relief: 1.2, haze: hz, mist: 0.9 });
     ridge(150, 20, 0.62, 401);
     ridge(158, 16, 0.42, 402);
-    distance(c, 0.16);
+    distance(c, 0.03);
     // --- the basin, to the hills ---
     const walls = [tones('#7a7680', '#a29ea4', '#c8c4c4', '#ece8e2'), tones('#8a6e66', '#b0948a', '#d0b6a8', '#ecd8c8'), tones('#5a6272', '#7e8896', '#a8b0ba', '#d4dadc')].map((v) => at(v, 0.1));
     const trees = at(tones('#16301e', '#27482a', '#40663a', '#688a4c'), 0.06);
@@ -384,7 +384,7 @@ export function taipei(c) {
         if (dark)
             rippleOut(p, m, lit, 125, 190, [GOLD, [255, 236, 190], [255, 150, 90], [140, 230, 255]]);
     });
-    distance(c, 0.28);
+    distance(c, 0.06);
     // --- Xinyi: 101, and what stands round it ---
     const [X, TIP, BASE] = [125, 20, 206];
     const near = { ...look, mist: 0.16 };
@@ -465,7 +465,7 @@ export function taipei(c) {
         // The gold dome among the towers.
         glowAt(p, 301, BASE - 44, 14, 12, GOLD, 0.35 + 0.35 * bar(m, 3, 6));
     });
-    distance(c, 0.42);
+    distance(c, 0.09);
     // --- nearer: flats, an avenue running off to the hills ---
     sprawl(bg, { y0: 200, y1: 224, x0: L, x1: R, walls, roofs, trees, green: (x) => (x > 140 && x < 340 ? 0.7 : 0.26), high: (x) => 1.6 + 1.2 * noise(x / 22, 2, 431), look: { ...look, mist: 0.1 }, side: h.side, seed: 430, not: (x, y) => abs(x - 446 - (y - 200) * 0.5) < 9 });
     const pink = at(tones('#7a4a54', '#a86a74', '#cc909a', '#ecb8bc'), 0.02);
@@ -493,7 +493,7 @@ export function taipei(c) {
         if (dark)
             glowAt(p, road(212), 210, 24, 24, GOLD, 0.25 + 0.2 * (m.on ? m.bass : 0.3));
     });
-    distance(c, 0.6);
+    distance(c, 0.15);
     // --- the shoulder of the mountain, deep in leaves ---
     const wood = [at(tones('#10261a', '#1e3e24', '#335c30', '#54803e', '#86a850'), 0.02), at(tones('#1c2e18', '#32481f', '#506a2c', '#7e9440', '#b0b85c'), 0.02)];
     const lime = at(tones('#4a5a14', '#74881c', '#a4b82c', '#d0dc4c', '#eef08a'), 0);
@@ -503,7 +503,7 @@ export function taipei(c) {
             const bright = (k * 7 + r * 3) % 17 === 5;
             leafy(bg, x, mound(x) + 14 + r * 9, 20 + r * 5 + speck(k, r, 440) * 9, bright ? lime : wood[(k + r) % 2], h.side, 440 + r * 90 + k, { full: 0.8 });
         }
-    c.rate = 0.76;
+    c.rate = 0.4;
     // --- the lookout: big rocks, a deck, a rail ---
     soil(fg, c, { y0: (x) => 232 + (rough(x / 14, 1, 460, 2) - 0.5) * 5, cols: tones('#4a4642', '#686259', '#8c8476', '#b0a692', '#cec4ac'), horizon: 180, seed: 461, grit: 0.006 });
     const plank = tones('#5a4032', '#7a5a44', '#9c785a', '#bc9a76', '#d4b690');

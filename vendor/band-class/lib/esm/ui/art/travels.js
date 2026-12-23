@@ -10,7 +10,9 @@ export function train(c) {
     const { fg, near, L, R, T, B, pal, time } = c;
     indoorLight(c, { dawn: [196, 172, 190], day: [244, 240, 234], dusk: [168, 126, 144], night: [138, 128, 156] }, { side: -1 });
     c.floor = [[140, 284], [356, 288], [-28, 292], [540, 294]];
-    c.beyond = 50;
+    // (It's painted all the way along, so there's no end to it.)
+    c.beyond = 400;
+    c.rate = 0.1;
     c.wall = [[240, 24], [266, 138]];
     const h = HOURS[time];
     const far = hex(h.far);

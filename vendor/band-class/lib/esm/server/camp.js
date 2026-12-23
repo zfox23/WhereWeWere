@@ -453,7 +453,7 @@ function cardOf(p, me, open) {
         instrument: c.instrument,
         look: c.look,
         mood: poseOf(c.moods),
-        songs: stats.top_songs.map(({ song_key, title, artists, preview, art_id }) => ({ song_key, title, artists, preview, art_id })),
+        songs: stats.top_songs.map(({ song_key, title, artists, album, preview, art_id }) => ({ song_key, title, artists, album, preview, art_id })),
         art_id: stats.top_albums.find((a) => a.art_id)?.art_id ?? stats.top_songs.find((t) => t.art_id)?.art_id ?? null,
         can_open: mine || open.has(p.personId),
         ...(mine ? { shares: p.shares } : {}),

@@ -11,6 +11,11 @@
       "require": "./lib/cjs/core/index.js",
       "import": "./lib/esm/core/index.js"
     },
+    "./covers": {
+      "types": "./lib/esm/core/covers.d.ts",
+      "require": "./lib/cjs/core/covers.js",
+      "import": "./lib/esm/core/covers.js"
+    },
     "./server": {
       "types": "./lib/esm/server/index.d.ts",
       "require": "./lib/cjs/server/index.js",
@@ -60,5 +65,5 @@
       "optional": true
     }
   },
-  "builtFrom": "2045ebb"
+  "builtFrom": "c3dbe8c"
 }

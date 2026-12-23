@@ -46,7 +46,7 @@ export function seoul(c) {
     const teeth = along([[-400, 150], [-100, 142], [-20, 132], [40, 136], [84, 124], [120, 118], [150, 112], [168, 104], [180, 99], [190, 103], [202, 98], [216, 105], [240, 116], [276, 124], [320, 122], [350, 130], [420, 138], [520, 132], [640, 142], [1000, 150]]);
     range(bg, c, { top: (x) => teeth(x) - 4 * noise(x / 9, 2, 501), to: 172, cols: at(tones('#2a3a4c', '#40546a', '#627688', '#94a4ac'), 0.42), side: h.side, seed: 502, relief: 2.4, sx: 9, haze: hz, mist: 0.6 });
     range(bg, c, { top: (x) => 156 - 14 * noise(x / 60, 1, 503) - 4 * noise(x / 14, 2, 503), to: 174, cols: at(tones('#1e3228', '#2f4a38', '#4a6a4c', '#7a9468'), 0.36), side: h.side, seed: 504, haze: hz, mist: 0.9 });
-    distance(c, 0.16);
+    distance(c, 0.03);
     // --- the city between the hills and the river ---
     const walls = [tones('#7a8088', '#a4aab0', '#ccd0d2', '#f0f0ec'), tones('#8c7c70', '#b2a294', '#d4c8b8', '#ece4d6'), tones('#5c6a78', '#808e9a', '#aab6be', '#d6dee0')].map((v) => at(v, 0.1));
     const trees = at(tones('#16301e', '#28482c', '#42683a', '#6c8c50'), 0.06);
@@ -76,7 +76,7 @@ export function seoul(c) {
                 p.set(x + u * len * lean + (k % 2) * 2, 170 + u * len, k % 2 ? [255, 90, 70] : [255, 255, 230]);
             }
     });
-    distance(c, 0.3);
+    distance(c, 0.06);
     // --- the Han, and the bridge that's a fountain ---
     const RIVER = 198;
     const shore = (x) => 226 - max(0, x - 170) * 0.36;
@@ -128,7 +128,7 @@ export function seoul(c) {
                 glowAt(p, x - 4, deck(x) + 10, 11, 10, col, 0.3 + 0.4 * v);
         }
     });
-    distance(c, 0.44);
+    distance(c, 0.08);
     // --- Namsan's own shoulder, and the tower on it ---
     const X = 392;
     const hill = (x) => 206 - 34 * Math.exp(-(((x - X) / 66) ** 2)) + 6 * noise(x / 16, 1, 530);
@@ -170,13 +170,13 @@ export function seoul(c) {
             for (let q = 0; q < 6; q++)
                 laser(p, X, 100, way(m, (q - 2.5) / 2.5) * 1.25, 170, col, (0.1 + 0.42 * m.energy) * (q < 2 + 5 * m.energy ? 1 : 0));
     });
-    distance(c, 0.56);
+    distance(c, 0.15);
     // --- woods below the terrace, dipping to show it all ---
     const brow = (x) => 231 - 26 * (1 - Math.exp(-(((x - 210) / 190) ** 2))) + 5 * noise(x / 18, 2, 540);
     for (let r = 0; r < 3; r++)
         for (let x = L - 10 + r * 6, k = 0; x < R + 10; x += 14, k++)
             leafy(bg, x, brow(x) + 12 + r * 10, 19 + r * 6 + speck(k, r, 541) * 8, wood[(k * 3 + r) % 5 ? 0 : 1], h.side, 560 + r * 90 + k, { full: 0.8 });
-    c.rate = 0.76;
+    c.rate = 0.4;
     // --- the terrace: granite, and a fence that's all padlocks ---
     const slab = tones('#6c6866', '#8a8682', '#a8a49e', '#c4c0b8', '#dcd8d0');
     soil(fg, c, { y0: () => 236, cols: slab, horizon: 180, seed: 571, grit: 0.002 });
@@ -292,7 +292,7 @@ export function barcelona(c) {
                 p.rect(x + 2, y - 5 + j, 1 + j * 0.5, 1, t(hex('#ffffff')));
         }
     });
-    distance(c, 0.16);
+    distance(c, 0.03);
     // --- the Eixample, block after block ---
     const walls = [tones('#8a6446', '#b88a62', '#dcb488', '#f6dcb4'), tones('#907060', '#b89480', '#dcbca4', '#f4e0cc'), tones('#8c8070', '#b4a894', '#d8ceba', '#f4eedc')].map((v) => at(v, 0.08));
     const trees = at(tones('#24381e', '#3a5428', '#587438', '#88984e'), 0.06);
@@ -304,7 +304,7 @@ export function barcelona(c) {
         block(bg, 170, x, w, hh, 'flat', { ...look, wall: walls[2], mist: 0.35 }, h.side, 610 + k);
     if (dark)
         within(c, (p, m) => rippleOut(p, m, lit, 300, 196, [GOLD, [255, 232, 180], [255, 160, 90]]));
-    distance(c, 0.3);
+    distance(c, 0.05);
     // Torre Glòries: a great bullet, its skin all little lamps.
     const [GX, GY] = [168, 196];
     const half = (j) => 8.5 * Math.sqrt(max(0, 1 - max(0, (j - 26) / 40) ** 2.2));
@@ -402,10 +402,10 @@ export function barcelona(c) {
             p.rect(SX + 11, SY - 119, 2, 2, [255, 70, 60], 0.4 + 0.6 * m.pulse);
         }
     });
-    distance(c, 0.44);
+    distance(c, 0.08);
     // Nearer roofs.
     sprawl(bg, { y0: 204, y1: 234, x0: L, x1: R, walls, roofs, trees, green: (x) => 0.2 + 0.4 * noise(x / 24, 1, 661), high: () => 1.5, look: { ...look, mist: 0.08 }, side: h.side, seed: 660 });
-    c.rate = 0.6;
+    c.rate = 0.2;
     birds(c, 70, 5);
     // --- the terrace in the park: a bench of broken tiles, winding the whole way along ---
     const earth = tones('#a07850', '#c09a6c', '#d8b688', '#ead0a4', '#f6e4c0');
@@ -559,7 +559,7 @@ export function sanfrancisco(c) {
     const at = (v, far) => dye(v, h.amb, hz, far);
     // The Headlands, and Tamalpais behind them.
     range(bg, c, { top: along([[-400, 150], [-120, 138], [-40, 128], [20, 134], [80, 144], [130, 150], [190, 157], [260, 160], [420, 158], [700, 152], [1000, 150]]), to: 172, cols: at(tones('#3a4638', '#58644a', '#7e8660', '#aeac80'), 0.5), side: h.side, seed: 701, relief: 1.6 });
-    distance(c, 0.16);
+    distance(c, 0.03);
     range(bg, c, { top: along([[-400, 138], [-90, 142], [-50, 148], [0, 158], [30, 168], [44, 176]]), to: 178, till: 46, cols: at(tones('#3e3a26', '#625a36', '#8a7e4c', '#b8a86c'), 0.24), side: h.side, seed: 702, relief: 2.2 });
     // The bay, and the Rock.
     const water = dark ? mix(hex('#1c3056'), hz, 0.2) : hex('#3f7a94');
@@ -614,7 +614,7 @@ export function sanfrancisco(c) {
             }
         }
     });
-    distance(c, 0.3);
+    distance(c, 0.05);
     // --- the city, up and down its hills ---
     const walls = [tones('#9a9890', '#c0beb6', '#e0ded6', '#faf8f2'), tones('#a08c78', '#c4b09a', '#e0d0ba', '#f6ecdc'), tones('#8494a0', '#a8b6c0', '#ccd6da', '#eef2f2')].map((v) => at(v, 0.08));
     const trees = at(tones('#1e3420', '#34502c', '#50703a', '#80964e'), 0.05);
@@ -689,7 +689,7 @@ export function sanfrancisco(c) {
         if (s < 1.6)
             glowAt(p, TX, 202 - s * 66, 20, 14, [255, 250, 220], 0.9 * (1 - s / 1.6));
     });
-    distance(c, 0.44);
+    distance(c, 0.08);
     // --- the Painted Ladies, and a cable car going by at the end of the street ---
     sprawl(bg, { y0: 208, y1: 232, x0: L, x1: R, walls, roofs, trees, green: () => 0.4, high: () => 1.5, look: { ...look, mist: 0.06 }, side: h.side, seed: 750 });
     const PAINT = ['#8ab0c8', '#e8c890', '#c88a8a', '#9ab88a', '#e0dcc8', '#a898c0', '#d8a070'];
@@ -722,7 +722,7 @@ export function sanfrancisco(c) {
     for (let x = L - 8, k = 0; x < R + 8; x += 22, k++)
         if ((x < 24 && x > -44) || (x > 204 && x < 512) || x < -170 || x > 640)
             leafy(bg, x, 238 + (k % 3), 20 + ((k * 7) % 9), trees, h.side, 760 + k, { full: 0.8 });
-    c.rate = 0.62;
+    c.rate = 0.2;
     // --- our slope: grass thick with yellow flowers ---
     const lawn = tones('#2c4a1e', '#446a28', '#669236', '#96b848', '#c8d868');
     const brow = (x) => 238 - 5 * sin(x * 0.012) + (rough(x / 14, 1, 771, 2) - 0.5) * 4;

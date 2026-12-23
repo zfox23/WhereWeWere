@@ -4,7 +4,7 @@
  * each time of day it's needed); then come frames of it, whole or in layers.
  * Pure: it runs in a worker (room.worker.ts), or on the page (painter.ts).
  */
-import { buildCamp, drawCamp } from './art/camp';
+import { buildCamp, campPieces, campTouch, drawCamp, farPieces } from './art/camp';
 import { buildClassroom, drawClassroom } from './art/classroom';
 import { roomFor } from './art/rooms';
 import { Pace, SPARE, TIMES, drawRoom, fade, lightAt, livePieces, newVisit, shadePiece, stillPieces, sunPiece, touchable } from './art/stage';
@@ -107,21 +107,13 @@ class RoomShow {
         return { sets, touch: touchable(this.room(main), v.pan) };
     }
 }
-/** A picture that's painted whole each time, with some to spare at the sides if it's looked along. */
+/** A picture that's painted whole each time. */
 class WholeShow {
     ready() { }
     forget() { }
-    /** Where the left of the picture is. */
-    left(_shot) {
-        return 0;
-    }
-    spared(shot) {
-        return shot;
-    }
     layers(shot) {
-        const wide = this.spared(shot);
-        const { px, touch } = this.shoot(wide);
-        return { sets: [{ time: 'all', still: false, slots: ['all'], pieces: [{ slot: 'all', z: 0, x: this.left(wide), y: 0, slide: 1, px }] }], touch };
+        const { px, touch } = this.shoot(shot);
+        return { sets: [{ time: 'all', still: false, slots: ['all'], pieces: [{ slot: 'all', z: 0, x: 0, y: 0, slide: 1, px }] }], touch };
     }
 }
 class ClassShow extends WholeShow {
@@ -137,27 +129,39 @@ class ClassShow extends WholeShow {
         return { px: drawClassroom(this.room, this.s.title, song, this.s.students, this.s.seats, musicFrom(music, poked), hovered, cursor), touch: this.room.touch };
     }
 }
-class CampShow extends WholeShow {
+class CampShow {
     camp;
     cast;
+    /** How wide a view the far layers were sent for: where they go depends on it. */
+    sent = 0;
     constructor(s) {
-        super();
         this.camp = buildCamp(s.hour, s.h, { ...newVisit(), flipped: s.flipped });
         this.cast = new Map(s.cast.map((c) => [c.key, c]));
     }
-    left = (shot) => shot.x0;
-    spared(shot) {
-        const s = shot;
-        const from = Math.max(0, s.x0 - SPARE);
-        return { ...s, x0: from, w: Math.min(this.camp.ctx.bg.w, s.x0 + s.w + SPARE) - from };
+    ready() { }
+    forget() {
+        this.sent = 0;
     }
-    shoot(shot) {
-        const { music, poked, x0, w, campers, hovered, mine, sights } = shot;
-        const all = campers.flatMap((k) => {
+    campers(shot) {
+        return shot.campers.flatMap((k) => {
             const who = this.cast.get(k.key);
             return who ? [{ ...k, character: who.character, palette: who.palette, music: musicFrom(k.music, {}) }] : [];
         });
-        return { px: drawCamp(this.camp, w, x0, all, musicFrom(music, poked), { hovered, mine, sights }), touch: this.camp.touch };
+    }
+    shoot(shot) {
+        const s = shot;
+        const px = drawCamp(this.camp, s.w, s.x0, this.campers(s), musicFrom(s.music, s.poked), s);
+        return { px, touch: campTouch(this.camp) };
+    }
+    layers(shot) {
+        const s = shot;
+        const pieces = campPieces(this.camp, s.w, s.x0, SPARE, this.campers(s), musicFrom(s.music, s.poked), s);
+        const sets = [{ time: 'all', still: false, slots: pieces.map((p) => p.slot), pieces }];
+        if (this.sent !== s.w) {
+            this.sent = s.w;
+            sets.unshift({ time: 'all', still: true, slots: [], pieces: farPieces(this.camp, s.w) });
+        }
+        return { sets, touch: campTouch(this.camp) };
     }
 }
 export const sceneFor = (s) => (s.kind === 'room' ? new RoomShow(s) : s.kind === 'class' ? new ClassShow(s) : new CampShow(s));

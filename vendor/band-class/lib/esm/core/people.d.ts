@@ -100,7 +100,9 @@ export interface CampCharacter {
     look: CharacterLook;
     /** How they hold themselves. */
     mood: 'bright' | 'low' | 'calm';
-    songs: Pick<BandSong, 'song_key' | 'title' | 'artists' | 'preview' | 'art_id'>[];
+    songs: (Pick<BandSong, 'song_key' | 'title' | 'artists' | 'preview' | 'art_id'> & {
+        album?: string | null;
+    })[];
     art_id: string | null;
     /** Whether their page can be opened by whoever asked. */
     can_open: boolean;

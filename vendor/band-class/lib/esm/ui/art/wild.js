@@ -71,7 +71,7 @@ export function forest(c) {
         for (let x = 170; x < 290; x++)
             if (rough(x / 20, y / 6, 5, 4) - Math.hypot((x - 226) / 60, (y - 86) / 14) ** 2 * 0.34 > bayer(x, y) * 0.34 + 0.16)
                 bg.set(x, y, mix(hex(DECK[time][2]), hz, 0.25), 0.85);
-    distance(c, 0.28);
+    distance(c, 0.05);
     // Rank behind rank of trees, turning: green firs, gold birch, red maple.
     const FALL = [tones('#6a2414', '#a83c1c', '#dc6428', '#f6943c', '#ffc868'), tones('#7a4a10', '#b87a18', '#e8ac2c', '#fcd454', '#fff2a0'), tones('#5a1a1c', '#8e2828', '#c43c34', '#e8644c', '#ff9c78'), tones('#3a4a1c', '#5c742a', '#8aa03a', '#bccc58', '#e4ec90')];
     const q = rng(c.seed + 11);
@@ -85,7 +85,7 @@ export function forest(c) {
                 leafy(bg, Math.round(x), y + Math.round(q() * 4), z, dye(FALL[Math.floor(q() * 4)], h.amb, hz, far), h.side, Math.round(x * 5 + y), { trunk: dye([hex('#8a7a70')], h.amb, hz, far)[0] });
         }
         if (y === 184)
-            distance(c, 0.44);
+            distance(c, 0.2);
     }
     // --- the river: wide, shallow, white between the stones ---
     const wet = mix(mix(hex('#6f98a4'), hex(h.sky[1]), 0.35), [255, 255, 255], time === 'day' ? 0.16 : 0);
@@ -156,8 +156,8 @@ export function forest(c) {
         if (dark)
             glowAt(p, hx, hy - 8, 44, 24, [255, 190, 100], 0.4);
     });
-    distance(c, 0.6);
-    c.rate = 0.8;
+    distance(c, 0.34);
+    c.rate = 0.6;
     lay((y) => y >= NEAR);
     c.liveBg.push((p, m) => foam(p, m, (y) => y >= NEAR));
     // Someone with a pack sits out on the big one.
@@ -400,7 +400,7 @@ export function observatory(c) {
             for (let j = 0; j < 34; j++)
                 p.set(104 + s * 200 - j, 24 + s * 66 - j * 0.35, [255, 252, 230], (1 - j / 34) * (1 - s * 0.5));
     });
-    distance(c, 0.12);
+    distance(c, 0.03);
     range(bg, c, { top: (x) => 164 - 7 * noise(x / 60, 2, 5) - 4 * noise(x / 19, 3, 5), to: 192, cols: dye(tones('#2a3450', '#3f4c68', '#5c6a82', '#8a94a0'), h.amb, hz, 0.45), side: h.side, seed: 41 });
     // Down in the valley: a sea of cloud, slowly turning over.
     const [ca, cb, cc] = (time === 'night' ? ['#16243c', '#26384e', '#3e5264'] : time === 'day' ? ['#c89a84', '#f2ccaa', '#fff4dc'] : DECK[time]).map(hex);
@@ -441,7 +441,7 @@ export function observatory(c) {
             glowAt(p, x, y, s * 3.6, s * 3.6, [255, 150, 60], (0.42 + beat) * v);
         }
     });
-    distance(c, 0.3);
+    distance(c, 0.06);
     // Ridges either side, coming up out of the cloud: painted apart, to go over it.
     const strip = (x0, x1) => {
         const p = new Px(Math.max(1, Math.min(R, x1) - Math.max(L, x0)), 200);
@@ -465,9 +465,9 @@ export function observatory(c) {
         fir(x < 240 ? west : east, x, Math.round((x < 240 ? left : right)(x) + 4 + down), tall, dye(time === 'day' ? tones('#4a3014', '#7c541c', '#b88428', '#e8b444', '#ffe08a') : PINE, h.amb, hz, 0.05), h.side, seed);
     }
     c.liveBg.push((p) => p.blit(west, L, 64));
-    distance(c, 0.55);
+    distance(c, 0.25);
     // The big telescope over there: touch it, and its dome opens.
-    c.rate = 0.72;
+    c.rate = 0.4;
     const open = c.is('dome', dark);
     const shell = dye(tones('#7a8296', '#a8b0c0', '#d4d8e0', '#f4f4f2'), h.amb, hz, 0.06);
     for (let j = 0; j < 13; j++)
@@ -627,9 +627,9 @@ export function garden(c) {
         for (let x = 130; x < 208; x++)
             if (1 - Math.hypot((x - 168) / 36, (y - 48) / 9) + (rough(x / 10, y / 4, 6, 4) - 0.5) * 1.3 > bayer(x, y) * 0.4)
                 bg.set(x, y, tone(DECK[time].map(hex), 0.9 - (y - 38) * 0.035, x, y));
-    distance(c, 0.27);
+    distance(c, 0.04);
     // A pagoda on its wooded knoll, five roofs up.
-    c.rate = 0.54;
+    c.rate = 0.25;
     const knoll = along([[-190, 190], [-150, 176], [-110, 160], [-84, 153], [-52, 153], [-20, 164], [20, 180], [50, 190]]);
     // Woods along the lake, new green against dark.
     const BLOOM = tones('#a85a80', '#d484a4', '#f0aac2', '#fdd0dc', '#fff4f6');
@@ -1029,13 +1029,13 @@ export function icefalls(c) {
     }
     // --- Kirkjufell, and what's beyond it ---
     const GOLD = tones('#4a3a20', '#7a6030', '#aa8a44', '#d2b460', '#f0dc94');
-    distance(c, 0.12);
+    distance(c, 0.03);
     range(bg, c, { top: (x) => 168 - 15 * noise(x / 60, 2, 9) - 5 * noise(x / 17, 3, 9), to: 200, cols: dye(tones('#3a4a64', '#54667e', '#7a8a9a', '#a4b0b4'), h.amb, hz, 0.4), side: h.side, seed: 81, snow: (x) => 142 - 10 * noise(x / 30, 4, 9), snowCols: dye(tones('#8ea2c0', '#bccbe0', '#e4ecf4', '#ffffff'), h.amb, hz, 0.2) });
-    distance(c, 0.25);
+    distance(c, 0.04);
     kirkjufell(bg, Math.min(R, 601), h.side, (v, a) => dye(v, h.amb, hz, a));
     birds(c, 66, 4);
-    distance(c, 0.42);
-    c.rate = 0.64;
+    distance(c, 0.1);
+    c.rate = 0.3;
     // --- the shelf the river falls from: blocks of basalt under turf, lower to the right until it's only a slope ---
     const shelf = along([[-400, 154], [0, 160], [70, 166], [112, 172], [168, 175], [232, 176], [262, 181], [300, 186], [380, 189], [900, 180]]);
     const lip = (x) => shelf(x) + 47 - Math.max(0, x - 176) * 0.18 - Math.max(0, x - 232) * 0.5;
@@ -1372,10 +1372,10 @@ export function hills(c) {
                         bg.set(x, top(x) + 8 + d * 0.5, dye([hex(r % 2 ? '#7a8a38' : '#5a7030')], h.amb, hz, far)[0]);
                     }
         if (i === 1)
-            distance(c, 0.26);
+            distance(c, 0.05);
         if (i === 2) {
             balloons();
-            distance(c, 0.38);
+            distance(c, 0.09);
         }
     }
     // The town on its hill: walls, roofs, one tower.
@@ -1433,9 +1433,9 @@ export function hills(c) {
                     laser(p, 376, 92, e * (0.75 + 0.35 * swing(m.t, 4)), 120, neon[3], 0.2 + 0.5 * m.energy);
         }
     });
-    distance(c, 0.5);
+    distance(c, 0.15);
     // --- the next field over: olives in rows, a farm among its cypresses ---
-    c.rate = 0.7;
+    c.rate = 0.35;
     const mid = (x) => 178 - 7 * Math.sin(x * 0.011 + 2.4) - 4 * noise(x / 40, 5, 24);
     const GRASS = tones('#2c4a1c', '#46702a', '#6a9a38', '#96c44c', '#c8ec7c');
     range(bg, c, { top: mid, to: 214, cols: dye(GRASS, h.amb, hz, 0.1), side: h.side, seed: 112, sx: 18, sy: 9, relief: 1.6 });
@@ -1649,10 +1649,10 @@ export function ruins(c) {
     const ANDES = tones('#142a26', '#24443a', '#3c644a', '#5f8a56', '#92b46c');
     const GRANITE = tones('#2e3034', '#4e5052', '#74746e', '#9c988a', '#c4beaa');
     range(bg, c, { top: (x) => 104 - 34 * noise(x / 66, 1, 31) - 12 * noise(x / 22, 2, 31), to: 250, cols: dye(tones('#3a5478', '#547094', '#7c96b0', '#a8bccc'), h.amb, hz, 0.52), side: h.side, seed: 131, haze: hz, mist: 0.9, snow: (x) => 88 - 12 * noise(x / 40, 3, 31), snowCols: dye(tones('#a0b4d0', '#ccd8e8', '#eef3f8', '#ffffff'), h.amb, hz, 0.4) });
-    distance(c, 0.25);
+    distance(c, 0.03);
     range(bg, c, { top: along([[-400, 70], [-60, 80], [20, 92], [70, 110], [120, 132], [170, 156], [216, 184], [280, 262]]), to: 262, cols: dye(ANDES, h.amb, hz, 0.24), side: h.side, seed: 132, sx: 15, sy: 34, haze: hz, mist: 0.6, till: 280 });
     range(bg, c, { top: along([[250, 262], [300, 210], [330, 180], [380, 150], [420, 124], [470, 104], [560, 84], [900, 70]]), to: 262, cols: dye(ANDES, h.amb, hz, 0.3), side: h.side, seed: 133, sx: 15, sy: 34, haze: hz, mist: 0.6, from: 250 });
-    distance(c, 0.42);
+    distance(c, 0.07);
     // The peak that stands over the city, sheer, green where anything can hold.
     const peak = along([[130, 262], [176, 214], [198, 190], [214, 172], [226, 150], [236, 124], [244, 98], [252, 74], [258, 58], [266, 48], [276, 46], [284, 54], [292, 72], [302, 90], [312, 114], [324, 134], [340, 154], [362, 172], [386, 188], [416, 214], [470, 262]]);
     for (let x = 130; x < 470; x++) {
@@ -1694,9 +1694,9 @@ export function ruins(c) {
         p.line(x - s * 1.4, y - 1 + f, x + s * 1.4, y - 1 + f, t(hex('#e8e4e0')), 0.5);
     });
     c.touch.push({ id: 'condor', kind: 'poke', x: 70, y: 44, w: 160, h: 44, far: true });
-    distance(c, 0.55);
+    distance(c, 0.13);
     // --- the city: terraces, gables without roofs, stairs; a little further off than we are ---
-    c.rate = 0.76;
+    c.rate = 0.35;
     const crest = along([[-400, 210], [-40, 204], [30, 196], [90, 188], [150, 184], [220, 186], [290, 192], [340, 199], [400, 207], [470, 218], [560, 224], [900, 232]]);
     const TURF = tones('#2c5220', '#46782c', '#6aa038', '#98c84a', '#ccea78');
     const WALL = tones('#5a5048', '#80746a', '#a89a8a', '#ccbea8', '#ece0c8');
@@ -1975,17 +1975,18 @@ export function icecave(c) {
     // The way out, low at the back: snow light, and a river running to it.
     const [ox, oy] = [172, 196];
     // (Painted wider than the way out, to slide behind it.)
-    c.beyond = 50;
+    c.beyond = 150;
+    c.rate = 0.06;
     for (let y = 150; y < 226; y++)
-        for (let x = 40; x < 312; x++) {
+        for (let x = -62; x < 414; x++) {
             const v = (y - 156) / 50;
             bg.set(x, y, v < 0.5 ? mix(hex(k.out[0]), hex(k.out[1]), v * 2) : mix(hex(k.out[1]), hex(k.out[2]), Math.min(1, v * 2 - 1)));
         }
-    range(bg, c, { top: (x) => 186 - 14 * noise(x / 24, 2, 41), to: 228, cols: dye(tones('#6c84ac', '#a4b8d4', '#dce6f0', '#ffffff'), dark ? [120, 140, 200] : [255, 255, 255]), side: 1, seed: 151, from: 40, till: 312 });
+    range(bg, c, { top: (x) => 186 - 14 * noise(x / 24, 2, 41), to: 228, cols: dye(tones('#6c84ac', '#a4b8d4', '#dce6f0', '#ffffff'), dark ? [120, 140, 200] : [255, 255, 255]), side: 1, seed: 151, from: -62, till: 414 });
     // And a shaft melted down through the roof, away to the right.
     const [mx, my] = [622, 36];
     for (let y = T; y < 90; y++)
-        for (let x = mx - 100; x < mx + 100; x++)
+        for (let x = mx - 204; x < mx + 204; x++)
             bg.set(x, y, mix(hex(k.out[time === 'night' ? 1 : 0]), hex(k.out[time === 'night' ? 2 : 1]), Math.min(1, Math.max(0, (y - my + 40) / 80 + (rough(x / 26, y / 9, 160, 3) - 0.5) * 1.6))));
     // --- the vault: ice in scallops, each with a bright edge, lit from the mouth ---
     const hole = (x, y) => {

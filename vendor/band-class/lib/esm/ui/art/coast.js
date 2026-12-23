@@ -34,8 +34,8 @@ export function beach(c) {
     const deep = mix(hex('#1f5f96'), hex(h.sky[0]), time === 'day' ? 0.05 : 0.5);
     const shallow = mix(hex('#4fd0c4'), hex(h.sky[1]), time === 'day' ? 0 : time === 'night' ? 0.72 : 0.42);
     sea(bg, c, { y0: HZ, y1: 236, far: deep, near: shallow });
-    distance(c, 0.3);
-    c.rate = 0.48;
+    distance(c, 0.08);
+    c.rate = 0.3;
     // The coast going away: headland behind headland, a road cut along it, a bridge over a creek.
     const brush = tones('#2e3422', '#54502e', '#86693f', '#b38a56', '#d8b680');
     const hz = mix(hex(h.sky[h.sky.length - 1]), hex(h.far), 0.5);
@@ -318,11 +318,11 @@ export function lighthouse(c) {
     const rock = tones('#3a3c42', '#5a5c60', '#808280', '#a8a89e', '#ccc8b8');
     const cliffTop = along([[-420, 20], [-120, 30], [-30, 44], [16, 62], [46, 84], [70, 110], [90, 136], [106, 156], [112, 164]]);
     const cliffFoot = (x) => 168 + Math.max(0, 100 - x) * 0.2;
-    distance(c, 0.2);
+    distance(c, 0.05);
     // Far off: the next headland along, and an island standing up out of the sea by itself.
     range(bg, c, { top: along([[-420, 50], [60, 92], [112, 122], [154, 142], [184, 152]]), to: 153, cols: dye(jungle, h.amb, hz, 0.5), side: h.side, seed: 14, till: 184 });
     range(bg, c, { top: along([[440, 152], [448, 143], [458, 127], [467, 120], [476, 126], [486, 139], [500, 146], [512, 152]]), to: 153, cols: dye(jungle, h.amb, hz, 0.56), side: h.side, seed: 19, sx: 5, sy: 12, from: 440, till: 512 });
-    distance(c, 0.3);
+    distance(c, 0.08);
     // A green cliff dropping straight into it.
     range(bg, c, { top: cliffTop, to: cliffFoot, cols: dye(rock, h.amb, hz, 0.12), side: h.side, seed: 15, sx: 8, sy: 44, relief: 3.4, till: 112 });
     const canopy = dye(jungle, h.amb, hz, 0.12);
@@ -452,8 +452,8 @@ export function lighthouse(c) {
                 glowAt(p, lx, y0, 160, 110, [255, 246, 200], 0.55 * k * facing);
         }
     });
-    distance(c, 0.5);
-    c.rate = 0.72;
+    distance(c, 0.24);
+    c.rate = 0.5;
     // Rocks in the shallows between, nearer to us than the cliff or the spit.
     const q = rng(c.seed + 9);
     const reef = [];
@@ -673,7 +673,7 @@ export function harbor(c) {
     sky(c, L, T, R - L, 180 - T, { sun, r: 13, hour: h, clouds: 0, stars: 0.4 });
     const water = mix(hex('#3f7480'), hex(k.sky[1]), time === 'day' ? 0.35 : 0.5);
     sea(bg, c, { y0: 164, y1: 238, far: mix(water, fog, 0.72), near: water });
-    distance(c, 0.2);
+    distance(c, 0.05);
     // Hills across the strait, going and gone.
     range(bg, c, { top: along([[-300, 150], [-40, 146], [40, 152], [90, 158], [140, 165]]), to: 166, cols: dye(tones('#2c3a34', '#4a5a48', '#6e7a58', '#949a70'), h.amb, fog, 0.62), side: h.side, seed: 31, till: 140 });
     // The city on the end of them, as much as the fog lets through.
@@ -682,7 +682,7 @@ export function harbor(c) {
     for (let j = 0; j < 46; j++)
         for (let i = -Math.round((46 - j) * 0.11); i <= (46 - j) * 0.11; i++)
             bg.set(-26 + i, 160 - j, mix(look.wall[i * h.side > 0 ? 3 : 1], fog, bayer(-26 + i, j) < 0.7 - j / 50 ? 0.6 : 0));
-    distance(c, 0.3);
+    distance(c, 0.07);
     // The bridge: from the bluff on the right, away over the water into nothing.
     const orange = dye(tones('#5a1c18', '#8e2e22', '#c0442c', '#e8704a'), dark ? [150, 120, 130] : h.amb);
     const deck = (x) => 158 + Math.max(0, x - 40) * 0.108;
@@ -758,8 +758,8 @@ export function harbor(c) {
         }
     });
     c.touch.push({ id: 'fog', kind: 'flip', x: 200, y: 20, w: 110, h: 130, far: true });
-    distance(c, 0.46);
-    c.rate = 0.8;
+    distance(c, 0.12);
+    c.rate = 0.5;
     // --- in the harbour: the fishing boat to the left, sea lions on a raft to the right ---
     moved(c, -100, () => {
         c.touch.push({ id: 'boat', kind: 'poke', x: 34, y: 158, w: 124, h: 62, far: true });
@@ -1080,7 +1080,7 @@ export function reef(c) {
             }
         }
     });
-    distance(c, 0.25);
+    distance(c, 0.1);
     // An old ship on the bottom, broken-backed, with weed on its rigging: something's still alight in there after dark.
     const old = (v, far = 0.34) => ramp(dye([hex(v)], k.amb, blue, far)[0]);
     moved(c, 498, () => {
@@ -1185,8 +1185,8 @@ export function reef(c) {
                         p.set(x + i, y + j, t(hex('#c8a85a')), 0.8);
         }
     });
-    distance(c, 0.45);
-    c.rate = 0.7;
+    distance(c, 0.25);
+    c.rate = 0.5;
     // Pinnacles, nearer: one to either side, with whips and sponges growing off them.
     const w2 = rng(c.seed + 29);
     for (const [n, [x, w, tall]] of [[-62, 30, 96], [-112, 36, 60], [656, 40, 108], [706, 36, 72]].entries()) {

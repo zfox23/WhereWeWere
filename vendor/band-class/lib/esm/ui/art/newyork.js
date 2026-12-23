@@ -44,7 +44,7 @@ export function newyork(c) {
     // New Jersey, and everything behind.
     skyline(bg, c, { base: RIVER, look: { ...look, wall: look.wall.map((v) => mix(v, look.haze, 0.45)), lit: look.lit * 0.6 }, side: h.side, seed: 801, low: 16, high: 52, wide: 12 });
     sea(bg, c, { y0: RIVER, y1: 244, far: mix(water, hz, 0.3), near: water });
-    distance(c, 0.24);
+    distance(c, 0.06);
     // --- Manhattan, end to end ---
     const was = painted(bg);
     const lit = skyline(bg, c, { base: RIVER, look, side: h.side, seed: 802, low: 14, high: 40, wide: 11 });
@@ -122,7 +122,7 @@ export function newyork(c) {
             for (let j = 0; j < 34; j += 2)
                 p.rect(x - 3 + sin(m.clock * 2 + j) * 2, RIVER + 3 + j, 7, 1, col, 0.4 * v(k) * (1 - j / 40));
     });
-    distance(c, 0.36);
+    distance(c, 0.08);
     // --- the Brooklyn Bridge, coming ashore on the left ---
     const bridge = { x0: max(L, -190), x1: 196, deck: (x) => 184 - 9 * sin(max(0, min(1, (x + 190) / 386)) * PI), towers: [{ x: -76, top: 108, foot: 226, w: 20 }, { x: 92, top: 124, foot: 214, w: 16 }], cols: at(tones('#5a4a3c', '#86705a', '#b49a7e', '#dcc6a6'), 0.06), every: 5 };
     const cable = cableOf(bridge);
@@ -179,7 +179,7 @@ export function newyork(c) {
             glowAt(p, x + 16, y - 6, 16, 9, [255, 244, 210], 0.7);
     });
     birds(c, 84, 5);
-    c.rate = 0.52;
+    c.rate = 0.14;
     // --- our side: boulders at the water's edge, a boardwalk, bulbs strung over it ---
     const shore = (x) => 240 + 3 * sin(x * 0.03) + (rough(x / 10, 1, 851, 2) - 0.5) * 6;
     const plank = tones('#6a5444', '#8a705a', '#aa8e74', '#c8ae92', '#e0caae');
@@ -282,7 +282,7 @@ export function centralpark(c) {
     const at = (v, far) => dye(v, h.amb, hz, far);
     const BASE = 172;
     skyline(bg, c, { base: BASE, look: { ...look, wall: look.wall.map((v) => mix(v, look.haze, 0.4)), lit: look.lit * 0.6 }, side: h.side, seed: 901, low: 20, high: 52, wide: 13 });
-    distance(c, 0.2);
+    distance(c, 0.05);
     // --- along 59th Street ---
     const pale = at(tones('#7a6c5c', '#a49280', '#cab8a2', '#ecdec8'), 0.1);
     const glass = at(tones('#2c4258', '#48647c', '#7896aa', '#b8ced8'), 0.1);
@@ -325,13 +325,17 @@ export function centralpark(c) {
             glowAt(p, x, BASE - tall + 8, 14, 22, col, 0.2 + 0.45 * v);
         }
     });
-    distance(c, 0.3);
+    distance(c, 0.08);
     // --- trees, the lake, and Bow Bridge over it ---
     const FALL = [tones('#5a2c20', '#8a4426', '#b8642c', '#dc9040', '#f0c060'), tones('#4c2a28', '#743630', '#a04838', '#c86c48', '#e09a68'), tones('#3a3a22', '#5c5a2c', '#84803a', '#b0a850', '#d8d078'), tones('#1c3420', '#2e5030', '#4a7040', '#76984e', '#aabe6a')];
+    const under = at(tones('#2c2418', '#4a3820', '#6a4c28'), 0.2);
+    for (let x = L; x < R; x++)
+        for (let y = floor(183 + 3 * Math.sin(x * 0.19) + 2 * Math.sin(x * 0.07)); y < 204; y++)
+            bg.set(x, y, under[(x * 7 + y * 5) % 11 < 4 ? 2 : (x + y * 3) % 5 < 2 ? 0 : 1]);
     for (let r = 0; r < 3; r++)
         for (let x = L - 10 + r * 7, k = 0; x < R + 10; x += 14 + r * 3, k++)
             leafy(bg, x, 182 + r * 6 + (k % 3), 24 + r * 6 + speck(k, r, 940) * 12, at(FALL[floor(speck(k, r, 941) * 4)], 0.24 - r * 0.08), h.side, 940 + r * 70 + k, { full: 0.75 });
-    distance(c, 0.42);
+    distance(c, 0.18);
     const LAKE = 196;
     const bank = (x) => 226 + 5 * sin(x * 0.021 + 1) + 4 * noise(x / 14, 1, 950);
     const deep = dark ? mix(hex('#18263e'), hz, 0.12) : mix(hex('#4a7070'), hex(h.sky[1]), 0.35);
@@ -377,7 +381,7 @@ export function centralpark(c) {
                 glowAt(p, x + d * 12, y - 6, 8, 6, GOLD, 0.6);
         }
     });
-    distance(c, 0.54);
+    distance(c, 0.3);
     // --- a slope of lawn, lamps along a path ---
     const lawn = at(tones('#24401e', '#3a5c28', '#567c34', '#82a448', '#b4c868'), 0.02);
     for (let x = L; x < R; x++)
@@ -418,7 +422,7 @@ export function centralpark(c) {
             folk(p, round(x), round(PATH(x)) + 5, 19 + (k % 3), k + 3, 1 + (floor(m.clock * 3 + k) % 2), t);
         }
     });
-    c.rate = 0.72;
+    c.rate = 0.5;
     // --- where we are: bare schist, a bench, leaves coming down ---
     soil(fg, c, { y0: (x) => 254 + 2 * sin(x * 0.03) + (rough(x / 12, 1, 981, 2) - 0.5) * 4, cols: tones('#2e4422', '#46602c', '#628038', '#8ca44c', '#bcc46c'), horizon: 180, seed: 980, grit: 0.006 });
     const q = rng(c.seed + 97);

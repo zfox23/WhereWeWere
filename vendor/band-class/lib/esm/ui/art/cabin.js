@@ -3,7 +3,7 @@ import { hex, mix, rng } from '../pixel';
 import { beam, bayer } from './canvas';
 import { swing } from './dance';
 import { curtain } from './lights';
-import { leaning, INK, blob, boards, box, ell, flat, glowAt, limb, mod, motes, moved, paint, plant, poly, ramp, shadow } from './stage';
+import { distance, within, leaning, INK, blob, boards, box, ell, flat, glowAt, limb, mod, motes, moved, paint, plant, poly, ramp, shadow } from './stage';
 import { hang } from './prints';
 import { HOURS, curtains, dog, sky, steam, window_ } from './scenery';
 const LOOK = {
@@ -33,16 +33,16 @@ export function cabin(c) {
     c.figure = { ambient: k.fig, rim: { col: k.rim, a: k.rimA, side: k.side } };
     c.floor = [[134, 288], [356, 290], [-124, 292], [592, 290]];
     c.wall = [[152, 56], [276, 112], [600, 56]];
-    c.beyond = 50;
+    c.beyond = 150;
     // --- outside ---
     moved(c, BY_WINDOW, () => {
         // (Past both windows, and on. `moved` leaves the sun's way across alone.)
-        const x0 = -160;
-        const x1 = 240;
+        const x0 = -262;
+        const x1 = 342;
         sky(c, x0, WY - 4, x1 - x0, 84, { r: 7, clouds: 0, stars: 0, arc: { x0: -75, x1: 105, hz: 128, top: 64 }, hour: { ...HOURS[time], sky: k.sky } });
         const r = rng(c.seed + 2);
         if (time === 'night')
-            for (let i = 0; i < 130; i++)
+            for (let i = 0; i < 196; i++)
                 bg.set(x0 + r() * (x1 - x0), WY + r() * 50, [230, 232, 255], 0.4 + r() * 0.6);
         const range = (base, amp, col, cap, sd) => {
             for (let x = x0; x < x1; x++) {
@@ -69,6 +69,13 @@ export function cabin(c) {
             for (let y = 134; y < 154; y++)
                 if (Math.sin(x * 0.07 + y * 0.6) > 0.55 && bayer(x, y) > 0.4)
                     bg.set(x, y, mix(hex(k.snow), hex(k.mtn), 0.45));
+        if (time === 'night')
+            within(c, (p, m) => 
+            // The aurora, as much of it as the window shows, behind the trees: it plays along.
+            curtain(p, m, Math.max(x0, c.from - BY_WINDOW), Math.min(x1, c.to - BY_WINDOW), {
+                foot: (x) => 88 + 7 * Math.sin(x * 0.05 + m.clock * 0.3) + 4 * Math.sin(x * 0.13 - m.clock * 0.5), tall: 50, a: 0.85, wide: 9, seed: 1,
+            }));
+        distance(c, 0.05);
         const pine = (x, y, h) => {
             const g = ramp(k.pine);
             for (let t = 0; t < 4; t++) {
@@ -80,7 +87,7 @@ export function cabin(c) {
             }
             bg.rect(x - 1, y - h * 0.08, 2, h * 0.08, hex('#5a3a32'));
         };
-        for (const [x, y, h] of [[-34, 138, 24], [-10, 144, 40], [12, 139, 28], [28, 150, 54], [52, 140, 30], [66, 146, 42], [176, 144, 40], [160, 139, 26], [186, 150, 52], [214, 141, 34], [232, 148, 46], [-150, 142, 40], [-128, 138, 26], [-106, 146, 48], [-60, 140, 30]])
+        for (const [x, y, h] of [[-34, 138, 24], [-10, 144, 40], [12, 139, 28], [28, 150, 54], [52, 140, 30], [66, 146, 42], [176, 144, 40], [160, 139, 26], [186, 150, 52], [214, 141, 34], [232, 148, 46], [-150, 142, 40], [-128, 138, 26], [-106, 146, 48], [-60, 140, 30], [-252, 146, 46], [-226, 140, 30], [-200, 149, 52], [-176, 139, 26], [254, 140, 28], [274, 150, 54], [298, 142, 36], [324, 147, 46]])
             pine(x, y, h);
         // A neighbour's cabin, lit when it's dark.
         paint(bg, box(106, 126, 22, 12), ramp(mix(hex('#7a4a3a'), hex(k.mtn), 0.3)), { sh: 2 });
@@ -99,15 +106,9 @@ export function cabin(c) {
                 bg.set(a, b, d[0]);
         }
         c.liveBg.push((p, m) => {
-            if (time === 'night') {
-                // The aurora, as much of it as the window shows: it plays along.
-                curtain(p, m, Math.max(x0, c.from - BY_WINDOW), Math.min(x1, c.to - BY_WINDOW), {
-                    foot: (x) => 88 + 7 * Math.sin(x * 0.05 + m.clock * 0.3) + 4 * Math.sin(x * 0.13 - m.clock * 0.5), tall: 50, a: 0.85, wide: 9, seed: 1,
-                });
-            }
             if (time === 'day') {
                 const u = mod(m.clock * 0.024 + 0.6, 1);
-                const x = x0 + u * 400;
+                const x = x0 + u * (x1 - x0);
                 const y = 138 + 6 * Math.sin(u * 9) + Math.sin(u * 50) * 1.5;
                 p.rect(x, y - 6, 3, 4, hex('#d83034'));
                 p.rect(x, y - 9, 3, 3, hex('#e9c2a2'));
@@ -117,13 +118,16 @@ export function cabin(c) {
                 p.rect(x + 2, y - 2, 1, 2, INK);
             }
             // Snow, thicker as the song builds (flakes fade in, not blink).
-            const n = time === 'day' ? 70 : 100 + 100 * m.energy;
+            const n = time === 'day' ? 105 : 150 + 150 * m.energy;
             for (let q = 0; q < n; q++) {
                 const y = WY - 4 + mod(q * 29.3 + m.clock * (9 + (q % 4) * 4), WH + 8);
                 const x = x0 + mod(q * 41.7, x1 - x0) + Math.sin(m.clock * 0.7 + q) * 7;
                 p.rect(x, y, q % 5 ? 1 : 2, q % 5 ? 1 : 2, [250, 250, 255], 0.9 * Math.min(1, n - q));
             }
         });
+        distance(c, 0.2);
+        // (Just outside: it goes by nearly as the window does.)
+        c.rate = 0.85;
         c.liveBg.push((p, m) => {
             // By the little window: a feeder for the birds, and now and then one at it.
             const [x, y] = [-44, 82];

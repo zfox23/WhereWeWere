@@ -42,7 +42,7 @@ export function skatepark(c) {
         paint(bg, poly([[x, y], [x, y - 13 * k], [x + 9 * k, y - 1]]), ramp(mix(lit(hex('#fff6ea')), far, 0.15)), { sh: 1, hi: 0, line: false });
         bg.rect(x - 4 * k, y, 14 * k, 2, mix(lit(hex('#b8443a')), far, 0.2));
     }
-    distance(c, 0.28);
+    distance(c, 0.04);
     // Palms along the front, one row past another.
     const palms = (trunks, base, haze, still = false) => {
         const bark = ramp(mix(lit(hex('#8a6048')), far, haze + 0.07));
@@ -72,8 +72,8 @@ export function skatepark(c) {
         return out;
     };
     palms(row(88, 24, 44), 154, 0.42, true);
-    distance(c, 0.45);
-    c.rate = 0.68;
+    distance(c, 0.2);
+    c.rate = 0.4;
     palms(row(126, 52, 78), 157, 0.16);
     // The path they stand along, and somebody cycling it.
     const path = tones('#a08868', '#c8ae84', '#e4cda0').map((v) => mix(lit(v), far, 0.12));
@@ -335,29 +335,37 @@ export function saloon(c) {
     c.floor = [[134, 286], [360, 288], [-56, 290], [468, 294]];
     c.wall = [[98, 52], [386, 52], [-48, 52], [698, 58]];
     // --- the frontier, through the doors and the window: painted wider than they are, to slide behind them ---
-    c.beyond = 50;
+    c.beyond = 150;
+    const PAST = 152;
     const land = (x, w) => {
-        const [from, wide] = [x - 54, w + 108];
-        sky(c, from, 40, wide, 130, { sun: [x + w * 0.6, time === 'day' ? 66 : 122], r: 9, clouds: 2, arc: { x0: -60, x1: 620, hz: 122, top: 58 } });
+        const [from, wide] = [x - PAST, w + PAST * 2];
+        sky(c, from, 40, wide, 130, { sun: [x + w * 0.6, time === 'day' ? 66 : 122], r: 9, clouds: 4, arc: { x0: -60, x1: 620, hz: 122, top: 58 } });
         const mesa = ramp(mix(hex('#a8543c'), hex(h.far), time === 'day' ? 0.2 : time === 'night' ? 0.84 : 0.5));
-        for (const [u, half, tall] of [[-0.34, 20, 26], [0.2, 17, 34], [0.62, 26, 24], [0.98, 16, 40], [1.42, 24, 30]]) {
+        for (const [u, half, tall] of [[-1.7, 24, 32], [-1.2, 15, 24], [-0.8, 22, 38], [-0.34, 20, 26], [0.2, 17, 34], [0.62, 26, 24], [0.98, 16, 40], [1.42, 24, 30], [1.9, 18, 36], [2.4, 26, 26]]) {
             paint(bg, poly([[x + w * u - half - 5, 152], [x + w * u - half, 150 - tall], [x + w * u + half, 150 - tall], [x + w * u + half + 5, 152]]), mesa, { sh: 5, hi: 1, line: false });
             for (let q = 5; q < tall; q += 7)
                 bg.rect(x + w * u - half - 1, 150 - tall + q, half * 2 + 3, 1, mesa[1]);
         }
+    };
+    const flats = (x, w) => {
+        const [from, wide] = [x - PAST, w + PAST * 2];
         for (let y = 148; y < 216; y++)
             for (let i = from; i < from + wide; i++)
                 bg.set(i, y, tone(tones('#5a2a20', '#8a4630', '#b46a42', '#d89460', '#f0bc84').map((v) => mix(v, hex(h.far), time === 'day' ? 0.08 : time === 'night' ? 0.78 : 0.4)), 0.62 - (y - 148) * 0.003 + (rough(i / 14, y / 4, 6) - 0.5) * 0.7, i, y));
     };
     land(-14, 78);
     land(480, 104);
+    distance(c, 0.05);
+    c.rate = 0.3;
+    flats(-14, 78);
+    flats(480, 104);
     const cactus = (x, y, s) => {
         const g = ramp(mix(hex('#4a7a4a'), hex(h.far), time === 'day' ? 0.05 : 0.45));
         paint(bg, limb([[x, y], [x, y - s]], [s * 0.1, s * 0.09]), g, { sh: 1, hi: 1 });
         paint(bg, limb([[x, y - s * 0.4], [x - s * 0.26, y - s * 0.44], [x - s * 0.26, y - s * 0.74]], [s * 0.06, s * 0.07, s * 0.06]), g, { sh: 1, hi: 1 });
         paint(bg, limb([[x, y - s * 0.55], [x + s * 0.24, y - s * 0.58], [x + s * 0.24, y - s * 0.86]], [s * 0.06, s * 0.06, s * 0.05]), g, { sh: 1, hi: 1 });
     };
-    for (const [x, y, s] of [[-52, 178, 32], [48, 182, 40], [92, 176, 28], [444, 184, 38], [504, 176, 30], [566, 190, 46], [622, 180, 34]])
+    for (const [x, y, s] of [[-52, 178, 32], [48, 182, 40], [92, 176, 28], [444, 184, 38], [504, 176, 30], [566, 190, 46], [622, 180, 34], [-146, 186, 42], [-104, 176, 30], [140, 184, 36], [186, 178, 30], [352, 180, 34], [398, 176, 28], [676, 186, 42], [716, 177, 30]])
         cactus(x, y, s);
     // The train: now and then by itself, or for whoever touches the window.
     moved(c, 130, () => {
@@ -676,13 +684,14 @@ export function nursery(c) {
     c.floor = [[132, 290], [360, 290], [-16, 294], [434, 292]];
     c.wall = [[168, 46], [358, 60], [-66, 58], [648, 60]];
     // The window: hills a long way down, and clouds going by; more of them than shows, to slide past as we look round.
-    c.beyond = 50;
-    sky(c, -34, 34, 212, 108, { sun: [96, time === 'day' ? 54 : 66], r: 10, clouds: 4, stars: 1.6, arc: { x0: 10, x1: 134, top: 82 } });
-    hills(bg, -34, 178, 128, 144, 10, mix(hex('#6f9a72'), hex(HOURS[time].far), 0.5), 2, 1);
+    c.beyond = 150;
+    c.rate = 0.06;
+    sky(c, -136, 34, 416, 108, { sun: [96, time === 'day' ? 54 : 66], r: 10, clouds: 7, stars: 1.6, arc: { x0: 10, x1: 134, top: 82 } });
+    hills(bg, -136, 280, 128, 144, 10, mix(hex('#6f9a72'), hex(HOURS[time].far), 0.5), 2, 1);
     c.liveBg.push((p, m) => {
-        for (let k = 0; k < 2; k++) {
-            const x = -58 + mod(m.clock * (2.4 + k) + k * 118, 250);
-            const y = 84 + k * 24;
+        for (let k = 0; k < 4; k++) {
+            const x = -160 + mod(m.clock * (2.4 + (k % 2)) + k * 118, 456);
+            const y = 84 + (k % 2) * 24;
             const col = mix(hex(h.cloud), [255, 255, 255], 0.2);
             for (const [a, b, q] of [[0, 0, 6], [8, -3, 8], [17, 0, 6]])
                 flat(p, ell(round(x + a), round(y + b), q), col, 0.8);
@@ -1026,9 +1035,9 @@ export function pinenest(c) {
     };
     bg.rect(L, 178, R - L, B - 178, mix(lit(hex('#1f4632')), far, 0.18));
     birds(c, 52, 3);
-    distance(c, 0.26);
+    distance(c, 0.05);
     wood(168, 54, 15, 0.25);
-    distance(c, 0.4);
+    distance(c, 0.15);
     // Up out of the middle row, off to the right: a lookout's hut on legs, with somebody home.
     const [HX, HY] = [456, -26];
     const hut = ramp(mix(lit(hex('#8a5a3c')), far, 0.35));
@@ -1053,8 +1062,8 @@ export function pinenest(c) {
         beam(p, [[HX, 94 + HY], [HX, 97 + HY], [HX + a * 190, 122 + HY], [HX + a * 190, 66 + HY]], [255, 240, 196], 0.24 * abs(a), 0.2);
     });
     wood(196, 82, 22, 0.5);
-    distance(c, 0.55);
-    c.rate = 0.74;
+    distance(c, 0.3);
+    c.rate = 0.5;
     wood(236, 124, 34, 0.78);
     c.liveBg.push((p, m) => {
         // The mist drifts through.

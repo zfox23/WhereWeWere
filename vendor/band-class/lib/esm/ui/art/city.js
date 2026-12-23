@@ -120,11 +120,11 @@ export function square(c) {
             }
     };
     row(10, 14, 206, 56, 44, away(0.42), 6);
-    distance(c, 0.26);
+    distance(c, 0.12);
     row(40, 21, 206, 86, 40, away(0.18), 7, [0, 3]);
-    distance(c, 0.42);
+    distance(c, 0.25);
     // The tower down the middle, a stack of screens, on its island in the traffic.
-    c.rate = 0.6;
+    c.rate = 0.42;
     row(104, 34, 206, 118, 46, { ...look, mist: 0.24 }, 8, [0, 1]);
     // (The road between the buildings, going away.)
     const road = dye(tones('#2c2a36', '#3e3c48', '#525060'), h.amb, look.haze, 0.16);
@@ -461,7 +461,7 @@ export function castle(c) {
     const tint = dark ? hex('#081028') : mix(hex('#4a7a78'), hex(h.sky[1]), 0.3);
     const still = { y0: WATER, y1: 268, tint, a: dark ? 0.3 : 0.4, squash: 1.9, wob: 3 };
     mirror(bg, c, still);
-    distance(c, 0.24);
+    distance(c, 0.06);
     const far = painted(bg);
     // The keep, up on its stone foot.
     const flood = c.is('castle', time !== 'day');
@@ -538,8 +538,8 @@ export function castle(c) {
         if (dark && flood && m.on)
             glowAt(p, cx, 96, 74, 74, [255, 236, 190], 0.16 * m.pulse);
     });
-    distance(c, 0.42);
-    c.rate = 0.7;
+    distance(c, 0.15);
+    c.rate = 0.45;
     // Nearer, to the right: a red bridge from a rock with a pine on it over to the gardens.
     const EDGE = 225;
     const was = painted(bg);
