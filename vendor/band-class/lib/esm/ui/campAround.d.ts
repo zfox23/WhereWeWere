@@ -55,13 +55,11 @@ export declare class Soundscape {
     private hush;
     private walked;
     private steps;
-    constructor(ctx: AudioContext);
+    constructor(ctx: AudioContext, to: AudioNode);
     private buffer;
     private keep;
     /** `near`: as loud as it gets this near (m). */
-    private at;
     private loop;
-    private put;
     private play;
     /** As things are now. `level`: the volume, 0–1; `music`: how strongly a song is playing, 0–1. */
     tick(s: Around, ear: Ear, level: number, music: number): void;

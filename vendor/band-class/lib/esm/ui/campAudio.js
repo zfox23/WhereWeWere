@@ -62,7 +62,7 @@ export class CampAudio {
             this.speakers = Speakers.make();
         this.speakers?.wake();
         if (this.speakers && !this.scape)
-            this.scape = this.tried(() => new Soundscape(this.speakers.ctx));
+            this.scape = this.tried(() => new Soundscape(this.speakers.ctx, this.speakers.out));
         if (!this.timer)
             this.timer = setInterval(() => this.step(), STEP_MS);
     }

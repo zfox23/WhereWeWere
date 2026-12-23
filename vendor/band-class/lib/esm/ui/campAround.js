@@ -6,11 +6,12 @@
  */
 import { FIRE, JETTY, SHORE, SPOTS, STAGE } from '../core/camp/ground';
 import { RATE, applause, birds, crickets, fire, owl, step, water, wind } from './campNoise';
+import { Placed } from './ears';
 import { fromEar } from './speakers';
 /** How much of it is left under a song. */
 const UNDER = 0.6;
 /** All of it, against the music. */
-const LOUD = 0.75;
+const LOUD = 0.55;
 /** They put a foot down about this often (px). */
 const STRIDE = 12.5;
 const spot = (id) => {
@@ -71,13 +72,13 @@ export class Soundscape {
     hush = null;
     walked = null;
     steps = 0;
-    constructor(ctx) {
+    constructor(ctx, to) {
         this.ctx = ctx;
         this.out = new GainNode(ctx, { gain: 0 });
-        this.out.connect(ctx.destination);
+        this.out.connect(to);
         this.toMake = [
             () => this.loop('water', water(), 7),
-            () => this.loop('fire', fire(), 1.6, 'HRTF'),
+            () => this.loop('fire', fire(), 1.6),
             () => this.loop('wind', wind(), 5),
             () => this.loop('crickets0', crickets(0), 4),
             () => this.loop('crickets1', crickets(1), 4),
@@ -98,38 +99,23 @@ export class Soundscape {
         this.kept.set(name, this.buffer(d));
     }
     /** `near`: as loud as it gets this near (m). */
-    at(near, model = 'equalpower', falls = 1) {
-        const p = new PannerNode(this.ctx, { panningModel: model, distanceModel: 'inverse', refDistance: near, rolloffFactor: falls });
-        p.connect(this.out);
-        return p;
-    }
-    loop(name, d, near, model) {
+    loop(name, d, near) {
         const source = new AudioBufferSourceNode(this.ctx, { buffer: this.buffer(d), loop: true });
         const gain = new GainNode(this.ctx, { gain: 0 });
-        const panner = this.at(near, model);
-        source.connect(gain).connect(panner);
+        const placed = new Placed(this.ctx, this.out, near);
+        source.connect(gain).connect(placed.input);
         source.start();
-        this.loops.set(name, { gain, panner });
-    }
-    put(p, at, ear, now = false) {
-        const t = this.ctx.currentTime;
-        fromEar(at, ear).forEach((v, i) => {
-            const param = [p.positionX, p.positionY, p.positionZ][i];
-            if (now)
-                param.setValueAtTime(v, t);
-            else
-                param.setTargetAtTime(v, t, 0.12);
-        });
+        this.loops.set(name, { gain, placed });
     }
     play(b, at, ear, loud, near, rate = 1) {
         if (!b)
             return;
         const source = new AudioBufferSourceNode(this.ctx, { buffer: b, playbackRate: rate });
         const gain = new GainNode(this.ctx, { gain: loud });
-        const panner = this.at(near);
-        this.put(panner, at, ear, true);
-        source.connect(gain).connect(panner);
-        source.onended = () => panner.disconnect();
+        const placed = new Placed(this.ctx, this.out, near);
+        placed.at(fromEar(at, ear));
+        source.connect(gain).connect(placed.input);
+        source.onended = () => placed.end();
         source.start();
     }
     /** As things are now. `level`: the volume, 0–1; `music`: how strongly a song is playing, 0–1. */
@@ -144,7 +130,7 @@ export class Soundscape {
             if (!l)
                 return;
             l.gain.gain.setTargetAtTime(gain, t, 0.4);
-            this.put(l.panner, at, ear);
+            l.placed.at(fromEar(at, ear));
         };
         const near = (id, over) => Math.max(0, 1 - Math.abs(ear.x - spot(id).x) / over);
         // The lake's all along the back; there's more to hear of it on the jetty, and among the canoes.
@@ -196,11 +182,11 @@ export class Soundscape {
         const mouth = new GainNode(this.ctx, { gain: 0 });
         const hums = [0, 1].map(() => new BiquadFilterNode(this.ctx, { type: 'bandpass', Q: 6 }));
         const loud = new GainNode(this.ctx, { gain: 0.42 });
-        const panner = this.at(2.5, 'HRTF');
-        this.put(panner, s.talking, ear, true);
+        const placed = new Placed(this.ctx, this.out, 2.5);
+        placed.at(fromEar(s.talking, ear));
         for (const h of hums)
             voice.connect(h).connect(mouth);
-        mouth.connect(loud).connect(panner);
+        mouth.connect(loud).connect(placed.input);
         for (const { at, lasts, vowel, high } of said) {
             const from = t + at;
             voice.frequency.setTargetAtTime(hz * high, from, 0.03);
@@ -208,7 +194,7 @@ export class Soundscape {
             mouth.gain.setTargetAtTime(1, from, 0.014);
             mouth.gain.setTargetAtTime(0, from + lasts * 0.7, 0.022);
         }
-        voice.onended = () => panner.disconnect();
+        voice.onended = () => placed.end();
         voice.start(t);
         voice.stop(t + last.at + last.lasts + 0.2);
         this.hush = () => {
