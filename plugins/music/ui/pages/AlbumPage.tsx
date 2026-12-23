@@ -12,7 +12,8 @@ import { Disc3, Heart, ListPlus, Loader2 } from 'lucide-react';
 import { BackButton } from '../../../../client/src/components/BackButton';
 import { useScrollRestoration } from '../../../../client/src/hooks/useScrollRestoration';
 import { usePageTitle } from '../../../../client/src/utils/pageTitle';
-import { albumArtUrl, music } from '../api';
+import { AlbumCover } from '../AlbumCover';
+import { music } from '../api';
 import { formatDay, formatDuration, formatLength } from '../format';
 import { libraryHref } from '../libraryLinks';
 import { GenreChips, GenreEditor } from '../GenreChips';
@@ -90,17 +91,13 @@ export default function AlbumPage() {
       {current && (
         <>
           <div
-            className={`relative flex w-full flex-col overflow-hidden rounded-2xl border border-white/40 bg-white/60 shadow-sm shadow-black/3 dark:border-gray-700/40 dark:bg-gray-900/60 ${
-              current.art_id ? 'sm:flex-row' : ''
-            }`}
+            className="relative flex w-full flex-col overflow-hidden rounded-2xl border border-white/40 bg-white/60 shadow-sm shadow-black/3 dark:border-gray-700/40 dark:bg-gray-900/60 sm:flex-row"
           >
-            {current.art_id && (
-              // Its own box, aligned to the top: a stretched flex item would grow to
-              // the tracklist's height and crop the cover's sides.
-              <div className="w-full shrink-0 sm:w-64 sm:self-start md:w-80 lg:w-96">
-                <img src={albumArtUrl(current.art_id, 'large')} alt={`${current.title} cover`} className="aspect-square w-full object-contain" />
-              </div>
-            )}
+            {/* Its own box, aligned to the top: a stretched flex item would grow to
+                the tracklist's height and crop the cover's sides. */}
+            <div className="w-full shrink-0 sm:w-64 sm:self-start md:w-80 lg:w-96">
+              <AlbumCover artId={current.art_id} albumRef={current.album_ref} size="large" alt={`${current.title} cover`} className="aspect-square w-full object-contain" />
+            </div>
             <div className="min-w-0 flex-1 p-4">
               <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
                 {current.title}

@@ -19,7 +19,8 @@ import { usePagedLibrary } from '../../../../client/src/hooks/usePagedLibrary';
 import { useScrollRestoration } from '../../../../client/src/hooks/useScrollRestoration';
 import { usePageTitle } from '../../../../client/src/utils/pageTitle';
 import { getPeriodDateRange, getPeriodRangeLabel, isValidDateParam, isValidMonthParam, parsePeriodParam, type PeriodMode } from '../../../../client/src/utils/periodRange';
-import { albumArtUrl, music } from '../api';
+import { AlbumCover } from '../AlbumCover';
+import { music } from '../api';
 import { AlbumLink } from '../AlbumLink';
 import { formatClock, formatDateKey, formatDay, formatDuration, formatLength, sourceLabel, UNKNOWN_ALBUM } from '../format';
 import { homeDayLink } from '../homeLinks';
@@ -198,9 +199,9 @@ export default function SongPage() {
       {current && (
         <>
           <header className="flex items-start gap-4">
-            {current.art_id && (
+            {(current.art_id || current.album_ref != null) && (
               <Link to={albumPath({ albumRef: current.album_ref, artId: current.art_id })} aria-label="Show album" className="shrink-0">
-                <img src={albumArtUrl(current.art_id)} alt="" width={96} height={96} className="h-20 w-20 rounded-lg object-cover shadow sm:h-24 sm:w-24" />
+                <AlbumCover artId={current.art_id} albumRef={current.album_ref} className="h-20 w-20 rounded-lg object-cover shadow sm:h-24 sm:w-24" />
               </Link>
             )}
             <div className="min-w-0">

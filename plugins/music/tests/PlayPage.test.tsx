@@ -109,7 +109,7 @@ describe('PlayPage', () => {
     expect(screen.getByText('Scrobbled by multi-scrobbler')).toBeTruthy();
     expect(screen.queryByTestId('map')).toBeNull();
     expect(screen.queryByText(/With /)).toBeNull();
-    expect(document.querySelector('img[alt$="cover"]')).toBeNull();
+    expect(document.querySelector('img[alt$="cover"]')?.getAttribute('src')).toMatch(/^data:image\/svg/);
     expect(screen.getByText(/played this 1 time\b/)).toBeTruthy();
     expect(screen.getByText(/1st of 1/)).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Before|After/ })).toBeNull();

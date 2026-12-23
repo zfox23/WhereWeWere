@@ -328,7 +328,7 @@ function RankedTracks({ tracks, empty, detail }: { tracks: SpotifyPlaylistTrack[
       {tracks.map((t, i) => (
         <li key={t.song_key} className="flex items-center gap-2 text-sm">
           <span className="w-5 shrink-0 text-right text-xs tabular-nums text-gray-400">{i + 1}.</span>
-          <AlbumArt artId={t.art_id} albumRef={t.album_ref} size={24} />
+          <AlbumArt artId={t.art_id} albumRef={t.album_ref} album={t.album} size={24} />
           <span className="min-w-0 flex-1 truncate text-gray-900 dark:text-gray-100">
             <TrackTitle t={t} />
             <span className="text-xs text-gray-500 dark:text-gray-400"> · {t.artists.join(', ')}</span>
@@ -514,7 +514,7 @@ function PlaylistDetail({ id, onBack }: { id: string; onBack: () => void }) {
                       <td className="py-1.5 pr-2 text-right text-xs tabular-nums text-gray-400">{t.position + 1}</td>
                       <td className="max-w-[18rem] py-1.5 pr-2">
                         <span className="flex items-center gap-2">
-                          <AlbumArt artId={t.art_id} albumRef={t.album_ref} size={28} />
+                          <AlbumArt artId={t.art_id} albumRef={t.album_ref} album={t.album} size={28} />
                           <span className="min-w-0">
                             <span className={`block truncate ${t.plays > 0 ? 'text-gray-900 dark:text-gray-100' : ''}`}>
                               <TrackTitle t={t} />

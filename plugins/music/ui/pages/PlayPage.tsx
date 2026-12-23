@@ -14,7 +14,8 @@ import { immich as immichApi, settings } from '../../../../client/src/api/client
 import { formatDate, localDateKey } from '../../../../client/src/utils/checkin';
 import { usePageTitle } from '../../../../client/src/utils/pageTitle';
 import MapView from '../../../location/ui/MapView';
-import { albumArtUrl, music } from '../api';
+import { AlbumCover } from '../AlbumCover';
+import { music } from '../api';
 import { AlbumLink } from '../AlbumLink';
 import { formatDay, formatLength, sourceLabel } from '../format';
 import { ArtistLinks, SongLink, songPath } from '../links';
@@ -131,9 +132,7 @@ export default function PlayPage() {
       <BackButton />
 
       <div className="space-y-4 rounded-2xl border border-white/40 bg-white/60 p-6 dark:border-gray-700/40 dark:bg-gray-900/60">
-        {play.art_id && (
-          <img src={albumArtUrl(play.art_id, 'large')} alt={`${play.album ?? play.title} cover`} className="mx-auto aspect-square w-full max-w-xs rounded-xl object-cover shadow-sm" />
-        )}
+        <AlbumCover artId={play.art_id} albumRef={play.album_ref} size="large" alt={`${play.album ?? play.title} cover`} className="mx-auto aspect-square w-full max-w-xs rounded-xl object-cover shadow-sm" />
 
         <div>
           <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">

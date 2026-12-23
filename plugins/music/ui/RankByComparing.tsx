@@ -5,7 +5,8 @@
 
 import { RankByComparing as SharedRankByComparing } from '../../../client/src/components/lists/RankByComparing';
 import type { Contender } from '../../../client/src/components/lists/RankByComparing';
-import { albumArtUrl, music } from './api';
+import { AlbumCover } from './AlbumCover';
+import { music } from './api';
 import { joinArtists } from './format';
 import type { ListItemWithStats, MusicList } from './types';
 
@@ -13,7 +14,7 @@ const getId = (i: ListItemWithStats) => i.id;
 const getRank = (i: ListItemWithStats) => i.rank;
 
 export const renderContender = (item: ListItemWithStats): Contender => ({
-  media: item.art_id ? <img src={albumArtUrl(item.art_id, 'large')} alt="" className="aspect-square w-full object-cover" /> : undefined,
+  media: <AlbumCover artId={item.art_id} albumRef={item.album_ref} album={item.kind === 'album' ? item.title : (item.album ?? item.title)} size="large" className="aspect-square w-full object-cover" />,
   badge: (
     <span className="rounded-full bg-pink-50 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-pink-600 dark:bg-pink-900/30 dark:text-pink-300">
       {item.kind}
