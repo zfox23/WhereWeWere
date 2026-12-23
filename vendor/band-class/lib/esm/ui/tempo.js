@@ -84,8 +84,13 @@ const loudness = new Map((() => {
         return [];
     }
 })());
+/** Where an exported toy keeps them. */
+export const EXPORT_LOUDNESS_KEY = 'music.band.loudness';
 /** Null: not known (yet). */
-export const loudnessOf = (songKey) => loudness.get(songKey) ?? null;
+export function loudnessOf(songKey) {
+    seedFromExport();
+    return loudness.get(songKey) ?? null;
+}
 function keepLoudness(key, rms) {
     loudness.set(key, Math.round(rms * 1e4) / 1e4);
     try {
@@ -197,6 +202,8 @@ function seedFromExport() {
         known.set(k, unpackGrid(v));
     for (const [k, v] of Object.entries(bandHost().exported()?.extra(EXPORT_LEVELS_KEY) ?? {}))
         packed.set(k, v);
+    for (const [k, v] of Object.entries(bandHost().exported()?.extra(EXPORT_LOUDNESS_KEY) ?? {}))
+        loudness.set(k, v);
 }
 /** A song's beats if they're known; otherwise starts finding them (null until then, and when it has no steady beat). */
 export function beatOf(songKey) {
@@ -216,7 +223,7 @@ export function beatOf(songKey) {
 export const knownBeat = (songKey) => known.get(songKey) ?? null;
 /** A song's beats, found now if they aren't known (for an export). Undefined when finding them failed. */
 export async function findBeats(songKey) {
-    if (known.has(songKey) && packed.has(songKey))
+    if (known.has(songKey) && packed.has(songKey) && loudness.has(songKey))
         return known.get(songKey);
     try {
         const found = await analyse(songKey);

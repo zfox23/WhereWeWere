@@ -4,8 +4,8 @@
  * events, and the camp's clock, which everything there goes by.
  */
 import type { Character } from '../core/state';
-import type { CampCharacter, CampView, Talk } from '../core/people';
-import type { Steer } from '../core/camp/wander';
+import { type CampCharacter, type CampView, type Talk } from '../core/people';
+import { type Steer } from '../core/camp/wander';
 import type { Palette } from './art/figure';
 /** Enough of a character to draw them. */
 export declare const drawable: (c: CampCharacter) => Character;
@@ -25,5 +25,7 @@ export declare function useCamp(id: string): {
     now: () => number;
     reload: () => Promise<void>;
     setError: import("react").Dispatch<import("react").SetStateAction<string | null>>;
+    walk: (memberId: string, x: number, y: number) => Promise<Steer>;
+    release: () => Promise<void>;
 };
 export type LiveCamp = ReturnType<typeof useCamp>;

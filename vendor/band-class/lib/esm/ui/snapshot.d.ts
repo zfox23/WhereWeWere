@@ -3,6 +3,7 @@
  * and each student's classroom song (one 30-second preview each, so the room
  * still sounds; the rest of a student's songs aren't carried). An
  * exported page is given back what's saved here in place of a server.
+ * With it comes a camp, if they're at one (campSnapshot.ts).
  */
 import type { BandMember, BandView } from './api';
 /** Every album art a member's pages show or take colours from. */
@@ -18,8 +19,8 @@ export declare function viewForExport(view: BandView, carried: Set<string>): Ban
 export interface SnapshotContext {
     /** Load JSON from an address, and keep it. */
     get: <T>(address: string) => Promise<T>;
-    /** Keep a file; false when it can't be had. */
-    asset: (address: string) => Promise<boolean>;
+    /** Keep a file, to be found at `as` (its own address, if not said); false when it can't be had. */
+    asset: (address: string, as?: string) => Promise<boolean>;
     /** Answer one address with another's file. */
     alias: (address: string, as: string) => void;
     /** Answer an address with this. */

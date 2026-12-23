@@ -5,7 +5,7 @@
  * same sound) whoever played it, so the last class loaded says where from.
  */
 import type { BandMember, BandSong } from '../core';
-export declare const previewAudioUrl: (songKey: string) => string;
+export declare function previewAudioUrl(songKey: string): string;
 export declare function albumArtUrl(id: string, size?: 'thumb' | 'large'): string;
 type Songs = Pick<BandSong, 'song_key' | 'art_id'>[];
 /** Note where these are to be had: `null` for one's own. */

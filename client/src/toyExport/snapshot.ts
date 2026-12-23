@@ -83,15 +83,16 @@ export async function recordToy(
     respond(path, body) {
       bundle.responses[`${API_BASE}${path}`] = { status: 200, body: JSON.stringify(body) };
     },
-    asset(url) {
-      let p = pending.get(url);
+    asset(url, as = url) {
+      const key = `${url}\n${as}`;
+      let p = pending.get(key);
       if (!p) {
         p = limit(async () => {
           try {
             const res = await fetcher(url, { credentials: 'same-origin' });
             if (!res.ok) return false;
             const blob = await res.blob();
-            bundle.assets[url] = { type: blob.type || res.headers.get('Content-Type') || 'application/octet-stream', data: await base64Of(blob) };
+            bundle.assets[as] = { type: blob.type || res.headers.get('Content-Type') || 'application/octet-stream', data: await base64Of(blob) };
             files++;
             onProgress(`${files} file${files === 1 ? '' : 's'}`);
             return true;
@@ -99,7 +100,7 @@ export async function recordToy(
             return false;
           }
         });
-        pending.set(url, p);
+        pending.set(key, p);
       }
       return p;
     },

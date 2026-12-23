@@ -7,10 +7,14 @@
 import { bandHost } from './host';
 const songs = new Map();
 const arts = new Map();
-export const previewAudioUrl = (songKey) => songs.get(songKey) ?? bandHost().previewUrl(songKey);
+const file = (address) => bandHost().fileUrl?.(address) ?? address;
+export function previewAudioUrl(songKey) {
+    const theirs = songs.get(songKey);
+    return theirs ? file(theirs) : bandHost().previewUrl(songKey);
+}
 export function albumArtUrl(id, size = 'thumb') {
     const theirs = arts.get(id);
-    return theirs ? `${theirs}${size === 'large' ? '?size=large' : ''}` : bandHost().artUrl(id, size);
+    return theirs ? file(`${theirs}${size === 'large' ? '?size=large' : ''}`) : bandHost().artUrl(id, size);
 }
 /** Note where these are to be had: `null` for one's own. */
 export function noteMedia(from, list, covers = []) {

@@ -5,11 +5,17 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { defaultCharacter } from '../core/state';
+import { LINE_MS } from '../core/people';
+import { nearestStanding, wayBetween, wayLength } from '../core/camp/ground';
+import { SPEED, besides, charKey, whereIs } from '../core/camp/wander';
 import { campApi } from './api';
-import { bandHost } from './host';
+import { bandHost, isExported } from './host';
 import { albumArtUrl, noteMedia } from './media';
 import { fallbackPalette, paletteFromArt } from './palette';
 const RETRY_MS = 4000;
+/** In an exported copy: how soon the first of its conversations is had again, and how long between them (ms). */
+const FIRST_TALK_MS = 12_000;
+const BETWEEN_TALKS_MS = 75_000;
 /** Mood words for how a card says they hold themselves. */
 const MOODS = { bright: [['happy', 3]], low: [['sad', 3]], calm: [] };
 /** Enough of a character to draw them. */
@@ -38,7 +44,8 @@ export function useCamp(id) {
                     : { art: (a) => host.url(`${under}/art/${whose}/${encodeURIComponent(a)}`), preview: (k) => host.url(`${under}/preview/${whose}?song_key=${encodeURIComponent(k)}`) }, c.songs.map((s) => ({ song_key: s.song_key, art_id: s.art_id })), [c.art_id]);
             }
             // Half the way there and back.
-            ahead.current = v.now - (asked + Date.now()) / 2;
+            // (An exported copy has no server to be ahead of.)
+            ahead.current = isExported() ? 0 : v.now - (asked + Date.now()) / 2;
             setView(v);
             setError(null);
         }
@@ -60,7 +67,7 @@ export function useCamp(id) {
     }, [reload, reloadTalks]);
     const loaded = !!view;
     useEffect(() => {
-        if (!loaded || over || typeof EventSource === 'undefined')
+        if (!loaded || over || isExported() || typeof EventSource === 'undefined')
             return;
         let source;
         let timer = null;
@@ -127,5 +134,62 @@ export function useCamp(id) {
     }, [characters]);
     const cast = useMemo(() => (characters ?? []).map((c) => ({ card: c, character: drawable(c), palette: palettes.get(c.key) ?? fallbackPalette(c.key) })), [characters, palettes]);
     const keys = useMemo(() => (characters ?? []).map((c) => c.key), [characters]);
-    return { view, error, over, here, talks, cast, keys, steers, now, reload, setError };
+    /** Walk one of mine there. In an exported copy it's between them and whoever's looking. */
+    const walk = useCallback(async (memberId, x, y) => {
+        if (!isExported() || !view)
+            return campApi.walk(id, memberId, x, y);
+        const key = charKey(view.me, memberId);
+        const t = now();
+        const from = whereIs(view.seed, keys, key, t, steers.current.get(key));
+        for (const [k, s] of steers.current)
+            if (k !== key && s.until === null)
+                steers.current.set(k, { ...s, until: t });
+        const steer = { way: wayBetween([from.x, from.y], nearestStanding(x, y)), at: t, until: null };
+        steers.current.set(key, steer);
+        return steer;
+    }, [id, view, keys, now]);
+    const release = useCallback(async () => {
+        if (!isExported())
+            return campApi.release(id);
+        for (const [k, s] of steers.current)
+            if (s.until === null)
+                steers.current.set(k, { ...s, until: now() });
+    }, [id, now]);
+    // An exported copy's conversations, had again one after another: one walks up to the other, and they talk.
+    const told = useRef(talks);
+    told.current = talks;
+    const some = talks.length > 0;
+    useEffect(() => {
+        if (!isExported() || !view || !some)
+            return;
+        let n = 0;
+        let timer;
+        const wait = (ms, then) => void (timer = setTimeout(then, ms));
+        const begin = () => {
+            const list = told.current;
+            const free = (k) => keys.includes(k) && steers.current.get(k)?.until !== null;
+            // Not someone who's being walked.
+            const i = list.findIndex((_, j) => free(list[(n + j) % list.length].a.key) && free(list[(n + j) % list.length].b.key));
+            if (i < 0)
+                return wait(BETWEEN_TALKS_MS / 5, begin);
+            const talk = list[(n + i) % list.length];
+            n += i + 1;
+            const t = now();
+            const at = (k) => whereIs(view.seed, keys, k, t, steers.current.get(k));
+            const [a, b] = [at(talk.a.key), at(talk.b.key)];
+            const [x, y] = nearestStanding(b.x, b.y);
+            const way = wayBetween([a.x, a.y], nearestStanding(...besides({ x, y, dir: 0 }, a)));
+            const there = (wayLength(way) / SPEED) * 1000 + 600;
+            const until = t + there + talk.lines.length * LINE_MS + 2000;
+            steers.current.set(talk.b.key, { way: [[x, y]], at: t, until });
+            steers.current.set(talk.a.key, { way, at: t, until });
+            wait(there, () => {
+                setTalks((all) => all.map((q) => ({ ...q, told_at: q.id === talk.id ? now() : null })));
+                wait(until - now() + BETWEEN_TALKS_MS, begin);
+            });
+        };
+        wait(FIRST_TALK_MS, begin);
+        return () => clearTimeout(timer);
+    }, [view, keys, some, now]);
+    return { view, error, over, here, talks, cast, keys, steers, now, reload, setError, walk, release };
 }

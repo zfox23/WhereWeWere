@@ -1263,8 +1263,11 @@ export interface ToySnapshotContext {
   json<T = unknown>(path: string, transform?: (body: T) => T): Promise<T | null>;
   /** Record `body` as the JSON answer to GET /api/v1<path>. */
   respond(path: string, body: unknown): void;
-  /** Embed the file at `url` (an image, audio, a texture). False when it couldn't be fetched. */
-  asset(url: string): Promise<boolean>;
+  /**
+   * Embed the file at `url` (an image, audio, a texture), for the page to find
+   * at `as` (by default the same). False when it couldn't be fetched.
+   */
+  asset(url: string, as?: string): Promise<boolean>;
   /** Serve `url` with the file embedded for `target`. */
   alias(url: string, target: string): void;
   /** Data for the page that no URL carries (read with toyExportExtra(key)). */

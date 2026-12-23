@@ -10,7 +10,7 @@ import type { ToySnapshotContext } from 'wwp-shared';
 import { jobs, request } from '../../../client/src/api/client';
 import { ToyExportButton } from '../../../client/src/toyExport/ToyExportButton';
 import { ToyShell } from '../../../client/src/toyExport/ToyShell';
-import { isToyExport, toyExportExtra } from '../../../client/src/toyExport/mode';
+import { isToyExport, toyAssetUrl, toyExportExtra } from '../../../client/src/toyExport/mode';
 import { usePageTitle } from '../../../client/src/utils/pageTitle';
 import { albumArtUrl, previewAudioUrl } from './api';
 import { albumPath, artistPath, genrePath, songPath } from './links';
@@ -43,6 +43,7 @@ configureBand({
   request: (address, init) => request(underApi(address), init),
   artUrl: albumArtUrl,
   previewUrl: previewAudioUrl,
+  fileUrl: toyAssetUrl,
   job: (id) => jobs.get(id),
   cancelJob: (id) => jobs.cancel(id),
   Shell,

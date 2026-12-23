@@ -38,8 +38,10 @@ export type StoredLevels = Record<string, string>;
 /** A song's levels, if they're known. */
 export declare function levelsOf(songKey: string): Levels | null;
 export declare const packedLevelsOf: (songKey: string) => string | undefined;
+/** Where an exported toy keeps them. */
+export declare const EXPORT_LOUDNESS_KEY = "music.band.loudness";
 /** Null: not known (yet). */
-export declare const loudnessOf: (songKey: string) => number | null;
+export declare function loudnessOf(songKey: string): number | null;
 /** A song's beats if they're known; otherwise starts finding them (null until then, and when it has no steady beat). */
 export declare function beatOf(songKey: string): BeatGrid | null;
 /** A song's beats if they happen to be known (it isn't looked into). */

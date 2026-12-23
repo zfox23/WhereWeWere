@@ -3,13 +3,15 @@
  * and each student's classroom song (one 30-second preview each, so the room
  * still sounds; the rest of a student's songs aren't carried). An
  * exported page is given back what's saved here in place of a server.
+ * With it comes a camp, if they're at one (campSnapshot.ts).
  */
 import { albumArtUrl, previewAudioUrl } from './media';
 import { EMPTY_STATE } from '../core';
 import { bandHost } from './host';
 import { songOf } from './format';
 import { hasUniverse } from './Universe';
-import { EXPORT_BEATS_KEY, EXPORT_LEVELS_KEY, findBeats, packGrid, packedLevelsOf } from './tempo';
+import { snapshotCamp } from './campSnapshot';
+import { EXPORT_BEATS_KEY, EXPORT_LEVELS_KEY, EXPORT_LOUDNESS_KEY, findBeats, loudnessOf, packGrid, packedLevelsOf } from './tempo';
 /** Every album art a member's pages show or take colours from. */
 export function artIdsOf(m) {
     return [...m.stats.top_songs.map((s) => s.art_id), ...m.stats.top_albums.map((a) => a.art_id)].filter((id) => !!id);
@@ -80,19 +82,24 @@ export async function snapshotBand(ctx) {
                 ctx.alias(albumArtUrl(id, 'large'), albumArtUrl(id));
         }),
     ]);
+    const campSongs = await snapshotCamp(ctx, view);
     // Their beats, so they bounce in time without working it out again.
     ctx.progress('finding the beats');
     const beats = {};
     const levels = {};
-    for (const key of carried) {
+    const loud = {};
+    for (const key of new Set([...carried, ...campSongs.keys])) {
         const grid = await findBeats(key);
         if (grid !== undefined)
             beats[key] = packGrid(grid);
         const l = packedLevelsOf(key);
         if (l)
             levels[key] = l;
+        loud[key] = loudnessOf(key) ?? 0;
     }
+    campSongs.done();
     ctx.extra(EXPORT_BEATS_KEY, beats);
     ctx.extra(EXPORT_LEVELS_KEY, levels);
+    ctx.extra(EXPORT_LOUDNESS_KEY, loud);
     ctx.respond(bandHost().url(''), viewForExport(view, carried));
 }

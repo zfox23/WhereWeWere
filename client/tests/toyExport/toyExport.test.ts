@@ -65,6 +65,14 @@ describe('the exported HTML', () => {
   });
 });
 
+describe('keeping a file under another address', () => {
+  it('embeds it where the page will look, and nowhere else', async () => {
+    const fetcher = server({ '/api/v1/a/private-id': { bytes: [1, 2] } });
+    const out = await recordToy({ id: 'k', path: '/k', title: 'K', snapshot: async (ctx: ToySnapshotContext) => void (await ctx.asset('/api/v1/a/private-id', '/api/v1/a/p1')) }, undefined, fetcher);
+    expect(Object.keys(out.assets)).toEqual(['/api/v1/a/p1']);
+  });
+});
+
 describe('unpacking an export', () => {
   const made: Blob[] = [];
   const makeUrl = (b: Blob) => {

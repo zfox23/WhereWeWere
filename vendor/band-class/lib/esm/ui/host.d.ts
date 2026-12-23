@@ -53,6 +53,11 @@ export interface BandUiHost {
     /** One's own covers and song previews. */
     artUrl: (id: string, size?: 'thumb' | 'large') => string;
     previewUrl: (songKey: string) => string;
+    /**
+     * Where a picture or a sound at one of `url`'s addresses is really to be had:
+     * in an exported copy, inside the file. (artUrl and previewUrl see to it themselves.)
+     */
+    fileUrl?: (address: string) => string;
     job: (id: string) => Promise<JobStatus>;
     cancelJob: (id: string) => Promise<unknown>;
     /** The frame round a page. It sets --toy-top to the height of whatever is above it. */
