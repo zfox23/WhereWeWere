@@ -1,9 +1,10 @@
 /**
  * Band Class art — a student: a big head on a small body, drawn with few,
  * bold shapes so they read at a glance against the detailed rooms. They move
- * simply, eight poses over two beats: bob, lean, step or nod, each student
- * in their own way, all landing on the same beat. Because there are so few
- * poses, each is drawn once and kept (figureFrame).
+ * simply: bob, lean, step or nod, each student in their own way, some leading
+ * with the left and some with the right, all landing on the same beat (see
+ * dance.ts). A move goes in a couple of dozen poses, each drawn once and kept
+ * (figureFrame).
  *
  * Coordinates are from the point between the feet: x to the viewer's right,
  * y down (so up is negative).
@@ -12,6 +13,7 @@ import { HAIR_COLORS, INSTRUMENT_FINISHES, SKIN_TONES } from '../../core/catalog
 import { poseOf } from '../../core/mood';
 import { Px, hex, luminance, mix } from '../pixel';
 import { blob, box, dots, ell, flat, lightFigure, limb, paint, poly, ramp, stroke } from './canvas';
+import { dip, stepping, steps, sway } from './dance';
 import { drawInstrument } from './instruments';
 export const FIG_W = 104;
 export const FIG_H = 100;
@@ -35,12 +37,43 @@ export function moveOf(c) {
         return 'step';
     return mood === 'bright' ? 'bob' : c.look.height === 'tall' ? 'lean' : 'bob';
 }
-/** Where a figure is in its dance. `t`: beats so far; `energy`: 0..1, or null when nothing (with a beat) plays. */
-export function feelOf(t, energy, clock, seed, look = 0) {
-    const blink = (clock * 1.1 + seed * 0.37) % 4 < 0.16;
+/** Standing still. */
+export const STILL = { dip: 0, sway: 0, stroke: 0, lift: 0, size: 0 };
+/**
+ * Where a figure is in its dance. `t`: beats so far; `energy`: 0..1, or null
+ * when nothing (with a beat) plays; `seed`: whose dance it is (always the same
+ * for one student); `pace`: beats from side to side.
+ */
+export function feelOf(t, energy, clock, seed, look = 0, pace = 1) {
+    const blink = (clock * 1.1 + (seed % 97) * 0.37) % 4 < 0.16;
     if (energy === null)
-        return { step: Math.floor((clock * 0.9 + seed * 0.3) % 2 * 4) & 7, size: 0, blink, look };
-    return { step: Math.floor((((t % 2) + 2) % 2) * 4) & 7, size: energy > 0.5 ? 2 : 1, blink, look };
+        return { ...STILL, dip: (clock * 0.9 + (seed % 97) * 0.3) % 2 < 1 ? 0 : 1, blink, look };
+    // Some lead with one side, some with the other.
+    const lead = leadOf(seed);
+    return {
+        dip: steps(dip(t)),
+        sway: steps(sway(t, pace) * lead),
+        // (When it's not in step with the sway, fewer poses of it, or there'd be too many of both.)
+        stroke: steps(sway(t) * lead, pace > 1 ? 2 : 4),
+        lift: (stepping(t, pace) * lead || 0),
+        size: energy > 0.5 ? 2 : 1,
+        blink,
+        look,
+    };
+}
+/** Which side someone leads with: about half each way, and not simply turn about along a row. */
+const leadOf = (seed) => (Math.imul(Math.floor(seed) + 1, 0x9e3779b1) >>> 30) & 1 ? 1 : -1;
+const seeds = new WeakMap();
+/** A student's own number for `feelOf`: the same in the classroom, their room and the camp, so they lead with the same side. */
+export function seedOf(c) {
+    let h = seeds.get(c);
+    if (h === undefined) {
+        h = 7;
+        for (const ch of c.instrument + JSON.stringify(c.look))
+            h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+        seeds.set(c, h);
+    }
+    return h;
 }
 /** Outfits that are their own trousers. */
 const WHOLE = new Set(['jumpsuit', 'overalls', 'band-uniform', 'tracksuit', 'suit', 'spacesuit', 'flight-suit']);
@@ -62,11 +95,9 @@ function pose(c, f) {
     const small = c.look.form === 'child';
     const b = small ? { sh: 6.5, wa: 6, hi: 6.5, arm: 2.2, leg: 2.8 } : (BUILDS[c.look.build] ?? BUILDS.average);
     const { leg, torso } = small ? { leg: 3, torso: 9 } : (HEIGHTS[c.look.height] ?? HEIGHTS.medium);
-    const beat = f.step & 3;
-    // Down on the beat, up between.
-    const down = [1, 0.5, 0, 0.3][beat];
-    const side = f.step < 4 ? 1 : -1;
+    const down = f.dip;
     const k = f.size;
+    const side = k ? (f.stroke >= 0 ? 1 : -1) : 0;
     let drop = 0;
     let lean = 0;
     let nod = 0;
@@ -74,32 +105,34 @@ function pose(c, f) {
     const feet = [[-w - 1, 0], [w + 1, 0]];
     if (f.walk) {
         // Leaning into it, one foot swinging through while the other's down.
-        const swing = f.step < 4 ? 0 : 1;
+        const stride = f.stride ?? 0;
+        const beat = stride & 3;
+        const swinging = stride < 4 ? 0 : 1;
         const reach = [-3, -1, 2, 3][beat];
-        feet[swing] = [feet[swing][0] + reach * f.walk, beat === 1 || beat === 2 ? -4 : -1];
-        feet[1 - swing] = [feet[1 - swing][0] - reach * f.walk, 0];
+        feet[swinging] = [feet[swinging][0] + reach * f.walk, beat === 1 || beat === 2 ? -4 : -1];
+        feet[1 - swinging] = [feet[1 - swinging][0] - reach * f.walk, 0];
         lean = f.walk * 2;
         drop = beat === 0 || beat === 3 ? 1 : 0;
     }
     else if (k === 0)
-        drop = f.step < 4 ? 0 : 1;
+        drop = down;
     else {
         drop = round(down * (k + 0.5));
         switch (moveOf(c)) {
             case 'lean':
-                lean = side * (k + 1);
+                lean = f.sway * (k + 1);
                 drop = round(down * k * 0.6);
                 break;
             case 'nod':
                 nod = round(down * (k + 1));
                 break;
             case 'step':
-                lean = side * k;
-                if (beat === 2 || beat === 3)
-                    feet[side > 0 ? 0 : 1] = [feet[side > 0 ? 0 : 1][0], -1 - k];
+                lean = f.sway * k;
+                if (f.lift)
+                    feet[f.lift > 0 ? 1 : 0] = [feet[f.lift > 0 ? 1 : 0][0], -1 - k];
                 break;
             case 'twist':
-                lean = side * k;
+                lean = f.sway * k;
                 nod = round(down * k * 0.5);
                 break;
         }
@@ -109,7 +142,7 @@ function pose(c, f) {
     const low = poseOf(c.moods) === 'low' ? 1 : 0;
     const head = [round(lean * 1.5), round(sh[1] - 14 + nod + low)];
     const at = (u, v) => [sh[0] + (hip[0] - sh[0]) * v + u, sh[1] + (hip[1] - sh[1]) * v];
-    return { hip, sh, head, feet, b, hit: k ? (f.step < 4 ? down : 0) : 0, off: k ? (f.step >= 4 ? down : 0) : 0, side: k ? side : 0, size: k, at };
+    return { hip, sh, head, feet, b, hit: side > 0 ? down : 0, off: side < 0 ? down : 0, side, stroke: k ? f.stroke : 0, sway: k ? f.sway : 0, size: k, at };
 }
 const INK = [36, 26, 44];
 const WHITE = [250, 246, 240];
@@ -155,7 +188,7 @@ export function drawFigure(c, pal, f) {
     if (c.look.form === 'baby')
         return drawBaby(p, c, dressOf(c, pal), f);
     // Nobody's in the chair, so nothing about it dances.
-    const q = pose(c, c.look.form === 'chair' ? { step: 0, size: 0 } : f);
+    const q = pose(c, c.look.form === 'chair' ? STILL : f);
     const d = dressOf(c, pal);
     const inst = drawInstrument(c.instrument, q, d);
     if (c.look.form === 'chair') {
@@ -191,8 +224,8 @@ function chair(p, d) {
 }
 /** Somebody very new, in a bassinet, with a rattle. */
 function drawBaby(p, c, d, f) {
-    const down = f.size ? [1, 0, 0, 0][f.step & 3] : 0;
-    const side = f.step < 4 ? 1 : -1;
+    const down = f.size ? round(f.dip) : 0;
+    const side = f.size ? f.stroke : 1 - 2 * f.dip;
     for (const s of [-1, 1]) {
         paint(p, limb([[s * 12, -9], [s * 15, -1]], [1.6, 1.6]), ramp('#8a6a4a'), { sh: 1, hi: 0 });
         p.rect(s * 15 - 3, 0, 7, 1, INK);
@@ -249,14 +282,14 @@ function held(p, q, d, hands) {
 const LONG = new Set(['dress', 'robe', 'raincoat', 'kimono', 'gown']);
 function behind(p, q, d) {
     if (d.has('cape')) {
-        const s = q.side * 2;
+        const s = q.sway * 2;
         paint(p, blob([q.at(-6, 0), q.at(6, 0), [q.b.sh + 6 - s, q.hip[1] + 3], [q.b.sh + 4 - s * 2, -2], [-q.b.sh - 4 - s * 2, -2], [-q.b.sh - 6 - s, q.hip[1] + 3]]), d.accent, { sh: 3 });
     }
     if (d.has('backpack'))
         paint(p, blob([q.at(-q.b.sh - 3, 0.1), q.at(q.b.sh + 3, 0.1), q.at(q.b.sh + 4, 0.8), q.at(-q.b.sh - 4, 0.8)]), d.trim, { sh: 2 });
     if (d.look.outfit === 'tailcoat')
         for (const s of [-1, 1])
-            paint(p, poly([q.at(s * 1, 0.8), q.at(s * (q.b.hi + 1), 0.8), [q.hip[0] + s * (q.b.hi + 4) - q.side, -5], [q.hip[0] + s * 3 - q.side, -4]]), d.top, { sh: 2, hi: 0 });
+            paint(p, poly([q.at(s * 1, 0.8), q.at(s * (q.b.hi + 1), 0.8), [q.hip[0] + s * (q.b.hi + 4) - q.sway, -5], [q.hip[0] + s * 3 - q.sway, -4]]), d.top, { sh: 2, hi: 0 });
     if (d.look.layer === 'long-coat')
         paint(p, poly([q.at(-q.b.sh, 0.2), q.at(q.b.sh, 0.2), [q.hip[0] + q.b.hi + 4, -4], [q.hip[0] - q.b.hi - 4, -4]]), [d.layer[0], d.layer[0], d.layer[1], d.layer[1], d.layer[2]], { sh: 0, hi: 0 });
 }
@@ -318,7 +351,7 @@ function torso(p, q, d) {
     const { b, at, hip } = q;
     const { top, trim, look } = d;
     const kind = look.outfit;
-    const sway = -q.side * 1.5;
+    const sway = -q.sway * 1.5;
     // Hips, for short tops; a skirt.
     if (!LONG.has(kind)) {
         if (look.bottom === 'skirt' && !WHOLE.has(kind)) {
@@ -743,7 +776,7 @@ function hairBack(p, q, d) {
     const [x, y] = q.head;
     const H = on(x, y);
     const r = d.hair;
-    const lag = -q.side * (q.size > 1 ? 1.4 : 0.7);
+    const lag = -q.sway * (q.size > 1 ? 1.4 : 0.7);
     const tip = d.hair2 ?? r;
     switch (d.look.hair) {
         case 'afro':
@@ -800,7 +833,7 @@ function hairFront(p, q, d) {
     const r = d.hair;
     const tip = d.hair2 ?? r;
     const shape = headShape(x, y);
-    const lag = -q.side * (q.size > 1 ? 1 : 0.5);
+    const lag = -q.sway * (q.size > 1 ? 1 : 0.5);
     const cap = (pts, c = r) => {
         const s = blob(H(pts));
         paint(p, s, c, { sh: 2, hi: 2 });
@@ -953,8 +986,11 @@ function hats(p, x, y, d) {
             paint(p, blob([[x + s * 15, y - 4], [x + s * 21, y - 3], [x + s * 21, y + 8], [x + s * 15, y + 9]]), a, { sh: 1, hi: 1 });
     }
 }
-const kept = new Map();
-const MAX_KEPT = 1400;
+/** Poses drawn, by what they show: those lately used, and those from before that (dropped when `kept` next fills up). */
+let kept = new Map();
+let older = new Map();
+const MAX_KEPT = 1200;
+const moves = new WeakMap();
 const ids = new WeakMap();
 let nextId = 1;
 const idOf = (o) => {
@@ -965,14 +1001,27 @@ const idOf = (o) => {
 };
 /** A student in one pose, lit; drawn the first time it's asked for. */
 export function figureFrame(c, pal, f, light) {
-    const key = `${idOf(c)}|${idOf(pal)}|${f.step}|${f.size}|${f.blink ? 1 : 0}|${f.look ?? 0}|${f.walk ?? 0}|${light ? idOf(light) : 0}`;
+    let move = moves.get(c);
+    if (!move)
+        moves.set(c, (move = moveOf(c)));
+    // What this one's move doesn't use mustn't make for more poses: only a
+    // step lifts a foot, and one who only bobs or nods has their hair and hems
+    // swing with their hands.
+    const lift = move === 'step' ? f.lift : 0;
+    const over = move === 'bob' || move === 'nod' ? f.stroke : f.sway;
+    const key = `${idOf(c)}|${idOf(pal)}|${f.walk ? `w${f.stride ?? 0}` : `${f.dip},${over},${f.stroke},${lift}`}|${f.size}|${f.blink ? 1 : 0}|${f.look ?? 0}|${f.walk ?? 0}|${light ? idOf(light) : 0}`;
     let p = kept.get(key);
     if (!p) {
-        p = drawFigure(c, pal, f);
-        if (light)
-            lightFigure(p, light.ambient, light.rim);
-        if (kept.size >= MAX_KEPT)
-            kept.clear();
+        p = older.get(key);
+        if (!p) {
+            p = drawFigure(c, pal, { ...f, sway: over, lift });
+            if (light)
+                lightFigure(p, light.ambient, light.rim);
+        }
+        if (kept.size >= MAX_KEPT) {
+            older = kept;
+            kept = new Map();
+        }
         kept.set(key, p);
     }
     return p;

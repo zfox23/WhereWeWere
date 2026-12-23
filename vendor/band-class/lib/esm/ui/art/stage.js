@@ -14,7 +14,8 @@ import { Px, hex, lay, mix, rng } from '../pixel';
 import { blob, box, ell, flat, glow, limb, lightFigure, paint, poly, ramp, relight, screen } from './canvas';
 import { modifierGroupOf } from '../../core/catalog';
 import { ARC, FACE, drawStill, bodyReach, bodyZone, castSprite, drawBody, drawShadows, findOpen, findUprights, layGround, nowAt } from './heavens';
-import { FIG_X, FIG_Y, feelOf, figureFrame } from './figure';
+import { dip, nearest, paceOf, stepping, steps, sway } from './dance';
+import { FIG_X, FIG_Y, feelOf, figureFrame, seedOf } from './figure';
 export const CORE_W = 480;
 export const CORE_H = 300;
 /** Where the student stands. */
@@ -25,7 +26,14 @@ function carryOn(flow, m) {
     const dt = Math.min(0.5, Math.max(0, m.clock - (flow.clock ?? m.clock)));
     const beats = m.on && flow.t !== null ? m.t - flow.t : NaN;
     // Follow the song's beat; across a change of song, keep going at about its pace.
-    flow.roll += beats > -0.1 && beats < 2 ? beats : dt * (m.on ? 2 : IDLE_BEATS);
+    const by = beats > -0.1 && beats < 2 ? beats : dt * (m.on ? 2 : IDLE_BEATS);
+    flow.roll += by;
+    if (m.on && by > 0) {
+        // A new song's beats fall elsewhere: over a second or so, run a little
+        // fast or slow until `roll` is whole on them too (never backwards).
+        const off = m.t - flow.roll - Math.round(m.t - flow.roll);
+        flow.roll += Math.max(-by / 2, Math.min(by / 2, off * Math.min(1, dt * 4)));
+    }
     flow.energy += m.energy * dt;
     flow.bass += m.bass * dt;
     flow.mids += m.mids * dt;
@@ -43,15 +51,19 @@ export function musicOf(h, clock, poked = {}, flow) {
 function feltNow(h, clock, poked) {
     const since = (id) => (id in poked ? clock - poked[id] : Infinity);
     if (!h)
-        return { on: false, t: clock * IDLE_BEATS, pulse: 0, bass: 0, mids: 0, highs: 0, energy: 0, clock, since };
+        return { on: false, t: clock * IDLE_BEATS, pulse: 0, dip: 0, near: nearest(clock * IDLE_BEATS), pace: 1, bass: 0, mids: 0, highs: 0, energy: 0, clock, since };
     const on = h.phase !== null;
     const t = h.phase ?? clock * IDLE_BEATS;
     const f = t - Math.floor(t);
     const k = Math.min(1, h.amount * 1.6);
+    // Softer when the song is quiet.
+    const strong = (0.35 + 0.65 * h.energy) * k;
     return {
         on, t, clock, since,
-        // Softer when the song is quiet.
-        pulse: on ? Math.max(0, 1 - f * 2) ** 2 * (0.35 + 0.65 * h.energy) * k : 0,
+        pulse: on ? Math.max(0, 1 - f * 2) ** 2 * strong : 0,
+        dip: on ? dip(t) * strong : 0,
+        near: nearest(t),
+        pace: paceOf(h.bpm),
         bass: h.bass * k,
         mids: h.mids * k,
         highs: h.highs * k,
@@ -406,8 +418,8 @@ function perform(room, who, m, hours, v, easel, o) {
     const x = STAND[0] + Math.round(who?.along ?? 0);
     // The sun's direction is the same wherever we look, and wherever they've walked to: only the hour changes it.
     const aside = now.x - STAND[0];
-    const feel = who && feelOf(m.t, m.on ? m.energy : null, m.clock, c.seed, who.look);
-    const fig = who && feel && figureFrame(who.character, who.pal, who.walk ? { ...feel, step: (who.stride ?? 0) & 7, walk: who.walk, look: who.walk } : feel, lightOn(room, aside));
+    const feel = who && feelOf(m.t, m.on ? m.energy : null, m.clock, seedOf(who.character), who.look, m.pace);
+    const fig = who && feel && figureFrame(who.character, who.pal, who.walk ? { ...feel, stride: (who.stride ?? 0) & 7, walk: who.walk, look: who.walk } : feel, lightOn(room, aside));
     if (ground && heaven) {
         // Behind a hill or a tower, the sun throws next to nothing.
         const a = (now.kind === 'sun' ? 0.44 : 0.26) * now.a * (0.25 + 0.75 * shown(room, { ...v, pan: 0 }, now.x + v.ox, now.y + v.oy));
@@ -780,15 +792,18 @@ export function plant(p, x, y, size, pot, leaf = hex('#4d9a5b'), seed = 1) {
 }
 const people = new Map();
 /** Someone in the background, about 44 px tall, dancing at `amp` (kept pose by pose, like the students). */
-export function extra(p, x, y, l, t, amp) {
-    const step = Math.floor(mod(t, 2) * 4) & 7;
+export function extra(p, x, y, l, t, amp, pace = 1) {
     const size = amp < 0.12 ? 0 : amp < 0.6 ? 0.5 : 1;
+    // Idle, they only breathe.
+    const down = size ? steps(dip(t)) : mod(t, 2) < 1 ? 0 : 1;
+    const side = size ? steps(sway(t, pace)) : 0;
+    const foot = size > 0.2 ? stepping(t, pace) : 0;
     const sh = l.shade;
-    const key = `${l.skin}|${l.hair}|${l.top}|${l.bottom}|${l.arms}|${l.hairStyle}|${sh ? `${sh.ambient}${sh.rim}${sh.a}${sh.side}` : ''}|${size ? step : step >> 2}|${size}`;
+    const key = `${l.skin}|${l.hair}|${l.top}|${l.bottom}|${l.arms}|${l.hairStyle}|${sh ? `${sh.ambient}${sh.rim}${sh.a}${sh.side}` : ''}|${down},${side},${foot}|${size}`;
     let q = people.get(key);
     if (!q) {
-        q = person(l, step, size);
-        if (people.size > 900)
+        q = person(l, down, side, foot, size);
+        if (people.size > 1800)
             people.clear();
         people.set(key, q);
     }
@@ -796,26 +811,25 @@ export function extra(p, x, y, l, t, amp) {
         castSprite(p, q, Math.round(x) - 28 + p.ox, Math.round(y) - 66 + p.oy, 66);
     p.blit(q, x - 28, y - 66);
 }
-function person(l, step, amp) {
+function person(l, down, side, foot, amp) {
     const q = new Px(56, 70);
     q.ox = 28;
     q.oy = 66;
-    const side = step < 4 ? 1 : -1;
-    const dip = amp ? [2, 1, 0, 1][step & 3] * amp : step < 4 ? 0 : 0.6;
+    const drop = down * (amp ? 2 * amp : 0.6);
     const hx = side * 1.6 * amp;
     const skin = ramp(l.skin ?? '#c98f68');
     const top = ramp(l.top);
     const bot = ramp(l.bottom ?? '#4a4e70');
     const hair = ramp(l.hair ?? '#3a2630');
-    const hip = [hx * 0.5, -11 + dip];
-    const sh = [hx, -22 + dip];
-    const hd = [Math.round(sh[0] * 1.3), Math.round(-32 + dip)];
+    const hip = [hx * 0.5, -11 + drop];
+    const sh = [hx, -22 + drop];
+    const hd = [Math.round(sh[0] * 1.3), Math.round(-32 + drop)];
     if (l.hairStyle === 'long')
         paint(q, blob([[hd[0], hd[1] - 11], [hd[0] + 11, hd[1] - 4], [hd[0] + 11, hd[1] + 12], [hd[0] - 11, hd[1] + 12], [hd[0] - 11, hd[1] - 4]]), hair, { sh: 2 });
     if (l.hairStyle === 'bun')
         paint(q, ell(hd[0], hd[1] - 11, 4), hair, { sh: 1 });
     for (const s of [-1, 1]) {
-        const lift = amp > 0.2 && side === s && (step & 3) === 2 ? 2 * amp : 0;
+        const lift = foot === s ? 2 * amp : 0;
         paint(q, limb([[hip[0] + s * 2.6, hip[1]], [s * 3.6, -3 - lift]], [2.9, 2.4]), bot, { sh: 1, hi: 0 });
         q.rect(s * 3.6 - 3, -2 - lift, 7, 2, INK);
     }
@@ -824,7 +838,7 @@ function person(l, step, amp) {
     for (const s of [-1, 1]) {
         const from = [sh[0] + s * 5, sh[1] + 2];
         const up = a === 'up' || (a === 'one' && s > 0);
-        const to = up ? [sh[0] + s * 13 + side, sh[1] - 12 + dip * 2] : a === 'fold' ? [sh[0] - s * 2, sh[1] + 6] : a === 'mop' ? [sh[0] + 9 + s * 2, sh[1] + 5 + s * 2] : a === 'glass' ? [sh[0] + s * 4 + 2, sh[1] + 5] : [sh[0] + s * 8, sh[1] + 10];
+        const to = up ? [sh[0] + s * 13 + side, sh[1] - 12 + drop * 2] : a === 'fold' ? [sh[0] - s * 2, sh[1] + 6] : a === 'mop' ? [sh[0] + 9 + s * 2, sh[1] + 5 + s * 2] : a === 'glass' ? [sh[0] + s * 4 + 2, sh[1] + 5] : [sh[0] + s * 8, sh[1] + 10];
         const el = up ? [from[0] + s * 5, from[1] - 3] : [(from[0] + to[0]) / 2 + s * 2, (from[1] + to[1]) / 2 + 1];
         paint(q, limb([from, el, to], [2.2, 2, 1.7]), skin, { sh: 0, hi: 0 });
         paint(q, limb([from, [(from[0] + el[0]) / 2, (from[1] + el[1]) / 2]], [2.5, 2.4]), top, { sh: 0, hi: 0 });

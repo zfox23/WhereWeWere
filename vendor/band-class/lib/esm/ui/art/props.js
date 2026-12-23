@@ -6,6 +6,7 @@
 import { modifierGroupOf } from '../../core/catalog';
 import { hex, mix, rng } from '../pixel';
 import { bayer, vivid } from './canvas';
+import { dip } from './dance';
 import { INK, blob, box, ell, flat, glowAt, limb, mod, over, paint, plant, poly, ramp, shadow, wire } from './stage';
 import { bigText, cat, dog, isDark, lamp, steam } from './scenery';
 const WALL_PROPS = new Set(['poster', 'neon-sign', 'map', 'string-lights']);
@@ -265,7 +266,7 @@ function onFloor(c, id, x, y) {
                 const s = m.since('balloons');
                 [ac, se, pr].forEach((r, k) => {
                     const bx = x - 13 + k * 13 + Math.round(Math.sin(m.clock + k) * 1.5);
-                    const by = y - 58 - (k % 2) * 11 - (m.on && mod(Math.floor(m.t) + k, 2) ? 2 : 0) - (s < 1 ? Math.round(10 * Math.sin(s * Math.PI)) : 0);
+                    const by = y - 58 - (k % 2) * 11 - (m.on && mod(m.near + k, 2) ? 4 * dip(m.t) : 0) - (s < 1 ? Math.round(10 * Math.sin(s * Math.PI)) : 0);
                     p.line(bx, by + 10, x, y - 4, [214, 208, 220]);
                     const q = ramp(r[2].map((v, i) => (v * c.figure.ambient[i]) / 255));
                     paint(p, ell(bx, by, 8, 10), q, { sh: 3, hi: 2 });

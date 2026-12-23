@@ -2,6 +2,7 @@
 import { Px, hex, mix } from '../pixel';
 import { bayer, beam, noise, speck, tone, vivid } from './canvas';
 import { dye, folk, range, tones } from './land';
+import { dip, swing } from './dance';
 import { INK, blob, boards, box, ell, extra, floor3d, glowAt, limb, mod, moved, paint, passing, poly, ramp, screen, shadow } from './stage';
 import { HOURS, bigText, indoorLight, isDark, lamp, sky, snooze, steam, window_ } from './scenery';
 const tintOf = (c) => (v) => v.map((q, i) => (q * Math.min(255, c.figure.ambient[i])) / 255);
@@ -221,7 +222,7 @@ export function train(c) {
         const sh = { ambient: c.figure.ambient, rim: h.rim, a: 0.4, side: -1 };
         // The carriage rocks: everyone leans together.
         for (const q of riding)
-            extra(p, q.x + Math.round(Math.sin(m.clock * 1.3) * 1), 223, { ...q.look, shade: sh }, m.t, 0.35 * m.energy);
+            extra(p, q.x + Math.round(Math.sin(m.clock * 1.3) * 1), 223, { ...q.look, shade: sh }, m.t, 0.35 * m.energy, m.pace);
         const cs = ramp(t(seat[2]));
         for (const x of seats) {
             paint(p, blob([[x - 2, 232], [x - 2, 216], [x + 4, 211], [x + 64, 211], [x + 70, 216], [x + 70, 232]]), cs, { sh: 4, hi: 2 });
@@ -254,7 +255,7 @@ export function train(c) {
     c.touch.push({ id: 'straps', kind: 'poke', x: L, y: 38, w: R - L, h: 26 });
     c.live.push((p, m) => {
         const push = m.since('straps') < 3 ? Math.sin(m.since('straps') * 9) * 7 * (1 - m.since('straps') / 3) : 0;
-        const s = (m.on ? 3.5 * Math.cos(Math.PI * m.t) * (0.3 + 0.7 * m.energy) : Math.sin(m.clock * 1.3) * 1.2) + push;
+        const s = (m.on ? 3.5 * swing(m.t) * (0.3 + 0.7 * m.energy) : Math.sin(m.clock * 1.3) * 1.2) + push;
         p.rect(L, 41, R - L, 2, t(hex('#b9bfd0')));
         for (let x = Math.floor(L / 54) * 54 + 15; x < R; x += 54) {
             p.line(x, 43, x + s, 54, t(mix(pal.primary, INK, 0.2)));
@@ -365,9 +366,9 @@ export function train(c) {
         c.live.push((p, m) => {
             const sh = { ambient: c.figure.ambient, rim: [255, 200, 130], a: 0.5, side: 1 };
             const s = m.since('chess');
-            extra(p, -24, 236, { top: '#4f6a4a', skin: '#8d5636', hair: '#a3a3ab', hairStyle: 'cap', arms: s < 1.5 ? 'one' : 'glass', shade: sh }, m.t, 0.3 * m.energy);
+            extra(p, -24, 236, { top: '#4f6a4a', skin: '#8d5636', hair: '#a3a3ab', hairStyle: 'cap', arms: s < 1.5 ? 'one' : 'glass', shade: sh }, m.t, 0.3 * m.energy, m.pace);
             if (time !== 'dawn')
-                extra(p, 18, 236, { top: '#c86a4a', skin: '#eec1a0', hair: '#c8662c', hairStyle: 'long', arms: 'fold', shade: { ...sh, side: -1 } }, m.t + 1, 0.3 * m.energy);
+                extra(p, 18, 236, { top: '#c86a4a', skin: '#eec1a0', hair: '#c8662c', hairStyle: 'long', arms: 'fold', shade: { ...sh, side: -1 } }, m.t + 1, 0.3 * m.energy, m.pace);
         });
         shadow(near, 0, 262, 40, 0.24);
         paint(near, box(-3, 232, 6, 30), ramp('#8a90a4'), { sh: 2, hi: 1 });
@@ -552,7 +553,7 @@ export function subway(c) {
     c.liveBg.push((p, m) => {
         for (const [x, k] of [[566, 1], [584, 4], [642, 2], [690, 6]])
             if (time !== 'night' || k === 4)
-                folk(p, x, 185 - (m.on && mod(Math.floor(m.t) + k, 2) ? 1 : 0), 27, k, 0, (v) => mix(tintOf(c)(v), hex('#1c2036'), 0.25));
+                folk(p, x, 185 - (m.on && mod(m.near + k, 2) ? 1 : 0), 27, k, 0, (v) => mix(tintOf(c)(v), hex('#1c2036'), 0.25));
         glowAt(p, (ox0 + ox1) / 2, 100, 120, 26, [220, 240, 255], 0.3 + 0.1 * m.pulse);
         const s = passing(m, 'uptown', 23, 7, 9);
         if (s > 7)
@@ -646,7 +647,7 @@ export function subway(c) {
                 const fly = Math.max(0, u) ** 0.8;
                 const walk = Math.round(Math.sin(m.clock * 0.35 + k * 2) * 7);
                 const [x, y] = [Math.round(x0 + walk * (1 - fly) - x0 * fly * 0.6), Math.round(248 - fly * 146 + k * 3)];
-                const peck = fly > 0 ? 0 : m.on ? (mod(m.t + k * 0.5, 2) < 0.4 ? 3 : 0) : mod(m.clock + k * 1.7, 4) < 0.3 ? 4 : 0;
+                const peck = fly > 0 ? 0 : m.on ? (mod(m.near + k, 2) === 0 && dip(m.t) > 0.4 ? 3 : 0) : mod(m.clock + k * 1.7, 4) < 0.3 ? 4 : 0;
                 const grey = ramp(tintOf(c)(hex(k ? '#8a90a8' : '#a09aa8')));
                 if (!fly)
                     shadow(p, x, y + 1, 7, 0.2);
@@ -688,7 +689,7 @@ export function subway(c) {
         for (const k of there) {
             const [x, y, l] = waiting[k];
             shadow(p, x, y, 9, 0.25);
-            extra(p, x, y, { ...l, shade: sh }, m.t + k * 0.5, 0.55 * m.energy);
+            extra(p, x, y, { ...l, shade: sh }, m.t + k * 0.5, 0.55 * m.energy, m.pace);
         }
     });
     // Whoever drums on buckets here, and the hat.
@@ -702,7 +703,7 @@ export function subway(c) {
             const hit = going ? Math.max(0, 1 - mod(q, 1) * 2.4) : 0;
             const which = mod(Math.floor(q), 2);
             shadow(p, 0, 246, 26, 0.28);
-            extra(p, 0, 240, { top: '#e0b04a', bottom: '#3a3f5c', skin: '#5e3a26', hair: '#2b2333', hairStyle: 'cap', arms: 'fold', shade: { ambient: c.figure.ambient, rim: c.figure.rim.col, a: 0.4, side: 1 } }, m.t, 0.2 + 0.5 * m.energy);
+            extra(p, 0, 240, { top: '#e0b04a', bottom: '#3a3f5c', skin: '#5e3a26', hair: '#2b2333', hairStyle: 'cap', arms: 'fold', shade: { ambient: c.figure.ambient, rim: c.figure.rim.col, a: 0.4, side: 1 } }, m.t, 0.2 + 0.5 * m.energy, m.pace);
             for (const [k, x] of [-12, 12].entries()) {
                 const on = which === k ? hit : 0;
                 const tub = ramp(t(k ? [226, 224, 230] : hex('#e2574c')));

@@ -6,6 +6,7 @@
 import { Px, hex, mix, rng } from '../pixel';
 import { bayer, ditherSky } from './canvas';
 import { newHeaven, skyPainted } from './heavens';
+import { swing } from './dance';
 import { INK, blob, box, ell, flat, glowAt, limb, mod, paint, poly, ramp } from './stage';
 export const HOURS = {
     dawn: { sky: ['#4a4684', '#94679f', '#e58a98', '#fbb98f', '#ffe6b4'], cloud: '#f2aaa8', far: '#a989b0', amb: [214, 184, 198], fig: [242, 220, 224], rim: [255, 200, 150], rimA: 0.5, side: -1, sun: [255, 206, 160] },
@@ -201,7 +202,7 @@ export function curtains(c, id, x, y, w, h, col) {
         const s = Math.min(1, m.since(id) / 0.5);
         const k = open ? 1 - s : s;
         const cover = (0.2 + 0.32 * (Number.isFinite(k) ? k : open ? 0 : 1)) * w;
-        const stir = Math.sin(m.clock * 0.9) + (m.on ? Math.sin(Math.PI * m.t) * 0.9 : 0);
+        const stir = Math.sin(m.clock * 0.9) + (m.on ? swing(m.t) * 0.9 : 0);
         for (const q of [-1, 1]) {
             const e = q < 0 ? x - 10 : x + w + 10;
             const d = -q;
@@ -298,7 +299,7 @@ export function cat(c, id, x, y, col, d = 1, layer = 'live') {
         const hop = s < 0.45 ? Math.round(12 * Math.sin((s / 0.45) * Math.PI)) : 0;
         const awake = up || s < 6;
         const yy = y - hop;
-        const tail = Math.sin(Math.PI * m.t) * (m.on ? 4 : 1.5);
+        const tail = swing(m.t) * (m.on ? 4 : 1.5);
         for (let i = -11; i <= 11; i++)
             p.set(x + i, y + 1, [14, 8, 28], 0.3);
         if (!awake) {
@@ -338,7 +339,7 @@ export function dog(c, id, x, y, col, collar) {
         up = m.energy > (up ? 0.36 : 0.5);
         const awake = up || s < 5;
         const hop = s < 0.5 ? Math.round(8 * Math.sin((s / 0.5) * Math.PI)) : 0;
-        const wag = s < 5 ? Math.sin(m.clock * 18) * 5 : awake ? Math.sin(Math.PI * 2 * m.t) * 5 : 0;
+        const wag = s < 5 ? Math.sin(m.clock * 18) * 5 : awake ? swing(m.t, 0.5) * 5 : 0;
         const yy = y - hop;
         const br = Math.sin(m.clock * 1.6) * 0.8;
         for (let i = -30; i <= 30; i++)

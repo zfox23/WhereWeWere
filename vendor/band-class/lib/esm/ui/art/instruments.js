@@ -34,7 +34,9 @@ export function drawInstrument(id, q, d) {
     const metal = own ? col : d.look.finish === 'album' || d.look.finish === 'natural' ? (modern ? SILVER : GOLD) : col;
     const wood = own ? col : d.look.finish === 'album' || d.look.finish === 'natural' ? (modern ? DARK : WOOD) : col;
     const sticker = (p, x, y) => custom && dots(p, round(x) - 2, round(y) - 2, star, { a: d.trim[4] });
-    const alt = q.side; // which way this beat goes
+    const alt = q.stroke; // to and fro, a beat each way
+    /** How far a hand (-1 the viewer's left, 1 right) is raised: down on its own beat, up for the other's. */
+    const raised = (s) => 1 - (s < 0 ? q.hit : q.off);
     const mouth = [head[0] + 1, head[1] + 10];
     if (STRINGS[id]) {
         const g = STRINGS[id];
@@ -73,7 +75,7 @@ export function drawInstrument(id, q, d) {
                 paint(p, limb([[s * (w - 6), y + 4], [s * (w - 9), 0]], [1.2, 1.2]), BLACK, { sh: 0, hi: 0 });
             draw(p, y);
         },
-        hands: [[-hx + (alt > 0 ? -2 : 1), y - (alt > 0 ? 0 : 2)], [hx + (alt > 0 ? -1 : 2), y - (alt > 0 ? 2 : 0)]],
+        hands: [[-hx - 0.5 - alt * 1.5, y - 2 * raised(-1)], [hx + 0.5 - alt * 1.5, y - 2 * raised(1)]],
     });
     const level = sh[1] + (hip[1] - sh[1]) * 0.75;
     const keys = (p, x, y, w) => {
@@ -121,8 +123,8 @@ export function drawInstrument(id, q, d) {
                     for (let k = 0; k < 9; k++)
                         paint(p, box(-23 + k * 5, round(y) - 3 + (k >> 2), 5, 9 - (k >> 1)), ramp(modern ? mix(SILVER[2], col[2], k / 12) : ['#e2574c', '#ee8a3a', '#f2c53d', '#6fbf5a', '#41a7c4', '#5a6fd0', '#9a5fc9', '#e2577c', '#f2f2f2'][k]), { sh: 1, hi: 0 });
                 }, 10),
-                over: (p) => mallets(p, alt, level, 10),
-                hands: [[-12, level - 7 - (alt > 0 ? 0 : 3)], [12, level - 7 - (alt > 0 ? 3 : 0)]],
+                over: (p) => mallets(p, raised, level, 10),
+                hands: [[-12, level - 7 - 3 * raised(-1)], [12, level - 7 - 3 * raised(1)]],
             };
         case 'keytar': {
             const T = placed(at(-1, 0.72), -0.28);
@@ -165,8 +167,8 @@ export function drawInstrument(id, q, d) {
                         flat(p, ell(0, -11, 6), [255, 255, 255]);
                     dots(p, -2, -13, star, { a: custom ? d.trim[2] : d.accent[2] });
                 },
-                over: (p) => mallets(p, alt, y - 4, 15, true),
-                hands: [[-16, y - 9 - (alt > 0 ? 0 : 4)], [16, y - 9 - (alt > 0 ? 4 : 0)]],
+                over: (p) => mallets(p, raised, y - 4, 15, true),
+                hands: [[-16, y - 9 - 4 * raised(-1)], [16, y - 9 - 4 * raised(1)]],
             };
         }
         case 'snare':
@@ -179,8 +181,8 @@ export function drawInstrument(id, q, d) {
                     paint(p, ell(0, round(level), 10, 2.4), ramp(IVORY), { sh: 0, hi: 0 });
                     p.rect(-10, round(level) + 9, 21, 1, metal[3]);
                 },
-                over: (p) => mallets(p, alt, level, 8, true),
-                hands: [[-10, level - 5 - (alt > 0 ? 0 : 4)], [10, level - 5 - (alt > 0 ? 4 : 0)]],
+                over: (p) => mallets(p, raised, level, 8, true),
+                hands: [[-10, level - 5 - 4 * raised(-1)], [10, level - 5 - 4 * raised(1)]],
             };
         case 'microphone': {
             const up = q.size > 1;
@@ -191,7 +193,7 @@ export function drawInstrument(id, q, d) {
                     paint(p, limb([[m[0], m[1]], [m[0] + 3, m[1] + 6]], [1.6, 1.4]), modern ? SILVER : BLACK, { sh: 0, hi: 0 });
                     paint(p, ell(round(m[0] - 1), round(m[1] - 2), 3), custom ? col : SILVER, { sh: 1, hi: 1 });
                 },
-                hands: [up ? [sh[0] - b.sh - 8, sh[1] - 9 - (alt > 0 ? 3 : 0)] : [sh[0] - b.sh - 5, hip[1] - 4 - (alt > 0 ? 2 : 0)], [m[0] + 3, m[1] + 5]],
+                hands: [up ? [sh[0] - b.sh - 8, sh[1] - 7.5 - alt * 1.5] : [sh[0] - b.sh - 5, hip[1] - 5 - alt], [m[0] + 3, m[1] + 5]],
             };
         }
         case 'saxophone': {
@@ -211,7 +213,7 @@ export function drawInstrument(id, q, d) {
         case 'trumpet':
         case 'trombone': {
             const long = id === 'trombone';
-            const slide = long ? 4 + alt * 3 : 0;
+            const slide = long ? round(4 + alt * 3) : 0;
             const [mx, my] = mouth;
             const L = long ? 24 : 18;
             return {
@@ -245,8 +247,8 @@ export function drawInstrument(id, q, d) {
                         p.rect(-14, round(level) + y, 29, 1, metal[3]);
                     sticker(p, 0, level + 8);
                 },
-                over: (p) => mallets(p, alt, level - 2, 11),
-                hands: [[-13, level - 7 - (alt > 0 ? 0 : 4)], [13, level - 7 - (alt > 0 ? 4 : 0)]],
+                over: (p) => mallets(p, raised, level - 2, 11),
+                hands: [[-13, level - 7 - 4 * raised(-1)], [13, level - 7 - 4 * raised(1)]],
             };
         case 'player-piano':
             return table(25, level, (p, y) => {
@@ -311,7 +313,7 @@ export function drawInstrument(id, q, d) {
             };
         }
         case 'rattle': {
-            const h = [sh[0] + b.sh + 7, sh[1] - 1 - (alt > 0 ? 3 : 0)];
+            const h = [sh[0] + b.sh + 7, sh[1] - 2.5 - alt * 1.5];
             return {
                 front: () => { },
                 over(p) {
@@ -399,7 +401,7 @@ export function drawInstrument(id, q, d) {
             };
         }
         case 'accordion': {
-            const w = alt > 0 ? 3 : 0;
+            const w = round(1.5 + alt * 1.5);
             const y = round(at(0, 0.3)[1]);
             return {
                 front(p) {
@@ -417,7 +419,7 @@ export function drawInstrument(id, q, d) {
             };
         }
         case 'tambourine': {
-            const c0 = [sh[0] + b.sh + 9, sh[1] - 7 - (alt > 0 ? 3 : 0)];
+            const c0 = [sh[0] + b.sh + 9, sh[1] - 7 - 3 * raised(1)];
             return {
                 front: () => { },
                 over(p) {
@@ -473,11 +475,11 @@ export function drawInstrument(id, q, d) {
     }
 }
 /** Two sticks (or mallets), one down on each beat. */
-function mallets(p, alt, y, x, sticks = false) {
+function mallets(p, raised, y, x, sticks = false) {
     for (const s of [-1, 1]) {
-        const down = alt === -s;
-        const h = [s * (x + 1), y - 5 - (down ? 0 : 4)];
-        const tip = [s * (x - 8), y - (down ? 1 : 10)];
+        const up = raised(s);
+        const h = [s * (x + 1), y - 5 - 4 * up];
+        const tip = [s * (x - 8), y - 1 - 9 * up];
         p.line(h[0], h[1] + 1, tip[0], tip[1] + 1, INK);
         p.line(...h, ...tip, ramp('#e9c48d')[3]);
         if (!sticks)

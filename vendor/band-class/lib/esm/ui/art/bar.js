@@ -1,6 +1,7 @@
 /** Band Class art — the back room of a bar: a stage not much bigger than the band, inside an arch of bulbs. */
 import { hex, mix } from '../pixel';
 import { beam, rough, speck, tone, vivid } from './canvas';
+import { dip, swing } from './dance';
 import { INK, blob, boards, box, ell, extra, flat, glowAt, limb, mod, motes, moved, paint, poly, ramp, shadow } from './stage';
 import { bigText, lamp } from './scenery';
 import { tones } from './land';
@@ -138,7 +139,7 @@ export function backroom(c) {
     c.live.push((p, m) => {
         const amp = 0.25 + 0.75 * m.energy;
         // Drums at the back.
-        extra(p, 240, 202, { top: '#2c3040', skin: '#d9a07a', hair: '#5a3a2a', hairStyle: 'cap', arms: m.on && mod(m.t, 1) < 0.5 ? 'up' : 'glass', shade: shade(1) }, m.t, amp);
+        extra(p, 240, 202, { top: '#2c3040', skin: '#d9a07a', hair: '#5a3a2a', hairStyle: 'cap', arms: m.on && dip(m.t) < 0.5 ? 'up' : 'glass', shade: shade(1) }, m.t, amp, m.pace);
         const drum = ramp(t(vivid(pal.secondary, 0.5)));
         for (const [x, y, r] of [[214, 194, 9], [266, 194, 9]])
             paint(p, box(x - r, y - 7, r * 2, 14), drum, { sh: 2, hi: 1 });
@@ -152,14 +153,14 @@ export function backroom(c) {
         }
         // Two saxophones on one side, a bass on the other, keys squeezed in the corner.
         for (const [x, y, top, skin, hair, style, k] of [[142, 218, '#e8d8c0', '#eec1a0', '#e0bd6a', 'long', 0], [170, 214, '#2c4a5a', '#8d5636', '#2b2333', 'short', 1]]) {
-            extra(p, x, y, { top, skin, hair, hairStyle: style, arms: 'glass', shade: shade(1) }, m.t + k * 0.5, amp);
-            const s = m.on && mod(m.t + k * 0.5, 2) < 1 ? 1 : 0;
+            extra(p, x, y, { top, skin, hair, hairStyle: style, arms: 'glass', shade: shade(1) }, m.t + k, amp, m.pace);
+            const s = m.on && swing(m.t + k) > 0 ? 1 : 0;
             const gold = ramp(t(hex('#e8b03a')));
             paint(p, limb([[x + 4 + s, y - 25], [x + 9 + s, y - 22], [x + 8 + s, y - 8], [x + 13 + s, y - 5], [x + 17 + s, y - 13]], [1, 1.4, 1.9, 2.4, 3.2]), gold, { sh: 1, hi: 1 });
             if (m.on && mod(Math.floor(m.t) + k, 2))
                 glowAt(p, x + 17 + s, y - 14, 9, 9, [255, 230, 150], 0.6 * m.pulse);
         }
-        extra(p, 326, 216, { top: '#f0e4d4', skin: '#d9a07a', hair: '#4a2a1c', hairStyle: 'long', arms: 'glass', shade: shade(-1) }, m.t + 1, amp);
+        extra(p, 326, 216, { top: '#f0e4d4', skin: '#d9a07a', hair: '#4a2a1c', hairStyle: 'long', arms: 'glass', shade: shade(-1) }, m.t + 1, amp, m.pace);
         paint(p, limb([[318, 204], [344, 186]], [1.6, 1.2]), ramp(t(hex('#8a5a3c'))), { sh: 0 });
         paint(p, blob([[308, 210], [310, 200], [320, 199], [325, 206], [318, 213]]), ramp(t(hex('#a8442c'))), { sh: 2, hi: 1 });
         paint(p, box(342, 170, 8, 5), ramp(t(hex('#8a5a3c'))), { sh: 1 });
@@ -202,7 +203,7 @@ export function backroom(c) {
         fg.line(x, T, x, 10, INK);
         c.lights.push({ x, y: 60, rx: 90, ry: 90, col: [255, 214, 150], a: time === 'day' ? 0.3 : 0.6 });
         c.live.push((p, m) => {
-            const s = m.on ? Math.sin((Math.PI * m.t) / 2) * m.energy * 1.4 : Math.sin(m.clock * 0.7) * 0.6;
+            const s = m.on ? swing(m.t, 2) * m.energy * 1.4 : Math.sin(m.clock * 0.7) * 0.6;
             for (let r = 0; r < 3; r++) {
                 const half = [15, 10, 5][r];
                 const y = 12 + r * 6;
@@ -234,12 +235,12 @@ export function backroom(c) {
                 if (!(time === 'day' && (k + (e > 0 ? 1 : 0)) % 2)) {
                     // From behind: hair, shoulders, a hand up when it's good.
                     const px = x + e * 19;
-                    const bob = m.on ? Math.round(Math.max(0, 1 - mod(m.t + (k % 2) * 0.1, 1) * 1.8) * 2.4 * (0.3 + 0.7 * m.energy)) : 0;
+                    const bob = m.on ? Math.round(dip(m.t) * 2.4 * (0.3 + 0.7 * m.energy)) : 0;
                     const coat = ramp(t(hex(['#8a4a3c', '#3a5a7a', '#6a4a7a', '#4a6a4a', '#c8a060'][mod(k * 2 + e, 5)])));
                     paint(p, blob([[px - 13, y + 14], [px - 11, y - 8 + bob], [px - 4, y - 12 + bob], [px + 4, y - 12 + bob], [px + 11, y - 8 + bob], [px + 13, y + 14]]), coat, { sh: 3, hi: 1 });
                     paint(p, ell(px, y - 21 + bob, 8, 9), ramp(t(hex(['#2b2333', '#6a3a24', '#d8b060', '#4a2f22', '#a04a2c'][mod(k + e * 2, 5)]))), { sh: 2, hi: 1 });
                     if (m.energy > 0.62 && (k + e) % 3 === 0)
-                        paint(p, limb([[px + 10, y - 4 + bob], [px + 14, y - 20 + bob], [px + 11 + Math.cos(Math.PI * m.t) * 3, y - 34 + bob]], [3.2, 2.6, 2.4]), ramp(t(hex('#c98f68'))), { sh: 1, hi: 1 });
+                        paint(p, limb([[px + 10, y - 4 + bob], [px + 14, y - 20 + bob], [px + 11 + swing(m.t) * 3, y - 34 + bob]], [3.2, 2.6, 2.4]), ramp(t(hex('#c98f68'))), { sh: 1, hi: 1 });
                 }
             paint(p, ell(x, y - 6, 15, 4), ramp(t(hex('#a82c2c'))), { sh: 1, hi: 1 });
             p.rect(x - 1, y - 3, 3, 18, t(hex('#3a2a28')));
@@ -301,7 +302,7 @@ export function backroom(c) {
         c.touch.push({ id: 'merch', kind: 'poke', x: -52, y: 188, w: 104, h: 66 });
         c.live.push((p, m) => {
             const s = m.since('merch');
-            extra(p, -8, 235, { top: '#3a5a6a', skin: '#8d5636', hair: '#2b2333', hairStyle: 'bun', arms: s < 2.5 ? 'one' : 'fold', shade: { ambient: c.figure.ambient, rim: [255, 200, 130], a: 0.6, side: 1 } }, m.t, 0.2 + 0.6 * m.energy);
+            extra(p, -8, 235, { top: '#3a5a6a', skin: '#8d5636', hair: '#2b2333', hairStyle: 'bun', arms: s < 2.5 ? 'one' : 'fold', shade: { ambient: c.figure.ambient, rim: [255, 200, 130], a: 0.6, side: 1 } }, m.t, 0.2 + 0.6 * m.energy, m.pace);
         });
         // The table goes over them: a cloth, records, badges on a card, a jar for tips.
         shadow(near, 0, 254, 52, 0.3);

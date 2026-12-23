@@ -12,8 +12,9 @@ import { CAMP_H, CAMP_W, FIRE, JETTY, SHORE, SPOTS, STAGE, TABLE } from '../../c
 import { Px, hex, mix, rng } from '../pixel';
 import { bayer, lightFigure, noise, speck, tone } from './canvas';
 import { outlineOf } from './classroom';
-import { FIG_X, FIG_Y, feelOf, figureFrame } from './figure';
+import { FIG_X, FIG_Y, feelOf, figureFrame, seedOf } from './figure';
 import { cat, cloud, daylight, hills, isDark, pine, ripples, sky, steam, tree, water } from './scenery';
+import { swing } from './dance';
 import { INK, blob, box, buildRoom, ell, flat, glowAt, limb, mod, motes, paint, passing, poly, ramp, shadow, wire } from './stage';
 const PAL = { primary: hex('#c8553d'), secondary: hex('#f2c46d'), accent: hex('#3f8f8a') };
 const HORIZON = 116;
@@ -327,7 +328,7 @@ function woods(c) {
     // A swing in the nearest, and mushrooms at its foot.
     paint(fg, limb([[1240, 200], [1238, 150], [1212, 146]], [4, 3, 2]), ramp('#6e4a36'), { sh: 1, hi: 1 });
     c.live.push((p, m) => {
-        const s = Math.sin(m.on ? (Math.PI * m.t) / 4 : m.clock * 0.8) * (2 + 4 * m.energy);
+        const s = (m.on ? swing(m.t, 4) : Math.sin(m.clock * 0.8)) * (2 + 4 * m.energy);
         for (const q of [-6, 6])
             p.line(1216 + q, 147, 1216 + q + s, 186, hex('#d8c49a'));
         p.rect(1207 + s, 186, 19, 3, hex('#8f5a3c'));
@@ -481,7 +482,7 @@ export function drawCamp(camp, w, x0, campers, m, o = {}) {
     const seen = (x, r) => x + r >= x0 && x - r < x0 + w;
     const order = [
         ...camp.things.filter((t) => seen(t.x, t.r)).map((t) => ({ y: t.y, draw: () => t.draw(p, m) })),
-        ...campers.filter((k) => seen(k.where.x, 60)).map((k, i) => ({ y: k.where.y, draw: () => drawCamper(p, c, k, i, o) })),
+        ...campers.filter((k) => seen(k.where.x, 60)).map((k) => ({ y: k.where.y, draw: () => drawCamper(p, c, k, o) })),
     ];
     for (const t of order.sort((a, b) => a.y - b.y))
         t.draw();
@@ -489,7 +490,7 @@ export function drawCamp(camp, w, x0, campers, m, o = {}) {
         d(p, m);
     return p;
 }
-function drawCamper(p, c, k, i, o) {
+function drawCamper(p, c, k, o) {
     const x = Math.round(k.where.x);
     const y = Math.round(k.where.y);
     const walking = k.where.dir !== 0;
@@ -503,8 +504,8 @@ function drawCamper(p, c, k, i, o) {
         }
     shadow(p, x, y, 18, 0.3);
     const feel = walking
-        ? { ...feelOf(m.t, null, m.clock, i, k.where.dir), step: strideOf(k.where), walk: k.where.dir }
-        : feelOf(m.t, m.on ? m.energy : null, m.clock, i, k.look ?? 0);
+        ? { ...feelOf(m.t, null, m.clock, seedOf(k.character), k.where.dir), stride: strideOf(k.where), walk: k.where.dir }
+        : feelOf(m.t, m.on ? m.energy : null, m.clock, seedOf(k.character), k.look ?? 0, m.pace);
     const fig = figureFrame(k.character, k.palette, feel, c.figure);
     if (k.key === o.hovered) {
         glowAt(p, x, y - 40, 44, 50, [255, 236, 160], 0.5);

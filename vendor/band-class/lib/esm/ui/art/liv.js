@@ -5,6 +5,7 @@
  */
 import { hex, mix, rng } from '../pixel';
 import { beam, rough, speck, tone, vivid } from './canvas';
+import { dip, swing } from './dance';
 import { distance, moved, laid, leaning, INK, blob, boards, box, ell, extra, flat, glowAt, limb, mod, motes, paint, passing, plant, poly, ramp, shadow, wire } from './stage';
 import { BOOKS, HOURS, bigText, birds, curtains, daylight, hills, indoorLight, isDark, lamp, pine, sky, snooze, window_ } from './scenery';
 import { tinter, tones } from './land';
@@ -61,7 +62,7 @@ export function skatepark(c) {
         if (still)
             heads(bg, () => 0);
         else
-            c.liveBg.push((p, m) => heads(p, (k) => sin(m.clock * 0.8 + k) * 1.6 + (m.on ? sin(Math.PI * m.t) * 1.8 * m.energy : 0)));
+            c.liveBg.push((p, m) => heads(p, (k) => sin(m.clock * 0.8 + k) * 1.6 + (m.on ? swing(m.t) * 1.8 * m.energy : 0)));
     };
     const row = (step, from, short) => {
         const out = [];
@@ -241,8 +242,8 @@ export function skatepark(c) {
     c.live.push((p, m) => {
         const up = m.since('crowd') < 3;
         const shade = { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side };
-        extra(p, -78, 160, { top: '#f0c653', bottom: '#3f5a7a', skin: '#8d5636', hair: '#2b2333', hairStyle: 'bun', arms: up || m.energy > 0.7 ? 'up' : 'fold', shade }, m.t, up ? 1 : m.energy);
-        extra(p, -46, 160, { top: '#5f9a6a', bottom: '#5a4a4a', skin: '#f0c8a8', hair: '#c8662c', hairStyle: 'cap', arms: up ? 'one' : 'glass', shade }, m.t + 1, up ? 1 : m.energy * 0.8);
+        extra(p, -78, 160, { top: '#f0c653', bottom: '#3f5a7a', skin: '#8d5636', hair: '#2b2333', hairStyle: 'bun', arms: up || m.energy > 0.7 ? 'up' : 'fold', shade }, m.t, up ? 1 : m.energy, m.pace);
+        extra(p, -46, 160, { top: '#5f9a6a', bottom: '#5a4a4a', skin: '#f0c8a8', hair: '#c8662c', hairStyle: 'cap', arms: up ? 'one' : 'glass', shade }, m.t + 1, up ? 1 : m.energy * 0.8, m.pace);
     });
     // --- to the right: an ice cart parked in the shade of its own umbrella ---
     moved(c, 648, () => {
@@ -272,10 +273,10 @@ export function skatepark(c) {
         c.touch.push({ id: 'ices', kind: 'poke', x: -42, y: 154, w: 100, h: 112 });
         c.live.push((p, m) => {
             const s = m.since('ices');
-            extra(p, 46, 262, { top: '#f4eee4', bottom: '#4f86b8', skin: '#d9a07a', hair: '#a3a3ab', hairStyle: 'cap', arms: s < 2 ? 'one' : 'glass', shade: { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side } }, m.t, 0.5 * m.energy);
+            extra(p, 46, 262, { top: '#f4eee4', bottom: '#4f86b8', skin: '#d9a07a', hair: '#a3a3ab', hairStyle: 'cap', arms: s < 2 ? 'one' : 'glass', shade: { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side } }, m.t, 0.5 * m.energy, m.pace);
             // Lollies in a row along the lid, up and down like piano keys.
             for (let k = 0; k < 5; k++) {
-                const y = 225 - round(3 * (m.on ? m.pulse * (mod(floor(m.t) + k, 2) ? 1 : 0.2) : 0) + (s < 1.5 ? 12 * max(0, sin((s - k * 0.12) * 4)) * (1 - s / 1.5) : 0));
+                const y = 225 - round(3 * (m.on ? m.dip * (mod(m.near + k, 2) ? 1 : 0.2) : 0) + (s < 1.5 ? 12 * max(0, sin((s - k * 0.12) * 4)) * (1 - s / 1.5) : 0));
                 p.rect(-22 + k * 11, y - 1, 1, 5, lit(hex('#e8d0a0')));
                 paint(p, blob([[-24 + k * 11, y], [-24 + k * 11, y - 8], [-21.5 + k * 11, y - 10], [-19 + k * 11, y - 8], [-19 + k * 11, y]]), ramp(lit(cans[k])), { sh: 1, hi: 1 });
             }
@@ -411,7 +412,7 @@ export function saloon(c) {
         c.live.push((p, m) => {
             const s = m.since('doors');
             const push = s < 3 ? sin(s * 6) * (1 - s / 3) * 0.7 : 0;
-            const idle = m.on ? sin(Math.PI * m.t) * 0.1 : sin(m.clock * 0.8) * 0.04;
+            const idle = m.on ? swing(m.t) * 0.1 : sin(m.clock * 0.8) * 0.04;
             for (const e of [-1, 1]) {
                 const hinge = e < 0 ? 41 : 109;
                 const w = 33 * (1 - abs(push + idle * e) * 0.6);
@@ -457,7 +458,7 @@ export function saloon(c) {
     c.live.push((p, m) => {
         // Round and round, whatever happens. Louder, a nod with it.
         const loop = mod(m.on ? m.t / 2 : m.clock * 0.6, 1);
-        extra(p, 236, 197, { top: '#e8e2d4', bottom: '#2c2834', skin: '#d9a07a', hair: '#4a2f22', hairStyle: 'short', arms: 'glass', shade: { ambient: c.figure.ambient, rim: c.figure.rim.col, a: 0.5, side: 1 } }, m.t, m.energy > 0.35 ? 0.8 : 0.4);
+        extra(p, 236, 197, { top: '#e8e2d4', bottom: '#2c2834', skin: '#d9a07a', hair: '#4a2f22', hairStyle: 'short', arms: 'glass', shade: { ambient: c.figure.ambient, rim: c.figure.rim.col, a: 0.5, side: 1 } }, m.t, m.energy > 0.35 ? 0.8 : 0.4, m.pace);
         paint(p, poly([[231, 178], [241, 178], [242, 190], [230, 190]]), ramp(lit(mix(pal.secondary, hex('#5a3a4a'), 0.5))), { sh: 1, hi: 0 });
         const [gx, gy] = [240, 176];
         paint(p, box(gx, gy, 6, 8), ramp(lit(hex('#cfe0e8'))), { sh: 1, hi: 1 });
@@ -486,7 +487,7 @@ export function saloon(c) {
     if (wheel)
         c.lights.push({ x: 240, y: 90, rx: 210, ry: 150, col: [255, 190, 108], a: 1.15 }, { x: 240, y: 264, rx: 180, ry: 60, col: [255, 186, 110], a: 0.7 });
     c.live.push((p, m) => {
-        const s = (m.on ? sin((Math.PI * m.t) / 2) * 1.8 : sin(m.clock * 0.6)) + (m.since('wheel') < 2 ? sin(m.since('wheel') * 8) * (2 - m.since('wheel')) * 2 : 0);
+        const s = (m.on ? swing(m.t, 2) * 1.8 : sin(m.clock * 0.6)) + (m.since('wheel') < 2 ? sin(m.since('wheel') * 8) * (2 - m.since('wheel')) * 2 : 0);
         const y = 27;
         const iron = lit(hex('#3a2a28'));
         for (const e of [-1, 1])
@@ -638,7 +639,7 @@ export function saloon(c) {
             const a = (m.roll / 8) * Math.PI * 2 - (s < 2 ? (2 - s) ** 2 * 5 : 0) - Math.PI / 2;
             p.line(0, 109, cos(a) * 9, 109 + sin(a) * 9, INK);
             p.line(0, 109, cos(a / 12 - 1) * 6, 109 + sin(a / 12 - 1) * 6, lit(hex('#a8303a')));
-            const w = (m.on ? cos(Math.PI * m.t) : sin(m.clock * 3)) * 5;
+            const w = (m.on ? swing(m.t) : sin(m.clock * 3)) * 5;
             p.line(0, 138, w, 176, lit(hex('#c89a4a')));
             paint(p, ell(round(w), 178, 4), ramp(lit(hex('#f0c86a'))), { sh: 1, hi: 1 });
         });
@@ -733,7 +734,7 @@ export function nursery(c) {
         c.live.push((p, m) => {
             for (const [k, [x, col, ear]] of [[226, '#5a8ac8', 1], [248, '#c89a6a', 0], [270, '#f0e6da', 2]].entries()) {
                 const s = m.since('bears') - k * 0.15;
-                const hop = s > 0 && s < 0.5 ? round(6 * sin((s / 0.5) * Math.PI)) : m.on ? round(1.4 * max(0, 1 - mod(m.t + k * 0.5, 1) * 2)) : 0;
+                const hop = s > 0 && s < 0.5 ? round(6 * sin((s / 0.5) * Math.PI)) : m.on ? round(1.4 * (1 - dip(m.t))) : 0;
                 const f = ramp(lit(hex(col)));
                 const y = 104 - hop;
                 paint(p, blob([[x - 7, y], [x - 6, y - 10], [x, y - 13], [x + 6, y - 10], [x + 7, y]]), f, { sh: 2, hi: 1 });
@@ -759,7 +760,7 @@ export function nursery(c) {
             const hung = [0, 1, 2, 3, 4].map((k) => ({ k, a: spin + (k / 5) * Math.PI * 2 })).sort((a, b) => sin(a.a) - sin(b.a));
             for (const { k, a } of hung) {
                 const [ex, ey] = [x + cos(a) * 36, 37 + sin(a) * 5];
-                const bob = m.on ? sin(Math.PI * m.t + k) * 2.4 * m.energy : sin(m.clock + k) * 0.8;
+                const bob = m.on ? swing(m.t + k) * 2.4 * m.energy : sin(m.clock + k) * 0.8;
                 const yy = round(ey + 17 + (k % 2) * 7 + bob);
                 const xx = round(ex);
                 p.line(x, 34, ex, ey, lit(hex('#e8e0ec')));
@@ -840,7 +841,7 @@ export function nursery(c) {
         shadow(fg, 84, 262, 38, 0.2);
         c.live.push((p, m) => {
             const s = m.since('chair');
-            const a = (m.on ? sin((Math.PI * m.t) / 2) * 3 * (0.3 + 0.7 * m.energy) : sin(m.clock * 0.9) * 1.2) + (s < 4 ? sin(s * 4) * (4 - s) * 1.6 : 0);
+            const a = (m.on ? swing(m.t, 2) * 3 * (0.3 + 0.7 * m.energy) : sin(m.clock * 0.9) * 1.2) + (s < 4 ? sin(s * 4) * (4 - s) * 1.6 : 0);
             const w = ramp(lit(hex('#b98552')));
             const cu = ramp(lit(mix(pal.accent, hex('#f0dce8'), 0.4)));
             paint(p, limb([[52, 256 + a * 0.6], [70, 261], [98, 261], [116, 256 - a * 0.6]], [2, 2.2, 2.2, 2]), w, { sh: 1, hi: 1 });
@@ -1198,7 +1199,7 @@ export function pinenest(c) {
             c.lights.push({ x, y: y + 20, rx: 90, ry: 110, col: [255, 196, 110], a: 0.62 });
     c.live.push((p, m) => {
         hung.forEach(([x, y], k) => {
-            const s = (m.on ? sin(Math.PI * m.t + k) * 2 * m.energy : sin(m.clock * 0.8 + k) * 0.9);
+            const s = (m.on ? swing(m.t + k) * 2 * m.energy : sin(m.clock * 0.8 + k) * 0.9);
             const col = [pal.accent, hex('#ffd27a'), pal.primary, hex('#f4ecd8')][k % 4];
             p.line(x, y, x + s, y + 4, INK);
             const sh = ell(round(x + s), round(y + 10), 6, 7);
@@ -1240,7 +1241,7 @@ export function pinenest(c) {
     c.touch.push({ id: 'hammock', kind: 'poke', x: -170, y: 176, w: 150, h: 62 });
     c.live.push((p, m) => {
         const s = m.since('hammock');
-        const w = (m.on ? sin((Math.PI * m.t) / 2) * 2.4 * (0.3 + 0.7 * m.energy) : sin(m.clock * 0.9) * 1.4) + (s < 5 ? sin(s * 3) * (5 - s) * 1.5 : 0);
+        const w = (m.on ? swing(m.t, 2) * 2.4 * (0.3 + 0.7 * m.energy) : sin(m.clock * 0.9) * 1.4) + (s < 5 ? sin(s * 3) * (5 - s) * 1.5 : 0);
         const x = -94 + w;
         const rope = lit(hex('#d8c09a'));
         const cloth = ramp(lit(mix(pal.primary, hex('#c8605a'), 0.35)));
@@ -1273,7 +1274,7 @@ export function pinenest(c) {
     c.touch.push({ id: 'chimes', kind: 'poke', x: 590, y: 38, w: 44, h: 66 });
     c.live.push((p, m) => {
         const s = m.since('chimes');
-        const w = (m.on ? sin(Math.PI * m.t) * 2.4 * m.energy : sin(m.clock * 0.9) * 1.2) + (s < 3 ? sin(s * 10) * (3 - s) * 1.6 : 0);
+        const w = (m.on ? swing(m.t) * 2.4 * m.energy : sin(m.clock * 0.9) * 1.2) + (s < 3 ? sin(s * 10) * (3 - s) * 1.6 : 0);
         p.line(612, 40, 612 + w * 0.4, 56, INK);
         paint(p, ell(round(612 + w * 0.4), 57, 12, 3), ramp(lit(hex('#a9744a'))), { sh: 1, hi: 1 });
         [22, 30, 36, 28, 20].forEach((len, k) => {

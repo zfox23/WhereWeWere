@@ -18,6 +18,8 @@ export interface Groove {
 /** A song as it sounds this moment: its beat (null without a steady one), and how strong its parts are, 0..1. */
 export interface Hearing {
     phase: number | null;
+    /** How fast that beat is, when there's one. */
+    bpm?: number;
     amount: number;
     bass: number;
     mids: number;

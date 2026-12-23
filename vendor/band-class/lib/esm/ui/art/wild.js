@@ -1,6 +1,7 @@
 /** Band Class art — out of town: a river in autumn, a ridge under the Milky Way, pink fields below Fuji, falls in Iceland, olive hills, old stones in the clouds, a cave of blue ice. */
 import { Px, hex, mix, rng } from '../pixel';
 import { patch, bayer, noise, rough, speck, tone, vivid } from './canvas';
+import { dip, swing } from './dance';
 import { distance, growing, laid, moved, INK, blob, box, ell, extra, glowAt, limb, mod, motes, paint, passing, poly, ramp, screen, shadow } from './stage';
 import { birds, daylight, isDark, ripples, sky, steam } from './scenery';
 import { along, balloon, boulder, campfire, clouds, dye, falls, fir, folk, leafy, milkyWay, mirror, onlooker, range, sea, soil, tinter, tones, tuft } from './land';
@@ -162,7 +163,7 @@ export function forest(c) {
     c.touch.push({ id: 'hiker', kind: 'poke', x: 318, y: 196, w: 32, h: 34, far: true });
     c.liveBg.push((p, m) => {
         const y = 226 - (m.since('hiker') < 0.6 ? Math.round(5 * Math.sin((m.since('hiker') / 0.6) * Math.PI)) : 0);
-        const nod = m.on && mod(m.t, 1) < 0.4 ? 1 : 0;
+        const nod = m.dip > 0.3 ? 1 : 0;
         paint(p, limb([[330, y], [340, y + 1], [343, y + 9]], [3, 2.8, 2.2]), ramp(t(hex('#3a4458'))), { sh: 1, hi: 1 });
         paint(p, blob([[325, y + 2], [326, y - 12], [334, y - 13], [336, y + 1]]), ramp(t(hex('#2c3040'))), { sh: 2, hi: 1 });
         paint(p, blob([[319, y + 1], [319, y - 9], [325, y - 12], [328, y - 4], [327, y + 2]]), ramp(t(hex('#4a6a3c'))), { sh: 2, hi: 1 });
@@ -512,7 +513,7 @@ export function observatory(c) {
     moved(c, -120, () => c.live.push((p, m) => {
         const ink = dark ? mix(t(hex('#2c2a3c')), INK, 0.4) : t(hex('#4a3f58'));
         const y = 197;
-        const nod = m.on && mod(m.t, 2) < 1 ? 1 : 0;
+        const nod = m.on && swing(m.t) > 0 ? 1 : 0;
         paint(p, blob([[50, y], [50, y - 11], [57, y - 13], [60, y - 2], [68, y - 7], [71, y]]), ramp(ink), { sh: 1, hi: 1, line: false });
         paint(p, ell(56, y - 17 + nod, 4), ramp(t(hex('#6a4a34'))), { sh: 1, hi: 1, line: false });
     }));
@@ -559,8 +560,8 @@ export function observatory(c) {
             c.lights.push({ x: 432, y: 270, rx: 120, ry: 50, col: [255, 200, 120], a: dark ? 1 : 0.2 });
             c.live.push((p, m) => {
                 glowAt(p, 434, 256, 60, 40, [255, 206, 130], 0.42 + 0.16 * m.pulse);
-                p.rect(426 + Math.round(Math.sin(m.t * Math.PI) * 2), 258, 7, 18, [150, 92, 60], 0.7);
-                p.circle(429 + Math.round(Math.sin(m.t * Math.PI) * 2), 255, 3, [150, 92, 60], 0.7);
+                p.rect(426 + Math.round(swing(m.t) * 2), 258, 7, 18, [150, 92, 60], 0.7);
+                p.circle(429 + Math.round(swing(m.t) * 2), 255, 3, [150, 92, 60], 0.7);
             });
         }
     });
@@ -839,7 +840,7 @@ export function garden(c) {
     }
     paint(fg, box(653, 173, 5, 6), ramp('#3a2a2c'), { sh: 1, hi: 1 });
     c.live.push((p, m) => {
-        extra(p, 632, 264, { top: '#6a5aa8', bottom: '#5a4a94', skin: '#f0c8a8', hair: '#2b2333', hairStyle: 'bun', arms: 'glass', shade: lit(c) }, m.t, 0.4 * m.energy);
+        extra(p, 632, 264, { top: '#6a5aa8', bottom: '#5a4a94', skin: '#f0c8a8', hair: '#2b2333', hairStyle: 'bun', arms: 'glass', shade: lit(c) }, m.t, 0.4 * m.energy, m.pace);
         const pot = ramp(t(hex('#3a4440')));
         paint(p, blob([[673, 252], [672, 246], [677, 243], [683, 246], [682, 252]]), pot, { sh: 1, hi: 1 });
         p.line(684, 246, 687, 243, pot[1]);
@@ -886,7 +887,7 @@ export function garden(c) {
             for (const e of [-2, 4])
                 p.line(x + e, y - 9, x + e - 1, y, t(hex('#6a5a50')));
             paint(p, blob([[x - 9, y - 18], [x - 3, y - 25], [x + 8, y - 20], [x + 10, y - 13], [x + 1, y - 8], [x - 7, y - 11]]), blue, { sh: 3, hi: 1 });
-            const step = m.on && mod(m.t, 1) < 0.35 ? -2 : 0;
+            const step = -Math.round(2 * dip(m.t) * (m.on ? 1 : 0));
             paint(p, limb([[x - 6, y - 20], [x - 10, y - 31], [x - 9 + step, y - 41]], [5, 3.4, 2.8]), blue, { sh: 2, hi: 1 });
             paint(p, ell(x - 10 + step, y - 43, 4), blue, { sh: 1, hi: 1 });
             p.rect(x - 13 + step, y - 45, 4, 1, t([250, 250, 250]));
@@ -1147,7 +1148,7 @@ export function icefalls(c) {
     c.live.push((p, m) => {
         // A traveller in red.
         if (time !== 'night')
-            onlooker(p, 424, 264, 34, { coat: t(hex('#c8303a')), legs: t(hex('#2c3040')), hair: t(hex('#e0bd6a')), hat: undefined, pack: t(hex('#3a5a7a')) }, m.on && mod(m.t, 2) < 1 ? 1 : 0, h.rim);
+            onlooker(p, 424, 264, 34, { coat: t(hex('#c8303a')), legs: t(hex('#2c3040')), hair: t(hex('#e0bd6a')), hat: undefined, pack: t(hex('#3a5a7a')) }, m.on && swing(m.t, m.pace) > 0 ? 1 : 0, h.rim);
     });
     // Sheep, off by themselves. Touched, they look up.
     c.touch.push({ id: 'sheep', kind: 'poke', x: -212, y: 238, w: 110, h: 40 });
@@ -1155,7 +1156,7 @@ export function icefalls(c) {
         for (const [k, [x, y, d, wool, z]] of [[-186, 262, 1, '#efe6d6', 0.8], [-124, 268, -1, '#e8dcc6', 0.9], [-154, 276, 1, '#4a3c38', 0.98]].entries()) {
             const s = m.since('sheep');
             const up = s < 4 || Math.sin(m.clock * 0.4 + k * 2.2) > 0.5 ? 0.62 : 0;
-            const hop = s < 0.5 ? Math.round(4 * Math.sin((s / 0.5) * Math.PI)) : m.on && mod(Math.floor(m.t) + k, 4) === 0 && m.pulse > 0.4 ? 1 : 0;
+            const hop = s < 0.5 ? Math.round(4 * Math.sin((s / 0.5) * Math.PI)) : m.on && mod(m.near + k, 4) === 0 && m.dip > 0.4 ? 1 : 0;
             const face = ramp(t(hex(k === 2 ? '#3a2e2c' : '#c8b49c')));
             const [a, b] = beast(p, x, y - hop, d, z, face, up);
             const fleece = ramp(t(hex(wool)));
@@ -1178,7 +1179,7 @@ export function icefalls(c) {
             const s = m.since('puffin') - k * 0.15;
             const fly = s > 0 && s < 1.2 ? Math.sin((s / 1.2) * Math.PI) : 0;
             const b = Math.round(y - fly * 16);
-            const nod = m.on && mod(Math.floor(m.t) + k, 2) === 0 ? Math.round(2 * m.pulse) : 0;
+            const nod = m.on && mod(m.near + k, 2) === 0 ? Math.round(2 * m.dip) : 0;
             const coat = ramp(t(hex('#2c2a38')));
             for (const e of [-2, 2])
                 p.rect(x + e, b - 2, 2, 3, t(hex('#e8743c')));
@@ -1434,7 +1435,7 @@ export function hills(c) {
     });
     c.live.push((p, m) => {
         for (const [i, [x, y, s]] of heads.entries()) {
-            const bend = Math.sin(m.clock * 1.3 + x * 0.03) * s * 0.7 + (m.on ? Math.sin(Math.PI * m.t + x * 0.02) * s * 0.8 * m.energy : 0);
+            const bend = Math.sin(m.clock * 1.3 + x * 0.03) * s * 0.7 + (m.on ? Math.cos(Math.PI * m.t - x * 0.003) * s * 0.8 * m.energy : 0);
             const up = 3 + s * 3.4;
             p.line(x, y, x + bend, y - up, t(hex('#5a8a34')));
             const col = t(i % 5 === 0 ? [250, 248, 236] : i % 7 === 0 ? hex('#7a6ad8') : hex('#e83a2c'));
@@ -1453,8 +1454,8 @@ export function hills(c) {
             c.lights.push({ x: 372, y: 264, rx: 130, ry: 50, col: [255, 200, 120], a: dark ? 1.1 : 0.2 });
         c.live.push((p, m) => {
             const sh = { ...lit(c), ...(late && dark ? { rim: [255, 200, 120], a: 0.7 } : {}) };
-            extra(p, 350, 262, { top: '#e8e2d4', skin: '#d9a07a', hair: '#2b2333', hairStyle: 'long', arms: m.energy > 0.6 ? 'one' : 'glass', shade: { ...sh, side: 1 } }, m.t, 0.4 * m.energy);
-            extra(p, 398, 262, { top: '#4f6a9a', skin: '#c98f68', hair: '#4a2f22', hairStyle: 'short', arms: 'glass', shade: { ...sh, side: -1 } }, m.t + 1, 0.4 * m.energy);
+            extra(p, 350, 262, { top: '#e8e2d4', skin: '#d9a07a', hair: '#2b2333', hairStyle: 'long', arms: m.energy > 0.6 ? 'one' : 'glass', shade: { ...sh, side: 1 } }, m.t, 0.4 * m.energy, m.pace);
+            extra(p, 398, 262, { top: '#4f6a9a', skin: '#c98f68', hair: '#4a2f22', hairStyle: 'short', arms: 'glass', shade: { ...sh, side: -1 } }, m.t + 1, 0.4 * m.energy, m.pace);
             for (const e of [346, 400])
                 p.rect(e, 252, 3, 24, t(hex('#8a6a4c')));
             for (let i = 0; i < 64; i++)
@@ -1497,7 +1498,7 @@ export function hills(c) {
     const suns = Array.from({ length: 11 }, (_, k) => [664 + (k % 4) * 21 - (k > 7 ? -8 : k > 3 ? 11 : 0) + speck(k, 1, 27) * 6, 238 + Math.floor(k / 4) * 20 + speck(k, 2, 27) * 5, k]);
     c.live.push((p, m) => {
         for (const [x, y, k] of suns) {
-            const bend = Math.sin(m.clock * 1.1 + k) * 1.4 + (m.on ? Math.sin(Math.PI * m.t + k * 0.4) * 2.2 * m.energy : 0);
+            const bend = Math.sin(m.clock * 1.1 + k) * 1.4 + (m.on ? swing(m.t) * 2.2 * m.energy : 0);
             const [a, b] = [Math.round(x + bend), Math.round(y - 32 - speck(k, 3, 27) * 14)];
             const stem = ramp(t(hex('#4a7a2c')));
             paint(p, limb([[x, y], [x + bend * 0.3, y - 20], [a, b]], [1.4, 1.2, 1]), stem, { sh: 1, hi: 0, line: false });
@@ -1757,7 +1758,7 @@ export function ruins(c) {
             fg.rect(x + i - 5, y + 9, 1, 2, hex('#f2e8da'));
     }
     c.live.push((p, m) => {
-        extra(p, -140, 284, { top: '#c83048', bottom: '#2c2440', skin: '#a86a48', hair: '#1c1824', hairStyle: 'long', arms: 'fold', shade: lit(c) }, m.t, 0.4 * m.energy);
+        extra(p, -140, 284, { top: '#c83048', bottom: '#2c2440', skin: '#a86a48', hair: '#1c1824', hairStyle: 'long', arms: 'fold', shade: lit(c) }, m.t, 0.4 * m.energy, m.pace);
         // Her hat; the shuttle, going across on the beat.
         p.rect(-151, 243, 23, 2, t(hex('#e8d4a0')));
         paint(p, blob([[-146, 243], [-145, 237], [-139, 235], [-134, 237], [-133, 243]]), ramp(t(hex('#e8d4a0'))), { sh: 2, hi: 1 });
@@ -2051,8 +2052,8 @@ export function icecave(c) {
             }
         }
         // Two in helmets, looking up at what's in the wall.
-        onlooker(p, 426, 256, 32, { coat: t(hex('#c8303a')), legs: t(hex('#2c3040')), hair: t(hex('#f0c63c')), pack: t(hex('#3a4a6a')) }, m.on && mod(m.t, 2) < 1 ? 1 : 0, k.rim);
-        onlooker(p, 446, 259, 34, { coat: t(hex('#2f6fae')), legs: t(hex('#2a2834')), hair: t(hex('#e8e4ea')), pack: t(pal.accent) }, m.on && mod(m.t, 2) < 1 ? 0 : 1, k.rim);
+        onlooker(p, 426, 256, 32, { coat: t(hex('#c8303a')), legs: t(hex('#2c3040')), hair: t(hex('#f0c63c')), pack: t(hex('#3a4a6a')) }, m.on && swing(m.t, m.pace) > 0 ? 1 : 0, k.rim);
+        onlooker(p, 446, 259, 34, { coat: t(hex('#2f6fae')), legs: t(hex('#2a2834')), hair: t(hex('#e8e4ea')), pack: t(pal.accent) }, m.on && swing(m.t, m.pace) > 0 ? 0 : 1, k.rim);
         for (const [x, y] of [[426, 227], [446, 228]]) {
             p.rect(x - 1, y - 2, 3, 2, [255, 252, 226]);
             glowAt(p, x, y - 1, 14, 12, [255, 250, 220], 0.6);

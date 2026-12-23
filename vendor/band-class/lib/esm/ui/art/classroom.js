@@ -11,7 +11,8 @@
  */
 import { Px, hex, mix, rng, textWidth } from '../pixel';
 import { beam, bayer, ditherSky, relight, vivid } from './canvas';
-import { BODY_H, BODY_W, FIG_X, FIG_Y, feelOf, figureFrame } from './figure';
+import { swing } from './dance';
+import { BODY_H, BODY_W, FIG_X, FIG_Y, feelOf, figureFrame, seedOf } from './figure';
 import { bigText } from './scenery';
 import { INK, blob, box, ell, flat, glowAt, limb, mod, motes, paint, plant, poly, ramp, shadow, wire } from './stage';
 /** The least room the scene is drawn for. */
@@ -609,7 +610,7 @@ cursor = null) {
     }
     // The metronome.
     const mx = bx + bw - 16;
-    const sw = m.on ? Math.cos(Math.PI * m.t) * 0.5 : m.since('metronome') < 6 ? Math.cos(Math.PI * m.since('metronome') * 2) * 0.5 : 0;
+    const sw = m.on ? swing(m.t) * 0.5 : m.since('metronome') < 6 ? Math.cos(Math.PI * m.since('metronome') * 2) * 0.5 : 0;
     p.line(mx, 101, mx + Math.sin(sw) * 22, 101 - Math.cos(sw) * 22, INK);
     p.rect(mx + Math.sin(sw) * 14 - 1, 101 - Math.cos(sw) * 14 - 1, 3, 3, hex('#e3ab3a'));
     for (const d of r.live)
@@ -627,7 +628,7 @@ cursor = null) {
     });
     // Pendant lamps swing a little, wider as the song builds.
     r.lamps.forEach(({ x, on }, q) => {
-        const s = Math.round((m.on ? Math.sin((Math.PI * m.t) / 2 + q) : Math.sin(m.clock + q)) * (0.6 + 1.6 * m.energy) + (m.since(`lamp-${q}`) < 2 ? 4 * Math.sin(m.since(`lamp-${q}`) * 7) * (1 - m.since(`lamp-${q}`) / 2) : 0));
+        const s = Math.round((m.on ? swing(m.t + q, 2) : Math.sin(m.clock + q)) * (0.6 + 1.6 * m.energy) + (m.since(`lamp-${q}`) < 2 ? 4 * Math.sin(m.since(`lamp-${q}`) * 7) * (1 - m.since(`lamp-${q}`) / 2) : 0));
         p.line(x, -f.top, x + s, 2, INK);
         paint(p, poly([[x - 12 + s, 10], [x - 5 + s, 2], [x + 5 + s, 2], [x + 12 + s, 10]]), ramp(mix(hex('#3f7a78'), k.amb, 0.15)), { sh: 3, hi: 1 });
         p.rect(x - 8 + s, 10, 17, 2, on ? [255, 244, 204] : hex('#cfc6b8'));
@@ -645,15 +646,15 @@ cursor = null) {
     // Seats are in canvas coordinates; whoever's further back is drawn first.
     p.oy = 0;
     const byId = new Map(students.map((s) => [s.id, s]));
-    const order = seats.map((seat, i) => ({ seat, i })).sort((a, b) => a.seat.feet - b.seat.feet);
-    for (const { seat, i } of order) {
+    const order = [...seats].sort((a, b) => a.feet - b.feet);
+    for (const seat of order) {
         const s = byId.get(seat.id);
         if (!s)
             continue;
         shadow(p, seat.cx, seat.feet, 18 * seat.k, 0.3);
         const dx = cursor ? cursor.x - seat.cx : 0;
         const look = !cursor || Math.abs(dx) < 24 * seat.k ? 0 : dx < 0 ? -1 : 1;
-        let fig = figureFrame(s.character, s.palette, feelOf(m.t, m.on ? m.energy : null, m.clock, i, look), r.figure);
+        let fig = figureFrame(s.character, s.palette, feelOf(m.t, m.on ? m.energy : null, m.clock, seedOf(s.character), look, m.pace), r.figure);
         if (seat.k > 1)
             fig = fig.scaled(seat.k);
         const x = seat.cx - FIG_X * seat.k;

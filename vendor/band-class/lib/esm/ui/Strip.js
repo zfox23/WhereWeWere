@@ -5,13 +5,13 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
  */
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { FIG_X, FIG_Y, figureFrame } from './art/figure';
+import { FIG_X, FIG_Y, STILL, figureFrame } from './art/figure';
 import { displayName, firstName } from './format';
 import { fallbackPalette } from './palette';
 import { AMBER } from './theme';
 const W = 60;
 const H = 84;
-const still = { step: 2, size: 0 };
+const still = STILL;
 function Small({ m, palette }) {
     const ref = useRef(null);
     useEffect(() => {

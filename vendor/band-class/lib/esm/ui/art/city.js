@@ -1,6 +1,7 @@
 /** Band Class art — cities: a roof in Queens, the rink in the park, Times Square, a street of red lanterns, a castle in its moat. */
 import { Px, hex, mix, rng } from '../pixel';
 import { beam, noise, rough, speck, tone, vivid } from './canvas';
+import { sway, swing } from './dance';
 import { distance, moved, laid, glint, INK, blob, boards, box, bricks, ell, extra, flat, glowAt, limb, mod, paint, passing, plant, poly, ramp, shadow, wire } from './stage';
 import { bigText, cat, daylight, isDark, ripples, sky, steam } from './scenery';
 import { COATS, block, boulder, clouds, dye, empire, fir, folk, inside, leafy, mirror, skyline, soil, suspension, tinter, tones } from './land';
@@ -167,9 +168,9 @@ export function rooftop(c) {
         if (on && i % 2 === 0)
             c.live.push((p, m) => {
                 // Someone in there's dancing too.
-                const s = m.on ? Math.round(Math.sin(Math.PI * m.t + i) * 2) : 0;
+                const s = m.on ? Math.round(sway(m.t + i, m.pace) * 2) : 0;
                 p.rect(x + 4 + s, y + 12, 5, 8, [150, 84, 60]);
-                p.rect(x + 5 + s, y + 8 + (m.pulse > 0.4 ? 1 : 0), 3, 4, [120, 66, 50]);
+                p.rect(x + 5 + s, y + 8 + (m.dip > 0.4 ? 1 : 0), 3, 4, [120, 66, 50]);
             });
     };
     // The line out to the end of the borough, up on its iron legs.
@@ -377,7 +378,7 @@ export function rooftop(c) {
         // Home on the roof ridge, nodding; asleep behind the wire at night.
         for (let k = 0; k < 4; k++) {
             const x = 650 + k * 17 + (k % 2) * 3;
-            const nod = m.on && mod(Math.floor(m.t) + k, 2) ? 1 : 0;
+            const nod = m.on && mod(m.near + k, 2) ? 1 : 0;
             const col = t(bird[k % 4]);
             const y = dark ? 234 : 196;
             const at = dark ? 653 + k * 23 : x;
@@ -428,9 +429,9 @@ export function rooftop(c) {
         });
         if (time !== 'dawn') {
             const sh = { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side };
-            extra(p, 470, 248, { top: '#c8604a', skin: '#8d5636', hair: '#2b2333', hairStyle: 'bun', arms: m.energy > 0.6 ? 'one' : 'glass', shade: sh }, m.t, 0.5 * m.energy);
+            extra(p, 470, 248, { top: '#c8604a', skin: '#8d5636', hair: '#2b2333', hairStyle: 'bun', arms: m.energy > 0.6 ? 'one' : 'glass', shade: sh }, m.t, 0.5 * m.energy, m.pace);
             if (time !== 'day')
-                extra(p, 496, 250, { top: '#4f7a9a', skin: '#eec1a0', hair: '#c8662c', hairStyle: 'cap', arms: 'glass', shade: sh }, m.t + 1, 0.5 * m.energy);
+                extra(p, 496, 250, { top: '#4f7a9a', skin: '#eec1a0', hair: '#c8662c', hairStyle: 'cap', arms: 'glass', shade: sh }, m.t + 1, 0.5 * m.energy, m.pace);
         }
     });
     cat(c, 'roof-cat', 262, 204, hex('#2a2440'), 1);
@@ -1035,7 +1036,7 @@ export function square(c) {
         c.front.push((p, m) => {
             for (let k = 0; k < 10; k++) {
                 const up = Math.floor(k / 4);
-                folk(p, 362 + (k % 4) * 17 + up * 6 + Math.floor(speck(k, 2, 6) * 5), 231 - up * 10 + (m.on && mod(k + Math.floor(m.t), 2) ? -m.pulse : 0), 17, k + 3, 0, t);
+                folk(p, 362 + (k % 4) * 17 + up * 6 + Math.floor(speck(k, 2, 6) * 5), 231 - up * 10 + (m.on && mod(k + m.near, 2) ? m.dip : 0), 17, k + 3, 0, t);
             }
         });
     });
@@ -1112,7 +1113,7 @@ export function square(c) {
             const quick = s < 3 ? 4 : 2;
             const hit = m.on || s < 3 ? mod(Math.floor((s < 3 ? m.clock * 3 : m.t) * quick), 2) : 0;
             const sh = { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side };
-            extra(p, 4, 256, { top: '#3f7a8a', skin: '#5e3a26', hair: '#2b2333', hairStyle: 'cap', arms: 'glass', shade: sh }, m.t, 0.5 * m.energy);
+            extra(p, 4, 256, { top: '#3f7a8a', skin: '#5e3a26', hair: '#2b2333', hairStyle: 'cap', arms: 'glass', shade: sh }, m.t, 0.5 * m.energy, m.pace);
             for (const [k, x, col] of [[0, -12, '#e8e4ea'], [1, 4, '#f0b41e'], [2, 20, '#e8e4ea']]) {
                 const down = m.pulse > 0.5 && k === mod(Math.floor(m.t), 3) ? 1 : 0;
                 shadow(p, x, 262, 9, 0.24);
@@ -1224,7 +1225,7 @@ export function lanterns(c) {
             const x = 240 + k * each + (r % 2 ? each / 2 : 0);
             if (Math.abs(x - 240) > half || x < c.from - 20 || x > c.to + 20)
                 continue;
-            const sway = Math.round((m.on ? Math.sin((Math.PI * m.t) / 2 + k + r) * (0.6 + 1.4 * m.energy) : Math.sin(m.clock + k + r)) * z);
+            const sway = Math.round((m.on ? swing(m.t + k + r, 2) * (0.6 + 1.4 * m.energy) : Math.sin(m.clock + k + r)) * z);
             const [cx, cy, rr] = [Math.round(x + sway), Math.round(y + 6 * z + 9 * z), Math.max(2, Math.round(8.5 * z))];
             const wave = m.on ? Math.max(0, 1 - mod(m.t * 2 - r - Math.abs(k) * 0.5, 6)) : 0;
             const red = ramp(hung && dark ? mix([232, 44, 30], [255, 170, 90], 0.24 + 0.4 * wave) : t(hex('#d8281e')));
@@ -1481,7 +1482,7 @@ export function lanterns(c) {
             c.lights.push({ x: 68, y: 244, rx: 80, ry: 46, col: [255, 214, 140], a: 1 });
         c.live.push((p, m) => {
             const sh = { ambient: dark ? [255, 226, 196] : h.fig, rim: [255, 200, 120], a: 0.5, side: 1 };
-            extra(p, 58, 250, { top: '#c8483f', skin: '#eec1a0', hair: '#2b2333', hairStyle: 'bun', arms: 'glass', shade: sh }, m.t, 0.4 * m.energy);
+            extra(p, 58, 250, { top: '#c8483f', skin: '#eec1a0', hair: '#2b2333', hairStyle: 'bun', arms: 'glass', shade: sh }, m.t, 0.4 * m.energy, m.pace);
             for (const x of [26, 108])
                 p.rect(x, 200, 2, 62, t(hex('#8a8490')));
             for (let i = 0; i < 10; i++)
@@ -1513,8 +1514,8 @@ export function lanterns(c) {
     // Folding tables out on the road, and supper.
     c.live.push((p, m) => {
         const sh = { ambient: dark ? [250, 210, 184] : h.fig, rim: [255, 180, 110], a: 0.45 };
-        extra(p, -184, 256, { top: '#5f9a6a', skin: '#d9a07a', hair: '#2b2333', hairStyle: 'short', arms: 'glass', shade: { ...sh, side: 1 } }, m.t + 1, 0.3 * m.energy);
-        extra(p, -146, 256, { top: '#8a5ab0', skin: '#eec1a0', hair: '#4a2f22', hairStyle: 'long', arms: 'glass', shade: { ...sh, side: -1 } }, m.t, 0.3 * m.energy);
+        extra(p, -184, 256, { top: '#5f9a6a', skin: '#d9a07a', hair: '#2b2333', hairStyle: 'short', arms: 'glass', shade: { ...sh, side: 1 } }, m.t + 1, 0.3 * m.energy, m.pace);
+        extra(p, -146, 256, { top: '#8a5ab0', skin: '#eec1a0', hair: '#4a2f22', hairStyle: 'long', arms: 'glass', shade: { ...sh, side: -1 } }, m.t, 0.3 * m.energy, m.pace);
     });
     shadow(near, -165, 266, 34, 0.22);
     for (const e of [-1, 1])
@@ -1537,8 +1538,8 @@ export function lanterns(c) {
     });
     if (time !== 'dawn')
         c.live.push((p, m) => {
-            extra(p, 446, 252, { top: '#4f7a9a', skin: '#d9a07a', hair: '#2b2333', hairStyle: 'short', arms: 'glass', shade: { ambient: h.fig, rim: [255, 120, 80], a: 0.5, side: -1 } }, m.t, 0.4 * m.energy);
-            extra(p, 468, 254, { top: '#e0b04a', skin: '#eec1a0', hair: '#4a2f22', hairStyle: 'long', arms: 'one', shade: { ambient: h.fig, rim: [255, 120, 80], a: 0.5, side: -1 } }, m.t + 1, 0.4 * m.energy);
+            extra(p, 446, 252, { top: '#4f7a9a', skin: '#d9a07a', hair: '#2b2333', hairStyle: 'short', arms: 'glass', shade: { ambient: h.fig, rim: [255, 120, 80], a: 0.5, side: -1 } }, m.t, 0.4 * m.energy, m.pace);
+            extra(p, 468, 254, { top: '#e0b04a', skin: '#eec1a0', hair: '#4a2f22', hairStyle: 'long', arms: 'one', shade: { ambient: h.fig, rim: [255, 120, 80], a: 0.5, side: -1 } }, m.t + 1, 0.4 * m.energy, m.pace);
             p.rect(476, 218, 1, 12, t(hex('#c8a070')));
             paint(p, ell(476, 216, 4), ramp(dark ? [255, 90, 50] : t(hex('#d8281e'))), { sh: 1, hi: 1 });
             if (dark)
@@ -1601,7 +1602,7 @@ export function lanterns(c) {
         p.rect(hx - 1, hy - 25, 5, 4, fur);
     });
     c.live.push((p, m) => {
-        extra(p, 676, 254, { top: '#c8303a', bottom: '#2a2838', skin: '#d9a07a', hair: '#2b2333', hairStyle: 'short', arms: m.on && m.pulse > 0.4 ? 'up' : 'glass', shade: { ambient: h.fig, rim: [255, 140, 90], a: 0.45, side: -1 } }, m.t, 0.7 * m.energy);
+        extra(p, 676, 254, { top: '#c8303a', bottom: '#2a2838', skin: '#d9a07a', hair: '#2b2333', hairStyle: 'short', arms: m.dip > 0.4 ? 'up' : 'glass', shade: { ambient: h.fig, rim: [255, 140, 90], a: 0.45, side: -1 } }, m.t, 0.7 * m.energy, m.pace);
         shadow(p, 672, 266, 17, 0.24);
         paint(p, blob([[660, 246], [684, 246], [688, 256], [683, 265], [661, 265], [656, 256]]), ramp(t(hex('#b8262e'))), { sh: 4, hi: 2 });
         paint(p, ell(672, 246 + (m.pulse > 0.6 ? 1 : 0), 13, 3), ramp(t(hex('#f0e2c4'))), { sh: 1, hi: 1 });
@@ -1886,7 +1887,7 @@ export function castle(c) {
         c.live.push((p, m) => {
             if (time === 'night')
                 return;
-            extra(p, 440, 282, { top: hexOf(pal.accent), bottom: '#5a4a6a', skin: '#eec1a0', hair: '#2b2333', hairStyle: 'bun', arms: 'glass', shade: { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side } }, m.t, 0.3 * m.energy);
+            extra(p, 440, 282, { top: hexOf(pal.accent), bottom: '#5a4a6a', skin: '#eec1a0', hair: '#2b2333', hairStyle: 'bun', arms: 'glass', shade: { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side } }, m.t, 0.3 * m.energy, m.pace);
         });
     });
     // The cherry, over to the left, and a party under it.
@@ -1906,7 +1907,7 @@ export function castle(c) {
         c.lights.push({ x: -84, y: 262, rx: 110, ry: 56, col: [255, 160, 130], a: dark ? 1 : 0.12 });
     c.live.push((p, m) => {
         for (const [k, [x, y]] of hangs.entries()) {
-            const sway = Math.round(m.on ? Math.sin((Math.PI * m.t) / 2 + k) * 1.6 : Math.sin(m.clock + k));
+            const sway = Math.round(m.on ? swing(m.t + k, 2) * 1.6 : Math.sin(m.clock + k));
             p.line(x, y - 16, x + sway, y - 6, t(INK));
             const s = ell(x + sway, y + 1, 5, 7);
             paint(p, s, ramp(party ? (k === 1 ? [255, 236, 200] : [255, 150, 160]) : t(hex(k === 1 ? '#f0e8dc' : '#e08a9c'))), { sh: 2, hi: 1 });
@@ -1921,8 +1922,8 @@ export function castle(c) {
         fg.rect(-126 - (y - 272) * 0.6, y, 94 + (y - 272) * 1.1, 1, hex('#5c94d0'));
     c.live.push((p, m) => {
         const sh = { ambient: party && dark ? [246, 206, 200] : h.fig, rim: party && dark ? [255, 190, 160] : h.rim, a: 0.45 };
-        extra(p, -102, 284, { top: '#e8a040', skin: '#d9a07a', hair: '#2b2333', hairStyle: 'short', arms: m.energy > 0.55 ? 'one' : 'glass', shade: { ...sh, side: 1 } }, m.t, 0.4 * m.energy);
-        extra(p, -56, 284, { top: '#5a8ab8', skin: '#eec1a0', hair: '#4a2f22', hairStyle: 'long', arms: 'glass', shade: { ...sh, side: -1 } }, m.t + 1, 0.4 * m.energy);
+        extra(p, -102, 284, { top: '#e8a040', skin: '#d9a07a', hair: '#2b2333', hairStyle: 'short', arms: m.energy > 0.55 ? 'one' : 'glass', shade: { ...sh, side: 1 } }, m.t, 0.4 * m.energy, m.pace);
+        extra(p, -56, 284, { top: '#5a8ab8', skin: '#eec1a0', hair: '#4a2f22', hairStyle: 'long', arms: 'glass', shade: { ...sh, side: -1 } }, m.t + 1, 0.4 * m.energy, m.pace);
     });
     paint(near, box(-108, 273, 58, 5), ramp('#8a4a34'), { sh: 1, hi: 1 });
     for (const x of [-105, -56])
@@ -1942,7 +1943,7 @@ export function castle(c) {
         const [UX, UY] = [612, 194];
         c.touch.push({ id: 'umbrella', kind: 'flip', x: UX - 50, y: UY - 8, w: 100, h: 34 });
         c.live.push((p, m) => {
-            extra(p, 632, 278, { top: '#6a5aa8', bottom: '#6a5aa8', skin: '#eec1a0', hair: '#2b2333', hairStyle: 'bun', arms: 'glass', shade: { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side } }, m.t, 0.25 * m.energy);
+            extra(p, 632, 278, { top: '#6a5aa8', bottom: '#6a5aa8', skin: '#eec1a0', hair: '#2b2333', hairStyle: 'bun', arms: 'glass', shade: { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side } }, m.t, 0.25 * m.energy, m.pace);
         });
         paint(near, limb([[UX, 280], [UX, UY]], [1.8, 1.4]), ramp('#4a3230'), { sh: 1 });
         const paper = tones('#8a1c28', '#b82c34', '#dc4844', '#f07060', '#ffa08a');

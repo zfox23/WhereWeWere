@@ -1,6 +1,7 @@
 /** Band Class art — rooms to stay in: the bedroom studio, the café, the library, the recording studio and the diner. */
 import { hex, mix, rng } from '../pixel';
 import { beam, speck, stroke, vivid } from './canvas';
+import { swing } from './dance';
 import { INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, leaning, limb, mod, motes, moved, paint, plant, poly, ramp, screen, shadow } from './stage';
 import { hang } from './prints';
 import { BOOKS, HOURS, bigText, cat, curtains, hills, indoorLight, isDark, lamp, shelves, sky, snooze, steam, table, tree, window_ } from './scenery';
@@ -433,9 +434,9 @@ export function cafe(c) {
         c.live.push((p, m) => {
             // Behind it, someone making coffee, and another at the till when it's busy.
             const sh = { ambient: c.figure.ambient, rim: c.figure.rim.col, a: 0.4, side: -1 };
-            extra(p, 380, 178, { top: '#3a3448', skin: '#d9a07a', hair: '#c8662c', hairStyle: 'bun', arms: 'glass', shade: sh }, m.t, 0.45 * m.energy);
+            extra(p, 380, 178, { top: '#3a3448', skin: '#d9a07a', hair: '#c8662c', hairStyle: 'bun', arms: 'glass', shade: sh }, m.t, 0.45 * m.energy, m.pace);
             if (time !== 'dawn')
-                extra(p, 446, 180, { top: '#3a3448', skin: '#8d5636', hair: '#2b2333', hairStyle: 'short', arms: 'fold', shade: sh }, m.t + 0.5, 0.35 * m.energy);
+                extra(p, 446, 180, { top: '#3a3448', skin: '#8d5636', hair: '#2b2333', hairStyle: 'short', arms: 'fold', shade: sh }, m.t + 0.5, 0.35 * m.energy, m.pace);
         });
         const counter = ramp(lit(pr[2]));
         c.live.push((p, m) => {
@@ -473,9 +474,9 @@ export function cafe(c) {
         // Tables by the window, with someone reading and someone typing.
         c.live.push((p, m) => {
             const sh = { ambient: c.figure.ambient, rim: c.figure.rim.col, a: 0.35, side: -1 };
-            extra(p, 34, 238, { top: '#5f8f7a', skin: '#eec1a0', hair: '#4a2f22', hairStyle: 'long', arms: 'glass', shade: sh }, m.t, 0.3 * m.energy);
+            extra(p, 34, 238, { top: '#5f8f7a', skin: '#eec1a0', hair: '#4a2f22', hairStyle: 'long', arms: 'glass', shade: sh }, m.t, 0.3 * m.energy, m.pace);
             if (time !== 'dawn')
-                extra(p, 118, 236, { top: '#d9a13f', skin: '#5e3a26', hair: '#2b2333', hairStyle: 'short', arms: 'glass', shade: sh }, m.t + 1, 0.3 * m.energy);
+                extra(p, 118, 236, { top: '#d9a13f', skin: '#5e3a26', hair: '#2b2333', hairStyle: 'short', arms: 'glass', shade: sh }, m.t + 1, 0.3 * m.energy, m.pace);
             const w = ramp(lit(hex('#a9713f')));
             for (const [x, k] of [[46, 0], [130, 1]]) {
                 if (k && time === 'dawn')
@@ -719,9 +720,9 @@ export function library(c) {
     moved(c, 52, () => {
         c.live.push((p, m) => {
             const sh = { ambient: c.figure.ambient, rim: [255, 214, 140], a: 0.4, side: 1 };
-            extra(p, 372, 236, { top: '#5a6fa0', skin: '#b97a52', hair: '#2b2333', hairStyle: 'short', arms: 'glass', shade: sh }, m.t, 0.25 * m.energy);
+            extra(p, 372, 236, { top: '#5a6fa0', skin: '#b97a52', hair: '#2b2333', hairStyle: 'short', arms: 'glass', shade: sh }, m.t, 0.25 * m.energy, m.pace);
             if (time !== 'night')
-                extra(p, 432, 238, { top: '#a05a6a', skin: '#f0c8a8', hair: '#e0bd6a', hairStyle: 'bun', arms: 'fold', shade: sh }, m.t + 0.5, 0.25 * m.energy);
+                extra(p, 432, 238, { top: '#a05a6a', skin: '#f0c8a8', hair: '#e0bd6a', hairStyle: 'bun', arms: 'fold', shade: sh }, m.t + 0.5, 0.25 * m.energy, m.pace);
             else {
                 // Asleep on their book at this hour.
                 snooze(p, 398, 206, m.clock);
@@ -768,8 +769,8 @@ export function library(c) {
         fg.rect(-113 + (q % 2) * 2, 172 - q * 5, 2, 3, [240, 234, 220]);
     }
     c.live.push((p, m) => {
-        extra(p, -178, 192, { top: '#e0b04a', bottom: '#4a5a7a', skin: '#8d5636', hair: '#3a2630', hairStyle: 'bun', arms: 'glass', shade: { ambient: c.figure.ambient, rim: c.figure.rim.col, a: 0.45, side: 1 } }, m.t, 0.2 * m.energy);
-        const b = 173 + (m.pulse > 0.5 ? 1 : 0);
+        extra(p, -178, 192, { top: '#e0b04a', bottom: '#4a5a7a', skin: '#8d5636', hair: '#3a2630', hairStyle: 'bun', arms: 'glass', shade: { ambient: c.figure.ambient, rim: c.figure.rim.col, a: 0.45, side: 1 } }, m.t, 0.2 * m.energy, m.pace);
+        const b = 173 + (m.dip > 0.4 ? 1 : 0);
         paint(p, poly([[-188, b], [-177, b + 2], [-166, b], [-166, b + 9], [-177, b + 11], [-188, b + 9]]), ramp(tint(hex('#a8483f'))), { sh: 1, hi: 1 });
         // Now and then, a page turns.
         const a = mod(m.clock, 6);
@@ -796,7 +797,7 @@ export function library(c) {
         for (const [a, len] of [[(h / 6) * Math.PI + run, 4], [h * 2 * Math.PI + run * 12, 7]])
             p.line(578, 144, 578 + Math.sin(a) * len, 144 - Math.cos(a) * len, INK);
         p.rect(571, 161, 15, 48, tint(hex('#2c1a1c')));
-        const x = 578 + Math.sin(Math.PI * m.t) * 4;
+        const x = 578 + swing(m.t) * 4;
         p.line(578, 161, x, 197, tint(hex('#c9a04a')));
         paint(p, ell(Math.round(x), 198, 4), ramp(tint(hex('#e3b85a'))), { sh: 1, hi: 1 });
         if (s < 2)
@@ -913,7 +914,7 @@ export function studio(c) {
                     if (pop.has(i, j) && (i + j) % 2)
                         p.set(i, j, INK, 0.7);
             if (lit && time !== 'dawn')
-                extra(p, 78, 146, { top: '#d9566b', skin: '#8d5636', hair: '#2b2333', hairStyle: 'bun', arms: m.energy > 0.6 ? 'one' : 'glass', shade: { ambient: [235, 214, 204], rim: [255, 214, 150], a: 0.5, side: 1 } }, m.t, 0.2 + 0.7 * m.energy);
+                extra(p, 78, 146, { top: '#d9566b', skin: '#8d5636', hair: '#2b2333', hairStyle: 'bun', arms: m.energy > 0.6 ? 'one' : 'glass', shade: { ambient: [235, 214, 204], rim: [255, 214, 150], a: 0.5, side: 1 } }, m.t, 0.2 + 0.7 * m.energy, m.pace);
             for (const [x, w] of [[44, 12], [62, 4], [150, 16]])
                 for (let y = 53; y < 145; y++)
                     p.rect(x + (y - 53) * 0.35, y, w, 1, [255, 255, 255], 0.07);
@@ -979,7 +980,7 @@ export function studio(c) {
     moved(c, 68, () => {
         c.live.push((p, m) => {
             // The engineer, nodding along.
-            extra(p, 316, 214, { top: '#5a7f6a', skin: time === 'dawn' ? '#d9a07a' : '#eec1a0', hair: '#7a4b2c', hairStyle: 'cap', arms: 'glass', shade: { ambient: f, rim: [130, 200, 255], a: 0.5, side: 1 } }, m.t, 0.25 + 0.5 * m.energy);
+            extra(p, 316, 214, { top: '#5a7f6a', skin: time === 'dawn' ? '#d9a07a' : '#eec1a0', hair: '#7a4b2c', hairStyle: 'cap', arms: 'glass', shade: { ambient: f, rim: [130, 200, 255], a: 0.5, side: 1 } }, m.t, 0.25 + 0.5 * m.energy, m.pace);
             const d = ramp(tint(hex('#4a4260')));
             const w = ramp(tint(hex('#a9713f')));
             for (const [x, k] of [[332, 0], [372, 1]]) {
@@ -1033,7 +1034,7 @@ export function studio(c) {
                     snooze(p, 74, 200, m.clock);
                 }
                 else
-                    extra(p, 104, 234, { top: '#e0b04a', skin: '#5e3a26', hair: '#8a5ad6', hairStyle: 'long', arms: 'glass', shade: { ambient: f, rim: vivid(pal.accent), a: 0.5, side: 1 } }, m.t, 0.4 * m.energy);
+                    extra(p, 104, 234, { top: '#e0b04a', skin: '#5e3a26', hair: '#8a5ad6', hairStyle: 'long', arms: 'glass', shade: { ambient: f, rim: vivid(pal.accent), a: 0.5, side: 1 } }, m.t, 0.4 * m.energy, m.pace);
             });
     });
     const rug = ell(240, 279, 104, 15);
@@ -1260,10 +1261,10 @@ export function diner(c) {
             p.rect(241, 103, 118, 32, mix(hex('#6a5a5c'), hex('#ffd9a0'), 0.35));
             for (let k = 0; k < 6; k++)
                 p.rect(246 + k * 19, 104, 12, 3, [255, 240, 200]);
-            extra(p, 268, 158, { top: '#f4f0ea', skin: '#d9a07a', hair: '#f4f0ea', hairStyle: 'cap', arms: m.energy > 0.5 ? 'one' : 'glass', shade: { ambient: f, rim: [255, 220, 160], a: 0.4, side: 1 } }, m.t, 0.4 * m.energy);
+            extra(p, 268, 158, { top: '#f4f0ea', skin: '#d9a07a', hair: '#f4f0ea', hairStyle: 'cap', arms: m.energy > 0.5 ? 'one' : 'glass', shade: { ambient: f, rim: [255, 220, 160], a: 0.4, side: 1 } }, m.t, 0.4 * m.energy, m.pace);
             // Orders on the rail, a bell.
             for (let k = 0; k < 7; k++)
-                p.rect(296 + k * 8, 108 + (m.on && mod(Math.floor(m.t) + k, 2) ? 1 : 0), 6, 9, [250, 246, 232]);
+                p.rect(296 + k * 8, 108 + (m.on && mod(m.near + k, 2) ? 1 : 0), 6, 9, [250, 246, 232]);
             p.rect(241, 134, 118, 3, [236, 240, 246]);
             paint(p, blob([[344, 134], [345, 129], [351, 129], [352, 134]]), ramp('#e3ab3a'), { sh: 1 });
             if (m.since('bell') < 0.6)
@@ -1279,7 +1280,7 @@ export function diner(c) {
             const f = c.figure.ambient;
             const t = (v) => v.map((q, i) => (q * f[i]) / 255);
             const sh = { ambient: f, rim: [255, 120, 170], a: 0.45, side: 1 };
-            extra(p, 330, 192, { top: '#7fc4c0', skin: '#8d5636', hair: '#2b2333', hairStyle: 'bun', arms: 'glass', shade: sh }, m.t, 0.35 * m.energy);
+            extra(p, 330, 192, { top: '#7fc4c0', skin: '#8d5636', hair: '#2b2333', hairStyle: 'bun', arms: 'glass', shade: sh }, m.t, 0.35 * m.energy, m.pace);
             const red = ramp(t(pal.primary));
             paint(p, box(226, 180, 150, 38), red, { sh: 4, hi: 1 });
             for (let x = 230; x < 372; x += 9)
@@ -1312,11 +1313,11 @@ export function diner(c) {
                     p.rect(x + u, 170, 1, 60, seat[1]);
                 paint(p, box(x, 166, 41, 5), ramp(t(hex('#d6dae4'))), { sh: 1, hi: 1 });
             }
-            extra(p, 34, 236, { top: '#5f8f7a', skin: '#eec1a0', hair: '#c8662c', hairStyle: 'long', arms: 'glass', shade: sh }, m.t, 0.4 * m.energy);
+            extra(p, 34, 236, { top: '#5f8f7a', skin: '#eec1a0', hair: '#c8662c', hairStyle: 'long', arms: 'glass', shade: sh }, m.t, 0.4 * m.energy, m.pace);
             if (time !== 'dawn')
-                extra(p, 124, 236, { top: '#d9a13f', skin: '#5e3a26', hair: '#2b2333', hairStyle: 'cap', arms: m.energy > 0.6 ? 'one' : 'glass', shade: sh }, m.t + 1, 0.4 * m.energy);
+                extra(p, 124, 236, { top: '#d9a13f', skin: '#5e3a26', hair: '#2b2333', hairStyle: 'cap', arms: m.energy > 0.6 ? 'one' : 'glass', shade: sh }, m.t + 1, 0.4 * m.energy, m.pace);
             // (On their own at the far one, behind the paper.)
-            extra(p, -96, 236, { top: '#6a7fae', skin: '#d9a07a', hair: '#8a8494', hairStyle: 'short', arms: 'glass', shade: sh }, m.t, 0.2 * m.energy);
+            extra(p, -96, 236, { top: '#6a7fae', skin: '#d9a07a', hair: '#8a8494', hairStyle: 'short', arms: 'glass', shade: sh }, m.t, 0.2 * m.energy, m.pace);
             for (const x of [46, -84]) {
                 paint(p, box(x, 206, 68, 6), ramp(t(hex('#e8ecf2'))), { sh: 2, hi: 1 });
                 p.rect(x + 32, 212, 5, 34, t(hex('#b9bfd0')));

@@ -13,8 +13,8 @@ import { analyseBeats, beatPhase } from './beat';
 import { analyseLevels, levelsAt, packLevels, unpackLevels } from './levels';
 export { beatPhase };
 // --- the cache -----------------------------------------------------------------
-// v2: beat times (v1 kept one tempo and offset, from an earlier analysis).
-const STORE_KEY = 'wwp.band.beats.v2';
+// v3: beats that keep closer to the tempo (v2 slipped off the beat in more songs).
+const STORE_KEY = 'wwp.band.beats.v3';
 const KEEP = 300;
 /** Where an exported toy keeps its songs' beats (host.exported). */
 export const EXPORT_BEATS_KEY = 'music.band.beats';
@@ -22,7 +22,8 @@ export const packGrid = (g) => (g ? [g.bpm, g.beats.map((s) => Math.round(s * 10
 const unpackGrid = (v) => (v ? { bpm: v[0], beats: v[1].map((ms) => ms / 1000) } : null);
 const known = new Map((() => {
     try {
-        localStorage.removeItem('wwp.band.tempo');
+        for (const old of ['wwp.band.tempo', 'wwp.band.beats.v2'])
+            localStorage.removeItem(old);
         const stored = JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}');
         return Object.entries(stored).map(([k, v]) => [k, unpackGrid(v)]);
     }
@@ -226,5 +227,5 @@ export function hearingOf(el, key, amount) {
         return null;
     const at = playhead(el);
     const [bass, mids, highs, energy] = levels?.data.length ? levelsAt(levels, at) : [0.6, 0.6, 0.5, 0.6];
-    return { phase: grid ? beatPhase(grid, at) : null, amount, bass, mids, highs, energy };
+    return { phase: grid ? beatPhase(grid, at) : null, bpm: grid?.bpm, amount, bass, mids, highs, energy };
 }

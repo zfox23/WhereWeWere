@@ -15,10 +15,16 @@
  *    the most onsets while keeping close to that tempo, so a band that drifts
  *    is followed. Here low, middle and high frequencies count alike, so a
  *    house track's off-beat hats (many bands) don't outvote its kick (few).
+ *    Beats that are regular to within a frame or so are made exactly regular.
  *
  * Tuned on 59 Apple previews of well-known songs and checked on 40 more:
  * 92 of 99 at the published tempo (librosa: 84), 97 at it or half/double;
- * beats land on the kick drum more often than librosa's.
+ * beats land on the kick drum more often than librosa's. How closely it keeps
+ * to the tempo (TIGHT) was then chosen on about 400 steady previews from a
+ * real library, against a neural beat tracker's beats: 231 right (from 225 at
+ * 100), and 28 that slip off the beat part way (from 43), though 35 are on the
+ * off-beat throughout (from 25). The other known fault is songs heard at double
+ * time (56). Moving the beats to wherever the kick is stronger didn't help.
  */
 // --- the spectrum -----------------------------------------------------------------
 /** In-place radix-2 FFT of (re, im); n a power of two. */
@@ -252,8 +258,10 @@ export function estimateTempo(onsets) {
     return best && best.v > 0 ? { bpm: best.bpm, strength: best.strength } : null;
 }
 // --- the beats --------------------------------------------------------------------
+/** How closely beats keep to the tempo: looser and they slip onto the off-beat in a breakdown, tighter and they miss a band that drifts. */
+const TIGHT = 400;
 /** Beat frames: the path through the onsets that lands on the most of them at about `period` frames apart. */
-export function trackBeats(env, period, tightness = 100) {
+export function trackBeats(env, period, tightness = TIGHT) {
     const n = env.length;
     // Normalise, and smooth with a Gaussian a fraction of a beat wide.
     let sd = 0;
@@ -351,7 +359,24 @@ export function trackBeats(env, period, tightness = 100) {
 const LATE_FRAMES = 3.5;
 /** Below these there's no steady beat to dance to (ambient, rubato piano): every song with a beat scored well above. */
 const MIN_STRENGTH = 0.1;
-const MIN_CLARITY = 2.3;
+const MIN_CLARITY = 2.2;
+/** Beats this near to perfectly regular (s, RMS) are, but for the size of a frame: most music's made with a click. */
+const REGULAR = 0.014;
+/** Beat times without the jitter of whole frames, when they're as good as regular; otherwise as they were. */
+export function evened(beats) {
+    const n = beats.length;
+    const mx = (n - 1) / 2;
+    const my = beats.reduce((a, b) => a + b, 0) / n;
+    let xy = 0;
+    let xx = 0;
+    beats.forEach((y, x) => {
+        xy += (x - mx) * (y - my);
+        xx += (x - mx) ** 2;
+    });
+    const line = beats.map((_, x) => my + (xy / (xx || 1)) * (x - mx));
+    const off = Math.sqrt(beats.reduce((a, y, x) => a + (y - line[x]) ** 2, 0) / n);
+    return off < REGULAR ? line : beats;
+}
 /** Tempo and beat times of mono `samples` at `sampleRate` (null: too short, or no steady beat). */
 export function analyseBeats(samples, sampleRate) {
     if (samples.length < sampleRate * 4)
@@ -380,7 +405,7 @@ export function analyseBeats(samples, sampleRate) {
     on /= frames.length;
     if (on < MIN_CLARITY * all)
         return null;
-    return { bpm: tempo.bpm, beats: frames.map((f) => Math.round(((f + LATE_FRAMES) / onsets.fps) * 1000) / 1000) };
+    return { bpm: tempo.bpm, beats: evened(frames.map((f) => (f + LATE_FRAMES) / onsets.fps)).map((s) => Math.round(s * 1000) / 1000) };
 }
 /** Where `seconds` into the preview falls in the beat: whole beats since the first, and the fraction through the next. */
 export function beatPhase(grid, seconds) {

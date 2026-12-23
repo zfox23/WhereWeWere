@@ -1,9 +1,10 @@
 /**
  * Band Class art — a student: a big head on a small body, drawn with few,
  * bold shapes so they read at a glance against the detailed rooms. They move
- * simply, eight poses over two beats: bob, lean, step or nod, each student
- * in their own way, all landing on the same beat. Because there are so few
- * poses, each is drawn once and kept (figureFrame).
+ * simply: bob, lean, step or nod, each student in their own way, some leading
+ * with the left and some with the right, all landing on the same beat (see
+ * dance.ts). A move goes in a couple of dozen poses, each drawn once and kept
+ * (figureFrame).
  *
  * Coordinates are from the point between the feet: x to the viewer's right,
  * y down (so up is negative).
@@ -32,20 +33,36 @@ export { poseOf, type Mood };
 export type Move = 'bob' | 'lean' | 'step' | 'nod' | 'twist';
 /** How a student dances: from what they play, and their mood. */
 export declare function moveOf(c: Character): Move;
-/** The music as a figure feels it: poses in steps of a quarter beat, three sizes of move. */
+/** The music as a figure feels it: where they are in each part of their move (in quarters of it), and how big it is. */
 export interface Feel {
-    /** 0..7: quarter beats through a pair of beats. */
-    step: number;
+    /** 1 lowest (on the beat), 0 up between beats. */
+    dip: number;
+    /** Which side their weight's on: -1 to 1, furthest over on the beat. */
+    sway: number;
+    /** What their hands do: from 1 on one beat to -1 on the next. */
+    stroke: number;
+    /** The foot that's off the ground, to land on the coming beat. */
+    lift: -1 | 0 | 1;
     /** 0: idling, 1: a gentle move, 2: a big one. */
     size: 0 | 1 | 2;
     blink?: boolean;
     /** Looking to the viewer's left (-1), ahead, or right (1). */
     look?: -1 | 0 | 1;
-    /** Walking to the viewer's left (-1) or right (1): `step` is then where they are in their stride. */
+    /** Walking to the viewer's left (-1) or right (1). */
     walk?: -1 | 0 | 1;
+    /** Walking: 0..7, where they are in their stride. */
+    stride?: number;
 }
-/** Where a figure is in its dance. `t`: beats so far; `energy`: 0..1, or null when nothing (with a beat) plays. */
-export declare function feelOf(t: number, energy: number | null, clock: number, seed: number, look?: -1 | 0 | 1): Feel;
+/** Standing still. */
+export declare const STILL: Feel;
+/**
+ * Where a figure is in its dance. `t`: beats so far; `energy`: 0..1, or null
+ * when nothing (with a beat) plays; `seed`: whose dance it is (always the same
+ * for one student); `pace`: beats from side to side.
+ */
+export declare function feelOf(t: number, energy: number | null, clock: number, seed: number, look?: -1 | 0 | 1, pace?: 1 | 2): Feel;
+/** A student's own number for `feelOf`: the same in the classroom, their room and the camp, so they lead with the same side. */
+export declare function seedOf(c: Character): number;
 declare const BUILDS: Record<string, {
     sh: number;
     wa: number;
@@ -59,11 +76,15 @@ export interface Pose {
     head: Pt;
     feet: [Pt, Pt];
     b: (typeof BUILDS)[string];
-    /** 1 on a beat, falling to 0 before the next; the other hand's is `off`. */
+    /** 1 as one hand lands on its beat, 0 with it up; the other hand's is `off`. */
     hit: number;
     off: number;
-    /** -1 or 1: which side this beat is on; 0 idling. */
+    /** -1 or 1: which hand the nearest beat is for; 0 idling. */
     side: number;
+    /** From 1 on one beat, by way of 0, to -1 on the next: for whatever goes to and fro as they play. */
+    stroke: number;
+    /** Which side their weight's on, -1 to 1. */
+    sway: number;
     size: number;
     /** A point on the torso: `u` px across, `v` 0 (shoulders) to 1 (hips). */
     at: (u: number, v: number) => Pt;

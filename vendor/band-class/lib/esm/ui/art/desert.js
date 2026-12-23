@@ -6,6 +6,7 @@
  */
 import { hex, mix, rng } from '../pixel';
 import { beam, bayer, noise, rough, speck, tone, vivid } from './canvas';
+import { sway, swing } from './dance';
 import { distance, laid, moved, stands, INK, blob, box, ell, extra, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow } from './stage';
 import { along, clouds, dye, inside, milkyWay, onlooker, walker } from './land';
 import { daylight, isDark, sky } from './scenery';
@@ -76,19 +77,20 @@ export function desert(c) {
     const WX = 546;
     c.live.push((p, m) => {
         // Two watching the tower, in furs and tulle; after dark one of them spins fire.
-        const sway = m.on && mod(m.t, 2) < 1 ? 1 : 0;
-        onlooker(p, 404, 219, 27, { coat: tint(hex('#8a5a44')), legs: tint(hex('#2c2632')), hair: tint(hex('#d8b070')), fur: true }, sway, h.rim);
+        const over = m.on && swing(m.t, m.pace) > 0 ? 1 : 0;
+        onlooker(p, 404, 219, 27, { coat: tint(hex('#8a5a44')), legs: tint(hex('#2c2632')), hair: tint(hex('#d8b070')), fur: true }, over, h.rim);
         const [sx, sy, ss] = time === 'night' ? [432, 229, 30] : [420, 223, 28];
-        onlooker(p, sx, sy, ss, { coat: tint(hex('#4a3f6e')), legs: tint(hex('#d08a68')), hair: tint(hex('#2b2333')), hat: time === 'night' ? undefined : tint(hex('#d94f70')), tutu: tint(hex('#a07ad0')) }, 1 - sway, h.rim);
+        onlooker(p, sx, sy, ss, { coat: tint(hex('#4a3f6e')), legs: tint(hex('#d08a68')), hair: tint(hex('#2b2333')), hat: time === 'night' ? undefined : tint(hex('#d94f70')), tutu: tint(hex('#a07ad0')) }, 1 - over, h.rim);
         if (time === 'night')
             spinner(p, sx, sy - ss + 12, m);
         // A wanderer in a silver jacket and a wide hat, looking out at it all.
         shadow(p, WX, 244, 10, 0.26);
-        extra(p, WX, 244, { top: '#aebace', bottom: '#5a3aa0', skin: '#c08a64', hair: '#2b2333', hairStyle: 'long', arms: m.energy > 0.6 ? 'one' : 'down', shade: lit }, m.t, 0.4 * m.energy);
+        extra(p, WX, 244, { top: '#aebace', bottom: '#5a3aa0', skin: '#c08a64', hair: '#2b2333', hairStyle: 'long', arms: m.energy > 0.6 ? 'one' : 'down', shade: lit }, m.t, 0.4 * m.energy, m.pace);
         // Nebulas down the trousers.
         for (let i = 0; i < 12; i++)
             p.set(WX - 5 + ((i * 7) % 11), 233 + ((i * 5) % 8), tint([hex('#ff7ac0'), hex('#7ad0ff'), hex('#fff4d0')][i % 3]), 0.8);
-        const hx = WX + (m.energy > 0.3 ? (mod(m.t, 2) < 1 ? 1 : -1) : 0);
+        // (It goes with their head.)
+        const hx = WX + (m.energy > 0.3 ? Math.round(sway(m.t, m.pace)) : 0);
         paint(p, blob([[hx - 6, 204], [hx - 5, 197], [hx + 5, 197], [hx + 6, 204]]), ramp(tint(hex('#3a2c30'))), { sh: 1, hi: 1 });
         paint(p, ell(hx, 205, 14, 2), ramp(tint(hex('#3a2c30'))), { sh: 0, hi: 1 });
         p.rect(hx - 5, 202, 11, 1, tint(pal.accent));
@@ -637,7 +639,7 @@ function fishCar(c, tint, dark) {
         if (s >= 30)
             return;
         const x = Math.round(L - 40 + (s / 30) * (R - L + 80));
-        const y = 201 + (m.on && mod(m.t, 1) < 0.25 ? -1 : 0);
+        const y = 201 + (m.dip > 0.4 ? -1 : 0);
         const body = ramp(tint(hex('#2f7f8a')));
         shadow(p, x, 202, 22, 0.28);
         paint(p, poly([[x - 17, y - 9], [x - 27, y - 18], [x - 24, y - 8], [x - 28, y - 1], [x - 17, y - 5]]), ramp(tint(hex('#6a4a9c'))), { sh: 1, hi: 1 });

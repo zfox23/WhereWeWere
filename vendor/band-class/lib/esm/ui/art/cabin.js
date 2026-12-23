@@ -1,6 +1,7 @@
 /** Band Class art — the snowy cabin: firelight against blue snow; a sunbeam by day, an aurora by night. */
 import { hex, mix, rng } from '../pixel';
 import { beam, bayer } from './canvas';
+import { swing } from './dance';
 import { leaning, INK, blob, boards, box, ell, flat, glowAt, limb, mod, motes, moved, paint, plant, poly, ramp, screen, shadow } from './stage';
 import { hang } from './prints';
 import { HOURS, curtains, dog, sky, steam, window_ } from './scenery';
@@ -456,7 +457,7 @@ export function cabin(c) {
     if (lantern)
         c.lights.push({ x: lx, y: 66, rx: 80, ry: 70, col: [255, 190, 100], a: 0.7 });
     c.live.push((p, m) => {
-        const s = Math.round(Math.sin(m.on ? (Math.PI * m.t) / 2 : m.clock) * (1 + 3 * m.energy));
+        const s = Math.round((m.on ? swing(m.t, 2) : Math.sin(m.clock)) * (1 + 3 * m.energy));
         p.line(lx, 30, lx + s, 52, INK);
         paint(p, box(lx - 6 + s, 54, 13, 16), ramp(mix(hex('#4c4058'), k.amb, 0.2)), { sh: 1 });
         p.rect(lx - 4 + s, 56, 9, 12, lantern ? hex('#ffd98a') : hex('#8fa0b4'));
@@ -509,7 +510,7 @@ export function cabin(c) {
         const s = m.since('pans');
         for (const [q, r] of [8, 6, 5].entries()) {
             const x = -128 + q * 16;
-            const a = (s < 3 ? Math.sin(s * 11 - q * 0.9) * 0.5 * (1 - s / 3) : 0) + (m.on ? Math.sin(Math.PI * m.t + q) * 0.07 * m.energy : 0);
+            const a = (s < 3 ? Math.sin(s * 11 - q * 0.9) * 0.5 * (1 - s / 3) : 0) + (m.on ? swing(m.t + q) * 0.07 * m.energy : 0);
             const [ex, ey] = [x + Math.sin(a) * (17 + r), 79 + Math.cos(a) * (17 + r)];
             paint(p, limb([[x, 79], [x + Math.sin(a) * 18, 79 + Math.cos(a) * 18]], [1.2, 1.2]), ramp(tint(hex('#5a4a44'))), { sh: 0, hi: 0 });
             paint(p, ell(Math.round(ex), Math.round(ey), r), ramp(tint(hex('#d87a4a'))), { sh: 3, hi: 2 });

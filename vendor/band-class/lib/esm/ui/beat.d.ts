@@ -15,10 +15,16 @@
  *    the most onsets while keeping close to that tempo, so a band that drifts
  *    is followed. Here low, middle and high frequencies count alike, so a
  *    house track's off-beat hats (many bands) don't outvote its kick (few).
+ *    Beats that are regular to within a frame or so are made exactly regular.
  *
  * Tuned on 59 Apple previews of well-known songs and checked on 40 more:
  * 92 of 99 at the published tempo (librosa: 84), 97 at it or half/double;
- * beats land on the kick drum more often than librosa's.
+ * beats land on the kick drum more often than librosa's. How closely it keeps
+ * to the tempo (TIGHT) was then chosen on about 400 steady previews from a
+ * real library, against a neural beat tracker's beats: 231 right (from 225 at
+ * 100), and 28 that slip off the beat part way (from 43), though 35 are on the
+ * off-beat throughout (from 25). The other known fault is songs heard at double
+ * time (56). Moving the beats to wherever the kick is stronger didn't help.
  */
 export interface BeatGrid {
     bpm: number;
@@ -47,6 +53,8 @@ export declare function estimateTempo(onsets: Onsets): {
 } | null;
 /** Beat frames: the path through the onsets that lands on the most of them at about `period` frames apart. */
 export declare function trackBeats(env: Float64Array, period: number, tightness?: number): number[];
+/** Beat times without the jitter of whole frames, when they're as good as regular; otherwise as they were. */
+export declare function evened(beats: number[]): number[];
 /** Tempo and beat times of mono `samples` at `sampleRate` (null: too short, or no steady beat). */
 export declare function analyseBeats(samples: Float32Array, sampleRate: number): BeatGrid | null;
 /** Where `seconds` into the preview falls in the beat: whole beats since the first, and the fraction through the next. */

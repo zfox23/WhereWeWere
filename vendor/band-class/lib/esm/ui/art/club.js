@@ -2,6 +2,7 @@
 import { hex, mix, rng } from '../pixel';
 import { beam, bayer, speck, vivid } from './canvas';
 import { bigText } from './scenery';
+import { dip, sway, swing } from './dance';
 import { moved, INK, blob, box, ell, extra, flat, floor3d, glowAt, limb, mod, motes, paint, poly, ramp, screen, shadow } from './stage';
 const LOOK = {
     dawn: { amb: [176, 138, 178], fig: [226, 200, 220], rim: [255, 170, 190], rimA: 0.6, side: 1, show: 0.25 },
@@ -216,10 +217,10 @@ export function club(c) {
         // Someone behind the bar, always busy with something.
         c.live.push((p, m) => {
             const shade = { ambient: k.fig.map((v) => v * (time === 'night' ? 0.85 : 0.95)), rim: a1, a: 0.5, side: -1 };
-            extra(p, 34, 197, { top: '#2f2a3a', skin: '#b97a52', hair: '#1f1a26', hairStyle: 'bun', arms: time === 'dawn' ? 'fold' : 'glass', shade }, m.t, 0.4 * m.energy);
+            extra(p, 34, 197, { top: '#2f2a3a', skin: '#b97a52', hair: '#1f1a26', hairStyle: 'bun', arms: time === 'dawn' ? 'fold' : 'glass', shade }, m.t, 0.4 * m.energy, m.pace);
             if (time === 'night' && m.on) {
                 // Shaking a drink on the beat.
-                const y = 178 - Math.round(6 * m.pulse);
+                const y = 172 + Math.round(6 * m.dip);
                 p.rect(43, y - 6, 5, 8, [214, 220, 236]);
                 p.rect(44, y - 8, 3, 2, [160, 166, 190]);
             }
@@ -348,21 +349,21 @@ export function club(c) {
     c.live.push((p, m) => {
         const s = show(m);
         heads.forEach((x, q) => {
-            const swing = Math.sin((Math.PI * m.t) / 2 + q * 0.9) * (0.35 + 0.4 * m.energy) + (240 - x) / 420;
+            const aim = swing(m.t + q, 2) * (0.35 + 0.4 * m.energy) + (240 - x) / 420;
             const col = neon[mod(q + Math.floor(m.t / 2), 4)];
             if (s > 0.12) {
                 const len = 250;
-                const ex = x + Math.sin(swing) * len;
-                const ey = 34 + Math.cos(swing) * len;
+                const ex = x + Math.sin(aim) * len;
+                const ey = 34 + Math.cos(aim) * len;
                 const w = 20 + 10 * m.energy;
                 beam(p, [[x - 2, 36], [x + 2, 36], [ex + w, ey], [ex - w, ey]], col, (0.24 + 0.22 * m.pulse) * s, 0.8);
             }
             const hd = ramp(mix(hex('#4a4460'), k.amb, 0.25));
             p.rect(x - 1, 26, 3, 5, INK);
-            paint(p, blob([[x - 5, 30], [x + 5, 30], [x + 5 + swing * 5, 39], [x - 5 + swing * 5, 39]]), hd, { sh: 2, hi: 1 });
+            paint(p, blob([[x - 5, 30], [x + 5, 30], [x + 5 + aim * 5, 39], [x - 5 + aim * 5, 39]]), hd, { sh: 2, hi: 1 });
             if (s > 0.12) {
-                flat(p, ell(Math.round(x + swing * 5), 39, 3, 2), mix(col, [255, 255, 255], 0.6));
-                glowAt(p, x + swing * 5, 40, 16, 13, col, 0.7);
+                flat(p, ell(Math.round(x + aim * 5), 39, 3, 2), mix(col, [255, 255, 255], 0.6));
+                glowAt(p, x + aim * 5, 40, 16, 13, col, 0.7);
             }
         });
         // The mirror ball turns; flecks cross the room.
@@ -406,7 +407,7 @@ export function club(c) {
         if (z > 0.05)
             for (const [x, d] of [[72, 1], [408, -1]])
                 for (let q = 0; q < 6; q++) {
-                    const g = 0.12 + q * 0.13 + 0.14 * Math.sin(Math.PI * m.t);
+                    const g = 0.12 + q * 0.13 + 0.14 * swing(m.t);
                     for (let t = 0; t < 330; t++)
                         screen(p, x + d * t, 104 - Math.sin(g) * t * 0.55 + t * 0.22, q % 2 ? [90, 255, 150] : CYAN, z * (0.55 - t / 760) * (0.6 + 0.4 * m.highs));
                 }
@@ -432,7 +433,7 @@ export function club(c) {
         const HUES = [[255, 60, 60], [255, 150, 40], [255, 236, 70], [90, 255, 110], [60, 230, 255], [90, 120, 255], [230, 80, 255]];
         for (const [x, d] of [[128, 1], [352, -1]]) {
             for (let q = 0; q < 15; q++) {
-                const g = -Math.PI / 2 + ((q - 7) / 7) * (1.15 + 0.2 * Math.sin((Math.PI * m.t) / 4)) + d * 0.12 * Math.sin((Math.PI * m.t) / 2);
+                const g = -Math.PI / 2 + ((q - 7) / 7) * (1.15 + 0.2 * swing(m.t, 4)) + d * 0.12 * swing(m.t, 2);
                 ray(x, 178, g, 230, HUES[mod(q + (d > 0 ? n : -n), 7)], 0.72 * s * (0.4 + 0.6 * (mod(q + n, 3) === 0 ? m.pulse : 0.45)));
             }
             glowAt(p, x, 178, 15, 11, [255, 255, 255], 0.5 * s * beat);
@@ -442,7 +443,7 @@ export function club(c) {
         const fan = 5 + 4 * m.energy;
         for (const [x, d] of [[-8, 1], [488, -1]])
             for (let q = 0; q < fan; q++) {
-                const g = 0.32 + (q / fan) * 0.95 + 0.12 * Math.sin((Math.PI * m.t) / 2);
+                const g = 0.32 + (q / fan) * 0.95 + 0.12 * swing(m.t, 2);
                 ray(x, 32, d > 0 ? g : Math.PI - g, 320, neon[mod(n, 4)], 0.68 * s * beat * Math.min(1, fan - q));
             }
         // Up from the floor behind the dancers, swapping sides each beat.
@@ -466,7 +467,7 @@ export function club(c) {
     const dancer = (p, x, y, q, m) => {
         shadow(p, x, y, 10, 0.3);
         const arms = ['up', 'one', 'down', 'up', 'one'][q % 5];
-        extra(p, x, y, { top: tops[q % 8], bottom: q % 3 ? '#3b3f5c' : '#6a5a8a', skin: skins[q % 5], hair: hairs[(q * 3) % 5], hairStyle: ['short', 'long', 'bun', 'cap'][q % 4], arms: m.energy > 0.35 ? arms : 'down', shade: rimOf(q) }, m.t + (q % 2), 0.3 + m.energy);
+        extra(p, x, y, { top: tops[q % 8], bottom: q % 3 ? '#3b3f5c' : '#6a5a8a', skin: skins[q % 5], hair: hairs[(q * 3) % 5], hairStyle: ['short', 'long', 'bun', 'cap'][q % 4], arms: m.energy > 0.35 ? arms : 'down', shade: rimOf(q) }, m.t + (q % 2), 0.3 + m.energy, m.pace);
     };
     if (time === 'night') {
         c.live.push((p, m) => {
@@ -479,14 +480,14 @@ export function club(c) {
                 const x = Math.round(L + 14 + q * 34 + ((q * 13) % 9));
                 if (Math.abs(x - 240) < 46)
                     continue;
-                const bob = Math.round(Math.max(0, 1 - mod(m.t + (q % 2) * 0.08, 1) * 1.7) * 4 * m.energy);
+                const bob = Math.round(dip(m.t) * 4 * m.energy);
                 const y = B - 20 + bob + (q % 3) * 3;
                 const dark = [22, 14, 40];
                 const rim = neon[q % 4];
                 const sil = blob([[x - 17, B + 6], [x - 14, y + 10], [x - 5, y + 6], [x + 5, y + 6], [x + 14, y + 10], [x + 17, B + 6]]).or(ell(x, y - 3, 8, 9));
                 const hair = q % 3 === 0 ? sil.or(ell(x, y - 13, 5, 4)) : q % 3 === 1 ? sil.or(ell(x, y - 5, 12, 11)) : sil;
                 const up = m.energy > 0.5 && q % 2 === 0;
-                const s = up ? hair.or(limb([[x + 11, y + 10], [x + 15, y - 8], [x + 12 + Math.cos(Math.PI * m.t) * 4, y - 26 + bob]], [3.4, 2.8, 2.6])) : hair;
+                const s = up ? hair.or(limb([[x + 11, y + 10], [x + 15, y - 8], [x + 12 + swing(m.t) * 4, y - 26 + bob]], [3.4, 2.8, 2.6])) : hair;
                 flat(p, s, dark);
                 for (let j = s.y; j < s.y + s.h; j++)
                     for (let i = s.x; i < s.x + s.w; i++)
@@ -497,9 +498,9 @@ export function club(c) {
     }
     else if (time === 'dusk') {
         c.live.push((p, m) => {
-            extra(p, 500, 230, { top: '#2f2a3a', arms: 'fold', hairStyle: 'cap', skin: '#d9a07a', shade: rimOf(1) }, m.t, 0.3);
-            extra(p, 392, 230, { top: '#5a9ad0', arms: 'glass', hairStyle: 'long', skin: '#8d5636', hair: '#2b2333', shade: rimOf(2) }, m.t + 1, 0.5 * m.energy);
-            extra(p, 418, 233, { top: '#f0c653', arms: 'down', hairStyle: 'short', skin: '#f0c8a8', hair: '#c8662c', shade: rimOf(3) }, m.t, 0.5 * m.energy);
+            extra(p, 500, 230, { top: '#2f2a3a', arms: 'fold', hairStyle: 'cap', skin: '#d9a07a', shade: rimOf(1) }, m.t, 0.3, m.pace);
+            extra(p, 392, 230, { top: '#5a9ad0', arms: 'glass', hairStyle: 'long', skin: '#8d5636', hair: '#2b2333', shade: rimOf(2) }, m.t + 1, 0.5 * m.energy, m.pace);
+            extra(p, 418, 233, { top: '#f0c653', arms: 'down', hairStyle: 'short', skin: '#f0c8a8', hair: '#c8662c', shade: rimOf(3) }, m.t, 0.5 * m.energy, m.pace);
             // Cases still to be unpacked.
             for (const [x, y, w, h] of [[56, 226, 34, 20], [62, 212, 24, 14]]) {
                 paint(p, box(x - 30, y + 8, w, h), ramp(mix(hex('#4a4460'), k.amb, 0.3)), { sh: 3, hi: 2 });
@@ -517,7 +518,7 @@ export function club(c) {
             // Balloons that have lost their lift.
             for (const [x, y, col] of [[92, 238, a1], [106, 243, PINK], [512, 256, a2]]) {
                 shadow(p, x, y + 8, 7, 0.25);
-                const b = y - Math.round(2 * m.pulse * m.bass);
+                const b = y - Math.round(2 * m.dip * m.bass);
                 paint(p, ell(x, b, 7, 8), ramp(mix(col, k.amb, 0.2)), { sh: 3, hi: 2 });
                 p.rect(x - 1, b + 9, 2, 1, ramp(col)[1]);
             }
@@ -536,8 +537,8 @@ export function club(c) {
     }
     else {
         c.live.push((p, m) => {
-            extra(p, 410, 246, { top: '#3fae7a', bottom: '#4a5a7a', arms: 'mop', skin: '#d9a07a', hair: '#e0bd6a', hairStyle: 'bun', shade: rimOf(0) }, m.t, 0.5 * m.energy);
-            const s = Math.sin(m.t * Math.PI) * 5;
+            extra(p, 410, 246, { top: '#3fae7a', bottom: '#4a5a7a', arms: 'mop', skin: '#d9a07a', hair: '#e0bd6a', hairStyle: 'bun', shade: rimOf(0) }, m.t, 0.5 * m.energy, m.pace);
+            const s = swing(m.t) * 5;
             for (let q = 0; q < 30; q++)
                 screen(p, 416 + q + s, 248 + (q % 3), [255, 255, 255], 0.3);
             // The bucket and a wet floor sign.
@@ -709,7 +710,7 @@ function podium(c, neon, show, usual) {
             glowAt(p, x, 222, 46, 16, col, 0.6 * a);
         }
         if (usual > 0.5 || go)
-            extra(p, x + Math.round(Math.sin(Math.PI * m.t) * 3 * m.energy), 220 - Math.round(3 * m.pulse), { top: '#f4f0ea', bottom: '#d8344e', skin: '#8d5636', hair: '#ec7fb2', hairStyle: 'bun', arms: m.energy > 0.3 || go ? 'up' : 'one', shade: { ambient: [176, 156, 206], rim: col, a: 0.85, side: 1 } }, m.t, 0.4 + 0.6 * Math.max(m.energy, go));
+            extra(p, x + Math.round(sway(m.t, m.pace) * 3 * m.energy), 217 + Math.round(3 * m.dip), { top: '#f4f0ea', bottom: '#d8344e', skin: '#8d5636', hair: '#ec7fb2', hairStyle: 'bun', arms: m.energy > 0.3 || go ? 'up' : 'one', shade: { ambient: [176, 156, 206], rim: col, a: 0.85, side: 1 } }, m.t, 0.4 + 0.6 * Math.max(m.energy, go), m.pace);
     });
 }
 /** A corner booth, far right: buttoned velvet, a low lamp, someone sitting this one out. */
@@ -737,7 +738,7 @@ function booth(c, neon) {
         if (c.time !== 'day') {
             // Seen to the waist, head going to the song; they look up and wave if you touch.
             const l = { top: '#3fae7a', bottom: '#4a4e70', skin: '#d9a07a', hair: '#2b2333', hairStyle: 'long', arms: s < 3 ? 'one' : 'glass', shade: { ambient: amb, rim: neon[0], a: 0.6, side: -1 } };
-            extra(p, x - 16, 238 + (m.on ? Math.round(m.pulse) : 0), l, s < 3 ? m.clock * 3 : m.t, 0.3 * m.energy);
+            extra(p, x - 16, 238 + Math.round(m.dip), l, s < 3 ? m.clock * 3 : m.t, 0.3 * m.energy);
         }
         // The table's cloth comes down to the floor.
         const cloth = ramp(t(hex('#5a4a86')));

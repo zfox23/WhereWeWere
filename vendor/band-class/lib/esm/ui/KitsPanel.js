@@ -12,7 +12,7 @@ import { CATALOG, LOOK_KINDS, MODIFIER_GROUPS } from '../core/catalog';
 import { defaultCharacter } from '../core/state';
 import { bandApi } from './api';
 import { hex } from './pixel';
-import { FIG_H, FIG_W, drawFigure } from './art/figure';
+import { FIG_H, FIG_W, STILL, drawFigure } from './art/figure';
 import { CORE_H, CORE_W, drawRoom, musicOf } from './art/stage';
 import { roomFor } from './art/rooms';
 import { useBandContext } from './useBand';
@@ -84,7 +84,7 @@ function preview(kind, id) {
         : kind === 'models' || kind === 'finishes'
             ? { ...c, instrument: 'electric-guitar', look: { ...c.look, [kind === 'models' ? 'model' : 'finish']: id } }
             : { ...c, instrument: 'none', look: { ...c.look, ...(kind === 'hairColors' ? { hair: 'long' } : {}), [PART_OF[kind]]: id } };
-    return () => drawFigure(who, PREVIEW_PAL, { step: 2, size: 0 });
+    return () => drawFigure(who, PREVIEW_PAL, STILL);
 }
 /** Which part of a look each list is for. */
 const PART_OF = Object.fromEntries(Object.entries(LOOK_KINDS).map(([part, kind]) => [kind, part]));

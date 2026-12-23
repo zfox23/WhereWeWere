@@ -26,8 +26,14 @@ export interface Music {
     on: boolean;
     /** Beats so far (drifting slowly when nothing plays). */
     t: number;
-    /** Strong on the beat, gone by half way through it. */
+    /** Strong on the beat, gone by half way through it: for lights, speakers and drums, which answer the beat. */
     pulse: number;
+    /** As strong, but on its way there before the beat (dance.ts): for whoever and whatever moves in time. 0 with no beat. */
+    dip: number;
+    /** The number of the beat it's nearest to: whose turn it is to move (for lights, `Math.floor(t)`). */
+    near: number;
+    /** Beats a dancer takes from side to side: two when the song's fast. */
+    pace: 1 | 2;
     bass: number;
     mids: number;
     highs: number;
@@ -39,7 +45,8 @@ export interface Music {
     since: (id: string) => number;
     /**
      * Beats gone by, on and on: unlike `t` it never jumps when a song starts,
-     * stops or changes. For wheels, water, and whatever travels with the beat.
+     * stops or changes, but soon falls in with the new song's beats. For
+     * wheels, water, and whatever travels with the beat.
      */
     roll: number;
     /**
@@ -347,7 +354,7 @@ export interface ExtraLook {
     };
 }
 /** Someone in the background, about 44 px tall, dancing at `amp` (kept pose by pose, like the students). */
-export declare function extra(p: Px, x: number, y: number, l: ExtraLook, t: number, amp: number): void;
+export declare function extra(p: Px, x: number, y: number, l: ExtraLook, t: number, amp: number, pace?: 1 | 2): void;
 /** Dust or sparks drifting in a box. */
 export declare function motes(p: Px, x: number, y: number, w: number, h: number, n: number, clock: number, col: RGB, a: number, rise?: number): void;
 export declare const glowAt: (p: Px, x: number, y: number, rx: number, ry: number, col: RGB, a: number) => void;

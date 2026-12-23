@@ -2,6 +2,7 @@
 import { hex, mix, rng } from '../pixel';
 import { newHeaven } from './heavens';
 import { patch, bayer, noise, rough, speck, tone, vivid } from './canvas';
+import { swing } from './dance';
 import { distance, moved, laid, glint, INK, blob, box, ell, extra, floor3d, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow } from './stage';
 import { birds, daylight, isDark, ripples, sky, steam } from './scenery';
 import { along, boulder, campfire, clouds, dye, folk, range, sea, skyline, soil, suspension, tinter, tones } from './land';
@@ -108,7 +109,7 @@ export function beach(c) {
                     p.set(x - q, y + 6 - j, j > hh - 3 || (j > hh - 6 && speck(q + Math.floor(m.clock * 9), j, 2) > 0.5) ? foam : mix(mix(deep, shallow, 0.6), foam, (j / 16) * 0.5));
             }
             paint(p, poly([[x - 26, y - 5], [x - 6, y - 1], [x - 8, y + 2], [x - 27, y - 2]]), ramp(t(pal.accent)), { sh: 1, hi: 0 });
-            extra(p, x - 16, y - 2, { top: '#e2574c', bottom: '#4f86b8', skin: '#b97a52', hair: '#e0bd6a', hairStyle: 'long', arms: 'up', shade: { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side } }, m.t, 0.4);
+            extra(p, x - 16, y - 2, { top: '#e2574c', bottom: '#4f86b8', skin: '#b97a52', hair: '#e0bd6a', hairStyle: 'long', arms: 'up', shade: { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side } }, m.t, 0.4, m.pace);
         }
     });
     // --- our sand ---
@@ -249,7 +250,7 @@ export function beach(c) {
         for (const e of [-1, 1]) {
             for (let k = 0; k < 3; k++)
                 p.line(cx + e * 4, 293, cx + e * (8 + k), 296 - (Math.floor(m.clock * 8 + k) % 2), g[1]);
-            paint(p, ell(Math.round(cx + e * 9), 288 - (m.pulse > 0.3 ? 2 : 0), 2), g, { sh: 0, hi: 0 });
+            paint(p, ell(Math.round(cx + e * 9), 288 - (m.dip > 0.3 ? 2 : 0), 2), g, { sh: 0, hi: 0 });
         }
         paint(p, ell(Math.round(cx), 292, 6, 3), g, { sh: 1, hi: 1 });
         for (const e of [-2, 2])
@@ -261,9 +262,9 @@ export function beach(c) {
             c.lights.push({ x: 440, y: 268, rx: 150, ry: 60, col: [255, 160, 80], a: 1.2 });
             c.live.push((p, m) => {
                 const sh = { ambient: c.figure.ambient, rim: [255, 170, 90], a: 0.7 };
-                extra(p, 414, 264, { top: '#7a4f8f', skin: '#d9a07a', hair: '#2b2333', hairStyle: 'long', arms: m.energy > 0.5 ? 'up' : 'glass', shade: { ...sh, side: 1 } }, m.t, m.energy);
+                extra(p, 414, 264, { top: '#7a4f8f', skin: '#d9a07a', hair: '#2b2333', hairStyle: 'long', arms: m.energy > 0.5 ? 'up' : 'glass', shade: { ...sh, side: 1 } }, m.t, m.energy, m.pace);
                 campfire(p, 441, 268, m, 1);
-                extra(p, 468, 264, { top: '#3f9a8a', skin: '#5e3a26', hair: '#8a5ad6', hairStyle: 'short', arms: m.energy > 0.5 ? 'one' : 'glass', shade: { ...sh, side: -1 } }, m.t + 1, m.energy);
+                extra(p, 468, 264, { top: '#3f9a8a', skin: '#5e3a26', hair: '#8a5ad6', hairStyle: 'short', arms: m.energy > 0.5 ? 'one' : 'glass', shade: { ...sh, side: -1 } }, m.t + 1, m.energy, m.pace);
             });
         }
     });
@@ -579,7 +580,7 @@ export function lighthouse(c) {
             for (let k = 0; k < 3; k++)
                 p.rect(346 + k * 13, 269 + (k % 2) * 3, 3, 2, t(hex(['#e8703c', '#c83c5c', '#8a5ac0'][k])));
             if (time !== 'night')
-                extra(p, 404, 262, { top: '#e8c23a', bottom: '#3a4a6a', skin: '#eec1a0', hair: '#2b2333', hairStyle: 'cap', arms: m.energy > 0.6 ? 'one' : 'glass', shade: { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side } }, m.t, 0.4 * m.energy);
+                extra(p, 404, 262, { top: '#e8c23a', bottom: '#3a4a6a', skin: '#eec1a0', hair: '#2b2333', hairStyle: 'cap', arms: m.energy > 0.6 ? 'one' : 'glass', shade: { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side } }, m.t, 0.4 * m.energy, m.pace);
         });
     });
     // Someone fishing off the end of the rocks, a bucket beside them, a lantern after dark. Touch them and they've a bite.
@@ -597,7 +598,7 @@ export function lighthouse(c) {
             const bite = s < 3.4 ? Math.sin((s / 3.4) * Math.PI) : 0;
             if (dark)
                 glowAt(p, -19, 263, 22, 20, [255, 206, 130], 0.6);
-            extra(p, 2, 266, { top: '#d8643a', bottom: '#3f4a3a', skin: '#c98a64', hair: '#a3a3ab', hairStyle: 'cap', arms: 'fold', shade: { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side } }, m.t, 0.3 * m.energy);
+            extra(p, 2, 266, { top: '#d8643a', bottom: '#3f4a3a', skin: '#c98a64', hair: '#a3a3ab', hairStyle: 'cap', arms: 'fold', shade: { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side } }, m.t, 0.3 * m.energy, m.pace);
             const nod = m.on ? 2 * m.pulse : Math.sin(m.clock * 1.2);
             const tip = [-40 + bite * 8, 200 + nod + bite * 10];
             const rod = t(hex('#3a2c30'));
@@ -764,7 +765,7 @@ export function harbor(c) {
         c.touch.push({ id: 'boat', kind: 'poke', x: 34, y: 158, w: 124, h: 62, far: true });
         c.liveBg.push((p, m) => {
             // The fishing boat at its mooring.
-            const y = Math.round(m.on ? Math.sin(Math.PI * m.roll * 0.5) * 2 : Math.sin(m.clock * 1.1) * 1.4);
+            const y = Math.round(m.on ? swing(m.roll, 2) * 2 : Math.sin(m.clock * 1.1) * 1.4);
             for (let q = 0; q < 30; q++)
                 p.rect(40 + q * 4 + (speck(q, 1) - 0.5) * 4, 222 + (q % 4) * 2, 6, 1, mix(water, t(pal.primary), 0.6), 0.6);
             paint(p, poly([[34, 196 + y], [158, 190 + y], [146, 220 + y], [50, 220 + y]]), ramp(t(pal.primary)), { sh: 5, hi: 2 });
@@ -919,7 +920,7 @@ export function harbor(c) {
                     p.rect(x, 214, 2, 2, [255, 236, 180]);
             });
         c.live.push((p, m) => {
-            extra(p, -9, 253, { top: '#4f7a9a', skin: '#c98a64', hair: '#e8e2ea', hairStyle: 'short', arms: m.energy > 0.6 ? 'one' : 'glass', shade: { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side } }, m.t, 0.4 * m.energy);
+            extra(p, -9, 253, { top: '#4f7a9a', skin: '#c98a64', hair: '#e8e2ea', hairStyle: 'short', arms: m.energy > 0.6 ? 'one' : 'glass', shade: { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side } }, m.t, 0.4 * m.energy, m.pace);
             if (dark)
                 glowAt(p, 0, 218, 60, 30, [255, 206, 130], 0.3 + 0.12 * m.pulse);
         });
@@ -976,10 +977,10 @@ export function harbor(c) {
     c.live.push((p, m) => {
         const sh = { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side };
         if (time !== 'night')
-            extra(p, 514, 246, { top: '#f0c653', bottom: '#4a5a7a', skin: '#d9a07a', hair: '#a3a3ab', hairStyle: 'cap', arms: 'glass', shade: sh }, m.t, 0.35 * m.energy);
+            extra(p, 514, 246, { top: '#f0c653', bottom: '#4a5a7a', skin: '#d9a07a', hair: '#a3a3ab', hairStyle: 'cap', arms: 'glass', shade: sh }, m.t, 0.35 * m.energy, m.pace);
         if (dark) {
-            extra(p, 414, 244, { top: '#a05a7a', skin: '#8d5636', hair: '#2b2333', hairStyle: 'long', arms: 'down', shade: sh }, m.t, 0.4 * m.energy);
-            extra(p, 430, 244, { top: '#4f7a9a', skin: '#eec1a0', hair: '#7a4b2c', hairStyle: 'short', arms: 'down', shade: sh }, m.t, 0.4 * m.energy);
+            extra(p, 414, 244, { top: '#a05a7a', skin: '#8d5636', hair: '#2b2333', hairStyle: 'long', arms: 'down', shade: sh }, m.t, 0.4 * m.energy, m.pace);
+            extra(p, 430, 244, { top: '#4f7a9a', skin: '#eec1a0', hair: '#7a4b2c', hairStyle: 'short', arms: 'down', shade: sh }, m.t, 0.4 * m.energy, m.pace);
         }
         if (time !== 'night') {
             // A gull on the bollard, unimpressed (until touched).
@@ -994,7 +995,7 @@ export function harbor(c) {
             p.rect(x - 9, y - 5, 6, 2, t(hex('#8a90a8')));
             if (up)
                 p.line(x - 2, y - 8, x - 9, y - 16 + (Math.floor(m.clock * 10) % 2) * 12, t(hex('#8a90a8')));
-            paint(p, ell(Math.round(x + 7), Math.round(y - 11 + (m.on ? 2 * m.pulse : 0)), 3), g, { sh: 1, hi: 0 });
+            paint(p, ell(Math.round(x + 7), Math.round(y - 11 + 2 * m.dip), 3), g, { sh: 1, hi: 0 });
             p.rect(x + 10, y - 11, 4, 1, hex('#e8a13a'));
             p.set(x + 8, y - 12, INK);
             if (!up)
@@ -1115,7 +1116,7 @@ export function reef(c) {
         c.liveBg.push((p, m) => {
             for (let q = 0; q < 14; q++) {
                 const a = mod(m.clock * 0.05 + q * 0.022, 1) * Math.PI * 2;
-                const [x, y] = [8 + Math.cos(a) * 52, 190 + Math.sin(a) * 28 + (q % 3) * 3 - (m.on && mod(q + Math.floor(m.t), 3) === 0 ? 2 * m.pulse : 0)];
+                const [x, y] = [8 + Math.cos(a) * 52, 190 + Math.sin(a) * 28 + (q % 3) * 3 - (m.on && mod(q + m.near, 3) === 0 ? 2 * m.dip : 0)];
                 p.rect(x, y, 3, 2, mix(t(hex('#f0a0a8')), blue, 0.3));
                 p.set(x + (Math.sin(a) > 0 ? 3 : -1), y, mix(t(hex('#f0a0a8')), blue, 0.45));
             }
@@ -1130,7 +1131,7 @@ export function reef(c) {
         const d = -Math.sin(a) > 0 ? 1 : -1;
         for (const [i, [u, v, w]] of school.entries()) {
             const x = sx + (u - 0.5) * 120 + Math.sin(m.clock * 1.4 + i) * 4;
-            const y = sy + (v - 0.5) * 48 + Math.sin(m.clock * 1.1 + i * 2) * 3 - (m.on && mod(i + Math.floor(m.t), 4) === 0 ? 3 * m.pulse : 0);
+            const y = sy + (v - 0.5) * 48 + Math.sin(m.clock * 1.1 + i * 2) * 3 - (m.on && mod(i + m.near, 4) === 0 ? 3 * m.dip : 0);
             const s = w > 0.6 ? 2 : 1;
             const col = mix(t(i % 5 ? hex('#ffd24a') : hex('#8ae0f0')), mid, 0.2);
             p.rect(x - 2 * s, y - s, 4 * s, 2 * s, col);
@@ -1143,7 +1144,7 @@ export function reef(c) {
         for (let i = 0; i < 4; i++) {
             const s0 = m.since('jelly');
             const away = s0 < 4 ? 16 * Math.sin((s0 / 4) * Math.PI) : 0;
-            const beat = m.on ? 0.5 + 0.5 * Math.cos(Math.PI * m.t + i * 1.2) : 0.5 + 0.5 * Math.sin(m.clock * 1.3 + i * 1.2);
+            const beat = m.on ? 0.5 + 0.5 * swing(m.t + i) : 0.5 + 0.5 * Math.sin(m.clock * 1.3 + i * 1.2);
             const x = L + mod([96, 180, 372, 440][i] - L + m.clock * (1.6 + i * 0.5), R - L + 60) - 30;
             const y = [84, 48, 70, 128][i] + 9 * Math.sin(m.clock * 0.35 + i * 2) - away;
             const s = [15, 9, 11, 7][i];
@@ -1296,7 +1297,7 @@ export function reef(c) {
     }
     // Fans, that bend with the swell; anemones with a fish at home in each.
     c.live.push((p, m) => {
-        const bend = m.on ? Math.sin((Math.PI * m.roll) / 2) * (1.5 + 3 * m.energy) : Math.sin(m.clock * 0.8) * 2.4;
+        const bend = m.on ? swing(m.roll, 2) * (1.5 + 3 * m.energy) : Math.sin(m.clock * 0.8) * 2.4;
         for (const [x, y, s, i] of [[30, 240, 34, 2], [476, 236, 42, 0], [-196, 232, 38, 4], [682, 226, 36, 2]]) {
             const cc = col(i).map(t);
             for (let r = -8; r <= 8; r++)
@@ -1319,7 +1320,7 @@ export function reef(c) {
                     p.rect(x + Math.cos(a) * j * 1.15 + bend * 0.7 * (j / len) ** 1.4 + Math.sin(m.clock * 2 + n) * (j / len), y - 1 + Math.sin(a) * j, j > len - 3 ? 2 : 1, 1, j > len - 3 ? cc[4] : cc[2 + (n % 2)]);
             }
             const fx = Math.round(x + 9 * Math.sin(m.clock * 0.9 + i));
-            const fy = Math.round(y - 12 - (m.on ? 2.4 * m.pulse : 0) + Math.sin(m.clock * 1.7) * 2);
+            const fy = Math.round(y - 12 - 2.4 * m.dip + Math.sin(m.clock * 1.7) * 2);
             const d = Math.cos(m.clock * 0.9 + i) > 0 ? 1 : -1;
             paint(p, ell(fx, fy, 6, 4), ramp(t(hex('#f2762a'))), { sh: 1, hi: 1 });
             for (const e of [-1, 3])
@@ -1336,7 +1337,7 @@ export function reef(c) {
             const x = -108 + n * 6.6;
             const y = 256 + mod(n * 11, 26);
             const back = Math.min(1, Math.max(0, (s - 2.4 - (n % 4) * 0.5) / 1.6));
-            const tall = Math.round((17 + mod(n * 7, 9) + (m.on && mod(n + Math.floor(m.t), 3) === 0 ? 4 * m.pulse : 0)) * (s < 0.25 ? 1 - s * 4 : back));
+            const tall = Math.round((17 + mod(n * 7, 9) + (m.on && mod(n + m.near, 3) === 0 ? 4 * m.dip : 0)) * (s < 0.25 ? 1 - s * 4 : back));
             p.rect(x - 2, y, 6, 1, t(sand[0]), 0.7);
             for (let j = 0; j < tall; j++) {
                 const u = j / 24;
@@ -1374,7 +1375,7 @@ export function reef(c) {
         const skin = ramp(t(mix(hex('#c8504a'), vivid(pal.accent), 0.5 + 0.5 * Math.sin(m.roll * 0.5))));
         const x = 594 - Math.round(16 * out);
         for (let n = 0; n < 5; n++) {
-            const w = Math.sin(m.clock * 1.3 + n * 1.3) * 3 + (m.on ? 2 * m.pulse : 0);
+            const w = Math.sin(m.clock * 1.3 + n * 1.3) * 3 + 2 * m.dip;
             paint(p, limb([[x + 2, 270], [x - 6 - n * 3 * out, 276 + (n % 2) * 4], [x - 12 * out - n * 4 * out, 280 - (n % 3) * 4 - w], [x - 9 * out - n * 4 * out, 275 - (n % 3) * 4 - w]], [2.6, 2.2, 1.5, 0.9]), skin, { sh: 1, hi: 1 });
         }
         paint(p, blob([[x - 7, 270], [x - 8, 260], [x, 252], [x + 9, 256], [x + 10, 266], [x + 5, 273]]), skin, { sh: 3, hi: 1 });
@@ -1410,7 +1411,7 @@ export function reef(c) {
             const y = Math.round(y0 + 5 * Math.sin(m.clock * 0.7 + i) - (m.since('divers') < 1.4 ? 7 * Math.sin((m.since('divers') / 1.4) * Math.PI) : 0));
             const wet = ramp(t(hex(suit)));
             const skin = ramp(t(hex(i ? '#c98a64' : '#eec1a0')));
-            const kick = m.on ? Math.sin(Math.PI * m.t + i) * 4 : Math.sin(m.clock * 1.4 + i) * 3;
+            const kick = m.on ? swing(m.t + i) * 4 : Math.sin(m.clock * 1.4 + i) * 3;
             for (const e of [-1, 1]) {
                 paint(p, limb([[x + e * 3, y + 10], [x + e * 6, y + 21 + e * kick * 0.4], [x + e * 5, y + 31 + e * kick]], [3.4, 2.8, 2.2]), skin, { sh: 1, hi: 1 });
                 paint(p, poly([[x + e * 5 - 3, y + 30 + e * kick], [x + e * 5 + 3, y + 30 + e * kick], [x + e * 7 + 5, y + 44 + e * kick], [x + e * 7 - 4, y + 44 + e * kick]]), ramp(t(i ? pal.accent : pal.secondary)), { sh: 1, hi: 1 });
@@ -1419,7 +1420,7 @@ export function reef(c) {
             paint(p, blob([[x - 7, y - 9], [x + 7, y - 9], [x + 7, y + 8], [x + 4, y + 13], [x - 4, y + 13], [x - 7, y + 8]]), wet, { sh: 3, hi: 1 });
             p.rect(x - 1, y - 8, 2, 18, t(hex('#4a5068')));
             // One hand waving, thumb and little finger out.
-            const w = m.since('divers') < 2 || m.energy > 0.5 ? Math.sin(m.t * Math.PI * 2) * 2 : 0;
+            const w = m.since('divers') < 2 || m.energy > 0.5 ? swing(m.t, 0.5) * 2 : 0;
             paint(p, limb([[x - 6, y - 6], [x - 14, y], [x - 17 + w, y - 9]], [2.6, 2.3, 2]), skin, { sh: 1, hi: 0 });
             p.rect(x - 20 + w, y - 13, 5, 3, skin[2]);
             p.set(x - 21 + w, y - 14, skin[2]);
