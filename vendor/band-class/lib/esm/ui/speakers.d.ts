@@ -18,15 +18,27 @@ export declare const fromEar: (speaker: {
     x: number;
     y: number;
 }, ear: Ear) => [number, number, number];
+/**
+ * How music sounds `m` metres from the stage: the air and the trees take the
+ * top off it (`cut`: what's above this, Hz), so the bass seems to carry
+ * (`bass`: how much is given to it, dB), and more of it comes by way of the
+ * far shore (`echo`).
+ */
+export declare function fromAfar(m: number): {
+    cut: number;
+    bass: number;
+    echo: number;
+};
 /** One song's way in. */
 export interface Channel {
     volume: (v: number) => void;
     end: () => void;
 }
 export declare class Speakers {
-    private readonly ctx;
+    readonly ctx: AudioContext;
     private readonly bus;
     private readonly air;
+    private readonly bass;
     private readonly wet;
     private readonly panners;
     private placed;

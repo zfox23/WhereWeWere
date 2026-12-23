@@ -4,10 +4,12 @@
  * same moment. It comes from the two speakers on the stage (speakers.ts), so
  * it sounds like where one is standing. Each fades out before the next comes
  * in; loud recordings are turned down to the quiet ones; and it all drops
- * while two characters are heard talking.
+ * while two characters are heard talking. What else there is to hear at the
+ * camp is in campAround.ts.
  */
 import { SONG_MS } from '../core/camp/jam';
 import { getVolume } from './audio';
+import { Soundscape } from './campAround';
 import { previewAudioUrl } from './media';
 import { Speakers } from './speakers';
 import { beatOf, beatPhase, hearingOf, knownBeat, loudnessOf } from './tempo';
@@ -42,6 +44,10 @@ export class CampAudio {
     /** Undefined: not tried yet. */
     speakers;
     ear = null;
+    scape = null;
+    around = null;
+    /** The last song that was clapped for. */
+    clapped = '';
     woke = 0;
     /** `clock`: the camp's time now (ms). */
     constructor(clock) {
@@ -55,6 +61,8 @@ export class CampAudio {
         if (this.speakers === undefined)
             this.speakers = Speakers.make();
         this.speakers?.wake();
+        if (this.speakers && !this.scape)
+            this.scape = this.tried(() => new Soundscape(this.speakers.ctx));
         if (!this.timer)
             this.timer = setInterval(() => this.step(), STEP_MS);
     }
@@ -70,6 +78,8 @@ export class CampAudio {
     }
     destroy() {
         this.stop();
+        this.tried(() => this.scape?.close());
+        this.scape = null;
         this.speakers?.close();
         this.speakers = undefined;
     }
@@ -79,6 +89,35 @@ export class CampAudio {
         this.now = now;
         this.next = next;
         this.talking = talking;
+    }
+    /** What else is going on that can be heard. */
+    setAround(around) {
+        this.around = around;
+    }
+    /** The music matters most: if the rest can't be had here, do without. */
+    tried(f) {
+        try {
+            return f();
+        }
+        catch {
+            this.scape = null;
+            return null;
+        }
+    }
+    surround(now) {
+        const { scape, ear, around } = this;
+        if (!scape || !ear || !around)
+            return;
+        const v = this.now && this.voices.get(idOf(this.now));
+        const music = v && !v.failed && !v.el.paused ? turnLevel(v.turn, now) : 0;
+        this.tried(() => {
+            scape.tick(around, ear, this.level * getVolume(), music);
+            // They clap as it ends, for what they've heard at least some of.
+            if (!v || v.failed || now < v.turn.from + SONG_MS - 800 || this.clapped === idOf(v.turn) || this.level < 1)
+                return;
+            this.clapped = idOf(v.turn);
+            scape.applaud(around.crowd, ear);
+        });
     }
     /** The song as it sounds now; null when it isn't being heard. */
     hearing() {
@@ -123,6 +162,7 @@ export class CampAudio {
         if (++this.woke % 20 === 0)
             this.speakers?.wake();
         this.level = toward(this.level, 1, 0.05);
+        this.surround(now);
         this.duck = toward(this.duck, this.talking ? UNDER_TALK : 1, 0.03);
         if (this.now && now < this.now.from + SONG_MS)
             this.fetch(this.now);

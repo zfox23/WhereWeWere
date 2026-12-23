@@ -18,7 +18,12 @@ const DEEP = 2.2;
 const LOW = -0.4;
 /** As loud as it gets this near (m), and how fast it falls away: never so far that it's lost. */
 const NEAR_M = 4;
-const FALLS = 0.4;
+const FALLS = 0.55;
+/** Crisp up to here (m); by the far end of the camp, there's hardly any top left. */
+const CRISP_M = 4.5;
+const FAR_M = 20;
+const OPEN_HZ = 18_000;
+const FAR_HZ = 1_100;
 /** How quickly it follows whoever's walking (s). */
 const GLIDE = 0.12;
 /** What two speakers a little way off lose, given back. */
@@ -30,10 +35,21 @@ export const fromEar = (speaker, ear) => [
     // Never quite level with one's ears, or on top of them.
     Math.min(-0.8, ((speaker.y - ear.y) * DEEP) / PX_PER_M),
 ];
+/**
+ * How music sounds `m` metres from the stage: the air and the trees take the
+ * top off it (`cut`: what's above this, Hz), so the bass seems to carry
+ * (`bass`: how much is given to it, dB), and more of it comes by way of the
+ * far shore (`echo`).
+ */
+export function fromAfar(m) {
+    const u = Math.max(0, Math.min(1, (m - CRISP_M) / (FAR_M - CRISP_M)));
+    return { cut: OPEN_HZ * (FAR_HZ / OPEN_HZ) ** u, bass: 3.5 * u, echo: 0.05 + 0.33 * u };
+}
 export class Speakers {
     ctx;
     bus;
     air;
+    bass;
     wet;
     panners;
     placed = false;
@@ -53,18 +69,18 @@ export class Speakers {
         this.ctx = ctx;
         // Always two channels in: a mono recording comes from both speakers, not the left alone.
         this.bus = new GainNode(ctx, { gain: MAKEUP, channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
-        // The far end of the camp loses a little of the top.
-        this.air = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 18_000, Q: 0.5 });
+        this.air = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: OPEN_HZ, Q: 0.5 });
+        this.bass = new BiquadFilterNode(ctx, { type: 'lowshelf', frequency: 140, gain: 0 });
         this.wet = new GainNode(ctx, { gain: 0.1 });
         const split = new ChannelSplitterNode(ctx, { numberOfOutputs: 2 });
-        this.bus.connect(this.air).connect(split);
+        this.bus.connect(this.air).connect(this.bass).connect(split);
         this.panners = SPEAKERS.map((_, i) => {
             const p = new PannerNode(ctx, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: NEAR_M, rolloffFactor: FALLS });
             split.connect(p, i);
             p.connect(ctx.destination);
             return p;
         });
-        this.air.connect(this.wet).connect(new ConvolverNode(ctx, { buffer: echo(ctx) })).connect(ctx.destination);
+        this.bass.connect(this.wet).connect(new ConvolverNode(ctx, { buffer: echo(ctx) })).connect(ctx.destination);
     }
     /** Browsers hold sound back until something's been pressed. */
     wake() {
@@ -91,9 +107,10 @@ export class Speakers {
             go(this.panners[i].positionZ, z);
             far = Math.min(far, Math.hypot(x, z));
         });
-        const u = Math.min(1, far / 26);
-        go(this.air.frequency, 18_000 - 11_000 * u);
-        go(this.wet.gain, 0.05 + 0.13 * u);
+        const { cut, bass, echo: wet } = fromAfar(far);
+        go(this.air.frequency, cut);
+        go(this.bass.gain, bass);
+        go(this.wet.gain, wet);
         this.placed = true;
     }
     /** Play this through them, quiet until it's told otherwise. */
@@ -110,17 +127,18 @@ export class Speakers {
         };
     }
 }
-/** The far shore answering: a third of a second of soft noise, different in each ear, after a short wait. */
+/** The far shore and the hills answering: soft noise, different in each ear, after the time it takes to get there and back; and once more, fainter. */
 function echo(ctx) {
-    const n = Math.round(ctx.sampleRate * 0.34);
-    const wait = Math.round(ctx.sampleRate * 0.018);
+    const n = Math.round(ctx.sampleRate * 1.5);
+    const wait = Math.round(ctx.sampleRate * 0.09);
+    const again = Math.round(ctx.sampleRate * 0.42);
     const b = ctx.createBuffer(2, n, ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
         const d = b.getChannelData(ch);
         let soft = 0;
         for (let i = wait; i < n; i++) {
             soft += ((Math.random() * 2 - 1) - soft) * 0.35;
-            d[i] = soft * (1 - (i - wait) / (n - wait)) ** 3;
+            d[i] = soft * ((1 - (i - wait) / (n - wait)) ** 5 + (i > again ? 0.4 * (1 - (i - again) / (n - again)) ** 4 : 0));
         }
     }
     return b;

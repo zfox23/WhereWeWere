@@ -4,9 +4,11 @@
  * same moment. It comes from the two speakers on the stage (speakers.ts), so
  * it sounds like where one is standing. Each fades out before the next comes
  * in; loud recordings are turned down to the quiet ones; and it all drops
- * while two characters are heard talking.
+ * while two characters are heard talking. What else there is to hear at the
+ * camp is in campAround.ts.
  */
 import { type Turn } from '../core/camp/jam';
+import { type Around } from './campAround';
 import { type Ear } from './speakers';
 import { type Hearing } from './tempo';
 /** How long a song takes to come in, and to go (ms). */
@@ -31,6 +33,10 @@ export declare class CampAudio {
     /** Undefined: not tried yet. */
     private speakers;
     private ear;
+    private scape;
+    private around;
+    /** The last song that was clapped for. */
+    private clapped;
     private woke;
     /** `clock`: the camp's time now (ms). */
     constructor(clock: () => number);
@@ -40,6 +46,11 @@ export declare class CampAudio {
     destroy(): void;
     /** What the camp is playing, what's next, whether a conversation is being heard, and where one listens from. */
     set(now: Turn | null, next: Turn | null, talking: boolean, ear?: Ear | null): void;
+    /** What else is going on that can be heard. */
+    setAround(around: Around): void;
+    /** The music matters most: if the rest can't be had here, do without. */
+    private tried;
+    private surround;
     /** The song as it sounds now; null when it isn't being heard. */
     hearing(): Hearing | null;
     private drop;

@@ -168,6 +168,8 @@ export default function CampPage() {
     const pick = useRef({ hovered: null, chosen: null });
     pick.current = { hovered, chosen };
     const lastLook = useRef(null);
+    /** Whether whoever's being walked has been found: the first time, one's there at once. */
+    const arrived = useRef(false);
     /** Everyone's places at this moment, and where one's looking: gliding after them, as often as the screen refreshes. */
     const look = useCallback((still, clock) => {
         const t = now();
@@ -179,7 +181,8 @@ export default function CampPage() {
         const me = walkerRef.current ? at.get(walkerRef.current) : undefined;
         if (me && following.current) {
             const goal = me.x - w / 2;
-            cam.current += still ? goal - cam.current : (goal - cam.current) * (1 - Math.exp(-dt * 2.3));
+            cam.current += still || !arrived.current ? goal - cam.current : (goal - cam.current) * (1 - Math.exp(-dt * 2.3));
+            arrived.current = true;
         }
         cam.current = Math.max(0, Math.min(CAMP_W - w, cam.current));
         const x0 = cam.current;
@@ -204,11 +207,19 @@ export default function CampPage() {
         const x0 = Math.round(cam.current);
         const spotOf = new Map([...gatherings(at)].flatMap(([spot, there]) => there.map((k) => [k, spot])));
         const playing = turnNow(t);
-        // Whoever one walks has one's ears; looking about, it's the middle of the view.
+        // One hears it from the middle of what one sees, so that it always sounds from where it looks to be.
+        const ear = { x: x0 + w / 2, y: 250 };
         const me = walkerRef.current ? at.get(walkerRef.current) : undefined;
-        const ear = me && following.current ? { x: me.x, y: me.y } : { x: x0 + w / 2, y: 250 };
         const said = speechRef.current && speechRef.current.text !== '…' ? at.get(speechRef.current.key) : undefined;
-        audio.set(playing, nextTurn(playing), !!said && said.x >= x0 && said.x <= x0 + w, ear);
+        const seen = !!said && said.x >= x0 && said.x <= x0 + w;
+        audio.set(playing, nextTurn(playing), seen, ear);
+        audio.setAround({
+            time: lit,
+            fire: !visit.flipped.campfire,
+            crowd: [...spotOf.values()].filter((s) => s === 'stage').length,
+            talking: seen && said && speechRef.current ? { key: speechRef.current.key, text: speechRef.current.text, x: said.x, y: said.y } : null,
+            walker: me ? { x: me.x, y: me.y, walking: me.dir !== 0 } : null,
+        });
         const quiet = musicOf(null, still ? 0 : clock, visit.poked);
         // Between songs, everyone takes a breath.
         const song = !still && playing && t < playing.from + SONG_MS ? (audio.hearing() ?? unheard(playing, t)) : null;
