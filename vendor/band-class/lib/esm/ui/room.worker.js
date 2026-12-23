@@ -67,7 +67,7 @@ ctx.onmessage = ({ data: e }) => {
             const { sets, touch } = scene.layers(e.shot, e);
             const out = sets.map((s) => ({ time: s.time, still: s.still, slots: s.slots, sheets: s.pieces.map((q) => sheet(q, e.bitmaps)) }));
             const given = out.flatMap((s) => s.sheets.flatMap((q) => (!q.image ? [] : q.image instanceof Uint8ClampedArray ? [q.image.buffer] : [q.image])));
-            ctx.postMessage({ did: 'layers', n: e.n, sets: out, touch, ms: performance.now() - from }, given);
+            ctx.postMessage({ did: 'layers', n: e.n, of: latest, sets: out, touch, ms: performance.now() - from }, given);
         }
         catch (err) {
             console.error('Band Class: a frame couldn’t be made in layers:', err);

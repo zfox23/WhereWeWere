@@ -94,6 +94,12 @@ function Layered({ scenes, width: _w, height: _h, label, style, ...rest }) {
                     // (The classroom and the camp have no still layers to come first.)
                     if (s.time === 'all')
                         stack.still(key, []);
+                    if (!stack.has(key)) {
+                        // What moves, without what it moves in front of: ask for all of it, and show the last picture meanwhile.
+                        s.sheets.forEach(drop);
+                        now.current.painter.current?.forget();
+                        continue;
+                    }
                     stack.live(key, s.sheets, s.slots);
                     ready.add(key);
                 }

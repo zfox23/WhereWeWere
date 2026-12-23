@@ -22,8 +22,8 @@ class Hand {
     worker;
     n = 0;
     waiting = new Map();
-    /** Which setting it's on. */
-    turn = 0;
+    /** The turn of each setting it's been given, by the number it was asked with. */
+    turns = new Map();
     constructor(onLost) {
         this.worker = new Worker(new URL('./room.worker.js', import.meta.url), { type: 'module' });
         this.worker.onmessage = ({ data }) => {
@@ -41,15 +41,17 @@ class Hand {
             this.worker.postMessage(m);
         });
     }
-    async set(setting, times) {
-        return !!(await this.ask({ do: 'set', n: ++this.n, setting, times }));
+    /** `turn`: what its frames are to be known by. */
+    async set(setting, times, turn) {
+        const n = ++this.n;
+        this.turns.set(n, turn);
+        return !!(await this.ask({ do: 'set', n, setting, times }));
     }
     async shoot(shot) {
         const r = await this.ask({ do: 'shoot', n: ++this.n, shot });
         return r?.did === 'shoot' ? { px: Px.of(r.w, r.h, r.data), touch: r.touch } : null;
     }
     async layers(shot, o) {
-        const { turn } = this;
         bitmaps ??= this.ask({ do: 'probe', n: ++this.n }).then((r) => {
             // (A worker that went away hasn't said: ask the next.)
             if (!r)
@@ -59,7 +61,17 @@ class Hand {
         const r = await this.ask({ do: 'layers', n: ++this.n, shot, both: o.both, close: o.close, bitmaps: await bitmaps });
         if (r?.did === 'failed')
             graphics.plain();
-        return r?.did === 'layers' ? { turn, sets: r.sets, touch: r.touch, ms: r.ms } : null;
+        if (r?.did !== 'layers')
+            return null;
+        // It says itself which setting this is of: it takes up a new one before it has said it's done, and what it
+        // sends only once (the layers that stay as they are) mustn't be put down to the last.
+        const turn = this.turns.get(r.of);
+        if (turn === undefined)
+            return null;
+        for (const n of this.turns.keys())
+            if (n < r.of)
+                this.turns.delete(n);
+        return { turn, sets: r.sets, touch: r.touch, ms: r.ms };
     }
     forget() {
         this.worker.postMessage({ do: 'forget' });
@@ -137,16 +149,14 @@ export class Painter {
         const one = setting.kind !== 'room';
         // (The one that isn't showing, where there's no telling them apart.)
         const first = one && this.showing === this.quick ? this.full : this.quick;
-        if (!(await first.set(setting, one ? [] : timesAt(hour))) || turn !== this.turn)
+        if (!(await first.set(setting, one ? [] : timesAt(hour), turn)) || turn !== this.turn)
             return;
-        first.turn = turn;
         this.showing = first;
         if (one)
             return;
         const { full } = this;
-        if (!(await full.set(setting, this.from(hour))) || turn !== this.turn)
+        if (!(await full.set(setting, this.from(hour), turn)) || turn !== this.turn)
             return;
-        full.turn = turn;
         this.showing = full;
     }
     /** A frame (null: not painted yet). Straight away, when it's painted here. */

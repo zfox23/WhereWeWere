@@ -52,9 +52,12 @@ export type FromRoom = {
     did: 'probe';
     n: number;
     bmp: ImageBitmap | null;
-} | {
+}
+/** `of`: the `set` it was painted from. (A new one may have begun since the page last heard.) */
+ | {
     did: 'layers';
     n: number;
+    of: number;
     sets: Sheets[];
     touch: Touchable[];
     ms: number;
