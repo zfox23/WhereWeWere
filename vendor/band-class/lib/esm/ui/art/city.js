@@ -2,7 +2,8 @@
 import { Px, hex, mix, rng } from '../pixel';
 import { beam, noise, rough, speck, tone, vivid } from './canvas';
 import { sway, swing } from './dance';
-import { distance, moved, laid, glint, INK, blob, boards, box, bricks, ell, extra, flat, glowAt, limb, mod, paint, passing, plant, poly, ramp, shadow, wire } from './stage';
+import { facade } from './lights';
+import { distance, moved, laid, glint, INK, blob, boards, box, bricks, ell, extra, flat, glowAt, limb, mod, paint, passing, plant, poly, ramp, shadow, wire, within } from './stage';
 import { bigText, cat, daylight, isDark, ripples, sky, steam } from './scenery';
 import { COATS, block, boulder, clouds, dye, empire, fir, folk, inside, leafy, mirror, skyline, soil, suspension, tinter, tones } from './land';
 const CITY = {
@@ -27,6 +28,12 @@ const painted = (p) => new Uint32Array(p.data.buffer).slice();
  * water below `y0`: like `mirror`, but only that, so a reflection goes by with
  * what it's of and not with what's further away.
  */
+/** What the towers that play are lit in: the student's colours, or an old meter's. */
+const showLights = (pal) => [
+    [hex('#28d890'), hex('#f4dc4a'), hex('#ff4a5e')],
+    [vivid(pal.primary, 0.55), vivid(pal.accent, 0.62), [255, 244, 214]],
+    [hex('#3a7aff'), hex('#b65cff'), hex('#ff8ae0')],
+];
 function reflect(c, was, o) {
     const p = c.bg;
     const now = painted(p);
@@ -82,6 +89,10 @@ export function rooftop(c) {
         one(x, 16, 54 + ((k * 23) % 40), k % 2 ? 'spire' : 'flat', 120 + k);
     empire(bg, 214, RIVER, 112, look, h.side);
     reflect(c, was, river);
+    // A few of the towers play the song on their fronts.
+    if (dark)
+        for (const [k, [x, w, hh]] of [[158, 17, 60], [306, 7, 116], [392, 15, 34], [26, 17, 88], [252, 16, 43]].entries())
+            within(c, (p, m) => facade(p, m, { x, w, base: RIVER, top: RIVER - hh, cols: showLights(pal)[k % 3], seed: k }));
     c.liveBg.push((p, m) => {
         // The crown of the Empire State keeps the beat, in the student's colours.
         if (!dark)
@@ -493,6 +504,10 @@ export function rink(c) {
         windows.push(...block(bg, base, x, 26, 70 + ((k * 37) % 50), k % 2 ? 'flat' : 'step', look, h.side, 230 + k));
     for (let x = -62, k = 0; x > L - 30; x -= 64, k++)
         windows.push(...block(bg, base, x, 26, 70 + ((k * 41) % 50), k % 2 ? 'step' : 'tank', look, h.side, 250 + k));
+    // Three or four of them play the song on their fronts, over the trees.
+    if (dark)
+        for (const [k, [x, w, hh]] of [[330, 52, 108], [170, 24, 88], [6, 24, 70], [596, 26, 94]].entries())
+            within(c, (p, m) => facade(p, m, { x, w, base, top: base - hh, cols: showLights(pal)[k % 3], seed: k * 2 }));
     c.liveBg.push((p, m) => {
         if (dark && m.on)
             for (const [i, [x, y]] of windows.entries())
@@ -822,19 +837,25 @@ export function square(c) {
     clouds(c, { cols: DECK[time], cover: 0.6, to: 150, low: low(time), hole: { x: sun[0], y: sun[1], r: 10 } });
     // The avenue narrows to a point; its buildings stand nearer and taller to either side.
     const away = (far) => ({ ...look, wall: look.wall.map((v) => mix(v, look.haze, far)), lit: look.lit * (1 - far) });
-    const row = (x0, wide, base, lows, more, l, seed) => {
+    const row = (x0, wide, base, lows, more, l, seed, plays = []) => {
         // (Clear of the middle, as far as this row comes in.)
         for (const e of [-1, 1])
-            for (let x = e < 0 ? 240 - x0 - wide : 240 + x0, k = 0; e < 0 ? x > L - wide : x < R; x += e * (wide + 1), k++)
-                block(bg, base, Math.round(x), wide, lows + speck(k, e + 2, seed) * more, ['flat', 'step', 'flat', 'slant', 'tank', 'spire'][Math.floor(speck(k, e + 5, seed) * 6)], l, h.side, seed * 50 + k * 2 + (e > 0 ? 1 : 0));
+            for (let x = e < 0 ? 240 - x0 - wide : 240 + x0, k = 0; e < 0 ? x > L - wide : x < R; x += e * (wide + 1), k++) {
+                const hh = lows + speck(k, e + 2, seed) * more;
+                const top = ['flat', 'step', 'flat', 'slant', 'tank', 'spire'][Math.floor(speck(k, e + 5, seed) * 6)];
+                block(bg, base, Math.round(x), wide, hh, top, l, h.side, seed * 50 + k * 2 + (e > 0 ? 1 : 0));
+                const n = k * 2 + (e > 0 ? 1 : 0);
+                if (dark && plays.includes(n))
+                    within(c, (p, m) => facade(p, m, { x: Math.round(x), w: wide, base, top: Math.round(base - (top === 'step' ? hh * 0.68 : top === 'slant' ? hh - wide * 0.6 : hh)), cols: showLights(pal)[n % 3], seed: n }));
+            }
     };
     row(10, 14, 206, 56, 44, away(0.42), 6);
     distance(c, 0.26);
-    row(40, 21, 206, 86, 40, away(0.18), 7);
+    row(40, 21, 206, 86, 40, away(0.18), 7, [0, 3]);
     distance(c, 0.42);
     // The tower down the middle, a stack of screens, on its island in the traffic.
     c.rate = 0.6;
-    row(104, 34, 206, 118, 46, { ...look, mist: 0.24 }, 8);
+    row(104, 34, 206, 118, 46, { ...look, mist: 0.24 }, 8, [0, 1]);
     // (The road between the buildings, going away.)
     const road = dye(tones('#2c2a36', '#3e3c48', '#525060'), h.amb, look.haze, 0.16);
     const kerb = dye([hex('#8a8490')], h.amb, look.haze, 0.2)[0];
@@ -1177,6 +1198,9 @@ export function lanterns(c) {
     skyline(bg, c, { base: 208, look: { ...look, wall: look.wall.map((v) => mix(v, look.haze, 0.2)), mist: 0.7 }, side: h.side, seed: 40, low: 40, high: 92, wide: 14 });
     for (let k = 0; k < 9; k++)
         block(bg, 208, 184 + k * 13, 14, 46 + ((k * 29) % 46), k % 3 ? 'flat' : 'tank', { ...look, mist: 0.7 }, h.side, 400 + k);
+    if (dark)
+        for (const k of [1, 4, 7])
+            within(c, (p, m) => facade(p, m, { x: 184 + k * 13, w: 13, base: 208, top: 208 - 46 - ((k * 29) % 46), cols: showLights(pal)[k % 3], seed: k }));
     distance(c, 0.26);
     // Shophouses either side, stepping down to where the street ends.
     const wall = [tones('#5a4a4c', '#7c6864', '#a08a80', '#c4b0a2'), tones('#4a4650', '#66626c', '#868290', '#aaa6b0'), tones('#5c3a34', '#80524a', '#a87064', '#cc9684')];
@@ -1648,6 +1672,9 @@ export function castle(c) {
     block(bg, 188, 294, 22, 64, 'flat', look, h.side, 501);
     block(bg, 188, 326, 14, 40, 'spire', look, h.side, 502);
     block(bg, 188, -14, 17, 50, 'step', look, h.side, 503);
+    if (dark)
+        for (const [k, [x, w, hh]] of [[294, 22, 64], [-14, 17, 33]].entries())
+            within(c, (p, m) => facade(p, m, { x, w, base: 188, top: 188 - hh, cols: showLights(pal)[k], seed: k }));
     const tint = dark ? hex('#081028') : mix(hex('#4a7a78'), hex(h.sky[1]), 0.3);
     const still = { y0: WATER, y1: 268, tint, a: dark ? 0.3 : 0.4, squash: 1.9, wob: 3 };
     mirror(bg, c, still);

@@ -132,7 +132,7 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
         time, pal, seed,
         L: -f.ox, R: f.w - f.ox, T: -f.oy, B: f.h - f.oy,
         bg: sized(f), fg: sized(f), near: sized(f),
-        lights: [], ambient: [255, 255, 255], emit: [], emitNear: [], liveBg: [], live: [], front: [],
+        lights: [], ambient: [255, 255, 255], emit: [], emitNear: [], liveBg: [], inside: new Set(), live: [], front: [],
         figure: { ambient: [255, 255, 255], rim: { col: [255, 255, 255], a: 0.2, side: 1 } },
         is: (id, usual = true) => usual !== !!visit?.flipped[id],
         touch: [], floor: [[60, 286], [420, 284], [100, 294], [380, 294]], wall: [[240, 60]], gear: [308, 280],
@@ -259,6 +259,17 @@ export function distance(c, rate) {
         c.layers.push({ rate, snap: new Uint32Array(c.bg.data.buffer).slice(), live: c.liveBg.length, touch: c.touch.length });
 }
 /**
+ * Something that moves on the layer of the background being painted, and is
+ * hidden by whatever nearer layers have in front of it: an aurora behind a
+ * mountain, lights on a building behind trees. (What's only pushed onto
+ * `liveBg` is drawn over all of the background, which does for what's in
+ * front of it anyway.)
+ */
+export function within(c, draw) {
+    c.liveBg.push(draw);
+    c.inside.add(draw);
+}
+/**
  * Paint something `dx` px along from where it's drawn: all of it, its lights,
  * what moves, and where it's touched. For spreading a room out. (Things in
  * `draw` that run the whole width of the room belong outside it.)
@@ -282,6 +293,8 @@ export function moved(c, dx, draw) {
                 d(p, m);
                 p.ox -= dx;
             };
+            if (c.inside.has(d))
+                c.inside.add(l[i]);
         }
     });
     painted.forEach((l, k) => {
@@ -312,10 +325,10 @@ function layersOf(c) {
     if (sky) {
         new Uint32Array(skyPx.data.buffer).set(sky.clouded);
         before = sky.clouded;
-        out.push({ px: skyPx, rate: SKY_RATE });
+        out.push({ px: skyPx, rate: SKY_RATE, cut: -1 });
     }
     const cuts = [...c.layers.map((l) => ({ rate: l.rate, d: l.snap })), { rate: c.rate, d: new Uint32Array(c.bg.data.buffer) }];
-    for (const { rate, d } of cuts) {
+    for (const [cut, { rate, d }] of cuts.entries()) {
         const px = sized(f);
         const q = new Uint32Array(px.data.buffer);
         for (let i = 0; i < d.length; i++) {
@@ -325,7 +338,7 @@ function layersOf(c) {
         }
         // (One that only things drawn live are on has nothing to lay down.)
         if (q.some((v) => v) || !out.length)
-            out.push({ px, rate });
+            out.push({ px, rate, cut });
         before = d;
     }
     // Never a hole behind something that has slid aside.
@@ -403,13 +416,25 @@ function perform(room, who, m, hours, v, easel, o) {
         else
             d(on(slot), m);
     };
+    // Each thing that belongs in among the layers, by the layer it goes straight after.
+    const inside = c.liveBg.flatMap((d, i) => {
+        if (!c.inside.has(d))
+            return [];
+        const cut = c.layers.findIndex((l) => i < l.live);
+        return [{ d, i, k: Math.max(0, room.layers.filter((l) => cut < 0 || l.cut <= cut).length - 1) }];
+    });
     for (const [k, l] of room.layers.entries()) {
         if (o.still)
             o.still(at('all', l.rate), l.px);
         if (k === 0 && heaven && o.sun === 'with the sky')
             drawBody(at('all', l.rate), heaven, c.now, l.px);
+        for (const { d, i, k: of } of inside)
+            if (of === k)
+                draw(`far${i}`, (slot) => at(slot, rateOf(c, i, 'live')), d, `far-in${k}`);
     }
     c.liveBg.forEach((d, i) => {
+        if (c.inside.has(d))
+            return;
         const rate = rateOf(c, i, 'live');
         draw(`far${i}`, (slot) => at(slot, rate), d, `far${rate}`);
     });
@@ -473,11 +498,13 @@ export function drawRoom(room, who, m, hours = TIMES.indexOf(room.c.time), view)
     perform(room, who, m, hours, v, easel, { still: over, sun: 'with the sky', shade: 'too', close: true });
     return p;
 }
+/** From one layer of the background to the next, in `z`: room between for what moves among them, and for the sun. */
+const LAYER_Z = 8;
 /** The pieces that never move of themselves: each layer, the ground, what's close. */
 export function stillPieces({ c, layers }) {
     const piece = (slot, z, px, slide) => ({ slot, z, x: -px.ox, y: -px.oy, slide, px });
     return [
-        ...layers.map((l, k) => piece(`layer${k}`, k * 2, l.px, slideOf(c, l.rate, true))),
+        ...layers.map((l, k) => piece(`layer${k}`, k * LAYER_Z, l.px, slideOf(c, l.rate, true))),
         piece('ground', 200, c.fg, 1),
         ...(c.reach ? [piece('close', 202, c.close, CLOSE_RATE)] : []),
     ];
@@ -591,19 +618,21 @@ export function livePieces(room, who, m, hours, v, pace, close = true) {
     };
     const each = (id, slot, on, draw) => {
         const far = slot.startsWith('far');
-        const z = (far ? 100 : 301) + Number(id.replace(/\D/g, '')) * 2;
+        const among = slot.startsWith('far-in') ? Number(slot.slice(6)) : -1;
+        const z = among >= 0 ? among * LAYER_Z + 2 : (far ? 100 : 301) + Number(id.replace(/\D/g, '')) * 2;
         if (!depth.has(slot))
             depth.set(slot, z);
+        const next = z + (among >= 0 ? 2 : 0);
         if (!pace.isSlow(id))
             return pace.time(id, v.pan, () => draw(on(after.get(slot) ?? slot)));
         const own = `${far ? 'far' : 'near'}:${id}`;
-        depth.set(own, z);
+        depth.set(own, next);
         if (pace.due(id, v.pan))
             pace.time(id, v.pan, () => draw(on(own)));
         else
             out.set(own, { slot: own, kept: true });
         after.set(slot, `${slot}+${id}`);
-        depth.set(`${slot}+${id}`, z + 1);
+        depth.set(`${slot}+${id}`, next + 1);
     };
     perform(room, who, m, hours, v, easel, { each, sun: 'by itself', shade: 'by itself', close });
     return [...out.values()];

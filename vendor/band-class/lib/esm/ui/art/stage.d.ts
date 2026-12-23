@@ -126,6 +126,8 @@ export interface Ctx {
     emit: ((p: Px) => void)[];
     emitNear: ((p: Px) => void)[];
     liveBg: ((p: Px, m: Music) => void)[];
+    /** Those of `liveBg` that nearer layers hide (see `within`). */
+    inside: Set<(p: Px, m: Music) => void>;
     live: ((p: Px, m: Music) => void)[];
     front: ((p: Px, m: Music) => void)[];
     figure: FigureLight;
@@ -178,10 +180,11 @@ export interface Ctx {
 export type RoomArt = (c: Ctx) => void;
 export interface Room {
     c: Ctx;
-    /** What's behind the foreground, furthest first; how fast each goes by. */
+    /** What's behind the foreground, furthest first; how fast each goes by; which `distance()` ended it (the sky: -1). */
     layers: {
         px: Px;
         rate: number;
+        cut: number;
     }[];
     /** The light on the student, by where the sun is. */
     rims: Map<number, FigureLight>;
@@ -220,6 +223,14 @@ export interface View extends Frame {
  * after it is nearer. The last layer needs no call: it goes by at `c.rate`.
  */
 export declare function distance(c: Ctx, rate: number): void;
+/**
+ * Something that moves on the layer of the background being painted, and is
+ * hidden by whatever nearer layers have in front of it: an aurora behind a
+ * mountain, lights on a building behind trees. (What's only pushed onto
+ * `liveBg` is drawn over all of the background, which does for what's in
+ * front of it anyway.)
+ */
+export declare function within(c: Ctx, draw: (p: Px, m: Music) => void): void;
 /**
  * Paint something `dx` px along from where it's drawn: all of it, its lights,
  * what moves, and where it's touched. For spreading a room out. (Things in

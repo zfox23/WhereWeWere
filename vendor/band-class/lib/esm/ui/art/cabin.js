@@ -2,7 +2,8 @@
 import { hex, mix, rng } from '../pixel';
 import { beam, bayer } from './canvas';
 import { swing } from './dance';
-import { leaning, INK, blob, boards, box, ell, flat, glowAt, limb, mod, motes, moved, paint, plant, poly, ramp, screen, shadow } from './stage';
+import { curtain } from './lights';
+import { leaning, INK, blob, boards, box, ell, flat, glowAt, limb, mod, motes, moved, paint, plant, poly, ramp, shadow } from './stage';
 import { hang } from './prints';
 import { HOURS, curtains, dog, sky, steam, window_ } from './scenery';
 const LOOK = {
@@ -99,17 +100,10 @@ export function cabin(c) {
         }
         c.liveBg.push((p, m) => {
             if (time === 'night') {
-                // The aurora ripples with the mids.
-                const a = 0.3 + 0.5 * (m.on ? m.mids : 0.3);
-                for (let x = Math.max(x0, c.from - BY_WINDOW); x < Math.min(x1, c.to - BY_WINDOW); x++) {
-                    const y = 72 + 9 * Math.sin(x * 0.05 + m.clock * 0.5) + 5 * Math.sin(x * 0.13 - m.clock * 0.8);
-                    const tall = 20 + 9 * Math.sin(x * 0.21 + m.clock);
-                    for (let j = 0; j < tall; j++) {
-                        const v = a * (1 - j / tall) * (0.7 + 0.3 * Math.sin(x * 0.5));
-                        if (v > bayer(x, Math.round(y - j)) * 0.8)
-                            screen(p, x, y - j, mix([90, 255, 190], [180, 100, 255], j / tall), 0.6);
-                    }
-                }
+                // The aurora, as much of it as the window shows: it plays along.
+                curtain(p, m, Math.max(x0, c.from - BY_WINDOW), Math.min(x1, c.to - BY_WINDOW), {
+                    foot: (x) => 88 + 7 * Math.sin(x * 0.05 + m.clock * 0.3) + 4 * Math.sin(x * 0.13 - m.clock * 0.5), tall: 50, a: 0.85, wide: 9, seed: 1,
+                });
             }
             if (time === 'day') {
                 const u = mod(m.clock * 0.024 + 0.6, 1);

@@ -1,0 +1,108 @@
+/**
+ * Band Class art — light that plays the music: bars that rise with the bass,
+ * middle and highs, buildings that are one great equalizer, auroras that are
+ * another, lasers and beams.
+ *
+ * Nothing here flashes: levels come smoothed (levels.ts), and what answers a
+ * beat fades. Anything big and bright (a bank of lamps on the crowd) comes no
+ * more than every other beat.
+ */
+import { mix } from '../pixel';
+import { screen } from './canvas';
+import { swing } from './dance';
+import { glowAt } from './stage';
+const { sin, cos, floor, max, min, round, abs, PI } = Math;
+const clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+/** How strong the music is at `u`, from its lowest (0) to its highest (1). */
+export const heard = (m, u) => (u < 0.5 ? m.bass + (m.mids - m.bass) * u * 2 : m.mids + (m.highs - m.mids) * (u - 0.5) * 2);
+/** How high bar `k` of `n` stands, 0..1: its part of the music, each with a life of its own, the low ones kicking. Barely stirring when nothing plays. */
+export function bar(m, k, n) {
+    const u = n > 1 ? k / (n - 1) : 0.3;
+    const v = heard(m, u);
+    if (v < 0.01 && !m.on)
+        return 0.12 + 0.06 * sin(m.clock * 0.9 + k * 1.3);
+    const own = 0.68 + 0.32 * sin(k * 2.4 + m.roll * (1.1 + (k % 3) * 0.45));
+    return clamp(v * own * 0.95 + m.dip * (0.3 - 0.2 * u) + 0.04);
+}
+/** A building with lights all over its face, playing as an equalizer: one bar for each column of them, or one for all of a narrow one. */
+export function facade(p, m, f) {
+    const n = max(1, floor((f.w - 1) / 3));
+    const rows = max(1, floor((f.base - f.top - 3) / 3));
+    const x0 = f.x + round((f.w - n * 3 + 1) / 2);
+    // Its windows go out, so that the lights are what's seen.
+    p.rect(f.x + 1, f.top + 1, f.w - 2, f.base - f.top - 1, [12, 10, 26], 0.72);
+    let most = 0;
+    for (let i = 0; i < n; i++) {
+        const v = n < 4 ? bar(m, f.seed ?? 0, 7) : bar(m, i, n);
+        most = max(most, v);
+        const up = v * rows;
+        for (let r = 0; r < rows; r++) {
+            const on = clamp(up - r);
+            const u = r / max(1, rows - 1);
+            const col = u < 0.6 ? mix(f.cols[0], f.cols[1], u / 0.6) : mix(f.cols[1], f.cols[2], (u - 0.6) / 0.4);
+            p.rect(x0 + i * 3, f.base - 4 - r * 3, 2, 2, col, 0.1 + 0.9 * on);
+        }
+    }
+    glowAt(p, f.x + f.w / 2, f.base - most * (f.base - f.top) * 0.6, f.w * 0.9, (f.base - f.top) * 0.55, f.cols[1], 0.12 + 0.3 * most);
+    glowAt(p, f.x + f.w / 2, f.top, f.w * 0.8, 12, f.cols[2], 0.5 * max(0, most - 0.55));
+}
+/** A laser: a thin line from (x, y), `a` round from straight up (clockwise), thinning out over `len`. Not past `till` down. */
+export function laser(p, x, y, a, len, col, k, till = Infinity) {
+    if (k < 0.02)
+        return;
+    const [dx, dy] = [sin(a), -cos(a)];
+    // One step for each px of its longer side.
+    const by = 1 / max(abs(dx), abs(dy));
+    for (let d = 0; d < len; d += by) {
+        const yy = y + dy * d;
+        if (yy > till)
+            break;
+        screen(p, x + dx * d, yy, d < 5 ? mix(col, [255, 255, 255], 0.6) : col, k * (1 - (d / len) ** 1.5));
+    }
+}
+/** Ways for a bank of `lasers` or lamps to move. `u`: which of them, -1 to 1; gives -1 to 1, about. */
+const WAYS = [
+    // A fan, opening and closing.
+    (u, t) => u * (0.7 + 0.3 * swing(t, 4)),
+    // All of them over to one side and back.
+    (u, t) => u * 0.45 + 0.5 * swing(t, 4),
+    // A wave along the fan.
+    (u, t) => u * 0.85 + 0.16 * sin((PI * t) / 2 + u * 4),
+    // Two halves, through each other.
+    (u, t) => u * swing(t, 4) + 0.12 * u,
+];
+/** Which way one of them points now: another way every eight beats, going over to it in one. */
+export function way(m, u, from = 0) {
+    const turn = floor(m.t / 8) + from;
+    const into = clamp(m.t - floor(m.t / 8) * 8);
+    const e = into * into * (3 - 2 * into);
+    const at = (n) => WAYS[((n % WAYS.length) + WAYS.length) % WAYS.length](u, m.t);
+    return at(turn - 1) * (1 - e) + at(turn) * e;
+}
+/** Bright on every other beat, and gone well before the next: for whatever's too big to go on each. */
+export const flare = (t) => {
+    const f = t / 2 - floor(t / 2);
+    return max(0, 1 - f / 0.7) ** 2;
+};
+/** The colours of an aurora, foot to top. */
+const AURORA = Array.from({ length: 33 }, (_, i) => (i < 17 ? mix([70, 255, 150], [80, 235, 205], i / 16) : i < 25 ? mix([80, 235, 205], [130, 120, 245], (i - 16) / 9) : mix([130, 120, 245], [230, 80, 200], (i - 24) / 8)));
+/** A curtain of northern lights from `x0` to `x1`, that's an equalizer too: it stands taller and burns brighter where the music is strong, lows to the left and highs to the right. */
+export function curtain(p, m, x0, x1, c) {
+    const n = max(2, Math.ceil((x1 - x0) / c.wide) + 1);
+    const bars = Array.from({ length: n }, (_, k) => bar(m, k, n));
+    for (let x = floor(x0); x < x1; x++) {
+        const at = (x - x0) / c.wide;
+        const k = min(n - 2, floor(at));
+        const f = at - k;
+        const s = f * f * (3 - 2 * f);
+        const v = bars[k] * (1 - s) + bars[k + 1] * s;
+        const pleat = 0.72 + 0.2 * sin(x * 0.55 + c.seed * 3 + m.clock * 0.7 + 2 * sin(x * 0.07 - m.clock * 0.3)) + 0.12 * sin(x * 1.7 + c.seed);
+        const tall = c.tall * (0.3 + 0.7 * v) * (0.88 + 0.12 * pleat);
+        const a = c.a * pleat * (0.3 + 0.7 * v);
+        const y = round(c.foot(x));
+        for (let j = 0; j < tall; j++) {
+            const u = j / tall;
+            screen(p, x, y - j, AURORA[floor(u * 32)], a * (1 - u) ** 1.25 * min(1, j / 3 + 0.3));
+        }
+    }
+}

@@ -44,7 +44,7 @@ exports.KITS = [
     { id: 'lanterns', label: 'Lantern street', indoor: false, hint: 'a street in Taiwan strung with red lanterns, signs, a food stall, scooters; travel, appetite, nights abroad, new year' },
     { id: 'castle', label: 'Castle moat', indoor: false, hint: 'a white Japanese castle lit up over still water, cherry blossom, candle boats, koi; reflection, elegance, patience, old places' },
     { id: 'reef', label: 'Coral reef', indoor: false, hint: 'the sea floor among coral, jellyfish that open and close in time, a turtle, two divers waving; weightless, dreamy, ambient, another world' },
-    { id: 'waterfall', label: 'Waterfall', indoor: false, hint: 'falls over black rock below a peak like a hat in Iceland, shaggy horses, the northern lights; awe, epic, cold air, road trips' },
+    { id: 'waterfall', label: 'Kirkjufellsfoss', indoor: false, hint: 'the falls in Iceland below Kirkjufell, a peak like a hat, with a small bridge over them, shaggy horses, the northern lights; awe, epic, cold air, road trips' },
     { id: 'hills', label: 'Olive hills', indoor: false, hint: 'a Tuscan morning: olive trees, poppies, a town on a hill, hot air balloons, supper laid in the grass; romance, slow days, warmth' },
     { id: 'ruins', label: 'Ruins in the clouds', indoor: false, hint: 'old stone houses on green terraces high in the Andes, cloud pouring past the peak, llamas; pilgrimage, effort rewarded, mystery' },
     { id: 'icecave', label: 'Ice cave', indoor: false, hint: 'a vault of blue ice with light running through it, a stream of meltwater, icicles; stillness, glitch, electronica, something hidden' },

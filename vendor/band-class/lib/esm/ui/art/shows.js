@@ -2,6 +2,7 @@
 import { Px, hex, mix, rng } from '../pixel';
 import { beam, bayer, vivid } from './canvas';
 import { dip, leap, sway, swing } from './dance';
+import { bar, flare, laser, way } from './lights';
 import { laid, distance, growing, moved, over, stands, INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, limb, mod, motes, paint, poly, ramp, screen, shadow } from './stage';
 import { HOURS, bigText, daylight, hills, isDark, sky } from './scenery';
 import { balloon, clouds, dye, leafy, tones } from './land';
@@ -804,6 +805,10 @@ export function festival(c) {
     distance(c, 0.28);
     hills(bg, L, R, 170, 220, 7, mix(hex('#6fae5a'), far, time === 'day' ? 0.12 : 0.55), 8, h.side);
     const neon = [vivid(pal.accent), vivid(pal.primary), vivid(pal.secondary), [255, 230, 150]];
+    // Lasers are always the colours lasers are, whatever the student wears.
+    const LASERS = [[80, 255, 150], vivid(pal.accent, 0.62), [90, 170, 255], [255, 70, 190]];
+    /** How much of the show the daylight leaves. */
+    const LIT = { night: 1, dusk: 0.9, dawn: 0.4, day: 0.2 }[time];
     // Tents up the hill, a wheel turning beyond, a big top.
     for (let k = 0; k < Math.round((R - L) / 13); k++) {
         const x = L + ((k * 47) % (R - L));
@@ -871,6 +876,12 @@ export function festival(c) {
                 const r = Math.cos((d - mod(m.t, 1) * 5) * 1.1 + n);
                 const v = m.on ? Math.max(0, r) * (0.35 + 0.65 * m.energy) : 0.3 + 0.2 * Math.sin(d - m.clock);
                 let col = mix([34, 28, 56], neon[mod(n + (d > 7 ? 1 : 0), 3)], v);
+                if (m.on && mod(Math.floor(m.t / 8), 2)) {
+                    // Every other eight beats it's an equalizer, both ways from the middle.
+                    const up = Math.max(0, Math.min(1, bar(m, Math.abs(i - 13), 14) * 9.5 - Math.abs(j - 8)));
+                    p.rect(x, y, 5, 5, mix([30, 24, 52], mix(neon[mod(Math.floor(m.t / 8), 3)], neon[mod(Math.floor(m.t / 8) + 1, 3)], Math.abs(j - 8) / 8), up));
+                    continue;
+                }
                 if (d < 2 + 3 * m.bass)
                     col = mix(neon[mod(n + 2, 3)], [255, 255, 255], 0.4 * m.pulse);
                 if (m.since('fest-stage') < 1.5 && Math.abs(d - m.since('fest-stage') * 14) < 1.5)
@@ -909,30 +920,97 @@ export function festival(c) {
                 flat(p, ell(x + 9, y + 9, 3 + Math.round(3 * m.bass)), t(hex('#6a6284')));
         });
     }
-    // Skytracker beams, and lasers on the night's loudest parts.
-    c.liveBg.push((p, m) => {
+    // Skytrackers behind the stage and out past the trees: two or three of them, slowly, in a quiet part; all of them when it's loud.
+    const TRACKERS = [130, 350, 240, 174, 306, 24, 456, -70, 550];
+    for (const some of [TRACKERS.slice(0, 5), TRACKERS.slice(5)])
+        c.liveBg.push((p, m) => {
+            if (!showing)
+                return;
+            some.forEach((x, k) => {
+                const n = TRACKERS.indexOf(x);
+                const s = LIT * (m.on ? Math.min(1, Math.max(0, 2.6 + 9 * m.energy - n)) * (0.32 + 0.4 * m.energy + 0.2 * m.pulse) : n < 3 ? 0.16 : 0);
+                if (s < 0.02)
+                    return;
+                const y = n < 5 ? 60 : 176;
+                const a = way(m, (x - 240) / 320, 1) * 0.62;
+                const [tx, ty] = [x + Math.sin(a) * 260, y - Math.cos(a) * 250];
+                beam(p, [[x - 2, y], [x + 2, y], [tx + 13, ty], [tx - 13, ty]], neon[mod(k + Math.floor(n / 5), 4)], s, 0.15);
+            });
+        });
+    // Two towers in the field, for more lights.
+    const TOWERS = [9, 451];
+    for (const x of TOWERS) {
+        for (const e of [-4, 4])
+            fg.rect(x + e, 98, 2, 126, steel[2]);
+        for (let y = 100; y < 220; y += 8) {
+            fg.line(x - 4, y, x + 4, y + 8, steel[1]);
+            fg.line(x + 4, y, x - 4, y + 8, steel[3]);
+        }
+        paint(fg, box(x - 9, 92, 19, 7), ramp('#3b3448'), { sh: 1, hi: 1 });
+    }
+    // Moving heads along the arch, down over the crowd.
+    c.live.push((p, m) => {
         if (!showing)
             return;
-        const s = (dark ? 1 : time === 'dawn' ? 0.35 : 0.12) * (m.on ? 0.3 + 0.7 * m.energy : 0.2);
-        for (let k = 0; k < 6; k++) {
-            const x = 130 + k * 44;
-            const a = swing(m.t + k, 4) * 0.7;
-            beam(p, [[x - 2, 60], [x + 2, 60], [x + Math.sin(a) * 260 + 16, 60 - Math.cos(a) * 230], [x + Math.sin(a) * 260 - 16, 60 - Math.cos(a) * 230]], neon[k % 4], (0.3 + 0.25 * m.pulse) * s, 0);
+        for (let q = 0; q < 9; q++) {
+            const u = (q - 4) / 4;
+            const [x, y] = [240 + u * 96, 58 + u * u * 22];
+            const col = neon[mod(q + Math.floor(m.t / 4), 4)];
+            const s = LIT * (m.on ? Math.min(1, Math.max(0, 2 + 11 * m.energy - Math.abs(q - 4) * 2)) * (0.2 + 0.45 * m.energy + 0.25 * m.pulse) : 0.12);
+            const a = way(m, u, 2) * 0.75 + u * 0.12;
+            const [tx, ty] = [x + Math.sin(a) * 190, y + Math.cos(a) * 178];
+            beam(p, [[x - 1, y], [x + 2, y], [tx + 15, ty], [tx - 15, ty]], col, s * 0.62, 0.75);
+            p.rect(x - 2, y - 3, 5, 4, mix(hex('#4a4460'), col, Math.min(1, s * 1.4)));
+            glowAt(p, x, y, 9, 8, col, Math.min(1, s * 1.2));
         }
     });
+    // Meters up both stacks of speakers, along the lip of the stage, and round the arch.
     c.live.push((p, m) => {
-        if (!dark || !m.on || m.energy < 0.5)
+        if (!showing)
             return;
-        for (let q = 0; q < 12; q++) {
-            const g = Math.PI * (0.06 + (q / 11) * 0.88) + 0.1 * Math.sin(m.t);
-            for (let d = 20; d < 330; d++) {
-                const x = 240 + Math.cos(g) * d;
-                const y = 100 + Math.sin(g) * d * 0.62;
-                if (y > B || x < L || x > R)
-                    break;
-                screen(p, x, y, q % 2 ? [90, 255, 170] : neon[0], (m.energy - 0.4) * (1 - d / 380) * (0.35 + 0.65 * m.pulse));
+        const dim = dark ? 1 : 0.75;
+        for (const [e, x] of [[-1, 95], [1, 387]])
+            for (let s = 0; s < 2; s++) {
+                const v = bar(m, s * 3 + (e > 0 ? 1 : 0), 7) * 30;
+                for (let r = 0; r < 30; r++) {
+                    const on = Math.max(0, Math.min(1, v - r));
+                    p.rect(x + (e > 0 ? s : -s) * 4, 203 - r * 5, 3, 3, r > 24 ? [255, 70, 90] : r > 17 ? [255, 214, 80] : neon[s], (0.12 + 0.88 * on) * dim);
+                }
             }
+        for (let k = 0; k < 40; k++) {
+            const v = bar(m, Math.abs(k - 19.5) * 0.9, 18);
+            const col = neon[k % 2];
+            p.rect(120 + k * 6, 203, 5, 3, col, (0.15 + 0.85 * v) * dim);
+            if (dark && v > 0.4 && k % 3 === 0)
+                glowAt(p, 122 + k * 6, 204, 9, 8, col, 0.7 * v);
         }
+    });
+    // On the loud parts: lamps full on the crowd, every other beat, and jets of cold smoke each eight.
+    c.live.push((p, m) => {
+        if (!showing || !m.on)
+            return;
+        const loud = Math.min(1, Math.max(0, m.energy - 0.58) * 3.4);
+        if (loud < 0.02)
+            return;
+        const k = flare(m.t) * loud;
+        if (k > 0.02) {
+            for (let q = 0; q < 8; q++) {
+                const x = 156 + q * 24;
+                const y = 50 + ((q - 3.5) / 3.5) ** 2 * 16;
+                p.rect(x - 3, y - 2, 7, 5, mix([90, 80, 90], [255, 246, 214], k));
+                glowAt(p, x, y, 22, 18, [255, 226, 170], 0.85 * k * (0.4 + 0.6 * LIT));
+            }
+            glowAt(p, 240, 214, 250, 46, [255, 220, 170], 0.5 * k * LIT);
+        }
+        const u = mod(m.t, 8) / 2.6;
+        if (u < 1)
+            for (const x of [136, 200, 280, 344])
+                for (let q = 0; q < 11; q++) {
+                    const up = Math.min(1, u * 3.2) * (q / 10);
+                    const y = 178 - up * 96 * loud;
+                    const r = 3 + q * 1.3 + u * 5;
+                    glowAt(p, x + Math.sin(q * 1.9 + m.clock * 2) * q * 0.35, y, r, r, dark ? mix(neon[mod(Math.floor(m.t / 8), 4)], [255, 255, 255], 0.6) : [255, 255, 255], 0.75 * (1 - u) * (1 - q * 0.045));
+                }
     });
     // Flags on tall poles; balloons let go over the crowd.
     const poles = [22, 62, 414, 458, -82];
@@ -982,8 +1060,57 @@ export function festival(c) {
                         p.line(x + e * s, y - j, x + e * (s + 2), y - 12 - j - 2 * m.energy, skin);
                 if (dark && m.energy < 0.4 && (k * 5 + r) % 6 === 0)
                     p.rect(x + 3, y - 14, 2, 3, [214, 232, 255]);
+                // Everybody has a band on their wrist that lights: waves of them, out from the stage.
+                if (dark && showing && m.on) {
+                    const wave = 0.5 + 0.5 * Math.cos(Math.PI * (m.t - Math.abs(x - 240) * 0.012 - r * 0.25));
+                    const v = wave ** 3 * (0.3 + 0.7 * m.energy);
+                    if (v > 0.08)
+                        p.rect(x + ((k + r) % 2 ? s : -s - 1), y - (m.energy > 0.45 ? 13 : 1) - j, 2, 2, neon[mod(Math.floor((Math.abs(x - 240) + m.t * 20) / 70), 4)], v);
+                }
             }
         }
+    });
+    // Lasers over everyone's heads: a fan from the arch, sheets from the towers, and up off the stage as it builds.
+    c.live.push((p, m) => {
+        if (!showing || !m.on)
+            return;
+        const s = LIT * (0.3 + 0.55 * m.energy + 0.25 * m.pulse);
+        const many = 3 + 17 * m.energy;
+        for (let q = 0; q < 18; q++) {
+            const u = ((q % 2 ? 1 : -1) * Math.ceil(q / 2)) / 9;
+            laser(p, 240, 45, Math.PI + way(m, u) * 1.28, 330, LASERS[mod(Math.floor(m.t / 8), 4)], s * Math.min(1, Math.max(0, many - q)), B);
+        }
+    });
+    c.live.push((p, m) => {
+        if (!showing || !m.on)
+            return;
+        const s = LIT * (0.25 + 0.6 * m.energy + 0.25 * m.pulse);
+        for (const [n, x] of TOWERS.entries()) {
+            const d = n ? -1 : 1;
+            const col = LASERS[mod(Math.floor(m.t / 8) + 1 + n, 4)];
+            for (let q = 0; q < 9; q++) {
+                const on = Math.min(1, Math.max(0, 1.5 + 10 * m.energy - q));
+                laser(p, x, 92, d * (0.95 + way(m, (q - 4) / 4, 1 + n) * 0.8), 300, col, s * on, B);
+            }
+            glowAt(p, x, 94, 16, 13, col, 0.8 * s);
+            p.rect(x - 2, 93, 5, 3, mix(col, [255, 255, 255], 0.5), Math.min(1, s + 0.2));
+        }
+        // From the floor of the stage, past the top of the arch.
+        const rise = Math.max(0, m.energy - 0.45) * 1.8;
+        if (rise > 0.02)
+            for (let q = 0; q < 12; q++)
+                laser(p, 126 + q * 20.7, 180, way(m, (q - 5.5) / 5.5, 3) * 0.7, 210, LASERS[mod(q + Math.floor(m.t / 8), 2) + 2], LIT * rise * (0.45 + 0.4 * m.pulse));
+    });
+    // Paper let go over everyone at the very loudest.
+    c.live.push((p, m) => {
+        const k = Math.min(1, Math.max(0, m.energy - 0.72) * 6);
+        if (m.on && showing)
+            for (let q = 0; q < 90 * k; q++) {
+                const y = mod(q * 37.7 + m.clock * (26 + (q % 5) * 5), 250) - 10;
+                const x = c.from + mod(q * 71.3 + Math.sin(m.clock * 1.4 + q) * 9, c.to - c.from);
+                const turn = Math.sin(m.clock * 5 + q * 2);
+                p.rect(x, y, Math.abs(turn) > 0.4 ? 3 : 1, 2, mix(neon[q % 4], [255, 255, 255], turn > 0 ? 0.35 : 0), dark ? 0.85 : 1);
+            }
     });
     // Our patch: a barrier, a blanket, a cooler, cups, a totem.
     for (let y = 246; y < B; y++)

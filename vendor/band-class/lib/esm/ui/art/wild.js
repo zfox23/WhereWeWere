@@ -2,7 +2,8 @@
 import { Px, hex, mix, rng } from '../pixel';
 import { patch, bayer, noise, rough, speck, tone, vivid } from './canvas';
 import { dip, swing } from './dance';
-import { distance, growing, laid, moved, INK, blob, box, ell, extra, glowAt, limb, mod, motes, paint, passing, poly, ramp, screen, shadow } from './stage';
+import { bar, curtain, laser, way } from './lights';
+import { distance, growing, laid, moved, INK, blob, box, ell, extra, glowAt, limb, mod, motes, paint, passing, poly, ramp, screen, shadow, within } from './stage';
 import { birds, daylight, isDark, ripples, sky, steam } from './scenery';
 import { along, balloon, boulder, campfire, clouds, dye, falls, fir, folk, leafy, milkyWay, mirror, onlooker, range, sea, soil, tinter, tones, tuft } from './land';
 const DECK = {
@@ -947,6 +948,54 @@ export function garden(c) {
     for (const [x, y, z] of [[-6, 24, 62], [-46, 34, 44], [-84, 26, 26]])
         leafy(c.close, c.edge.r + x, T + y + z * 0.5, z, BLOOM, h.side, 880 + z, { tall: 0.5, trunk: hex('#4a3634') });
 }
+/** Kirkjufell's outline, traced from a photograph taken at the falls. */
+const KIRKJUFELL = along([[196, 192], [204, 190], [238, 178], [273, 158], [303, 134], [318, 114], [326, 100], [330, 92], [341, 82], [349, 75], [357, 71], [363, 70], [368, 73], [378, 76], [387, 85], [395, 96], [402, 109], [417, 120], [425, 131], [444, 142], [467, 156], [501, 167], [520, 174], [558, 184], [600, 192]]);
+/**
+ * The mountain itself: a blunt cap of beds of purple-grey rock, lying nearly
+ * level, over long slopes of November grass that a few more beds come out of.
+ */
+function kirkjufell(p, to, side, dyed) {
+    const ROCK = dyed(tones('#29252f', '#443e4a', '#655d68', '#8b8188', '#b4a9a8', '#d2c8c0'), 0.06);
+    const GRASS = dyed(tones('#503c20', '#785a2a', '#9e7a38', '#c09a4a', '#d8b662', '#ead088'), 0.07);
+    const PEAK = 362;
+    // The beds below the cap: where each lies, how thick it is, and how much of it shows.
+    const BEDS = [[126, 13, 1], [147, 3.5, 0.72], [156, 6, 0.8], [168, 3, 0.5], [178, 4, 0.55]];
+    for (let x = 197; x < to; x++) {
+        const top = Math.round(KIRKJUFELL(x) + (x > 316 && x < 430 ? (rough(x / 2.4, 1, 82, 2) - 0.5) * 3.4 : (rough(x / 9, 1, 82, 2) - 0.5) * 2));
+        for (let y = top; y < 204; y++) {
+            const v = (y - 70) / 120;
+            // Every bed dips a little to the left, and wavers.
+            const lie = y + (x - PEAK) * 0.05 + (noise(x / 21, 2, 83) - 0.5) * 5 + (noise(x / 5, y / 9, 84) - 0.5) * 1.8;
+            const over = y < top + 2 ? 0.22 : 0;
+            const turn = (x - PEAK) * side * 0.0026;
+            // Grass and scree lie in streaks straight down the slope, from the cap outward.
+            const u = (x - PEAK) / (12 + v * 118);
+            const streak = noise(u * 15 + 60, y / 48, 85) - 0.5;
+            let rock = lie < 110 + (noise(x / 9, 5, 86) - 0.5) * 7;
+            // A ramp of grass cuts across the cap's foot on the right.
+            if (rock && lie > 99 && x > 352 && noise(x / 7, y / 3, 87) > 0.52)
+                rock = false;
+            for (const [at, thick, shown] of BEDS)
+                if (Math.abs(lie - at) < thick / 2 && noise(x / 13, at, 88) < shown + (1 - v) * 0.12)
+                    rock = true;
+            // The left shoulder's bare, further down than the rest.
+            if (u < -0.42 && v < 0.78 && noise(x / 8, y / 11, 89) < 0.74 - v * 0.5)
+                rock = true;
+            if (rock) {
+                const bed = lie / 3.7;
+                const f = bed - Math.floor(bed);
+                const which = speck(Math.floor(bed), 5, 90) - 0.5;
+                // Each stands out over the next: a bright lip, then shade; and cracks down through them.
+                const crack = speck(Math.floor((x + Math.floor(bed) * 3) / 3), Math.floor(bed), 91) > 0.8 ? -0.24 : 0;
+                p.set(x, y, tone(ROCK, 0.45 + turn + over + which * 0.3 + (f < 0.28 ? 0.28 : f > 0.74 ? -0.32 : 0) + crack + (rough(x / 2.4, y / 1.8, 92, 2) - 0.5) * 0.34, x, y));
+            }
+            else {
+                const stony = noise(x / 5, y / 2.2, 93) > 0.8 - (0.5 - Math.abs(v - 0.6)) * 0.12;
+                p.set(x, y, stony ? tone(ROCK, 0.42 + turn + (speck(x, y, 94) - 0.5) * 0.4, x, y) : tone(GRASS, 0.5 + turn + over + streak * 0.75 + (rough(x / 8, y / 2.6, 95, 2) - 0.5) * 0.5, x, y));
+            }
+        }
+    }
+}
 export function icefalls(c) {
     const { bg, fg, L, R, T, B, time } = c;
     const h = daylight(c, time === 'day' ? { sky: ['#5a82a4', '#86a8c0', '#b4c8d4', '#dce4e2'], amb: [240, 238, 230] } : {});
@@ -964,65 +1013,73 @@ export function icefalls(c) {
         // The aurora, hung in curtains across the north.
         const green = c.is('aurora', time === 'night');
         c.touch.push({ id: 'aurora', kind: 'flip', x: 110, y: T, w: 330, h: 76 - T, far: true });
-        c.liveBg.push((p, m) => {
-            if (!green)
-                return;
-            const k = 0.55 + 0.45 * (m.on ? m.energy : 0.3);
-            // Its colours, foot to top.
-            const hues = Array.from({ length: 33 }, (_, i) => (i / 32 < 0.55 ? mix([60, 255, 150], [90, 240, 200], i / 32) : mix([90, 240, 200], [190, 90, 240], (i / 32 - 0.55) * 2)));
-            for (let b = 0; b < 3; b++)
-                for (let x = c.from; x < c.to; x++) {
-                    const y0 = 96 - b * 22 + 17 * Math.sin(x * 0.011 + m.clock * 0.13 + b * 2) + 7 * Math.sin(x * 0.033 - m.clock * 0.21 + b);
-                    const tall = 38 + 26 * noise(x / 22 + m.clock * 0.12, b, 7) + 14 * m.mids;
-                    const pleat = 0.45 + 0.75 * noise(x / 3.6 + b * 40 + m.clock * 0.3, m.clock * 0.1, 8);
-                    for (let j = 0; j < tall; j++) {
-                        const v = j / tall;
-                        const a = k * pleat * (1 - v) * (1 - v * 0.08) * Math.min(1, j / 4 + 0.35) * (1 - b * 0.2);
-                        if (a > bayer(x, Math.round(y0 - j)) * 0.85)
-                            screen(p, x, y0 - j, hues[Math.floor(v * 32)], 0.55);
-                    }
-                }
-        });
+        // (Behind the mountains: it's the sky's.)
+        if (green)
+            for (const b of [2, 1, 0])
+                within(c, (p, m) => curtain(p, m, c.from, c.to, {
+                    foot: (x) => 112 - b * 24 + 15 * Math.sin(x * 0.011 + m.clock * 0.13 + b * 2) + 6 * Math.sin(x * 0.033 - m.clock * 0.21 + b),
+                    tall: 92 - b * 12, a: 0.8 - b * 0.17, wide: 15 + b * 4, seed: b,
+                }));
     }
-    // --- the mountain like a witch's hat, bedded in thin dark lines ---
+    // --- Kirkjufell, and what's beyond it ---
     const GOLD = tones('#4a3a20', '#7a6030', '#aa8a44', '#d2b460', '#f0dc94');
-    const CRAG = tones('#2c2a30', '#48444a', '#6c6664', '#948c80', '#bcb29c');
     distance(c, 0.12);
-    range(bg, c, { top: (x) => 150 - 16 * noise(x / 60, 2, 9) - 6 * noise(x / 17, 3, 9), to: 200, cols: dye(tones('#3a4a64', '#54667e', '#7a8a9a', '#a4b0b4'), h.amb, hz, 0.4), side: h.side, seed: 81, snow: (x) => 142 - 10 * noise(x / 30, 4, 9), snowCols: dye(tones('#8ea2c0', '#bccbe0', '#e4ecf4', '#ffffff'), h.amb, hz, 0.2) });
+    range(bg, c, { top: (x) => 168 - 15 * noise(x / 60, 2, 9) - 5 * noise(x / 17, 3, 9), to: 200, cols: dye(tones('#3a4a64', '#54667e', '#7a8a9a', '#a4b0b4'), h.amb, hz, 0.4), side: h.side, seed: 81, snow: (x) => 142 - 10 * noise(x / 30, 4, 9), snowCols: dye(tones('#8ea2c0', '#bccbe0', '#e4ecf4', '#ffffff'), h.amb, hz, 0.2) });
     distance(c, 0.25);
-    const hat = along([[208, 200], [240, 180], [276, 164], [302, 148], [322, 126], [336, 104], [344, 88], [350, 76], [356, 70], [366, 69], [373, 75], [380, 90], [390, 110], [404, 130], [426, 150], [456, 164], [500, 178], [540, 200]]);
-    for (let x = 208; x < Math.min(R, 540); x++) {
-        const top = Math.round(hat(x) + (rough(x / 5, 1, 82, 3) - 0.5) * 4);
-        for (let y = top; y < 200; y++) {
-            const v = (y - 68) / 110;
-            const rel = (rough((x + 1.6) / 8, y / 30, 83) - rough((x - 1.6) / 8, y / 30, 83)) * h.side;
-            const bed = noise(3, y / 1.7, 84) - 0.5;
-            const grass = rough(x / 14, y / 9, 85) < v * 1.25 - 0.32;
-            bg.set(x, y, tone(dye(grass ? GOLD : CRAG, h.amb, hz, 0.12), 0.5 + rel * 2.6 + (grass ? 0 : bed * 0.7) + (x - 362) * h.side * 0.0024 + (y < top + 2 ? 0.16 : 0), x, y));
-        }
-    }
+    kirkjufell(bg, Math.min(R, 601), h.side, (v, a) => dye(v, h.amb, hz, a));
     birds(c, 66, 4);
     distance(c, 0.42);
     c.rate = 0.64;
-    // --- the shelf the river falls from: columns of basalt under turf ---
-    const shelf = along([[-400, 158], [0, 164], [80, 170], [128, 172], [190, 176], [252, 180], [300, 184], [380, 186], [900, 178]]);
-    const lip = (x) => shelf(x) + 34 + Math.max(0, 210 - x) * 0.05 - Math.max(0, x - 210) * 0.17;
+    // --- the shelf the river falls from: blocks of basalt under turf, lower to the right until it's only a slope ---
+    const shelf = along([[-400, 154], [0, 160], [70, 166], [112, 172], [168, 175], [232, 176], [262, 181], [300, 186], [380, 189], [900, 180]]);
+    const lip = (x) => shelf(x) + 47 - Math.max(0, x - 176) * 0.18 - Math.max(0, x - 232) * 0.5;
     const amb = (v) => dye(v, h.amb);
-    const turf = amb(GOLD);
-    const basalt = amb(tones('#17161c', '#2a282e', '#444046', '#625c5c', '#867e74'));
+    const turf = amb(tones('#54401f', '#7a5e2a', '#a07e3a', '#c09c4c', '#d6b664', '#e8d08c'));
+    const moss = amb(tones('#3c4218', '#5c6420', '#848c2c', '#aeb244', '#ccca68'));
+    const basalt = amb(tones('#141218', '#26222a', '#3e383e', '#5a5254', '#7a7070', '#9c9290'));
+    /** Grass on open ground, in long low swells. */
+    const lea = (x, y) => tone(turf, 0.52 + (rough(x / 26, y / 7, 88, 2) - 0.5) * 0.8 + (rough(x / 5, y / 1.6, 91, 2) - 0.5) * 0.5, x, y);
     for (let x = L; x < R; x++) {
-        const top = Math.round(shelf(x) - 4 * noise(x / 14, 1, 86));
+        const top = Math.round(shelf(x) - 3 * noise(x / 14, 1, 86));
         for (let y = top; y < 270; y++) {
-            if (y < top + 9 + 6 * noise(x / 6, 2, 87))
-                bg.set(x, y, tone(turf, 0.55 + (rough(x / 3, y / 4, 88, 2) - 0.5) * 1.3 - (y - top) * 0.02, x, y));
-            else if (y < lip(x)) {
-                const col = Math.floor((x + 2 * noise(1, y / 12, 89)) / 4.4);
-                bg.set(x, y, tone(basalt, 0.42 + (speck(col, 1, 9) - 0.5) * 0.5 + (mod(x, 4.4) < 1 ? -0.3 : mod(x, 4.4) > 3.2 ? 0.2 : 0) + (rough(x / 5, y / 5, 90, 2) - 0.5) * 0.5, x, y));
+            if (y < top + 5 + 6 * noise(x / 6, 2, 87) || y >= lip(x)) {
+                bg.set(x, y, lea(x, y));
+                continue;
             }
+            // Blocks, each its own shade, cracks between them.
+            const row = Math.floor((y + 3 * noise(x / 16, 3, 96)) / 9);
+            const across = (x + speck(row, 1, 97) * 13 + 2 * noise(y / 5, x / 30, 98)) / (8 + speck(row, 2, 97) * 6);
+            const col = Math.floor(across);
+            const crack = across - col < 0.12 || (y + 3 * noise(x / 16, 3, 96)) / 9 - row < 0.13;
+            const green = rough(x / 9, y / 7, 99, 2) + (x > 172 && x < 205 ? 0.16 : 0) + (crack ? 0.05 : 0);
+            if (green > 0.68)
+                bg.set(x, y, tone(moss, 0.35 + (rough(x / 3, y / 3, 100, 2) - 0.5) * 0.9, x, y));
             else
-                bg.set(x, y, tone(turf, 0.45 + (rough(x / 4, y / 3, 91, 2) - 0.5) * 1.2, x, y));
+                bg.set(x, y, tone(basalt, 0.44 + (speck(col, row, 9) - 0.5) * 0.5 + (crack ? -0.4 : 0) + (across - col > 0.84 ? 0.16 : 0) + (rough(x / 4, y / 4, 90, 2) - 0.5) * 0.5 + (y - top < 14 ? 0.1 : 0), x, y));
         }
     }
+    // The little bridge over the top of the falls: a concrete slab, rusty rails.
+    const slab = amb(tones('#4a4644', '#6e6964', '#928c84', '#b4aca0'));
+    const rust = amb([hex('#3a2420')])[0];
+    for (let x = 76; x < 118; x++) {
+        const y = Math.round(157 + (x - 76) * 0.11);
+        for (let j = 0; j < 4; j++)
+            bg.set(x, y + j, slab[j === 0 ? 3 : j === 3 ? 0 : 2]);
+        for (let j = 4; j < 9; j++)
+            if (x < 112 && x > 79)
+                bg.set(x, y + j, amb([hex('#1a171c')])[0]);
+        if (x > 107)
+            for (let j = 4; j < 14; j++)
+                bg.set(x, y + j, slab[1 + ((x + j) % 7 === 0 ? 1 : 0)]);
+        bg.set(x, y - 6, rust);
+        bg.set(x, y - 3, rust);
+        if ((x - 76) % 6 === 0)
+            for (let j = 1; j < 8; j++)
+                bg.set(x, y - j, rust);
+    }
+    for (let k = 0; k < 13; k++)
+        for (let j = 0; j < 4; j++)
+            bg.set(122 + k * 5, Math.round(shelf(122 + k * 5)) - 3 - j, rust);
     // A farm on the shelf: turf up over its roofs.
     const sod = amb(tones('#36441e', '#56692c', '#7c913c', '#a8b856'));
     const board = amb(tones('#3a2c2a', '#5e463c', '#8a6a56', '#b4937a'));
@@ -1041,23 +1098,41 @@ export function icefalls(c) {
         bg.rect(x - 2, y - 18, 5, 5, amb([hex('#f0ece4')])[0]);
         bg.rect(x - 1, y - 17, 3, 3, time === 'day' ? amb([hex('#5a7a88')])[0] : [255, 206, 120]);
     }
-    // The pool, milky blue, and the river away from it.
-    const milk = amb(tones('#2c5a7c', '#4482a4', '#6cacc6', '#a4d4e0', '#e0f4f6'));
+    // The pool, milky blue, and the river away from it to the right, round an island of moss.
+    const milk = amb(tones('#1e4a68', '#34708e', '#5a9cba', '#94c8da', '#dcf0f6'));
+    const stones = amb(tones('#26242a', '#444046', '#6a6464', '#928a82', '#b8b0a0'));
     const brook = (y) => -118 + (y - 206) * 1.9 + 6 * Math.sin(y * 0.16);
-    const pool = (x, y) => {
+    const isle = (x, y) => ((x - 372) / 84) ** 2 + ((y - 238 - 2 * Math.sin(x * 0.05)) / 9) ** 2 + (rough(x / 8, y / 3, 101, 2) - 0.5) * 0.7;
+    const bar = (x, y) => ((x - 186 - (y - 246) * 1.6) / 36) ** 2 + ((y - 246) / 8) ** 2 + (rough(x / 7, y / 3, 102, 2) - 0.5) * 0.5;
+    const river = (x, y) => {
         const v = (y - 206) / 56;
         if (v < 0)
             return false;
         // (And a brook down to it, from a fall further along.)
         if (Math.abs(x - brook(y)) < 5 + v * 9)
             return true;
-        return x > 40 - v * 90 + 8 * Math.sin(y * 0.2) && x < 236 + v * 300 + 9 * Math.sin(y * 0.17 + 2) && y > lip(x) - 1;
+        return x > 96 - v * 40 + 6 * Math.sin(y * 0.2) && x < 236 + v * v * 520 + 60 * v + 9 * Math.sin(y * 0.17 + 2) && y > lip(Math.min(x, 236)) - 1;
     };
+    const pool = (x, y) => river(x, y) && isle(x, y) > 1.16 && bar(x, y) > 1;
     for (let y = 200; y < 268; y++)
-        for (let x = L; x < R; x++)
-            if (pool(x, y))
-                bg.set(x, y, tone(milk, 0.42 + (rough(x / 17, y / 3.4, 92) - 0.5) * 1.5, x, y));
-    const FALLS = [[96, 26], [134, 17], [164, 10], [210, 13], [-118, 11]];
+        for (let x = L; x < R; x++) {
+            if (!river(x, y)) {
+                // Stones along its edge.
+                if (y > 206 && (river(x - 4, y) || river(x + 4, y) || river(x, y + 3)) && speck(Math.floor(x / 3), Math.floor(y / 2), 103) > 0.42)
+                    bg.set(x, y, tone(stones, 0.45 + (speck(x, y, 104) - 0.5) * 0.6, x, y));
+            }
+            else if (bar(x, y) <= 1)
+                bg.set(x, y, tone(stones, 0.42 + (speck(x, y, 105) - 0.5) * 0.7, x, y));
+            else if (isle(x, y) <= 1)
+                bg.set(x, y, tone(moss, 0.62 - (y - 238) * 0.03 + (rough(x / 6, y / 2.4, 106, 2) - 0.5) * 1, x, y));
+            else if (isle(x, y) <= 1.16)
+                bg.set(x, y, tone(stones, y > 240 ? 0.2 : 0.45, x, y));
+            // Long swirls in it, brightest under the falls.
+            else
+                bg.set(x, y, tone(milk, 0.34 + (rough(x / 24 + Math.sin(y * 0.3) * 0.4, y / 3, 92) - 0.5) * 1.5 + Math.max(0, 1 - Math.hypot((x - 160) / 74, (y - 222) / 12)) * 0.6, x, y));
+        }
+    // The great fall comes down in two, a wedge of mossy rock between; a smaller one beside it.
+    const FALLS = [[124, 17], [153, 22], [216, 13], [-118, 11]];
     c.liveBg.push((p, m) => {
         const wet = (v) => v.map((q, i) => (q * Math.min(255, h.amb[i] + (dark ? 30 : 0))) / 255);
         for (const [x, w] of FALLS)
@@ -1232,6 +1307,7 @@ export function hills(c) {
             }
     });
     // --- balloons ---
+    const LASERS = [vivid(pal.accent, 0.62), [90, 255, 170], [255, 90, 200], [90, 190, 255]];
     const balloons = () => {
         const SETS = [[hex('#1f6fa8'), hex('#2f8fc4'), hex('#1a5a8c'), hex('#f0b42c'), hex('#d8402c'), hex('#f0b42c')], [vivid(pal.accent, 0.56), hex('#f4e8d0'), vivid(pal.primary, 0.5)], [hex('#e8702c'), hex('#f4c43c'), hex('#a83c5c')], [vivid(pal.secondary, 0.5), hex('#f4efe4')]];
         c.touch.push({ id: 'balloon', kind: 'poke', x: 150, y: 30, w: 80, h: 100, far: true });
@@ -1242,10 +1318,25 @@ export function hills(c) {
             };
             const up = m.since('balloon') < 6 ? 12 * Math.sin((m.since('balloon') / 6) * Math.PI) : 0;
             const drift = (x, v) => Math.round(L - 50 + mod(x - L + 50 + m.clock * v, R - L + 100));
-            for (const [k, x, y, r, v] of [[3, 290, 98, 7, 0.5], [2, 60, 92, 10, 0.7]])
-                balloon(p, drift(x, v), Math.round(y + 2 * Math.sin(m.clock * 0.3 + k)), r, SETS[k], fire(k), (q) => mix(t(q), hz, 0.3), h.side, k !== 3);
-            balloon(p, drift(424, 0.9), Math.round(62 + 3 * Math.sin(m.clock * 0.23)), 15, SETS[1], fire(1), (q) => mix(t(q), hz, 0.12), h.side);
-            balloon(p, drift(186, 1.2), Math.round(74 - up + 4 * Math.sin(m.clock * 0.26 + 1)), 29, SETS[0], fire(0), t, h.side, false);
+            const all = [
+                { k: 3, x: drift(290, 0.5), y: Math.round(98 + 2 * Math.sin(m.clock * 0.3 + 3)), r: 7, far: 0.3 },
+                { k: 2, x: drift(60, 0.7), y: Math.round(92 + 2 * Math.sin(m.clock * 0.3 + 2)), r: 10, far: 0.3 },
+                { k: 1, x: drift(424, 0.9), y: Math.round(62 + 3 * Math.sin(m.clock * 0.23)), r: 15, far: 0.12 },
+                { k: 0, x: drift(186, 1.2), y: Math.round(74 - up + 4 * Math.sin(m.clock * 0.26 + 1)), r: 29, far: 0 },
+            ];
+            for (const { k, x, y, r, far } of all) {
+                // Lasers from its basket, down over the hills: more of them, and wider, as the song builds.
+                if (dark && m.on) {
+                    const n = k ? 5 : 9;
+                    const many = n * (0.35 + 0.65 * m.energy);
+                    for (let q = 0; q < n; q++) {
+                        const u = ((q % 2 ? 1 : -1) * Math.ceil(q / 2)) / Math.floor(n / 2);
+                        laser(p, x, y + r * 1.62, Math.PI + way(m, u, k) * (0.5 + 0.45 * m.energy), 90 + r * 3.4, LASERS[(k + (q % 2)) % 4], Math.min(1, Math.max(0, many - q)) * (0.28 + 0.42 * m.energy + 0.25 * m.pulse) * (1 - far));
+                    }
+                    glowAt(p, x, y + r * 1.6, 5 + r * 0.3, 4 + r * 0.25, LASERS[k], 0.5 + 0.4 * m.pulse);
+                }
+                balloon(p, x, y, r, SETS[k], fire(k), (q) => mix(t(q), hz, far), h.side, k === 1 || k === 2);
+            }
         });
     };
     for (const [i, [y, amp, far]] of [[118, 13, 0.74], [132, 14, 0.56], [146, 13, 0.38], [162, 12, 0.2]].entries()) {
@@ -1287,6 +1378,7 @@ export function hills(c) {
     const knoll = along([[296, 150], [320, 136], [346, 124], [376, 119], [404, 124], [430, 138], [452, 150]]);
     range(bg, c, { top: knoll, to: 176, cols: dye(LAND, h.amb, hz, 0.28), side: h.side, seed: 111, from: 296, till: 452, haze: hz, mist: 0.6 });
     const bright = [];
+    const neon = [vivid(pal.accent, 0.62), vivid(hex('#f0a03c'), 0.6), vivid(pal.primary, 0.62), vivid(pal.secondary, 0.66)];
     for (let r = 0; r < 4; r++)
         for (let k = 0; k < 17 - r * 2; k++) {
             const x = Math.round(318 + r * 5 + k * 7.4 + (speck(k, r, 3) - 0.5) * 4);
@@ -1299,7 +1391,7 @@ export function hills(c) {
                 for (let j = 0; j < 2; j++)
                     bg.set(x + i, y - hh - j, roofs[Math.min(2, j + (i > w / 2 === h.side > 0 ? 1 : 0))]);
             bg.rect(x + 2, y - hh + 2, 1, 2, mix(walls[0], INK, 0.4));
-            bright.push([x + 2, y - hh + 2]);
+            bright.push([x + 2, y - hh + 2, k, r]);
         }
     for (let j = 0; j < 25; j++)
         for (let i = 0; i < 5; i++)
@@ -1316,14 +1408,24 @@ export function hills(c) {
                 if ((row[x - c.from] - 0.5) * (1 - Math.abs(y - 160) / 24) * 2.2 > bayer(x, y))
                     p.set(x, y, white, 0.42);
         }
+        // The town plays: each house a light, each column of them a bar.
         if (dark)
-            bright.forEach(([x, y], i) => {
-                if (speck(i, 7) < 0.35)
-                    return;
-                p.rect(x, y, 1, 2, [255, 214, 130], m.on && mod(i + Math.floor(m.t), 5) === 0 ? 0.7 + 0.3 * m.pulse : 0.8);
-                if (i % 4 === 0)
-                    glowAt(p, x, y, 5, 5, [255, 190, 100], 0.5);
-            });
+            for (const [x, y, k, r] of bright) {
+                const v = bar(m, k - r, 17);
+                const on = Math.max(0, Math.min(1, v * 5.2 - r));
+                const col = mix([255, 206, 120], neon[r], 0.25 + 0.75 * on);
+                p.rect(x, y, 2, 2, col, 0.4 + 0.6 * on);
+                if (on > 0.1)
+                    glowAt(p, x + 1, y, 6, 6, col, 0.75 * on);
+            }
+        if (dark) {
+            // And its tower: a lamp at the top, and two beams that turn with it.
+            glowAt(p, 376, 92, 16, 16, neon[3], 0.35 + 0.6 * m.pulse);
+            p.rect(375, 92, 3, 3, mix(neon[3], [255, 255, 255], 0.5));
+            if (m.on)
+                for (const e of [-1, 1])
+                    laser(p, 376, 92, e * (0.75 + 0.35 * swing(m.t, 4)), 120, neon[3], 0.2 + 0.5 * m.energy);
+        }
     });
     distance(c, 0.5);
     // --- the next field over: olives in rows, a farm among its cypresses ---
