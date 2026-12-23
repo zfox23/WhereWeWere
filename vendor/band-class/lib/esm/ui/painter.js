@@ -3,7 +3,9 @@
  * two workers: `quick` paints a new setting at the hour that's showing, and
  * takes over as soon as it has; then `full` paints it at every hour, and takes
  * over from that. Meanwhile whichever was showing carries on, so the room
- * keeps moving while a lamp that's been touched is painted in. (The classroom
+ * keeps moving while a lamp that's been touched is painted in. Once `full` is
+ * showing, `quick` works out the sun's rays for it, so that they keep up with
+ * the hour without holding up what moves. (The classroom
  * and the camp have the one hour: there the two just take turns.) Where there
  * are no workers (an exported file, an old browser), it's all done here.
  */
@@ -13,6 +15,8 @@ import { isExported } from './host';
 import { Px } from './pixel';
 import { shownRight } from './stack';
 import { sceneFor, timesAt } from './scene';
+/** With nothing changed that's known of, rays are asked for this often (ms): balloons drift in front of the sun. */
+const RAYS_IDLE = 500;
 /** Whether see-through bitmaps come out right in this browser; found out once. Where they don't, layers come as plain pixels. */
 let bitmaps = null;
 /** For tests: as if just opened. */
@@ -51,6 +55,15 @@ class Hand {
         const r = await this.ask({ do: 'shoot', n: ++this.n, shot });
         return r?.did === 'shoot' ? { px: Px.of(r.w, r.h, r.data), touch: r.touch } : null;
     }
+    async rays(shot) {
+        const r = await this.ask({ do: 'rays', n: ++this.n, shot, bitmaps: (await bitmaps) ?? false });
+        const turn = r?.did === 'rays' ? this.turns.get(r.of) : undefined;
+        return r?.did === 'rays' && turn !== undefined ? { turn, sets: r.sets } : null;
+    }
+    /** It's to work out rays from now on. */
+    light(times) {
+        this.worker.postMessage({ do: 'light', times });
+    }
     async layers(shot, o) {
         bitmaps ??= this.ask({ do: 'probe', n: ++this.n }).then((r) => {
             // (A worker that went away hasn't said: ask the next.)
@@ -58,7 +71,7 @@ class Hand {
                 bitmaps = null;
             return r?.did === 'probe' && shownRight(r.bmp);
         });
-        const r = await this.ask({ do: 'layers', n: ++this.n, shot, both: o.both, close: o.close, bitmaps: await bitmaps });
+        const r = await this.ask({ do: 'layers', n: ++this.n, shot, both: o.both, close: o.close, rays: o.rays, bitmaps: await bitmaps });
         if (r?.did === 'failed')
             graphics.plain();
         if (r?.did !== 'layers')
@@ -92,6 +105,9 @@ export class Painter {
     timer;
     setting = null;
     turn = 0;
+    /** Whoever works out the sun's rays, when it isn't who's showing; and what they were last asked for. */
+    lighter = null;
+    rayed = { key: '', at: 0 };
     ended = false;
     hands() {
         if (this.quick)
@@ -112,7 +128,7 @@ export class Painter {
     alone() {
         this.quick?.end();
         this.full?.end();
-        this.quick = this.full = this.showing = null;
+        this.quick = this.full = this.showing = this.lighter = null;
         graphics.plain();
         if (this.setting && !this.ended)
             this.setHere(this.setting, 0);
@@ -146,6 +162,7 @@ export class Painter {
             return this.setHere(setting, hour);
         if (anew)
             this.showing = null;
+        this.lighter = null;
         const one = setting.kind !== 'room';
         // (The one that isn't showing, where there's no telling them apart.)
         const first = one && this.showing === this.quick ? this.full : this.quick;
@@ -158,6 +175,9 @@ export class Painter {
         if (!(await full.set(setting, this.from(hour), turn)) || turn !== this.turn)
             return;
         this.showing = full;
+        this.lighter = this.quick;
+        this.rayed = { key: '', at: 0 };
+        this.lighter?.light(this.from(hour));
     }
     /** A frame (null: not painted yet). Straight away, when it's painted here. */
     shoot(shot) {
@@ -165,10 +185,26 @@ export class Painter {
     }
     /** A frame in layers, for a Stack (null: not painted yet, or there are no workers). */
     layers(shot, o) {
-        return this.showing?.layers(shot, o) ?? null;
+        return this.showing?.layers(shot, { ...o, rays: !this.lighter }) ?? null;
+    }
+    /** Whether someone's free to work out the sun's rays by themselves. */
+    get lights() {
+        return !!this.lighter;
+    }
+    /** The sun's rays, where someone's free to work them out while the rest is painted (null: nobody is, or they're as they were). `t`: ms. */
+    rays(shot, t) {
+        if (!this.lighter || shot.kind !== 'room')
+            return null;
+        const { hour, view } = shot;
+        const key = `${hour}|${view?.pan}|${view?.w}|${view?.h}|${view?.ox}|${view?.oy}`;
+        if (key === this.rayed.key && t - this.rayed.at < RAYS_IDLE)
+            return null;
+        this.rayed = { key, at: t };
+        return this.lighter.rays(shot);
     }
     /** A new Stack: it has none of the still layers yet. */
     forget() {
+        this.rayed = { key: '', at: 0 };
         this.quick?.forget();
         this.full?.forget();
     }
@@ -179,6 +215,6 @@ export class Painter {
         this.here = null;
         this.quick?.end();
         this.full?.end();
-        this.quick = this.full = this.showing = null;
+        this.quick = this.full = this.showing = this.lighter = null;
     }
 }

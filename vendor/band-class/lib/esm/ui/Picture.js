@@ -57,6 +57,8 @@ function Layered({ scenes, width: _w, height: _h, label, style, ...rest }) {
         let raf = 0;
         let gone = false;
         let busy = false;
+        /** The sun's rays are being worked out, by the worker that isn't painting the rest. */
+        let lighting = false;
         /** When to ask for the next painting (ms). */
         let due = 0;
         let turn = 0;
@@ -106,6 +108,23 @@ function Layered({ scenes, width: _w, height: _h, label, style, ...rest }) {
                 now.current.touch(f.touch);
             });
         };
+        const light = (t) => {
+            const painter = now.current.painter.current;
+            const shot = painter?.lights ? now.current.shot(still) : null;
+            const asked = shot && painter.rays(shot, t);
+            if (!asked)
+                return;
+            lighting = true;
+            void asked.then((f) => {
+                lighting = false;
+                for (const s of f?.sets ?? []) {
+                    if (gone)
+                        s.sheets.forEach(drop);
+                    else
+                        stack.rays(`${f.turn}|${s.time}`, s.sheets);
+                }
+            });
+        };
         const frame = (t) => {
             raf = requestAnimationFrame(frame);
             graphics.frame(t);
@@ -114,6 +133,8 @@ function Layered({ scenes, width: _w, height: _h, label, style, ...rest }) {
                 return;
             if (!busy && t >= due)
                 paint(t);
+            if (!lighting)
+                light(t);
             // The newest painting's, once it's all there; until then, whatever was showing.
             const [from, to] = [`${turn}|${m.from}`, m.to && `${turn}|${m.to}`];
             if (ready.has(from)) {

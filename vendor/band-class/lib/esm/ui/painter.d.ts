@@ -3,12 +3,15 @@
  * two workers: `quick` paints a new setting at the hour that's showing, and
  * takes over as soon as it has; then `full` paints it at every hour, and takes
  * over from that. Meanwhile whichever was showing carries on, so the room
- * keeps moving while a lamp that's been touched is painted in. (The classroom
+ * keeps moving while a lamp that's been touched is painted in. Once `full` is
+ * showing, `quick` works out the sun's rays for it, so that they keep up with
+ * the hour without holding up what moves. (The classroom
  * and the camp have the one hour: there the two just take turns.) Where there
  * are no workers (an exported file, an old browser), it's all done here.
  */
 import { type Touchable } from './art/stage';
 import type { Sheets } from './room.worker';
+import { type Sheet } from './stack';
 import { type Frameful, type Setting, type Shot } from './scene';
 /** A frame in layers. `turn`: which setting it's of. */
 export interface LayerFrame {
@@ -16,6 +19,14 @@ export interface LayerFrame {
     sets: Sheets[];
     touch: Touchable[];
     ms: number;
+}
+/** The sun's rays by themselves, for a Stack that has the rest. */
+export interface RayFrame {
+    turn: number;
+    sets: {
+        time: string;
+        sheets: Sheet[];
+    }[];
 }
 /** For tests: as if just opened. */
 export declare const forgetBrowser: () => undefined;
@@ -28,6 +39,9 @@ export declare class Painter {
     private timer;
     private setting;
     private turn;
+    /** Whoever works out the sun's rays, when it isn't who's showing; and what they were last asked for. */
+    private lighter;
+    private rayed;
     private ended;
     private hands;
     /** The workers can't be had: carry on here. */
@@ -44,6 +58,10 @@ export declare class Painter {
         both: boolean;
         close: boolean;
     }): Promise<LayerFrame | null> | null;
+    /** Whether someone's free to work out the sun's rays by themselves. */
+    get lights(): boolean;
+    /** The sun's rays, where someone's free to work them out while the rest is painted (null: nobody is, or they're as they were). `t`: ms. */
+    rays(shot: Shot, t: number): Promise<RayFrame | null> | null;
     /** A new Stack: it has none of the still layers yet. */
     forget(): void;
     end(): void;

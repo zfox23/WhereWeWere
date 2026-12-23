@@ -20,7 +20,18 @@ export type ToRoom = {
     shot: Shot;
     both: boolean;
     close: boolean;
+    rays: boolean;
     bitmaps: boolean;
+}
+/** Only the sun's rays, those that have changed; and get ready for that at these times of day. From one who's asked for nothing else until there's a new picture. */
+ | {
+    do: 'rays';
+    n: number;
+    shot: Shot;
+    bitmaps: boolean;
+} | {
+    do: 'light';
+    times: Time[];
 } | {
     do: 'probe';
     n: number;
@@ -44,6 +55,14 @@ export type FromRoom = {
     h: number;
     data: Uint8ClampedArray<ArrayBuffer>;
     touch: Touchable[];
+} | {
+    did: 'rays';
+    n: number;
+    of: number;
+    sets: {
+        time: string;
+        sheets: Sheet[];
+    }[];
 } | {
     did: 'failed';
     n: number;

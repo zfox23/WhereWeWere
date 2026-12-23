@@ -46,23 +46,52 @@ function fill(el, { image, w, h }) {
         el.height = h;
     el.getContext('2d')?.putImageData(new ImageData(image, w, h), 0, 0);
 }
+/**
+ * Rays of light take the place of those before over about as long as there was
+ * between them (ms), and no more than this; the first after a while, sooner.
+ * (They aren't slid along with the sun meanwhile: what cuts them stays where it
+ * is, so they turn about that, and sliding only puts them further out.)
+ */
+const BLEND = 220;
+const BLEND_FIRST = 60;
 /** Everything that makes up one time of day in one room, as painted for one setting. */
 class Group {
     el;
     layers = new Map();
+    /** Rays of light: the newest, and those they're taking the place of. */
+    rays = new Map();
+    /** When the newest came, and how long they take to come in. */
+    blend = { at: -Infinity, for: 0 };
+    glow = 1;
     constructor(host) {
         this.el = host.ownerDocument.createElement('div');
         this.el.style.cssText = 'position:absolute;inset:0;overflow:hidden;visibility:hidden;pointer-events:none';
         host.append(this.el);
     }
+    canvas(z, change = 'transform') {
+        const el = this.el.ownerDocument.createElement('canvas');
+        el.style.cssText = `position:absolute;left:0;top:0;transform-origin:0 0;image-rendering:pixelated;will-change:${change};z-index:${z}`;
+        this.el.append(el);
+        return { el, at: null, moved: '', size: '' };
+    }
     put(s) {
         let l = this.layers.get(s.slot);
-        if (!l) {
-            const el = this.el.ownerDocument.createElement('canvas');
-            el.style.cssText = `position:absolute;left:0;top:0;transform-origin:0 0;image-rendering:pixelated;will-change:transform;z-index:${s.z}`;
-            this.el.append(el);
-            this.layers.set(s.slot, (l = { el, at: null, moved: '', size: '' }));
+        if (!l)
+            this.layers.set(s.slot, (l = this.canvas(s.z)));
+        this.lay(l, s);
+    }
+    /** Rays come all together, and fade in over the last ones, so that few of them do for smooth. `t`: ms. */
+    shine(sheets, t) {
+        const gap = t - this.blend.at;
+        this.blend = { at: t, for: this.rays.size ? (gap > BLEND * 2 ? BLEND_FIRST : Math.min(gap, BLEND)) : 0 };
+        for (const s of sheets) {
+            const r = this.rays.get(s.slot);
+            const next = r?.was ?? this.canvas(s.z, 'transform, opacity');
+            this.lay(next, s);
+            this.rays.set(s.slot, { now: next, was: r?.now ?? null });
         }
+    }
+    lay(l, s) {
         fill(l.el, s);
         if (l.at?.z !== s.z)
             l.el.style.zIndex = String(s.z);
@@ -72,28 +101,23 @@ class Group {
         l.at = s;
     }
     /** How strongly rays of light show. */
-    shine(a) {
-        const o = a.toFixed(2);
-        for (const [slot, l] of this.layers)
-            if (isRay(slot) && l.el.style.opacity !== o)
-                l.el.style.opacity = o;
+    glimmer(a) {
+        this.glow = a;
     }
     /** Only these of the slots that come and go are there now. */
     keep(live, still) {
         for (const [slot, l] of this.layers)
-            if (!live.has(slot) && !still.has(slot) && !isRay(slot)) {
+            if (!live.has(slot) && !still.has(slot)) {
                 l.el.remove();
                 this.layers.delete(slot);
             }
     }
-    place(c, dpr, close) {
+    place(c, dpr, close, t) {
         // To the nearest of the screen's own pixels: finer than the art's, so it glides, and never blurred.
         const snap = (v) => Math.round(v * dpr) / dpr;
-        for (const [slot, l] of this.layers) {
+        const put = (l) => {
             if (!l.at?.image)
-                continue;
-            if (slot === 'close')
-                l.el.style.display = close ? '' : 'none';
+                return;
             const { x, y, slide, w, h } = l.at;
             const size = `${w * c.scale}px ${h * c.scale}px`;
             if (size !== l.size) {
@@ -103,6 +127,26 @@ class Group {
             const moved = `translate3d(${snap((c.ox + x - c.pan * slide) * c.scale)}px, ${snap((c.oy + y) * c.scale)}px, 0)`;
             if (moved !== l.moved)
                 l.el.style.transform = l.moved = moved;
+        };
+        for (const [slot, l] of this.layers) {
+            if (slot === 'close' && l.at?.image)
+                l.el.style.display = close ? '' : 'none';
+            put(l);
+        }
+        const k = this.blend.for ? Math.min(1, Math.max(0, (t - this.blend.at) / this.blend.for)) : 1;
+        const fade = (l, a) => {
+            const o = a.toFixed(3);
+            if (l.el.style.opacity !== o)
+                l.el.style.opacity = o;
+        };
+        for (const { now, was } of this.rays.values()) {
+            put(now);
+            fade(now, this.glow * k);
+            if (!was)
+                continue;
+            if (k < 1)
+                put(was);
+            fade(was, this.glow * (1 - k));
         }
     }
     show(on, opacity = 1, z = 0) {
@@ -120,7 +164,7 @@ class Group {
 }
 /** These change with the hour, and only come when they do. */
 const HOURLY = ['sun', 'shade'];
-/** So do these; and as we look along. */
+/** And these are rays of light, which change with that and as we look along. */
 const isRay = (slot) => slot.startsWith('ray-');
 export class Stack {
     host;
@@ -144,22 +188,34 @@ export class Stack {
         this.stills.set(key, new Set([...(this.stills.get(key) ?? []), ...sheets.map((s) => s.slot)]));
     }
     /** What moves, as it is now. `slots`: all there are; those without a new sheet stay as they were. */
-    live(key, sheets, slots, rays = 1) {
+    live(key, sheets, slots, rays = 1, t = performance.now()) {
         const g = this.groups.get(key);
         if (!g)
             return sheets.forEach(drop);
         for (const s of sheets)
-            g.put(s);
-        g.shine(rays);
+            if (!isRay(s.slot))
+                g.put(s);
+        g.glimmer(rays);
+        this.rays(key, sheets.filter((s) => isRay(s.slot)), t);
         g.keep(new Set(slots), new Set([...(this.stills.get(key) ?? []), ...HOURLY]));
     }
+    /** The sun's rays, as they are now. */
+    rays(key, sheets, t = performance.now()) {
+        if (!sheets.length)
+            return;
+        const g = this.groups.get(key);
+        if (g)
+            g.shine(sheets, t);
+        else
+            sheets.forEach(drop);
+    }
     /** Lay it all out for this moment. */
-    show(s, c, dpr, close) {
+    show(s, c, dpr, close, t = performance.now()) {
         for (const [key, g] of this.groups) {
             const on = key === s.from || (key === s.to && s.k > 0);
             g.show(on, key === s.to ? s.k : 1, key === s.to ? 1 : 0);
             if (on)
-                g.place(c, dpr, close);
+                g.place(c, dpr, close, t);
         }
     }
     /** Forget the groups that aren't wanted any more. */

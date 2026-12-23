@@ -7,7 +7,7 @@
 import { buildCamp, campPieces, campTouch, drawCamp, farPieces } from './art/camp';
 import { buildClassroom, drawClassroom } from './art/classroom';
 import { roomFor } from './art/rooms';
-import { Pace, SPARE, TIMES, airOf, drawRoom, fade, glimmer, lightAt, livePieces, newVisit, rayPieces, raysKey, shadePiece, stillPieces, sunPiece, touchable } from './art/stage';
+import { Pace, SPARE, TIMES, airOf, drawRoom, fade, glimmer, lightAt, livePieces, newVisit, onlyAir, rayPieces, raysKey, shadePiece, stillPieces, sunPiece, touchable } from './art/stage';
 export const heardOf = ({ since: _, ...m }) => m;
 const musicFrom = (m, poked) => ({ ...m, since: (id) => (id in poked ? m.clock - poked[id] : Infinity) });
 /** The times of day a frame at `hour` is made of: two while one fades into the next. */
@@ -28,6 +28,8 @@ class RoomShow {
     /** When it's time to work out rays again: for one time of day in a frame, never both. */
     rayed = 0;
     litLast = null;
+    /** Rays sent by themselves, by the time of day. */
+    alone = new Map();
     constructor(setting) {
         this.setting = setting;
     }
@@ -45,6 +47,30 @@ class RoomShow {
     }
     forget() {
         this.sent.clear();
+        this.alone.clear();
+    }
+    /** No sun gets into it that way: indoors, or under the sea. */
+    rayless = false;
+    light(time) {
+        if (!this.rayless)
+            this.rayless = !onlyAir(this.room(time));
+    }
+    rays(shot) {
+        const { hour, music, poked, view } = shot;
+        const m = musicFrom(music, poked);
+        if (!view)
+            return [];
+        return timesAt(hour).flatMap((time) => {
+            this.light(time);
+            if (this.rayless)
+                return [];
+            const room = this.room(time);
+            const key = raysKey(room, hour, view, m);
+            if (this.alone.get(time) === key)
+                return [];
+            this.alone.set(time, key);
+            return [{ time, pieces: rayPieces(room, hour, view, m) }];
+        });
     }
     shoot(shot) {
         const { hour, music, poked, who, view } = shot;
@@ -63,7 +89,7 @@ class RoomShow {
             this.rayed = performance.now() + Math.max(RAYS_EVERY, (performance.now() - began) * RAYS_REST);
         return { px, touch: touchable(this.room(k > 0.5 ? to : from), view?.pan ?? 0) };
     }
-    layers(shot, { both, close }) {
+    layers(shot, { both, close, rays: lit = true }) {
         const { hour, music, poked, who, view } = shot;
         const { character, pal } = this.setting;
         const m = musicFrom(music, poked);
@@ -110,7 +136,7 @@ class RoomShow {
             }
             const rays = raysKey(room, hour, v, m);
             // (Those there are none of yet can't wait; else they take turns.)
-            if (rays !== sent.rays && (!sent.rays || (at >= this.rayed && (times.length < 2 || time !== this.litLast)))) {
+            if (lit && rays !== sent.rays && (!sent.rays || (at >= this.rayed && (times.length < 2 || time !== this.litLast)))) {
                 const began = performance.now();
                 pieces.push(...rayPieces(room, hour, v, m));
                 const took = performance.now() - began;
@@ -158,7 +184,7 @@ class CampShow {
     /** How wide a view the far layers were sent for: where they go depends on it. */
     sent = 0;
     /** The rays that were sent last, and when it's time to work out others. */
-    rays = new Map();
+    lit = new Map();
     rayed = 0;
     constructor(s) {
         this.camp = buildCamp(s.hour, s.h, { ...newVisit(), flipped: s.flipped });
@@ -167,7 +193,7 @@ class CampShow {
     ready() { }
     forget() {
         this.sent = 0;
-        this.rays.clear();
+        this.lit.clear();
     }
     /** Draw, with the rays as they are if they've only just been worked out. */
     resting(draw) {
@@ -193,10 +219,10 @@ class CampShow {
         const m = musicFrom(s.music, s.poked);
         const all = this.resting((hold) => campPieces(this.camp, s.w, s.x0, SPARE, this.campers(s), m, { ...s, hold }));
         // (Rays that are as they were have been sent.)
-        const pieces = all.filter((p) => this.rays.get(p.slot) !== p.px);
+        const pieces = all.filter((p) => this.lit.get(p.slot) !== p.px);
         for (const p of pieces)
             if (p.slot.startsWith('ray-'))
-                this.rays.set(p.slot, p.px);
+                this.lit.set(p.slot, p.px);
         const sets = [{ time: 'all', still: false, slots: all.map((p) => p.slot), rays: glimmer(m), pieces }];
         if (this.sent !== s.w) {
             this.sent = s.w;

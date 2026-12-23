@@ -99,10 +99,19 @@ interface Show {
     /** Paint it for a time of day, ahead of being asked for it. */
     ready: (time: Time) => void;
     shoot: (shot: Shot) => Frameful;
+    /** `rays`: with the sun's rays, unless another is seeing to them. */
     layers: (shot: Shot, o: {
         both: boolean;
         close: boolean;
+        rays?: boolean;
     }) => Layerful;
+    /** Only the rays, by one who does nothing else from now on: those that have changed. */
+    rays?: (shot: Shot) => {
+        time: string;
+        pieces: Piece[];
+    }[];
+    /** Find out what's in the light's way at a time of day, ahead of being asked for its rays. */
+    light?: (time: Time) => void;
     /** Send the still layers again: whoever had them hasn't any more. */
     forget: () => void;
 }

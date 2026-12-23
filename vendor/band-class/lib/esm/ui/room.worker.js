@@ -39,6 +39,8 @@ function sheet({ slot, z, x, y, slide, px }, bitmaps) {
     // (Either is a copy: the pictures are used again for the next frame.)
     return { slot, z, x, y: y + from, slide, w: px.w, h: to - from, image: bitmaps ? bitmap(data, px.w, to - from) : data.slice() };
 }
+/** What of these sheets is handed over, not copied. */
+const given = (sheets) => sheets.flatMap((q) => (!q.image ? [] : q.image instanceof Uint8ClampedArray ? [q.image.buffer] : [q.image]));
 ctx.onmessage = ({ data: e }) => {
     if (e.do === 'forget')
         return scene?.forget();
@@ -66,14 +68,34 @@ ctx.onmessage = ({ data: e }) => {
             const from = performance.now();
             const { sets, touch } = scene.layers(e.shot, e);
             const out = sets.map((s) => ({ time: s.time, still: s.still, slots: s.slots, rays: s.rays, sheets: s.pieces.map((q) => sheet(q, e.bitmaps)) }));
-            const given = out.flatMap((s) => s.sheets.flatMap((q) => (!q.image ? [] : q.image instanceof Uint8ClampedArray ? [q.image.buffer] : [q.image])));
-            ctx.postMessage({ did: 'layers', n: e.n, of: latest, sets: out, touch, ms: performance.now() - from }, given);
+            ctx.postMessage({ did: 'layers', n: e.n, of: latest, sets: out, touch, ms: performance.now() - from }, given(out.flatMap((s) => s.sheets)));
         }
         catch (err) {
             console.error('Band Class: a frame couldn’t be made in layers:', err);
             ctx.postMessage({ did: 'failed', n: e.n });
         }
         return;
+    }
+    if (e.do === 'rays') {
+        let sets = [];
+        try {
+            sets = (scene?.rays?.(e.shot) ?? []).map((s) => ({ time: s.time, sheets: s.pieces.map((q) => sheet(q, e.bitmaps)) }));
+        }
+        catch (err) {
+            console.error('Band Class: the sun’s rays couldn’t be worked out:', err);
+        }
+        return ctx.postMessage({ did: 'rays', n: e.n, of: latest, sets }, given(sets.flatMap((s) => s.sheets)));
+    }
+    if (e.do === 'light') {
+        const [mine, left] = [scene, [...e.times]];
+        const step = () => {
+            const t = left.shift();
+            if (t === undefined || scene !== mine)
+                return;
+            mine?.light?.(t);
+            setTimeout(step, 0);
+        };
+        return step();
     }
     latest = e.n;
     const next = sceneFor(e.setting);

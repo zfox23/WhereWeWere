@@ -342,6 +342,8 @@ export declare const RAY_PAN = 6;
 export declare const raysKey: ({ c }: Room, hours: number, v: View, m: Music) => string;
 /** Find what's in the light's way in a room, if any gets there: it takes a while, once. (Under the sea, and in a cave, it's another matter; indoors, what comes in at the window has beams of its own.) */
 export declare function airOf(room: Room): Airspace | null;
+/** For one who only works out rays: let go of a room's pictures, once it's known what's in the light's way. False if there are never any rays in it. */
+export declare function onlyAir(room: Room): boolean;
 /**
  * The sun's rays, in see-through pieces: one before each layer of the
  * background, for the air between it and the next, and one on the ground and

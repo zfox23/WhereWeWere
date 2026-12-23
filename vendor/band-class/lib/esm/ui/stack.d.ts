@@ -48,9 +48,11 @@ export declare class Stack {
     /** The pieces that stay as they are. */
     still(key: string, sheets: Sheet[]): void;
     /** What moves, as it is now. `slots`: all there are; those without a new sheet stay as they were. */
-    live(key: string, sheets: Sheet[], slots: string[], rays?: number): void;
+    live(key: string, sheets: Sheet[], slots: string[], rays?: number, t?: number): void;
+    /** The sun's rays, as they are now. */
+    rays(key: string, sheets: Sheet[], t?: number): void;
     /** Lay it all out for this moment. */
-    show(s: Showing, c: Camera, dpr: number, close: boolean): void;
+    show(s: Showing, c: Camera, dpr: number, close: boolean, t?: number): void;
     /** Forget the groups that aren't wanted any more. */
     only(wanted: (key: string) => boolean): void;
     clear(): void;

@@ -699,7 +699,7 @@ export function through(p, src, a) {
 export const RAY_SPARE = 64;
 /** They're worked out again each time we've looked this much further along (px), and as often round the day as this. */
 export const RAY_PAN = 6;
-const RAY_HOUR = 0.02;
+const RAY_HOUR = 0.01;
 /** Which rays there are to see from here just now: the same for the same. */
 export const raysKey = ({ c }, hours, v, m) => `${Math.round(mod(hours, 4) / RAY_HOUR)}|${Math.round(v.pan / RAY_PAN)}|${v.w}|${v.h}|${v.ox}|${v.oy}|${c.flyers.map((f) => f(m).map((q) => `${Math.round(q.x / 3)},${Math.round(q.y / 3)}`)).join()}`;
 /** Find what's in the light's way in a room, if any gets there: it takes a while, once. (Under the sea, and in a cave, it's another matter; indoors, what comes in at the window has beams of its own.) */
@@ -708,6 +708,17 @@ export function airOf(room) {
     if (!c.heaven || !c.outdoors || c.dark || c.fixed)
         return null;
     return (room.air ??= airspace({ fg: c.fg, ground: c.ground, open: c.heaven.open, hz: c.heaven.arc.hz, layers: layers.slice(1) }));
+}
+/** For one who only works out rays: let go of a room's pictures, once it's known what's in the light's way. False if there are never any rays in it. */
+export function onlyAir(room) {
+    const some = !!airOf(room);
+    const { c, layers } = room;
+    const none = () => new Uint8ClampedArray(new ArrayBuffer(0));
+    for (const p of [c.bg, c.fg, c.near, c.close, ...layers.map((l) => l.px)])
+        p.data = none();
+    if (c.ground)
+        Object.assign(c.ground, { at: new Uint8Array(0), shade: new Uint8Array(0), still: new Uint8Array(0), uprights: [], broad: [] });
+    return some;
 }
 /** Below this, by our feet, there's hardly any air between us and the ground for light to show on. */
 const RAYS_END = 316;
