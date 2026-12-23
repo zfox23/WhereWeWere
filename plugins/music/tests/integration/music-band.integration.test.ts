@@ -6,13 +6,18 @@ vi.mock('../../../../server/src/services/publicFetch', async (actual) => ({
   ...(await actual<object>()),
   fetchPublic: vi.fn(async () => ({ contentType: 'application/json', body: Buffer.from('{"results":[]}') })),
 }));
-const llm = vi.hoisted(() => ({ configured: true, replies: [] as string[], prompts: [] as string[], systems: [] as string[] }));
+const llm = vi.hoisted(() => ({ configured: true, replies: [] as string[], prompts: [] as string[], systems: [] as string[], rooms: [] as string[] }));
 vi.mock('../../../../server/src/services/llmClient', async (actual) => ({
   ...(await actual<object>()),
   getLlmSettings: vi.fn(async () =>
     llm.configured ? { api_url: 'http://llm.invalid', model: 'm', reasoning_level: 'none', context_window: 32000, image_support: false } : null,
   ),
   callLlm: vi.fn(async (_l: unknown, system: string, user: string) => {
+    // The rooms somebody goes to are asked for after each story: answered by themselves, so that the replies below are the stories'.
+    if (system.includes('OTHERS ARE TO BE FOUND lists')) {
+      llm.rooms.push(user);
+      return JSON.stringify({ rooms: [{ kit: 'diner', why: 'The kettle is always on.', from: 18, to: 22 }, { kit: 'train', why: 'It goes past the sea.', from: 8, to: 10 }], company: [{ name: 'Ada Reef', uneasy: true }] });
+    }
     llm.prompts.push(user);
     llm.systems.push(system);
     return llm.replies.shift() ?? '{}';
@@ -89,10 +94,41 @@ describe('music: band class', () => {
     llm.replies = [];
     llm.prompts = [];
     llm.systems = [];
+    llm.rooms = [];
     await plays('2020-01', '2020-06', 'Folk Duo', 'River Song');
     await plays('2020-07', '2020-12', 'Synth Club', 'Neon Hour');
   });
   afterAll(teardownIntegrationDatabase);
+
+  it('drafts the rooms a class goes to by themselves, keeps a lock, and has both in backups', async () => {
+    const B = '/api/v1/music/band';
+    const job = async (body: object) => {
+      const res = await request(app).post(`${B}/draft`).send(body);
+      expect(res.status).toBe(202);
+      expect((await waitForJob(res.body.job.id)).status).toBe('completed');
+      return (await request(app).get(B)).body.members.map((m: any) => m.character);
+    };
+    llm.replies = [loreReply('Ada Reef', 'Bo Tarn'), studentReply('Ada Reef'), studentReply('Bo Tarn')];
+    const [, bo] = await job({});
+    expect(llm.rooms).toHaveLength(2);
+    expect(bo.rounds).toMatchObject({ haunts: [{ kit: 'diner', from: 18, to: 22 }, { kit: 'train' }], company: [{ id: 'e-2020-01', uneasy: true }], held: null, edited: false });
+    // A list of one's own, and a lock.
+    const held = { kit: 'diner', at: Date.now(), until: null };
+    const res = await request(app).patch(`${B}/characters/e-2020-07`).send({ rounds: { haunts: [{ kit: 'cafe', why: '', from: 9, to: 12 }], held, company: [] } });
+    expect(res.body.rounds).toEqual({ haunts: [{ kit: 'cafe', why: '', from: 9, to: 12 }], company: bo.rounds.company, held, edited: true });
+    const [, kept] = await job({ rooms: true });
+    expect(llm.rooms).toHaveLength(3);
+    expect(kept).toEqual(res.body);
+    const [, asked] = await job({ rooms: true, ids: ['e-2020-07'] });
+    expect(asked.rounds).toMatchObject({ haunts: [{ kit: 'diner' }, { kit: 'train' }], held, edited: false });
+    expect(asked.sections).toEqual(bo.sections);
+    const { server } = await import('../../server');
+    const saved = JSON.parse(JSON.stringify(await server.backupExport!({ user_id: DEFAULT_USER_ID } as any)));
+    await server.deleteUserData!({ user_id: DEFAULT_USER_ID } as any);
+    await server.backupImport!({ user_id: DEFAULT_USER_ID } as any, saved);
+    forgetBand(DEFAULT_USER_ID);
+    expect((await request(app).get(B)).body.members[1].character.rounds).toEqual(asked.rounds);
+  });
 
   it('swaps a song for another of the era’s fifty most played, and keeps it: in backups, too', async () => {
     const B = '/api/v1/music/band';

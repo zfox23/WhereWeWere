@@ -140,7 +140,7 @@ export declare function drawShadows(p: Px, c: Casting, who?: {
     x: number;
     y: number;
     foot: number;
-}, still?: boolean): void;
+}[], still?: boolean): void;
 /** The shadows of what stands still, as last worked out, on a picture the size of the ground. */
 export declare function drawStill(p: Px, g: Ground): void;
 /** One more, drawn while the room is moving: a sprite about to be put at (x, y) of the canvas. */

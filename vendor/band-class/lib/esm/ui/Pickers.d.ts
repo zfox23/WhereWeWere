@@ -5,7 +5,7 @@
  */
 import { type CatalogOverrides } from '../core/state';
 import type { Character, CharacterPatch } from './api';
-/** `taken`: the rooms others in the class are in, and who. */
+/** `taken`: the rooms others in the class have, and who. (Not the time of day: that's the clock's.) */
 export declare function Pickers({ character, catalog, taken, onPatch }: {
     character: Character;
     catalog: CatalogOverrides;

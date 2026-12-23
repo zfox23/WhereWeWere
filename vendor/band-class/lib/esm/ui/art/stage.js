@@ -446,16 +446,19 @@ function perform(room, who, m, hours, v, easel, o) {
     });
     let p = at('main', 1, false);
     o.still?.(p, fg);
-    const x = STAND[0] + Math.round(who?.along ?? 0);
     // The sun's direction is the same wherever we look, and wherever they've walked to: only the hour changes it.
     const aside = now.x - STAND[0];
-    const feel = who && feelOf(m.t, m.on ? m.energy : null, m.clock, seedOf(who.character), who.look, m.pace);
-    const fig = who && feel && figureFrame(who.character, who.pal, who.walk ? { ...feel, stride: (who.stride ?? 0) & 7, walk: who.walk, look: who.walk } : feel, lightOn(room, aside));
+    // Everyone who's there, each dancing in their own way to the one song. Whoever's further back is drawn first.
+    const there = (Array.isArray(who) ? [...who].sort((a, b) => (b.back ?? 0) - (a.back ?? 0)) : who ? [who] : []).map((w) => {
+        const feel = feelOf(m.t, m.on ? m.energy : null, m.clock, seedOf(w.character), w.look, m.pace);
+        const px = figureFrame(w.character, w.pal, w.walk ? { ...feel, stride: (w.stride ?? 0) & 7, walk: w.walk, look: w.walk } : feel, lightOn(room, aside));
+        return { px, x: STAND[0] + Math.round(w.along ?? 0), y: STAND[1] - (w.back ?? 0), other: w.other };
+    });
     if (ground && heaven && o.shade !== 'none') {
         // Behind a hill or a tower, the sun throws next to nothing.
         const a = (now.kind === 'sun' ? 0.44 : 0.26) * now.a * (0.25 + 0.75 * now.seen);
         p.casting = { ground, sun: { aside, y: now.y + fg.oy }, hz: ground.hz + fg.oy, a, w: fg.w, h: fg.h, dx: fg.ox - p.ox, dy: fg.oy - p.oy };
-        drawShadows(p, p.casting, fig ? { px: fig, x: x - FIG_X + p.ox, y: STAND[1] - FIG_Y + p.oy, foot: FIG_Y } : undefined, o.shade === 'too');
+        drawShadows(p, p.casting, there.map((f) => ({ px: f.px, x: f.x - FIG_X + p.ox, y: f.y - FIG_Y + p.oy, foot: FIG_Y })), o.shade === 'too');
     }
     o.rays?.(p, 'ground');
     const casting = p.casting;
@@ -468,12 +471,12 @@ function perform(room, who, m, hours, v, easel, o) {
     c.live.forEach((d, i) => draw(`live${i}`, near, d, 'main'));
     // (Whoever stands in front of it all.)
     p = near(o.each ? 'top' : 'main');
-    if (fig) {
+    for (const f of there) {
         // Touched, they hop.
-        const s = m.since('student');
+        const s = f.other ? Infinity : m.since('student');
         const hop = s < 0.5 ? Math.round(9 * Math.sin((s / 0.5) * Math.PI)) : 0;
-        shadow(p, x, STAND[1], 20 - (hop >> 1));
-        p.blit(fig, x - FIG_X, STAND[1] - FIG_Y - hop);
+        shadow(p, f.x, f.y, 20 - (hop >> 1));
+        p.blit(f.px, f.x - FIG_X, f.y - FIG_Y - hop);
     }
     // (With nowhere to look, as in a thumbnail, what's at the edges would only be in the way.)
     const close = !!c.reach && o.close;

@@ -10,9 +10,11 @@
  *   DELETE /cast/:id              -> the class
  *   PUT    /segments              { segments: [{ id, start: YYYY-MM, kind }] } -> the class
  *   POST   /segments/reset        back to detected eras -> the class
- *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note
+ *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note; the rooms they
+ *                                 go to, and one they're kept in or sent to: { rounds: { haunts?, held? } }
  *   POST   /characters/:id/reroll { song_key } -> the class, with another of their songs in its place
  *   POST   /draft                 { ids?, fields?, force?, onlyNew? } -> { job }: the LLM writes them
+ *                                 { rooms: true, ids? }: only the rooms they go to
  *   GET    /pick                  ?from&to&q: songs and artists played then, to make a guest from
  *   POST   /guests                { from, to, songs, artists } -> the class (with the new guest)
  *   PATCH  /guests/:id            { from?, to?, songs?, artists? } -> the class

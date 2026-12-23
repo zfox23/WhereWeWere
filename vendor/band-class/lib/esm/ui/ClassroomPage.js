@@ -6,7 +6,7 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Loader2, PenLine, Tent, Users, BookOpen, Headphones, Shirt, Sparkles, UserPlus, ChevronDown, MoreHorizontal, Plus, Minus, Maximize } from 'lucide-react';
+import { BookOpen, ChevronDown, Headphones, Loader2, MapPin, Maximize, Minus, MoreHorizontal, PenLine, Plus, Shirt, Sparkles, Tent, UserPlus, Users } from 'lucide-react';
 import { clampView, homeView, pinch, shownFraction, zoomAt, MAX_ZOOM } from './zoom';
 import { bandApi } from './api';
 import { EXPORTED_CAMP, EXPORT_CAMP_KEY } from './campSnapshot';
@@ -55,6 +55,27 @@ function TitleFields() {
     };
     const input = 'w-full rounded border border-white/10 bg-black/30 px-2 py-1 text-stone-100 focus:border-amber-300/60 focus:outline-none';
     return (_jsxs("div", { className: "grid gap-2 sm:grid-cols-2 text-xs", children: [_jsxs("label", { className: "space-y-1", children: [_jsx("span", { className: "text-stone-400", children: "Room name" }), _jsx("input", { className: input, value: title, placeholder: view.default_title, maxLength: 80, onChange: (e) => setTitle(e.target.value), onBlur: () => save({ title }) })] }), _jsxs("label", { className: "space-y-1", children: [_jsx("span", { className: "text-stone-400", children: "Under it" }), _jsx("input", { className: input, value: subtitle, placeholder: "The Alter Egos of \u2026", maxLength: 140, onChange: (e) => setSubtitle(e.target.value), onBlur: () => save({ subtitle }) })] })] }));
+}
+/** The rooms everybody goes to, from their stories as they are: for a class written before there were any, or (edit mode) again. */
+function RoomsButton() {
+    const { view, draft, job, editing } = useBandContext();
+    const [confirm, setConfirm] = useState(false);
+    if (!view?.llm_configured)
+        return null;
+    const written = view.members.filter((m) => m.character.drafted_at);
+    const pool = written.filter((m) => !m.character.rounds.edited);
+    const none = pool.every((m) => !m.character.rounds.haunts.length);
+    if (!pool.length || (!none && !editing))
+        return null;
+    const start = () => {
+        setConfirm(false);
+        void draft({ rooms: true });
+    };
+    if (confirm) {
+        const own = written.length - pool.length;
+        return _jsx(InlineConfirm, { message: `Choose the rooms ${pool.length} of them go to again? Stories, looks and homes stay as they are.${own ? ` The ${own} whose list you changed by hand ${own === 1 ? 'isn’t' : 'aren’t'} touched.` : ''}`, confirmLabel: "Redraft rooms", onConfirm: start, onCancel: () => setConfirm(false) });
+    }
+    return (_jsxs("button", { type: "button", disabled: !!job && ['pending', 'running'].includes(job.status), onClick: () => (none ? start() : setConfirm(true)), title: "The LLM gives each of them a few rooms to go to, from their story. Nothing else changes.", className: "flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white disabled:opacity-50", children: [_jsx(MapPin, { size: 14 }), none ? 'Draft everyone’s rooms' : 'Redraft everyone’s rooms'] }));
 }
 export function WriteButton({ ids, label }) {
     const { view, draft, job } = useBandContext();
@@ -476,7 +497,7 @@ export default function ClassroomPage() {
         return (_jsxs("div", { className: "mx-auto max-w-lg px-6 py-24 text-center space-y-4", children: [_jsx("h1", { className: "text-2xl text-stone-100", children: "Band Class" }), _jsx("p", { style: { fontFamily: STORY }, children: "No music yet, so nobody has enrolled." }), _jsxs("p", { className: "text-sm text-stone-400", children: ["Connect a scrobbler or import your plays in", ' ', _jsx(Link, { to: bandHost().setUp.music, className: "underline", style: { color: AMBER }, children: bandHost().setUp.musicLabel }), "."] }), _jsxs("p", { className: "text-sm text-stone-400", children: ["Meanwhile, you can", ' ', _jsx(Link, { to: `${bandHost().base}/people`, className: "underline", style: { color: AMBER }, children: "visit someone else\u2019s class" }), "."] })] }));
     const { draft: startDraft, setView } = band;
     const pct = (v, of) => `${(v / of) * 100}%`;
-    const writeAndEdit = (_jsxs(_Fragment, { children: [_jsx(WriteButton, {}), _jsxs("button", { type: "button", onClick: () => setEditing(!editing), className: "flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white", "aria-pressed": editing, children: [editing ? _jsx(BookOpen, { size: 14 }) : _jsx(PenLine, { size: 14 }), editing ? 'Done editing' : 'Edit'] })] }));
+    const writeAndEdit = (_jsxs(_Fragment, { children: [_jsx(WriteButton, {}), _jsx(RoomsButton, {}), _jsxs("button", { type: "button", onClick: () => setEditing(!editing), className: "flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white", "aria-pressed": editing, children: [editing ? _jsx(BookOpen, { size: 14 }) : _jsx(PenLine, { size: 14 }), editing ? 'Done editing' : 'Edit'] })] }));
     // Over whoever the cursor (or a first tap) is on: who they are, and three things to know.
     const shown = inRoom.find((m) => m.id === hovered);
     const seat = shown && seatById.get(shown.id);

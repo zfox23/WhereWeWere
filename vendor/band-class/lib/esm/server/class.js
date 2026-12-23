@@ -242,6 +242,7 @@ export async function viewFor(host, ownerId, owner, see) {
     const whole = await classOf(host, ownerId);
     const shown = see.members ? whole.members.filter((m) => see.members.includes(m.id)) : whole.members;
     const notes = see.access === 'visitor' && whole.state.open_notes;
+    const here = new Set(shown.map((m) => m.id));
     return {
         access: see.access,
         owner,
@@ -254,7 +255,7 @@ export async function viewFor(host, ownerId, owner, see) {
         detected: [],
         custom_segments: false,
         members: shown.map((m) => {
-            const { name, title, instrument, look, scene, moods, sections, headings, details, blurb, highlights, data, note } = m.character;
+            const { name, title, instrument, look, scene, rounds, moods, sections, headings, details, blurb, highlights, data, note } = m.character;
             const s = m.stats;
             return {
                 id: m.id,
@@ -285,6 +286,13 @@ export async function viewFor(host, ownerId, owner, see) {
                     instrument,
                     look,
                     scene,
+                    // Where they go, but why only with the stories; and nobody who isn't shown is so much as hinted at.
+                    rounds: {
+                        haunts: rounds.haunts.map((h) => ({ ...h, why: see.stories ? h.why : '' })),
+                        company: rounds.company.filter((c) => here.has(c.id) && (see.stories || !c.uneasy)),
+                        held: rounds.held,
+                        edited: false,
+                    },
                     moods,
                     sections: see.stories ? sections : { who: '', life: '', music: '', ending: '' },
                     headings: see.stories ? headings : {},

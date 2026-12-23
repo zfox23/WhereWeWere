@@ -25,6 +25,7 @@ __exportStar(require("./edit"), exports);
 __exportStar(require("./types"), exports);
 __exportStar(require("./people"), exports);
 __exportStar(require("./hash"), exports);
+__exportStar(require("./rounds"), exports);
 __exportStar(require("./covers"), exports);
 __exportStar(require("./mood"), exports);
 __exportStar(require("./camp/ground"), exports);

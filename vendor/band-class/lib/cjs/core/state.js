@@ -9,13 +9,14 @@
  * statistics are worked out from the plays whenever the class is opened.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.characterOf = exports.storyPartsOf = exports.isSegmentId = exports.isDay = exports.isMonth = exports.LIMITS = exports.EMPTY_STATE = exports.CHARACTER_FIELDS = void 0;
+exports.characterOf = exports.storyPartsOf = exports.isSegmentId = exports.isDay = exports.isMonth = exports.LIMITS = exports.EMPTY_STATE = exports.CHARACTER_FIELDS = exports.noRounds = void 0;
 exports.cleanText = cleanText;
 exports.hashString = hashString;
 exports.defaultCharacter = defaultCharacter;
 exports.defaultJunior = defaultJunior;
 exports.startedOver = startedOver;
 exports.inClassRedraft = inClassRedraft;
+exports.sanitizeRounds = sanitizeRounds;
 exports.sanitizeCharacter = sanitizeCharacter;
 exports.editedFieldsOf = editedFieldsOf;
 exports.sanitizeSegments = sanitizeSegments;
@@ -30,6 +31,8 @@ exports.monthRange = monthRange;
 exports.segmentIdFor = segmentIdFor;
 exports.effectiveItems = effectiveItems;
 const catalog_1 = require("./catalog");
+const noRounds = () => ({ haunts: [], company: [], held: null, edited: false });
+exports.noRounds = noRounds;
 /** Fields a student has; the ones in `edited` are the user's and a redraft leaves them alone. */
 exports.CHARACTER_FIELDS = ['name', 'title', 'instrument', 'look', 'scene', 'moods', 'details', 'who', 'life', 'music', 'ending'];
 exports.EMPTY_STATE = { title: null, subtitle: null, segments: null, characters: {}, guests: [], cast: [], cast_only: false, open_notes: false, catalog: {}, lore: null };
@@ -64,6 +67,9 @@ exports.LIMITS = {
     lore: 700,
     essence: 6000,
     places: 30,
+    haunts: 5,
+    why: 200,
+    company: 12,
 };
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DAY_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -130,6 +136,7 @@ function defaultCharacter(id) {
                 catalog_1.MODIFIER_GROUPS[3].items[r(14, catalog_1.MODIFIER_GROUPS[3].items.length)].id,
             ]),
         },
+        rounds: (0, exports.noRounds)(),
         moods: [],
         sections: { who: '', life: '', music: '', ending: '' },
         headings: {},
@@ -199,6 +206,39 @@ function cleanDetails(v) {
     }
     return out;
 }
+const DAY_MS = 86_400_000;
+/** Rooms and hours from anywhere; what isn't said stays as in `base`. */
+function sanitizeRounds(raw, base) {
+    const r = (raw && typeof raw === 'object' ? raw : {});
+    const hour = (v) => (typeof v === 'number' && Number.isFinite(v) ? ((Math.round(v) % 24) + 24) % 24 : null);
+    const haunts = [];
+    for (const x of Array.isArray(r.haunts) ? r.haunts : base.haunts) {
+        const { kit, why, from, to } = (x && typeof x === 'object' ? x : {});
+        const [a, b] = [hour(from), hour(to)];
+        if (!(0, catalog_1.inCatalog)('kits', kit) || a === null || b === null || haunts.some((h) => h.kit === kit))
+            continue;
+        haunts.push({ kit, why: cleanText(why, exports.LIMITS.why), from: a, to: b });
+        if (haunts.length >= exports.LIMITS.haunts)
+            break;
+    }
+    const company = [];
+    for (const x of Array.isArray(r.company) ? r.company : base.company) {
+        const { id, uneasy } = (x && typeof x === 'object' ? x : {});
+        if (!(0, exports.isSegmentId)(id) || company.some((c) => c.id === id))
+            continue;
+        company.push({ id, uneasy: uneasy === true });
+        if (company.length >= exports.LIMITS.company)
+            break;
+    }
+    let held = base.held;
+    if ('held' in r) {
+        const { kit, at, until } = (r.held && typeof r.held === 'object' ? r.held : {});
+        const since = typeof at === 'number' && Number.isFinite(at) ? at : null;
+        const good = until === null || (typeof until === 'number' && since !== null && until > since && until <= since + DAY_MS);
+        held = (0, catalog_1.inCatalog)('kits', kit) && since !== null && good ? { kit, at: since, until: until } : null;
+    }
+    return { haunts, company, held, edited: typeof r.edited === 'boolean' ? r.edited : base.edited };
+}
 /**
  * A character from anywhere (the database, a backup, a PATCH merged over
  * the stored one, the LLM): every field present and valid, falling back to
@@ -228,6 +268,7 @@ function sanitizeCharacter(raw, base) {
             kit: (0, catalog_1.inCatalog)('kits', scene.kit) ? scene.kit : base.scene.kit,
             modifiers: Array.isArray(scene.modifiers) ? (0, catalog_1.cleanModifiers)(scene.modifiers) : base.scene.modifiers,
         },
+        rounds: sanitizeRounds(r.rounds, base.rounds),
         moods: Array.isArray(r.moods) ? cleanMoods(r.moods) : base.moods,
         sections: Object.fromEntries(catalog_1.STORY_SECTIONS.map(({ id }) => [id, text(sections[id], exports.LIMITS.section, base.sections[id], true)])),
         headings: r.headings && typeof r.headings === 'object'

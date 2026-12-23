@@ -31,6 +31,34 @@ export interface CharacterScene {
     kit: string;
     modifiers: string[];
 }
+/** A room that isn't theirs, but where they're often to be found. */
+export interface Haunt {
+    kit: string;
+    /** What brings them, in a line. */
+    why: string;
+    /** Usual hours, 0–23; over midnight when `to` is the smaller. */
+    from: number;
+    to: number;
+}
+/** Kept in a room (`until` null), or sent there for now. Times in ms. */
+export interface Held {
+    kit: string;
+    at: number;
+    until: number | null;
+}
+/** Where they go besides their own room, and whom they look up (rounds.ts works out the rest). */
+export interface Rounds {
+    haunts: Haunt[];
+    /** Members they're tied to. `uneasy`: they'd as soon not meet, and sometimes do. */
+    company: {
+        id: string;
+        uneasy: boolean;
+    }[];
+    held: Held | null;
+    /** The list of rooms was changed by hand: only asking for this student's rooms replaces it. */
+    edited: boolean;
+}
+export declare const noRounds: () => Rounds;
 /** Fields a student has; the ones in `edited` are the user's and a redraft leaves them alone. */
 export declare const CHARACTER_FIELDS: readonly ['name', 'title', 'instrument', 'look', 'scene', 'moods', 'details', 'who', 'life', 'music', 'ending'];
 export type CharacterField = (typeof CHARACTER_FIELDS)[number];
@@ -39,7 +67,9 @@ export interface Character {
     title: string;
     instrument: string;
     look: CharacterLook;
+    /** The room that's theirs. */
     scene: CharacterScene;
+    rounds: Rounds;
     /** Mood words with a strength 1–5. */
     moods: [string, number][];
     sections: Record<StorySectionId, string>;
@@ -187,6 +217,9 @@ export declare const LIMITS: {
     lore: number;
     essence: number;
     places: number;
+    haunts: number;
+    why: number;
+    company: number;
 };
 export declare const isMonth: (v: unknown) => v is string;
 export declare const isDay: (v: unknown) => v is string;
@@ -213,6 +246,8 @@ export declare function inClassRedraft(m: {
 }): boolean;
 /** The parts of a story each kind of member has. */
 export declare const storyPartsOf: (kind: string) => StorySectionId[];
+/** Rooms and hours from anywhere; what isn't said stays as in `base`. */
+export declare function sanitizeRounds(raw: unknown, base: Rounds): Rounds;
 /**
  * A character from anywhere (the database, a backup, a PATCH merged over
  * the stored one, the LLM): every field present and valid, falling back to

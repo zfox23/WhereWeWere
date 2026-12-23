@@ -26,6 +26,8 @@ export declare function cursorLooks(x: number, reach: number): number;
 export declare const tiltLooks: (degrees: number, reach: number) => number;
 /** From `now` toward `to`, `dt` seconds on. */
 export declare const glide: (now: number, to: number, dt: number, slow?: number) => number;
+/** Room for them at the picture's edge. */
+export declare const ELBOW = 44;
 export interface Stroll {
     along: number;
     walk: -1 | 0 | 1;

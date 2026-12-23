@@ -31,7 +31,7 @@
  * story came from goes too, and only the margin note stays.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ROOM_SYSTEM = exports.PLAN_SYSTEM = exports.LORE_SYSTEM = exports.READER_SYSTEM = void 0;
+exports.ROUNDS_SYSTEM = exports.ROOM_SYSTEM = exports.PLAN_SYSTEM = exports.LORE_SYSTEM = exports.READER_SYSTEM = void 0;
 exports.parseDraftParams = parseDraftParams;
 exports.roomsText = roomsText;
 exports.systemPrompt = systemPrompt;
@@ -46,6 +46,8 @@ exports.loreWithPlan = loreWithPlan;
 exports.calledRight = calledRight;
 exports.freeRooms = freeRooms;
 exports.withOwnRoom = withOwnRoom;
+exports.roundsMessage = roundsMessage;
+exports.roundsFrom = roundsFrom;
 exports.respectCatalog = respectCatalog;
 exports.mergeDraft = mergeDraft;
 exports.askForJson = askForJson;
@@ -59,6 +61,8 @@ const veil_1 = require("./veil");
 function parseDraftParams(raw) {
     const ids = Array.isArray(raw.ids) ? raw.ids.filter((x) => typeof x === 'string').slice(0, 200) : undefined;
     const fields = Array.isArray(raw.fields) ? core_1.CHARACTER_FIELDS.filter((f) => raw.fields.includes(f)) : undefined;
+    if (raw.rooms === true)
+        return { ...(ids ? { ids } : {}), rooms: true };
     if (raw.fresh === true)
         return { ...(ids ? { ids } : {}), force: true, onlyNew: false, fresh: true };
     return {
@@ -489,6 +493,60 @@ async function withOwnRoom(llm, raw, catalog, taken) {
     const like = core_1.KITS.find((k) => k.id === scene.kit)?.category;
     return within(free.find((id) => core_1.KITS.find((k) => k.id === id)?.category === like) ?? free[0]);
 }
+// --- the rooms they go to --------------------------------------------------------------
+exports.ROUNDS_SYSTEM = `The students of a school band each have a room of their own, and go to a few others: to work, to be alone, to wait for something, to see somebody. You're given one student's story. Choose the rooms this student goes to, and whom among the others they're tied to.
+
+- Three to five rooms. Each must follow from something in the story: their work, their want, a habit, a place it happens in, somebody in it. Take the nearest thing the list has, not the first that would do, and make them unlike each other.
+- "why" is what brings them there, in one short sentence in the present tense, particular to this student. The room's list entry may be a real place: never name it, or any other real place, and don't describe the room.
+- "from" and "to" are the hours they're usually there, 0 to 23, two to five hours apart. Spread them over the day and the evening, as suits what they do there; they may run past midnight. Most should not overlap.
+- OTHERS ARE TO BE FOUND lists where the rest of the class goes. Where two stories really do touch, choose the same room at about the same hours. Don't force it.
+- "company": the students this one's story ties them to, one to four, by the exact names in THE OTHERS. "uneasy" is true when there's tension between them: a rivalry, a debt, something unsaid. Nobody, if the story ties them to nobody.
+
+Reply with ONE JSON object and nothing else:
+{
+  "rooms": [{ "kit": "<room id>", "why": "one short sentence", "from": 18, "to": 22 }, ...],
+  "company": [{ "name": "their name", "uneasy": false }, ...]
+}`;
+function roundsMessage(c, entry, others, catalog) {
+    const labels = new Map((0, core_1.effectiveItems)('kits', catalog).map((k) => [k.id, k]));
+    const own = labels.get(c.scene.kit);
+    const named = others.filter((o) => o.character.name);
+    const found = named.flatMap((o) => o.character.rounds.haunts.map((h) => `- ${h.kit}, ${h.from} to ${h.to}: ${o.character.name}`));
+    const told = core_1.STORY_SECTIONS.map((s) => c.sections[s.id] && (0, core_1.plainText)(c.sections[s.id])).filter(Boolean);
+    return [
+        `THE STUDENT\n${[c.name, c.title].filter(Boolean).join(', ')}`,
+        c.blurb && (0, core_1.plainText)(c.blurb),
+        c.moods.length ? `Moods: ${c.moods.map(([w, n]) => `${w} ${n}/5`).join(', ')}` : '',
+        c.details.map(([k, v]) => `${k}: ${(0, core_1.plainText)(v)}`).join('\n'),
+        entry ? [entry.setting && `Where they live: ${entry.setting}`, entry.role && `Work: ${entry.role}`, entry.want && `Want: ${entry.want}`, entry.ties && `Ties: ${entry.ties}`].filter(Boolean).join('\n') : '',
+        `THEIR STORY\n${told.join('\n\n')}`,
+        `THEIR OWN ROOM (they live there: don't choose it)\n${c.scene.kit}: ${own?.hint || own?.label || ''}`,
+        named.length ? `THE OTHERS\n${named.map((o) => `- ${o.character.name}${o.character.blurb ? `: ${(0, core_1.plainText)(o.character.blurb)}` : ''}`).join('\n')}` : '',
+        found.length ? `OTHERS ARE TO BE FOUND\n${found.join('\n')}` : '',
+        `THE ROOMS\n${roomsText(catalog, new Set([c.scene.kit]))}`,
+    ].filter(Boolean).join('\n\n');
+}
+/** What a reply makes of where somebody goes; null when there aren't two rooms in it. */
+function roundsFrom(raw, home, others, catalog) {
+    const r = (raw && typeof raw === 'object' ? raw : {});
+    const off = new Set((0, core_1.effectiveItems)('kits', catalog).filter((k) => k.off).map((k) => k.id));
+    const rooms = (Array.isArray(r.rooms) ? r.rooms : [])
+        .filter((x) => x && typeof x === 'object' && x.kit !== home && !off.has(x.kit))
+        .map((x) => ({ ...x, from: Number(x.from), to: Number(x.to) }));
+    const key = (v) => (0, core_1.cleanText)(v, core_1.LIMITS.name).toLowerCase();
+    const first = (v) => v.split(' ')[0];
+    const company = (Array.isArray(r.company) ? r.company : []).flatMap((x) => {
+        const name = key(x?.name);
+        if (!name)
+            return [];
+        const same = others.filter((o) => key(o.character.name) === name);
+        // (A first name will do, when only one of them has it.)
+        const like = same.length ? same : others.filter((o) => o.character.name && first(key(o.character.name)) === first(name));
+        return like.length === 1 ? [{ id: like[0].id, uneasy: x.uneasy === true }] : [];
+    });
+    const { haunts, company: ties } = (0, core_1.sanitizeRounds)({ haunts: rooms, company }, (0, core_1.noRounds)());
+    return haunts.length >= 2 ? { haunts, company: ties } : null;
+}
 /** A drafted choice the user switched off in the catalog doesn't count: the current one stays. */
 function respectCatalog(drafted, current, catalog) {
     const off = (kind, id) => catalog[kind]?.[id]?.off === true;
@@ -594,6 +652,7 @@ const WANTED = {
     reading: { what: 'the feel of an era', lacks: (r) => (says(r, 'stage', 'light', 'weight', 'company', 'turn', 'textures') ? '' : 'nothing of the era in it') },
     universe: { what: 'the universe', lacks: (r) => (!says(r, 'premise') ? 'no premise in it' : Array.isArray(r.students) && r.students.length ? '' : 'no students in it') },
     plan: { what: 'a new student’s plan', lacks: (r) => (says(r.student, 'name') && says(r.student, 'role') && says(r.student, 'arc') ? '' : 'no new student in it') },
+    rounds: { what: 'the rooms somebody goes to', lacks: (r) => (Array.isArray(r.rooms) && r.rooms.length > 1 ? '' : 'no rooms in it') },
     room: { what: 'a room', lacks: (r) => (says(r, 'kit') ? '' : 'no room in it') },
     story: { what: 'a story', lacks: (r) => (['name', 'title', 'instrument', 'look', 'scene', 'moods', 'details', 'blurb', 'sections'].some((k) => k in r) ? '' : 'nothing of a student in it') },
 };
@@ -731,6 +790,51 @@ async function runDraft(host, userId, ctx) {
     /** Saved together at the end, or not at all. */
     const whole = everyone && telling;
     let invented = null;
+    /** Choose the rooms these go to, one after another: each is told where the last ones went. `after`: how many were written first. */
+    const findRooms = async (who, after) => {
+        const failed = new Map();
+        let found = 0;
+        for (const [i, span] of who.entries()) {
+            stop();
+            const now = await (0, class_1.loadState)(host, userId);
+            const c = (0, core_1.characterOf)(now, span.id);
+            await ctx.updateProgress({ phase: 'writing', message: `Finding where ${c.name || 'they'} would go (${i + 1} of ${who.length})`, done: after ?? found, total: after ?? who.length });
+            try {
+                if (!c.drafted_at)
+                    throw new Error('They have no story yet.');
+                const others = spans.filter((s) => s.id !== span.id).map((s) => ({ id: s.id, character: (0, core_1.characterOf)(now, s.id) }));
+                const raw = await askVeiled(llm('rooms'), veilOf(), exports.ROUNDS_SYSTEM, roundsMessage(c, now.lore?.members[span.id], others, now.catalog), 8000, WANTED.rounds, (r) => (Array.isArray(r.rooms) ? r.rooms.map((x) => x?.why) : []));
+                const next = roundsFrom(raw, c.scene.kit, others, now.catalog);
+                if (!next)
+                    throw new Error('The model chose no rooms there are.');
+                await (0, class_1.updateState)(host, userId, (s) => {
+                    const them = (0, core_1.characterOf)(s, span.id);
+                    s.characters[span.id] = { ...them, rounds: { ...them.rounds, ...next, edited: false } };
+                });
+                found++;
+            }
+            catch (err) {
+                if (reason(err) === 'cancelled')
+                    throw err;
+                console.error('Band Class: no rooms were found for someone:', reason(err));
+                failed.set(span.id, reason(err));
+            }
+        }
+        return { found, failed };
+    };
+    if (params.rooms) {
+        const who = spans.filter((s) => {
+            const c = (0, core_1.characterOf)(state, s.id);
+            return params.ids ? params.ids.includes(s.id) : !!c.drafted_at && !c.rounds.edited;
+        });
+        const { found, failed } = await findRooms(who);
+        if (who.length && !found)
+            throw new Error(`No rooms were found, so nothing was changed. ${[...failed.values()][0]}`);
+        const left = [...failed.keys()].map((id) => (0, core_1.characterOf)(state, id).name || 'someone');
+        const message = `Found rooms for ${found} of ${who.length}.${left.length ? ` None for ${left.join(', ')}.` : ''}`;
+        await ctx.updateProgress({ phase: 'done', message, done: found, total: who.length, failed: failed.size });
+        return { done: found, failed: failed.size, total: who.length, sizes };
+    }
     /** One student started over in a universe that stays: they're planned again, by themselves. */
     const replan = params.fresh === true && !everyone && !!lore;
     if (telling && wanted.length > 0 && (everyone || !lore)) {
@@ -989,10 +1093,13 @@ async function runDraft(host, userId, ctx) {
             }
         });
     }
+    // Whoever was written whole has somewhere to go, too. (Without, they stay at home: their story stands.)
+    const written = params.fields ? [] : wanted.filter((s) => !failed.has(s.id));
+    const homebound = written.length ? (await findRooms(written, done)).failed.size : 0;
     const fromMusic = wanted.filter((s) => unread.has(s.id) && !failed.has(s.id)).length;
     console.info(`Band Class: ${Object.entries(sizes).map(([step, x]) => `${step} ${x.calls} calls, ${x.chars_in} characters in, ${x.chars_out} out${x.tokens_in ? ` (${x.tokens_in} tokens in, ${x.tokens_out} out with thinking)` : ''}`).join('; ') || 'nothing asked'}.`);
-    const notes = [failed.size ? `${failed.size} failed` : '', fromMusic ? `${fromMusic} from the music alone, because their era couldn’t be read` : ''].filter(Boolean);
+    const notes = [failed.size ? `${failed.size} failed` : '', fromMusic ? `${fromMusic} from the music alone, because their era couldn’t be read` : '', homebound ? `${homebound} without other rooms to go to: ask for those on their pages` : ''].filter(Boolean);
     const summary = `Wrote ${done} of ${wanted.length}${notes.length ? `; ${notes.join('; ')} (see their pages)` : ''}.`;
-    await ctx.updateProgress({ phase: 'done', message: summary, done, total: wanted.length, failed: failed.size + fromMusic });
+    await ctx.updateProgress({ phase: 'done', message: summary, done, total: wanted.length, failed: failed.size + fromMusic + homebound });
     return { done, failed: failed.size, unread: fromMusic, total: wanted.length, sizes };
 }

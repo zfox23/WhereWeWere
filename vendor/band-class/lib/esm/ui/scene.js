@@ -30,8 +30,16 @@ class RoomShow {
     litLast = null;
     /** Rays sent by themselves, by the time of day. */
     alone = new Map();
+    cast;
     constructor(setting) {
         this.setting = setting;
+        this.cast = new Map(setting.cast?.map((c) => [c.key, c]));
+    }
+    people(who) {
+        return (Array.isArray(who) ? who : [who]).flatMap(({ key, ...w }) => {
+            const them = key === undefined ? this.setting : this.cast.get(key);
+            return them ? [{ ...w, character: them.character, pal: them.pal }] : [];
+        });
     }
     room(time) {
         let r = this.painted.get(time);
@@ -74,9 +82,8 @@ class RoomShow {
     }
     shoot(shot) {
         const { hour, music, poked, who, view } = shot;
-        const { character, pal } = this.setting;
         const m = musicFrom(music, poked);
-        const them = { ...who, character, pal };
+        const them = this.people(who);
         const { from, to, k } = lightAt(TIMES[0], hour);
         const began = performance.now();
         const hold = began < this.rayed;
@@ -91,9 +98,8 @@ class RoomShow {
     }
     layers(shot, { both, close, rays: lit = true, shadows = true }) {
         const { hour, music, poked, who, view } = shot;
-        const { character, pal } = this.setting;
         const m = musicFrom(music, poked);
-        const them = { ...who, character, pal };
+        const them = this.people(who);
         const times = timesAt(hour);
         const { from, to, k } = lightAt(TIMES[0], hour);
         const main = k > 0.5 ? to : from;

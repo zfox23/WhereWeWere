@@ -20,6 +20,8 @@ export interface CharacterPatch {
     highlights?: string[];
     data?: string;
     headings?: Character['headings'];
+    /** The rooms they go to; and one they're kept in or sent to (null: let go). */
+    rounds?: Partial<Pick<Character['rounds'], 'haunts' | 'held'>>;
 }
 export interface DraftRequest {
     ids?: string[];
@@ -28,6 +30,8 @@ export interface DraftRequest {
     onlyNew?: boolean;
     /** Start over: everything goes, but the margin notes. */
     fresh?: boolean;
+    /** Only the rooms they go to. */
+    rooms?: boolean;
 }
 export declare const bandApi: {
     get: () => Promise<BandView>;

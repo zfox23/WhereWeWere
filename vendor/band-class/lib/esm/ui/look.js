@@ -34,7 +34,7 @@ export const tiltLooks = (degrees, reach) => Math.tanh(degrees / 20) * LEAN * re
 /** From `now` toward `to`, `dt` seconds on. */
 export const glide = (now, to, dt, slow = 0.16) => (Math.abs(to - now) < 0.3 ? to : now + (to - now) * (1 - Math.exp(-dt / slow)));
 /** Room for them at the picture's edge. */
-const ELBOW = 44;
+export const ELBOW = 44;
 /** Where the student is, with the view `pan` px along: at home if that's in the picture, else as near to it as is. */
 export function strollTo(o, pan, was) {
     const [from, to] = [o.free.from + pan + ELBOW, o.free.to + pan - ELBOW];

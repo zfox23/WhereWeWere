@@ -277,7 +277,7 @@ const darken = (p, i, k) => {
 /** Whether there's ground under a foot. */
 const standing = (g, w, h, x, y) => x >= 0 && x < w && [0, 1, 2, 3].some((k) => y + k < h && y + k >= 0 && g.at[(y + k) * w + x] > 0);
 /** Everything standing in the room, and `who` (a sprite with its top-left at x, y and its foot `foot` down): their shadows, on `p`. */
-export function drawShadows(p, c, who, still = true) {
+export function drawShadows(p, c, who = [], still = true) {
     const g = c.ground;
     const key = `${Math.round(c.sun.aside * 2)}|${Math.round(c.sun.y * 2)}|${Math.round(c.a * 200)}`;
     if (key !== g.key) {
@@ -289,12 +289,12 @@ export function drawShadows(p, c, who, still = true) {
     g.shade.set(g.still);
     if (!still) {
         // What stands still has its shadows elsewhere: only what `who` adds to them.
-        if (who)
-            throwOn(p, c, spriteOf(who.px, who.x + c.dx, who.y + c.dy, who.foot));
+        for (const w of who)
+            throwOn(p, c, spriteOf(w.px, w.x + c.dx, w.y + c.dy, w.foot));
         return;
     }
-    if (who)
-        throwShadow(g.shade, c.w, c.h, spriteOf(who.px, who.x + c.dx, who.y + c.dy, who.foot), c.sun, c.hz, c.a);
+    for (const w of who)
+        throwShadow(g.shade, c.w, c.h, spriteOf(w.px, w.x + c.dx, w.y + c.dy, w.foot), c.sun, c.hz, c.a);
     for (let y = Math.max(0, -c.dy); y < p.h && y + c.dy < c.h; y++)
         for (let x = Math.max(0, -c.dx); x < p.w && x + c.dx < c.w; x++) {
             const i = (y + c.dy) * c.w + x + c.dx;

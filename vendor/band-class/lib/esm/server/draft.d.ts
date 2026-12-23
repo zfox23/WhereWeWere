@@ -29,7 +29,7 @@
  * student, or the whole class, to be started over (`fresh`): then the plan their
  * story came from goes too, and only the margin note stays.
  */
-import { type BandLore, type LoreEntry, type BandState, type BandStats, type CatalogOverrides, type Character, type CharacterField } from '../core';
+import { type BandLore, type LoreEntry, type Rounds, type BandState, type BandStats, type CatalogOverrides, type Character, type CharacterField } from '../core';
 import { type MemberSpan } from './class';
 import { type Fact } from './facts';
 import type { BandHost, BandLlm, JobContext } from './host';
@@ -45,6 +45,8 @@ export interface DraftParams {
     onlyNew?: boolean;
     /** Start over: every field, the user's edits and the plan behind the story included. Only margin notes stay. */
     fresh?: boolean;
+    /** Only the rooms they go to, from their stories as they stand. For the whole class, less those whose list was changed by hand. */
+    rooms?: boolean;
 }
 export declare function parseDraftParams(raw: Record<string, unknown>): DraftParams;
 /** The rooms a student may be given, by the sort of place they are, with what's in each and the stories it suits. */
@@ -112,6 +114,15 @@ export declare const ROOM_SYSTEM = "Each student of a school band has a room of 
  * for another by itself: that's quick, and the story stands.
  */
 export declare function withOwnRoom(llm: BandLlm, raw: unknown, catalog: CatalogOverrides, taken: ReadonlySet<string>): Promise<unknown>;
+export declare const ROUNDS_SYSTEM = "The students of a school band each have a room of their own, and go to a few others: to work, to be alone, to wait for something, to see somebody. You're given one student's story. Choose the rooms this student goes to, and whom among the others they're tied to.\n\n- Three to five rooms. Each must follow from something in the story: their work, their want, a habit, a place it happens in, somebody in it. Take the nearest thing the list has, not the first that would do, and make them unlike each other.\n- \"why\" is what brings them there, in one short sentence in the present tense, particular to this student. The room's list entry may be a real place: never name it, or any other real place, and don't describe the room.\n- \"from\" and \"to\" are the hours they're usually there, 0 to 23, two to five hours apart. Spread them over the day and the evening, as suits what they do there; they may run past midnight. Most should not overlap.\n- OTHERS ARE TO BE FOUND lists where the rest of the class goes. Where two stories really do touch, choose the same room at about the same hours. Don't force it.\n- \"company\": the students this one's story ties them to, one to four, by the exact names in THE OTHERS. \"uneasy\" is true when there's tension between them: a rivalry, a debt, something unsaid. Nobody, if the story ties them to nobody.\n\nReply with ONE JSON object and nothing else:\n{\n  \"rooms\": [{ \"kit\": \"<room id>\", \"why\": \"one short sentence\", \"from\": 18, \"to\": 22 }, ...],\n  \"company\": [{ \"name\": \"their name\", \"uneasy\": false }, ...]\n}";
+/** One of the others, for whoever chooses a student's rooms. */
+export interface Neighbour {
+    id: string;
+    character: Character;
+}
+export declare function roundsMessage(c: Character, entry: LoreEntry | undefined, others: Neighbour[], catalog: CatalogOverrides): string;
+/** What a reply makes of where somebody goes; null when there aren't two rooms in it. */
+export declare function roundsFrom(raw: unknown, home: string, others: Neighbour[], catalog: CatalogOverrides): Pick<Rounds, 'haunts' | 'company'> | null;
 /** A drafted choice the user switched off in the catalog doesn't count: the current one stays. */
 export declare function respectCatalog(drafted: Character, current: Character, catalog: CatalogOverrides): Character;
 /** Take the drafted fields into the character, leaving the user's (unless forced) and those not asked for. */

@@ -260,8 +260,11 @@ export interface Who {
     character: Character;
     pal: Palette;
     look?: -1 | 0 | 1;
-    /** Where they stand, along from their usual place. */
+    /** Where they stand, along from their usual place; and how far behind it. */
     along?: number;
+    back?: number;
+    /** Not whose page it is, but there too: a touch of the student isn't of them. */
+    other?: boolean;
     /** Walking there: which way, and where they are in their stride. */
     walk?: -1 | 0 | 1;
     stride?: number;
@@ -272,7 +275,7 @@ export interface Who {
  * not said. `view`: the part of it to show; all of it if not said. `hold`: the
  * sun's rays may stay as they are, if there are any.
  */
-export declare function drawRoom(room: Room, who: Who | null, m: Music, hours?: number, view?: View, hold?: boolean): Px;
+export declare function drawRoom(room: Room, who: Who | Who[] | null, m: Music, hours?: number, view?: View, hold?: boolean): Px;
 /**
  * A piece of a frame, for a page to lay over the others itself. (x, y): where
  * its top-left is in the room; `slide`: how much of our looking along it goes
@@ -325,7 +328,7 @@ export declare class Pace {
  * that doesn't is gone. `close`: whether the close layer is being shown (what's
  * in the air has to go in front of it). `shadows`: whether what's out of doors throws any.
  */
-export declare function livePieces(room: Room, who: Who | null, m: Music, hours: number, v: View, pace: Pace, close?: boolean, shadows?: boolean): (Piece | Kept)[];
+export declare function livePieces(room: Room, who: Who | Who[] | null, m: Music, hours: number, v: View, pace: Pace, close?: boolean, shadows?: boolean): (Piece | Kept)[];
 /** The shadows of what stands still, by themselves: they only change with the hour. Null where there are none. */
 export declare function shadePiece({ c }: Room): Piece | null;
 /** The sun or moon in its sky, by itself: it only changes with the hour. */

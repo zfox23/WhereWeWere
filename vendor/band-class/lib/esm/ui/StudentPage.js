@@ -4,11 +4,13 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
  * and over it their story (the LLM's draft, edited in place), the music and
  * numbers that made them, a margin note only the user writes, and play
  * buttons for their songs (the one their mix is on shows how far it's got,
- * and pauses it; another crossfades to that song). On a wide screen that's a panel on the right, the
+ * and pauses it; another crossfades to that song). They're shown wherever they
+ * are just now (core/rounds.ts): at home, or in another room with whoever else
+ * is there, all playing along to this one's songs. On a wide screen that's a panel on the right, the
  * student standing in the room to its left; on a narrow one it's a sheet
  * that slides up from the bottom, the student kept in view above it. The
- * room starts at the time of day they were drafted with; scrolling their page
- * moves it on, through night and day, the sun and moon crossing the sky.
+ * room starts at the time of day it is; scrolling their page
+ * moves it on (and nobody anywhere), through night and day, the sun and moon crossing the sky.
  * The room is wider than the picture: the cursor, a dragging finger or a
  * tilted phone looks around it (look.ts).
  */
@@ -17,7 +19,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { BookOpen, ChevronUp, Dices, Pause, PenLine, Pencil, Play, RefreshCw, Search, Settings } from 'lucide-react';
 import { Cover } from './Cover';
 import { INSTRUMENTS, STORY_SECTIONS } from '../core/catalog';
-import { effectiveItems } from '../core/state';
+import { defaultCharacter, effectiveItems, hashString } from '../core/state';
+import { isFull, residentOf, sentUntil, whereEveryoneIs, whoIsIn } from '../core/rounds';
 import { SongMix, requestSound, takeHandoff } from './audio';
 import { SettingsDialog } from './SettingsDialog';
 import { SoundControl } from './SoundControl';
@@ -32,11 +35,14 @@ import { InlineConfirm } from './InlineConfirm';
 import { bandApi } from './api';
 import { Picture } from './Picture';
 import { AppLink, ArtistList, albumTo, artistTo, dayTo, genreTo, songTo } from './links';
-import { CORE_H, CORE_W, STAND, TIMES, easeHours, hoursScrolled, lightAt, musicOf, newVisit, timeOf, touch } from './art/stage';
+import { hourOf } from './art/classroom';
+import { CORE_H, CORE_W, STAND, TIMES, easeHours, hoursScrolled, lightAt, musicOf, newVisit, touch } from './art/stage';
 import { Painter } from './painter';
 import { heardOf } from './scene';
 import { devicePixelRatio, fitArt, useBoxSize } from './fit';
-import { cursorLooks, glide, outlook, strollTo, tiltLooks, useTilt, viewOf } from './look';
+import { Crowd } from './crowd';
+import { RoundsEditor, WhereLine, moversOf } from './Rounds';
+import { cursorLooks, glide, outlook, tiltLooks, useTilt, viewOf } from './look';
 import { fallbackPalette } from './palette';
 import { AMBER, HAND, STORY } from './theme';
 import { useBandContext } from './useBand';
@@ -51,7 +57,7 @@ const PLAIN = 'flex items-center gap-1.5 rounded-full border border-white/15 bg-
 const ROOM_SHARE = 0.42;
 /** How much of the sheet is up at first, of a screen this high (CSS px): everyone in the class, and enough of the student's page to see that there's more. */
 const peekOf = (h) => Math.round(Math.max(210, Math.min(290, h * 0.34)));
-/** What's been switched or touched in each student's room, for as long as the app is open. */
+/** What's been switched or touched in each room, for as long as the app is open. */
 const visits = new Map();
 const visitOf = (id) => {
     let v = visits.get(id);
@@ -59,6 +65,13 @@ const visitOf = (id) => {
         visits.set(id, (v = newVisit()));
     return v;
 };
+/** How often it's asked where everyone is (ms); and how long to wait for somebody to have walked out of the picture, at most. */
+const CHECK = 10_000;
+const WALK_OUT = 9000;
+/** As much of a character as is drawn: the painters needn't be sent their stories. */
+const drawn = (c) => ({ ...defaultCharacter('drawn'), instrument: c.instrument, look: c.look, moods: c.moods, scene: c.scene });
+/** A room that's nobody's home, just as it is. */
+const publicRoom = (kit) => ({ ...defaultCharacter(kit), instrument: 'drums', scene: { kit, modifiers: ['clear', 'natural'] } });
 /** A ring round a play button, filling as the song plays (drawn straight to the SVG, not through React). */
 function ProgressRing({ mix, songKey }) {
     const arc = useRef(null);
@@ -206,8 +219,66 @@ export default function StudentPage() {
     const eras = members.filter((x) => x.kind === 'era');
     const name = m ? displayName(m, Math.max(0, eras.indexOf(m))) : 'Band Class';
     bandHost().usePageTitle(name);
-    const palette = (m && palettes.get(m.id)) ?? fallbackPalette(id);
     const character = m?.character;
+    // --- where they are ---
+    const [clock, setClock] = useState(() => new Date());
+    useEffect(() => {
+        const t = setInterval(() => setClock(new Date()), CHECK);
+        return () => clearInterval(t);
+    }, []);
+    const movers = useMemo(() => moversOf(view?.members ?? []), [view?.members]);
+    const where = useMemo(() => whereEveryoneIs(movers, clock), [movers, clock]);
+    const actual = where.get(id);
+    // The room that's shown is the one they were in, until they've walked out of it.
+    const [shown, setShown] = useState(null);
+    const crowd = useRef(new Crowd());
+    const at = shown && shown.id === id && actual && shown.at.place !== actual.place ? shown.at : actual;
+    const leaving = !!at && !!actual && at.place !== actual.place;
+    const walked = shown?.id === id && shown.walked && shown.at.place === at?.place;
+    useEffect(() => {
+        if (!actual)
+            return;
+        const go = (onFoot) => setShown((s) => (s && s.id === id && s.at.place === actual.place ? s : { id, at: actual, walked: onFoot }));
+        const still = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        // (Given another room of their own, they haven't gone anywhere.)
+        const moved = shown && shown.id === id && shown.at.place !== actual.place && !(residentOf(shown.at.place) === id && residentOf(actual.place) === id);
+        if (!moved || still || document.hidden)
+            return go(false);
+        const from = Date.now();
+        const t = setInterval(() => {
+            if (crowd.current.has(id) && !document.hidden && Date.now() - from < WALK_OUT)
+                return;
+            clearInterval(t);
+            go(true);
+        }, 100);
+        return () => clearInterval(t);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [id, actual?.place, shown?.id, shown?.at.place]);
+    const place = at?.place ?? '';
+    const present = at ? whoIsIn(where, place, id) : [];
+    const presentKey = present.join('\n');
+    useLayoutEffect(() => {
+        if (place)
+            crowd.current.be(place, presentKey ? presentKey.split('\n') : [], walked ? id : null);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [place, presentKey]);
+    // The room as whoever lives there has it, whosever page this is: the same room for all who are in it.
+    const host = members.find((x) => x.id === residentOf(place));
+    const kit = at?.kit;
+    const roomKey = JSON.stringify(host ? [host.character.scene, host.character.instrument] : kit);
+    const hostPalette = host && palettes.get(host.id);
+    const room = useMemo(() => {
+        if (!kit)
+            return null;
+        if (host)
+            return { character: drawn(host.character), pal: hostPalette ?? fallbackPalette(host.id), seed: members.indexOf(host) };
+        return { character: publicRoom(kit), pal: fallbackPalette(kit), seed: hashString(kit) % 97 };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [place, roomKey, hostPalette]);
+    const castKey = JSON.stringify(members.map((x) => [x.id, x.character.look, x.character.instrument, x.character.moods]));
+    const cast = useMemo(() => members.map((x) => ({ key: x.id, character: drawn(x.character), pal: palettes.get(x.id) ?? fallbackPalette(x.id) })), 
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [castKey, palettes]);
     // The room fills the box; the student stands in the part the panel (or sheet) and the nav leave free.
     const [boxRef, box] = useBoxSize();
     const [navRef, nav] = useBoxSize();
@@ -226,16 +297,18 @@ export default function StudentPage() {
     // The room, as they left it or as the visitor has: painted again when something's switched.
     // Only the time of day starts over each time their page is opened.
     const visit = useMemo(() => {
-        const v = visitOf(id);
+        const v = visitOf(place);
         v.time = null;
         return v;
-    }, [id]);
+    }, [place]);
+    /** The time of day the page starts from: the clock's, unless the sun or moon's been touched. */
+    const started = hourOf(clock);
     const [rev, setRev] = useState(0);
     // Times of day gone by, for how far their page is scrolled.
     const hoursRef = useRef(0);
     // The hour as it's shown (0 dawn, 1 day, 2 dusk, 3 night), gliding after it, so the sun never jumps.
     const shownRef = useRef(null);
-    useLayoutEffect(() => void (shownRef.current = null), [id]);
+    useLayoutEffect(() => void (shownRef.current = null), [place]);
     // Painting it is done off the page; what's switched in it, or a new look, is painted in when it's ready.
     const painter = useRef(null);
     useEffect(() => {
@@ -244,79 +317,80 @@ export default function StudentPage() {
     }, []);
     const paintedFor = useRef('');
     useEffect(() => {
-        if (!character || !frame)
+        if (!room || !frame)
             return;
-        const hour = shownRef.current?.hour ?? TIMES.indexOf(timeOf(character, visit));
-        const what = `${id}|${frame.w}|${frame.h}`;
-        void painter.current?.set({ kind: 'room', character, pal: palette, seed: index, world: frame, flipped: { ...visit.flipped } }, hour, paintedFor.current !== what);
+        const hour = shownRef.current?.hour ?? TIMES.indexOf(visit.time ?? hourOf(new Date()));
+        const what = `${place}|${frame.w}|${frame.h}`;
+        void painter.current?.set({ kind: 'room', ...room, cast, world: frame, flipped: { ...visit.flipped } }, hour, paintedFor.current !== what);
         paintedFor.current = what;
-    }, [id, character, palette, index, frame, visit, rev]);
+    }, [place, room, cast, frame, visit, rev]);
     const [settings, setSettings] = useState(false);
-    const [choosing, setChoosing] = useState(false);
-    useEffect(() => setChoosing(false), [id, editing]);
+    /** Choosing a room from pictures: their own; one more they go to; or one to send them to. */
+    const [choosing, setChoosing] = useState(null);
+    useEffect(() => setChoosing(null), [id, editing]);
     // What the last frame showed that can be touched, and how much of the picture isn't under the sheet (CSS px).
     const touchRef = useRef([]);
     const clearRef = useRef(Infinity);
     // Looking around: how far each way of doing it says to (-1..1 of what there is), and where the view has got to (px).
     // `lean`: how much of that is the phone's tilt, which the student needn't walk after.
-    const looking = useRef({ cursor: 0, drag: 0, tilt: 0, lean: 0, aimed: 0, pan: 0, along: 0, held: false });
-    useLayoutEffect(() => void (looking.current = { cursor: 0, drag: 0, tilt: looking.current.tilt, lean: looking.current.lean, aimed: 0, pan: 0, along: 0, held: false }), [id]);
+    const looking = useRef({ cursor: 0, drag: 0, tilt: 0, lean: 0, aimed: 0, pan: 0, held: false });
+    useLayoutEffect(() => void (looking.current = { cursor: 0, drag: 0, tilt: looking.current.tilt, lean: looking.current.lean, aimed: 0, pan: 0, held: false }), [place]);
     useTilt((degrees) => {
         looking.current.tilt = tiltLooks(degrees, 1);
     });
     // They dance, and the room moves, to whatever of theirs is playing (a play button's song, else their mix).
     const lookRef = useRef(0);
     /** The moment being shown, for what's painted next. */
-    const moment = useRef({ hour: 0, walk: 0, stride: 0 });
+    const moment = useRef({ hour: 0, people: [] });
     /** Where we're looking, and what time it is there: gliding after the cursor and the page, however often it's asked. */
     const look = useCallback((still, at) => {
-        if (!character || !out || !fit)
+        if (!place || !out || !fit)
             return null;
-        const target = TIMES.indexOf(timeOf(character, visit)) + hoursRef.current;
+        const target = TIMES.indexOf(visit.time ?? started) + hoursRef.current;
         const was = shownRef.current;
         const dt = was ? Math.min(0.25, at - was.at) : 0;
         const hour = still || !was ? target % TIMES.length : easeHours(was.hour, target, dt);
         shownRef.current = { hour, at };
-        // Where we're looking, and the student coming along.
+        // Where we're looking, and everyone coming along.
         const l = looking.current;
         const aim = Math.max(-1, Math.min(1, l.cursor + l.drag));
         l.aimed = still ? aim * out.reach : glide(l.aimed, aim * out.reach, dt, l.held ? 0.05 : 0.16);
         l.lean = still ? 0 : l.lean + (l.tilt * out.reach - l.lean) * (1 - Math.exp(-dt / 0.3));
         l.pan = Math.max(-out.reach, Math.min(out.reach, l.aimed + l.lean));
-        const stroll = strollTo(out, l.aimed, l.along);
-        l.along = stroll.along;
-        moment.current = { hour, walk: still ? 0 : stroll.walk, stride: stroll.stride };
+        crowd.current.step(out, l.aimed, dt, still);
+        moment.current = { hour, people: crowd.current.here };
         const { from, to, k } = lightAt(TIMES[0], hour);
         return { camera: { ox: out.view.ox, oy: out.view.oy, pan: l.pan, scale: fit.scale }, from, to: k > 0 ? to : null, k };
-    }, [character, visit, out, fit]);
+    }, [place, started, visit, out, fit]);
     const shot = useCallback((still) => {
         if (!out || !fit)
             return null;
         const m = still ? musicOf(null, 0) : musicOf(mix.hearing(), performance.now() / 1000, visit.poked, visit.flow);
-        const { hour, walk, stride } = moment.current;
+        const { hour, people } = moment.current;
         const view = viewOf(out, looking.current.pan);
         view.h = Math.max(1, Math.min(view.h, Math.ceil(clearRef.current / fit.scale)));
-        return { kind: 'room', hour, music: heardOf(m), poked: { ...visit.poked }, who: { along: looking.current.along, walk, stride, look: still ? 0 : lookRef.current }, view };
-    }, [mix, visit, out, fit]);
+        return { kind: 'room', hour, music: heardOf(m), poked: { ...visit.poked }, who: people.map(({ id: key, along, back, walk, stride }) => ({ key, along, back, walk, stride, ...(key === id ? { look: still ? 0 : lookRef.current } : { other: true }) })), view };
+    }, [mix, visit, out, fit, id]);
     const scenes = useMemo(() => ({ painter, look, shot, touch: (z) => void (touchRef.current = z) }), [look, shot]);
     // Things in the room answer a touch: lamps, curtains, pets, the sun and moon, and the student.
     const [onThing, setOnThing] = useState(false);
     const thingAt = (e) => {
         const r = e.currentTarget.getBoundingClientRect();
         const f = out?.view ?? { w: CORE_W, h: CORE_H, ox: 0, oy: 0 };
-        const { pan, along } = looking.current;
+        const { pan } = looking.current;
         const x = ((e.clientX - r.left) / r.width) * f.w - f.ox + pan;
         const y = ((e.clientY - r.top) / r.height) * f.h - f.oy;
-        if (Math.abs(x - STAND[0] - along) < 26 && y > STAND[1] - 78 && y < STAND[1] + 2)
-            return { thing: { id: 'student', kind: 'poke', x, y, w: 1, h: 1 }, x };
+        const them = crowd.current.at(x, y);
+        if (them)
+            return { thing: { id: 'student', kind: 'poke', x, y, w: 1, h: 1 }, x, ...(them.id === id ? {} : { other: them.id }) };
         const hit = touchRef.current.filter((z) => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h).sort((a, b) => a.w * a.h - b.w * b.h);
         return { thing: hit[0] ?? null, x };
     };
     const onRoomMove = (e) => {
         const { thing, x } = thingAt(e);
         setOnThing(!!thing);
-        const at = STAND[0] + looking.current.along;
-        lookRef.current = Math.abs(x - at) < 40 ? 0 : x < at ? -1 : 1;
+        const mine = STAND[0] + (crowd.current.here.find((p) => p.id === id)?.along ?? 0);
+        lookRef.current = Math.abs(x - mine) < 40 ? 0 : x < mine ? -1 : 1;
         if (!out)
             return;
         const l = looking.current;
@@ -359,10 +433,13 @@ export default function StudentPage() {
         // (A drag that ends on a lamp isn't a touch of it.)
         if (dragged.current)
             return;
-        const { thing } = thingAt(e);
-        if (!thing || !character)
+        const { thing, other } = thingAt(e);
+        // Somebody else who's here: to their page, in the same room.
+        if (other)
+            return void navigate(`../${other}`, { relative: 'path' });
+        if (!thing)
             return;
-        touch(visit, thing, timeOf(character, visit), performance.now() / 1000);
+        touch(visit, thing, visit.time ?? started, performance.now() / 1000);
         if (thing.kind !== 'poke')
             setRev((v) => v + 1);
     };
@@ -394,7 +471,7 @@ export default function StudentPage() {
     const save = (patch) => patchCharacter(m.id, patch);
     /** The rooms are listed where theirs was. */
     const picking = editing && choosing;
-    /** The rooms the others are in, and who. */
+    /** The rooms that are the others', and whose. */
     const taken = new Map(members.filter((x) => x.id !== m.id && x.character.name).map((x) => [x.character.scene.kit, x.character.name]));
     const running = !!job && ['pending', 'running'].includes(job.status);
     const redraft = (fields) => draft({ ids: [m.id], fields, force: true });
@@ -406,6 +483,28 @@ export default function StudentPage() {
         catch (e) {
             setRollError(e.message);
         }
+    };
+    const nameOf = (x) => {
+        const them = members.find((y) => y.id === x);
+        return them ? displayName(them, Math.max(0, eras.indexOf(them))) : 'someone';
+    };
+    const { haunts } = character.rounds;
+    /** Rooms that can't be chosen just now, and why. */
+    const shut = new Map(choosing === 'go'
+        ? [[character.scene.kit, 'Their own room'], ...haunts.map((h) => [h.kit, 'On their list'])]
+        : choosing === 'send'
+            ? effectiveItems('kits', view.state.catalog).flatMap((k) => (where.get(id)?.kit === k.id ? [[k.id, 'They’re here now']] : isFull(movers, id, k.id, clock) ? [[k.id, 'Full just now']] : []))
+            : []);
+    const choose = (kit) => {
+        setChoosing(null);
+        if (choosing === 'go')
+            return void save({ rounds: { haunts: [...haunts, { kit, why: '', from: 18, to: 21 }] } });
+        if (choosing === 'send') {
+            const now = new Date();
+            return void save({ rounds: { held: { kit, at: now.getTime(), until: sentUntil(movers, id, now) } } });
+        }
+        if (kit !== character.scene.kit)
+            void save({ scene: { kit } });
     };
     const small = m.kind === 'interlude';
     const part = small ? (m.cast ? 'Interlude' : 'In the hallway') : m.kind === 'guest' ? 'Guest performer' : m.kind === 'junior' ? 'Junior member' : '';
@@ -432,10 +531,10 @@ export default function StudentPage() {
     const strip = _jsx(Strip, { members: members, palettes: palettes, current: m.id, room: view.state.title || view.default_title, camp: campFor(view.access) });
     /** Floating in their room. */
     const sound = _jsx(SoundControl, { engine: mix, onChange: readNow, listeningLabel: "Their mix \u00B7 mute" });
-    const panel = (_jsxs("div", { className: "space-y-6 px-5 py-5 sm:px-6", children: [_jsxs("div", { children: [_jsxs("p", { className: "text-[13px] tracking-wide text-stone-300", children: [part, part && eraOf(m) && ' · ', links && !readOnly && m.from && m.to && eraOf(m) ? (_jsx("a", { href: links.span.to(m.from, m.to), target: "_blank", rel: "noopener noreferrer", title: `${links.span.label} (a new tab)`, className: "underline decoration-stone-600 decoration-dotted underline-offset-4 hover:text-amber-100 hover:decoration-amber-200", children: eraOf(m) })) : (eraOf(m))] }), _jsx(EditableText, { value: character.name, editing: editing, placeholder: running ? 'Being written…' : 'No name yet', onSave: (v) => save({ name: v }), className: "mt-1 text-2xl font-semibold leading-tight text-stone-50 sm:text-3xl sm:leading-tight" }), _jsx(EditableText, { value: character.title, editing: editing, placeholder: "A title, like \u201Cthe one with the borrowed headphones\u201D", onSave: (v) => save({ title: v }), className: `${editing ? 'mt-1' : '-mt-0.5'} italic leading-snug text-stone-400`, style: { fontFamily: STORY } }), !small && !character.details.some(([k]) => k === 'Instrument') && _jsxs("p", { className: "mt-2 text-xs text-stone-400", children: ["Plays the ", instrument.toLowerCase()] }), character.details.length > 0 && !editing && (_jsx("dl", { className: "mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs leading-snug", children: character.details.map(([k, v]) => (_jsxs("div", { className: "contents", children: [_jsx("dt", { className: "text-stone-500", children: k }), _jsx("dd", { className: "text-stone-200", children: _jsx(RichLine, { text: v, members: members, self: m.id }) })] }, k))) })), editing && (_jsxs("div", { className: "mt-3 space-y-2", children: [_jsx(LinesField, { label: "Details, one to a line", hint: 'Familiar: a phone with opinions\nAlignment: Restless, brave', value: character.details.map(([k, v]) => `${k}: ${v}`).join('\n'), onSave: (v) => save({ details: lines(v).map((l) => l.match(/^([^:]{1,40}):\s*(.+)$/)).filter((x) => !!x).map((x) => [x[1].trim(), x[2].trim()]) }) }), _jsx(LinesField, { label: "In a line, for the card over their name elsewhere", hint: "Mends bells, and rings them for a light across the water.", value: character.blurb, onSave: (v) => save({ blurb: v.replace(/\s*\n\s*/g, ' ') }) }), _jsx(LinesField, { label: "Highlights for their card in the classroom, one to a line (empty: from the music)", hint: m.auto?.highlights.join('\n') ?? '', value: character.highlights.join('\n'), onSave: (v) => save({ highlights: lines(v) }) }), _jsx(LinesField, { label: "The data that made it fit (empty: written from the music)", hint: m.auto?.data ?? '', value: character.data, onSave: (v) => save({ data: v }) })] })), editing && m.kind === 'junior' && (_jsx("div", { className: "mt-2 flex flex-wrap items-center gap-3 text-xs", children: confirmRemove ? (_jsx(InlineConfirm, { message: "Remove them and their story?", confirmLabel: "Remove", onConfirm: async () => {
+    const panel = (_jsxs("div", { className: "space-y-6 px-5 py-5 sm:px-6", children: [_jsxs("div", { children: [_jsxs("p", { className: "text-[13px] tracking-wide text-stone-300", children: [part, part && eraOf(m) && ' · ', links && !readOnly && m.from && m.to && eraOf(m) ? (_jsx("a", { href: links.span.to(m.from, m.to), target: "_blank", rel: "noopener noreferrer", title: `${links.span.label} (a new tab)`, className: "underline decoration-stone-600 decoration-dotted underline-offset-4 hover:text-amber-100 hover:decoration-amber-200", children: eraOf(m) })) : (eraOf(m))] }), _jsx(EditableText, { value: character.name, editing: editing, placeholder: running ? 'Being written…' : 'No name yet', onSave: (v) => save({ name: v }), className: "mt-1 text-2xl font-semibold leading-tight text-stone-50 sm:text-3xl sm:leading-tight" }), _jsx(EditableText, { value: character.title, editing: editing, placeholder: "A title, like \u201Cthe one with the borrowed headphones\u201D", onSave: (v) => save({ title: v }), className: `${editing ? 'mt-1' : '-mt-0.5'} italic leading-snug text-stone-400`, style: { fontFamily: STORY } }), !small && !character.details.some(([k]) => k === 'Instrument') && _jsxs("p", { className: "mt-2 text-xs text-stone-400", children: ["Plays the ", instrument.toLowerCase()] }), at && !leaving && _jsx(WhereLine, { m: m, at: at, others: present.filter((x) => x !== id), nameOf: nameOf, catalog: view.state.catalog, stories: view.stories }), character.details.length > 0 && !editing && (_jsx("dl", { className: "mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs leading-snug", children: character.details.map(([k, v]) => (_jsxs("div", { className: "contents", children: [_jsx("dt", { className: "text-stone-500", children: k }), _jsx("dd", { className: "text-stone-200", children: _jsx(RichLine, { text: v, members: members, self: m.id }) })] }, k))) })), editing && (_jsxs("div", { className: "mt-3 space-y-2", children: [_jsx(LinesField, { label: "Details, one to a line", hint: 'Familiar: a phone with opinions\nAlignment: Restless, brave', value: character.details.map(([k, v]) => `${k}: ${v}`).join('\n'), onSave: (v) => save({ details: lines(v).map((l) => l.match(/^([^:]{1,40}):\s*(.+)$/)).filter((x) => !!x).map((x) => [x[1].trim(), x[2].trim()]) }) }), _jsx(LinesField, { label: "In a line, for the card over their name elsewhere", hint: "Mends bells, and rings them for a light across the water.", value: character.blurb, onSave: (v) => save({ blurb: v.replace(/\s*\n\s*/g, ' ') }) }), _jsx(LinesField, { label: "Highlights for their card in the classroom, one to a line (empty: from the music)", hint: m.auto?.highlights.join('\n') ?? '', value: character.highlights.join('\n'), onSave: (v) => save({ highlights: lines(v) }) }), _jsx(LinesField, { label: "The data that made it fit (empty: written from the music)", hint: m.auto?.data ?? '', value: character.data, onSave: (v) => save({ data: v }) })] })), editing && m.kind === 'junior' && (_jsx("div", { className: "mt-2 flex flex-wrap items-center gap-3 text-xs", children: confirmRemove ? (_jsx(InlineConfirm, { message: "Remove them and their story?", confirmLabel: "Remove", onConfirm: async () => {
                                 setView(await bandApi.removeCast(m.id));
                                 navigate('..', { relative: 'path' });
-                            }, onCancel: () => setConfirmRemove(false) })) : (_jsx("button", { type: "button", onClick: () => setConfirmRemove(true), className: "text-red-300/80 underline decoration-red-300/30 hover:text-red-200", children: "Remove this junior" })) })), editing && m.cast && _jsx(LinesField, { label: "Their era, in words", hint: "born one spring", value: m.cast.era, onSave: async (v) => setView(await bandApi.setEra(m.id, v.replace(/\s*\n\s*/g, ' '))) })] }), editing ? (_jsx(MoodsEditor, { moods: character.moods, onSave: (moods) => save({ moods }) })) : (character.moods.length > 0 && (_jsx("ul", { className: "flex flex-wrap gap-1.5 text-xs", children: character.moods.map(([w, k]) => (_jsxs("li", { className: "rounded-full border border-white/10 px-2 py-0.5 text-stone-300 first-letter:uppercase", children: [w, " ", _jsx("span", { className: "text-amber-200/80", children: '●'.repeat(k) })] }, w))) }))), character.draft_error && _jsx("p", { className: "text-xs text-red-300", children: character.draft_error }), readOnly ? (!view.state.open_notes && character.note.trim() && (_jsxs("div", { className: "rotate-[-0.6deg] rounded bg-[#f3e7b9] px-4 py-3 text-[#3b3226] shadow-lg", children: [_jsx("div", { className: "text-[10px] uppercase tracking-[0.2em] text-[#8a7a55]", children: "Margin note" }), _jsx("p", { className: "mt-1 whitespace-pre-line text-xl leading-snug", style: { fontFamily: HAND }, children: character.note })] }))) : (_jsxs("div", { className: "rotate-[-0.6deg] rounded bg-[#f3e7b9] px-4 py-3 text-[#3b3226] shadow-lg", children: [_jsx("div", { className: "text-[10px] uppercase tracking-[0.2em] text-[#8a7a55]", style: { fontFamily: 'inherit' }, children: "Margin note \u00B7 yours" }), _jsx(NoteField, { value: character.note, onSave: (v) => save({ note: v }) })] })), editing && _jsx(Pickers, { character: character, catalog: view.state.catalog, taken: taken, onPatch: save }), editing && m.kind === 'guest' && m.guest && (_jsx("div", { className: "space-y-2 pt-2", children: editingGuest ? (_jsx(GuestForm, { initial: m.guest, members: members, submitLabel: "Save guest", onCancel: () => setEditingGuest(false), onSubmit: async (g) => {
+                            }, onCancel: () => setConfirmRemove(false) })) : (_jsx("button", { type: "button", onClick: () => setConfirmRemove(true), className: "text-red-300/80 underline decoration-red-300/30 hover:text-red-200", children: "Remove this junior" })) })), editing && m.cast && _jsx(LinesField, { label: "Their era, in words", hint: "born one spring", value: m.cast.era, onSave: async (v) => setView(await bandApi.setEra(m.id, v.replace(/\s*\n\s*/g, ' '))) })] }), editing ? (_jsx(MoodsEditor, { moods: character.moods, onSave: (moods) => save({ moods }) })) : (character.moods.length > 0 && (_jsx("ul", { className: "flex flex-wrap gap-1.5 text-xs", children: character.moods.map(([w, k]) => (_jsxs("li", { className: "rounded-full border border-white/10 px-2 py-0.5 text-stone-300 first-letter:uppercase", children: [w, " ", _jsx("span", { className: "text-amber-200/80", children: '●'.repeat(k) })] }, w))) }))), character.draft_error && _jsx("p", { className: "text-xs text-red-300", children: character.draft_error }), readOnly ? (!view.state.open_notes && character.note.trim() && (_jsxs("div", { className: "rotate-[-0.6deg] rounded bg-[#f3e7b9] px-4 py-3 text-[#3b3226] shadow-lg", children: [_jsx("div", { className: "text-[10px] uppercase tracking-[0.2em] text-[#8a7a55]", children: "Margin note" }), _jsx("p", { className: "mt-1 whitespace-pre-line text-xl leading-snug", style: { fontFamily: HAND }, children: character.note })] }))) : (_jsxs("div", { className: "rotate-[-0.6deg] rounded bg-[#f3e7b9] px-4 py-3 text-[#3b3226] shadow-lg", children: [_jsx("div", { className: "text-[10px] uppercase tracking-[0.2em] text-[#8a7a55]", style: { fontFamily: 'inherit' }, children: "Margin note \u00B7 yours" }), _jsx(NoteField, { value: character.note, onSave: (v) => save({ note: v }) })] })), editing && (_jsx(RoundsEditor, { m: m, movers: movers, name: name, catalog: view.state.catalog, canDraft: view.llm_configured && !running && !!character.drafted_at, onPatch: save, onChoose: setChoosing, onRedraft: () => draft({ ids: [m.id], rooms: true }) })), editing && _jsx(Pickers, { character: character, catalog: view.state.catalog, taken: taken, onPatch: save }), editing && m.kind === 'guest' && m.guest && (_jsx("div", { className: "space-y-2 pt-2", children: editingGuest ? (_jsx(GuestForm, { initial: m.guest, members: members, submitLabel: "Save guest", onCancel: () => setEditingGuest(false), onSubmit: async (g) => {
                         setView(await bandApi.patchGuest(m.id, g));
                         setEditingGuest(false);
                     } })) : (_jsxs("div", { className: "flex flex-wrap items-center gap-3 text-xs", children: [_jsxs("span", { className: "text-stone-400", children: ["Stands for ", _jsx(ArtistList, { names: m.guest.artists }), m.guest.songs.length > 0 && `${m.guest.artists.length ? ', ' : ''}${m.guest.songs.length} song${m.guest.songs.length === 1 ? '' : 's'}`] }), _jsx("button", { type: "button", onClick: () => setEditingGuest(true), className: "rounded border border-white/10 px-2 py-0.5 text-stone-200 hover:border-white/30", children: "Change songs or dates" }), confirmRemove ? (_jsx(InlineConfirm, { message: "Remove this guest and their story?", confirmLabel: "Remove", onConfirm: async () => {
@@ -452,17 +551,13 @@ export default function StudentPage() {
             return;
         el.scrollTo({ top: el.scrollTop < sheetGap - 4 ? sheetGap : 0, behavior: 'smooth' });
     };
-    return (_jsxs("div", { ref: boxRef, className: "relative overflow-hidden", style: { height: 'calc(100dvh - var(--toy-top))', background: '#1b1822' }, children: [picking ? (_jsx(RoomPicker, { value: character.scene.kit, catalog: view.state.catalog, taken: taken, who: name, 
+    return (_jsxs("div", { ref: boxRef, className: "relative overflow-hidden", style: { height: 'calc(100dvh - var(--toy-top))', background: '#1b1822' }, children: [picking ? (_jsx(RoomPicker, { value: choosing === 'home' ? character.scene.kit : null, catalog: view.state.catalog, taken: taken, shut: shut, title: choosing === 'go' ? `Somewhere ${name} goes` : choosing === 'send' ? `Send ${name} somewhere` : `A room for ${name}`, 
                 // Where the room was; on a phone, that's too little of the screen for a list.
-                style: { top: wide ? (nav?.h ?? 0) : 0, left: 0, bottom: 0, right: wide ? PANEL_W : 0 }, onClose: () => setChoosing(false), onPick: (kit) => {
-                    setChoosing(false);
-                    if (kit !== character.scene.kit)
-                        save({ scene: { kit } });
-                } })) : (_jsx(Picture, { width: out?.view.w ?? CORE_W, height: out?.view.h ?? CORE_H, scenes: scenes, onPointerMove: onRoomMove, onPointerLeave: () => {
+                style: { top: wide ? (nav?.h ?? 0) : 0, left: 0, bottom: 0, right: wide ? PANEL_W : 0 }, onClose: () => setChoosing(null), onPick: choose })) : (_jsx(Picture, { width: out?.view.w ?? CORE_W, height: out?.view.h ?? CORE_H, scenes: scenes, onPointerMove: onRoomMove, onPointerLeave: () => {
                     lookRef.current = 0;
                     setOnThing(false);
                     looking.current.cursor = 0;
-                }, onPointerDown: onRoomDown, onPointerUp: onRoomUp, onPointerCancel: onRoomUp, onClick: onRoomClick, label: `${name} in their room`, className: "absolute left-0 top-0", style: { touchAction: 'pan-y', cursor: onThing ? 'pointer' : 'default', ...(fit ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : { width: '100%', height: '100%' }) } })), _jsx("nav", { ref: navRef, className: "pointer-events-none absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 [&>a]:pointer-events-auto [&>button]:pointer-events-auto [&>div]:pointer-events-auto gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6", style: { right: wide ? PANEL_W : 0 }, children: wide ? _jsx("div", { className: "min-w-0 basis-full", children: strip }) : sound }), wide && !picking && (_jsx("div", { className: "pointer-events-none absolute bottom-0 left-0 z-20 flex items-center gap-2 p-4 text-xs sm:p-6 [&>*]:pointer-events-auto", children: sound })), editing && !choosing && (_jsx("button", { type: "button", onClick: () => setChoosing(true), "aria-label": "Choose their room", title: "Choose their room", className: "absolute z-20 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/60 text-stone-50 shadow-lg backdrop-blur-sm hover:border-amber-300 hover:text-amber-200", style: { left: box ? (wide ? box.w - PANEL_W : box.w) / 2 : '50%', top: box ? (nav?.h ?? 0) + (roomH - (nav?.h ?? 0)) * 0.3 : '30%' }, children: _jsx(Pencil, { size: 20 }) })), wide ? (_jsx("aside", { ref: scrollRef, onScroll: onScroll, className: "absolute bottom-0 right-0 top-0 z-10 overflow-y-auto border-l border-white/10 bg-[#15131b]/80 backdrop-blur-md", style: { width: PANEL_W }, children: panel }, m.id)) : (_jsxs("div", { ref: scrollRef, onScroll: onScroll, className: "absolute inset-x-0 bottom-0 z-10 overflow-y-auto overscroll-contain", style: { top: roomH }, children: [_jsx("div", { "aria-hidden": true, style: { height: sheetGap } }), _jsxs("div", { className: "rounded-t-2xl border-t border-white/10 bg-[#15131b]/90 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md", style: { minHeight: box ? box.h - roomH : undefined }, children: [_jsxs("div", { className: "sticky top-0 z-10 rounded-t-2xl bg-[#15131b]", children: [_jsx("button", { type: "button", onClick: toggleSheet, "aria-label": "Slide the page up or down", className: "flex w-full justify-center pb-2 pt-2.5", children: _jsx("span", { className: "h-1 w-10 rounded-full bg-white/30" }) }), _jsx("div", { className: "px-3 pb-2", children: strip })] }), panel] })] }, m.id))] }));
+                }, onPointerDown: onRoomDown, onPointerUp: onRoomUp, onPointerCancel: onRoomUp, onClick: onRoomClick, label: at && at.kit !== character.scene.kit ? `${name}, out: ${effectiveItems('kits', view.state.catalog).find((k) => k.id === at.kit)?.label}` : `${name} in their room`, className: "absolute left-0 top-0", style: { touchAction: 'pan-y', cursor: onThing ? 'pointer' : 'default', ...(fit ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : { width: '100%', height: '100%' }) } })), _jsx("nav", { ref: navRef, className: "pointer-events-none absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 [&>a]:pointer-events-auto [&>button]:pointer-events-auto [&>div]:pointer-events-auto gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6", style: { right: wide ? PANEL_W : 0 }, children: wide ? _jsx("div", { className: "min-w-0 basis-full", children: strip }) : sound }), wide && !picking && (_jsx("div", { className: "pointer-events-none absolute bottom-0 left-0 z-20 flex items-center gap-2 p-4 text-xs sm:p-6 [&>*]:pointer-events-auto", children: sound })), editing && !choosing && (_jsx("button", { type: "button", onClick: () => setChoosing('home'), "aria-label": "Choose their room", title: "Choose their room", className: "absolute z-20 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/60 text-stone-50 shadow-lg backdrop-blur-sm hover:border-amber-300 hover:text-amber-200", style: { left: box ? (wide ? box.w - PANEL_W : box.w) / 2 : '50%', top: box ? (nav?.h ?? 0) + (roomH - (nav?.h ?? 0)) * 0.3 : '30%' }, children: _jsx(Pencil, { size: 20 }) })), wide ? (_jsx("aside", { ref: scrollRef, onScroll: onScroll, className: "absolute bottom-0 right-0 top-0 z-10 overflow-y-auto border-l border-white/10 bg-[#15131b]/80 backdrop-blur-md", style: { width: PANEL_W }, children: panel }, m.id)) : (_jsxs("div", { ref: scrollRef, onScroll: onScroll, className: "absolute inset-x-0 bottom-0 z-10 overflow-y-auto overscroll-contain", style: { top: roomH }, children: [_jsx("div", { "aria-hidden": true, style: { height: sheetGap } }), _jsxs("div", { className: "rounded-t-2xl border-t border-white/10 bg-[#15131b]/90 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md", style: { minHeight: box ? box.h - roomH : undefined }, children: [_jsxs("div", { className: "sticky top-0 z-10 rounded-t-2xl bg-[#15131b]", children: [_jsx("button", { type: "button", onClick: toggleSheet, "aria-label": "Slide the page up or down", className: "flex w-full justify-center pb-2 pt-2.5", children: _jsx("span", { className: "h-1 w-10 rounded-full bg-white/30" }) }), _jsx("div", { className: "px-3 pb-2", children: strip })] }), panel] })] }, m.id))] }));
 }
 function NoteField({ value, onSave }) {
     const [draft, setDraft] = useState(value);

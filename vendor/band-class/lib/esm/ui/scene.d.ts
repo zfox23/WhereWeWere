@@ -13,13 +13,20 @@ import type { Palette } from './art/figure';
 import type { Px, RGB } from './pixel';
 type Flipped = Record<string, boolean>;
 /** What a picture is painted for: when any of it changes, it's painted again. */
-export type Setting = {
+export type Setting = 
+/** `character`: whose room it is, and whoever's in it unless `cast` is asked for by name. */
+{
     kind: 'room';
     character: Character;
     pal: Palette;
     seed: number;
     world?: Frame;
     flipped: Flipped;
+    cast?: {
+        key: string;
+        character: Character;
+        pal: Palette;
+    }[];
 } | {
     kind: 'class';
     frame: ClassFrame;
@@ -43,13 +50,17 @@ export type Setting = {
 /** What's heard, without the function in it, which can't be sent: `poked` says the same. */
 export type Heard = Omit<Music, 'since'>;
 export declare const heardOf: ({ since: _, ...m }: Music) => Heard;
+/** Somebody in a room: where they are, and who (`key`, in the setting's cast; without, whose room it is). */
+export type Present = Omit<Who, 'character' | 'pal'> & {
+    key?: string;
+};
 /** One frame. */
 export type Shot = {
     kind: 'room';
     hour: number;
     music: Heard;
     poked: Record<string, number>;
-    who: Omit<Who, 'character' | 'pal'>;
+    who: Present | Present[];
     view?: View;
 } | {
     kind: 'class';

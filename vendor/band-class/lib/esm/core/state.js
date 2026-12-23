@@ -8,6 +8,7 @@
  * statistics are worked out from the plays whenever the class is opened.
  */
 import { ACCESSORIES, HAIR_COLORS, HAIR_STYLES, INSTRUMENTS, KITS, MODIFIER_GROUPS, OUTFITS, SKIN_TONES, LOOK_KINDS, BUILDS, HEIGHTS, BOTTOMS, SHOES, cleanExtras, STORY_SECTIONS, CATALOG, COLOUR_PARTS, FORMS, cleanModifiers, inCatalog, } from './catalog';
+export const noRounds = () => ({ haunts: [], company: [], held: null, edited: false });
 /** Fields a student has; the ones in `edited` are the user's and a redraft leaves them alone. */
 export const CHARACTER_FIELDS = ['name', 'title', 'instrument', 'look', 'scene', 'moods', 'details', 'who', 'life', 'music', 'ending'];
 export const EMPTY_STATE = { title: null, subtitle: null, segments: null, characters: {}, guests: [], cast: [], cast_only: false, open_notes: false, catalog: {}, lore: null };
@@ -42,6 +43,9 @@ export const LIMITS = {
     lore: 700,
     essence: 6000,
     places: 30,
+    haunts: 5,
+    why: 200,
+    company: 12,
 };
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DAY_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -105,6 +109,7 @@ export function defaultCharacter(id) {
                 MODIFIER_GROUPS[3].items[r(14, MODIFIER_GROUPS[3].items.length)].id,
             ]),
         },
+        rounds: noRounds(),
         moods: [],
         sections: { who: '', life: '', music: '', ending: '' },
         headings: {},
@@ -173,6 +178,39 @@ function cleanDetails(v) {
     }
     return out;
 }
+const DAY_MS = 86_400_000;
+/** Rooms and hours from anywhere; what isn't said stays as in `base`. */
+export function sanitizeRounds(raw, base) {
+    const r = (raw && typeof raw === 'object' ? raw : {});
+    const hour = (v) => (typeof v === 'number' && Number.isFinite(v) ? ((Math.round(v) % 24) + 24) % 24 : null);
+    const haunts = [];
+    for (const x of Array.isArray(r.haunts) ? r.haunts : base.haunts) {
+        const { kit, why, from, to } = (x && typeof x === 'object' ? x : {});
+        const [a, b] = [hour(from), hour(to)];
+        if (!inCatalog('kits', kit) || a === null || b === null || haunts.some((h) => h.kit === kit))
+            continue;
+        haunts.push({ kit, why: cleanText(why, LIMITS.why), from: a, to: b });
+        if (haunts.length >= LIMITS.haunts)
+            break;
+    }
+    const company = [];
+    for (const x of Array.isArray(r.company) ? r.company : base.company) {
+        const { id, uneasy } = (x && typeof x === 'object' ? x : {});
+        if (!isSegmentId(id) || company.some((c) => c.id === id))
+            continue;
+        company.push({ id, uneasy: uneasy === true });
+        if (company.length >= LIMITS.company)
+            break;
+    }
+    let held = base.held;
+    if ('held' in r) {
+        const { kit, at, until } = (r.held && typeof r.held === 'object' ? r.held : {});
+        const since = typeof at === 'number' && Number.isFinite(at) ? at : null;
+        const good = until === null || (typeof until === 'number' && since !== null && until > since && until <= since + DAY_MS);
+        held = inCatalog('kits', kit) && since !== null && good ? { kit, at: since, until: until } : null;
+    }
+    return { haunts, company, held, edited: typeof r.edited === 'boolean' ? r.edited : base.edited };
+}
 /**
  * A character from anywhere (the database, a backup, a PATCH merged over
  * the stored one, the LLM): every field present and valid, falling back to
@@ -202,6 +240,7 @@ export function sanitizeCharacter(raw, base) {
             kit: inCatalog('kits', scene.kit) ? scene.kit : base.scene.kit,
             modifiers: Array.isArray(scene.modifiers) ? cleanModifiers(scene.modifiers) : base.scene.modifiers,
         },
+        rounds: sanitizeRounds(r.rounds, base.rounds),
         moods: Array.isArray(r.moods) ? cleanMoods(r.moods) : base.moods,
         sections: Object.fromEntries(STORY_SECTIONS.map(({ id }) => [id, text(sections[id], LIMITS.section, base.sections[id], true)])),
         headings: r.headings && typeof r.headings === 'object'
