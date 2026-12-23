@@ -2,6 +2,7 @@
 import { hex, mix, rng } from '../pixel';
 import { beam, speck, stroke, vivid } from './canvas';
 import { swing } from './dance';
+import { bar } from './lights';
 import { INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, leaning, limb, mod, motes, moved, paint, plant, poly, ramp, screen, shadow } from './stage';
 import { hang } from './prints';
 import { BOOKS, HOURS, bigText, cat, curtains, hills, indoorLight, isDark, lamp, shelves, sky, snooze, steam, table, tree, window_ } from './scenery';
@@ -438,6 +439,22 @@ export function cafe(c) {
             if (time !== 'dawn')
                 extra(p, 446, 180, { top: '#3a3448', skin: '#8d5636', hair: '#2b2333', hairStyle: 'short', arms: 'fold', shade: sh }, m.t + 0.5, 0.35 * m.energy, m.pace);
         });
+        // The cups on the shelves over it rattle with the bass, turn about.
+        c.live.push((p, m) => {
+            if (m.on)
+                for (const y of [66, 92])
+                    for (let k = 0; k < 14; k++) {
+                        if (k % 4 === 3 || mod(k + (y > 70 ? 1 : 0) + m.near, 3))
+                            continue;
+                        const up = Math.round(3 * m.dip * m.bass);
+                        if (!up)
+                            continue;
+                        const col = lit([hex('#f4efe6'), pal.primary, hex('#c98a4a'), pal.secondary][(k * 5 + y) % 4]);
+                        p.rect(322 + k * 10, y - 2, 7, 2, lit(hex('#b89a80')));
+                        paint(p, box(322 + k * 10, y - 7 - up, 7, 7), ramp(col), { sh: 1, hi: 0 });
+                        p.set(329 + k * 10, y - 5 - up, col);
+                    }
+        });
         const counter = ramp(lit(pr[2]));
         c.live.push((p, m) => {
             paint(p, box(306, 178, 206, 48), counter, { sh: 5, hi: 1 });
@@ -849,6 +866,33 @@ export function library(c) {
     paint(c.close, blob([[back - 30, B + 6], [back - 28, B - 44], [back - 16, B - 58], [back + 16, B - 58], [back + 28, B - 44], [back + 30, B + 6]]), ramp('#7a3a34'), { sh: 6, hi: 2 });
     for (let q = 0; q < 6; q++)
         c.close.rect(back - 22 + q * 8, B - 50, 2, 2, hex('#e3b85a'));
+    // Books nudge themselves out on the beat, a few along each shelf, as far as their part of the song is strong.
+    c.live.push((p, m) => {
+        if (!m.on)
+            return;
+        for (const [n, x0] of [14, -72, 382, 468].entries()) {
+            if (x0 > c.to || x0 + 84 < c.from)
+                continue;
+            for (let r = 0; r < 7; r++)
+                for (let q = 0; q < 2; q++) {
+                    // (Not the shelves behind the desk.)
+                    if (mod(r + q + n + m.near, 2) || (n > 1 && r > 4))
+                        continue;
+                    const foot = r < 4 ? 8 + 26 + r * 26 : 128 + 27 + (r - 4) * 27;
+                    const x = x0 + 8 + Math.floor(speck(n * 9 + r, q, 181) * 64);
+                    const out = Math.round(m.dip * (1 + 3 * bar(m, r, 7)));
+                    if (out < 1)
+                        continue;
+                    const col = ramp(cols[Math.floor(speck(r, n + q * 5, 182) * cols.length)].map((v, d) => (v * Math.min(255, c.figure.ambient[d]) * 0.72) / 255));
+                    const tall = 14 + Math.floor(speck(q, r + n, 183) * 5);
+                    p.rect(x + 4, foot - tall + out, 1, tall, INK, 0.4);
+                    p.rect(x, foot - tall + out, 4, tall, col[2]);
+                    p.rect(x, foot - tall + out, 1, tall, col[4]);
+                    p.rect(x, foot - tall + out - 1, 4, 1, mix(col[4], [240, 230, 208], 0.5));
+                    p.rect(x + 1, foot - tall + out + 3, 2, 1, col[4]);
+                }
+        }
+    });
 }
 export function studio(c) {
     const { fg, L, R, T, B, pal, time } = c;

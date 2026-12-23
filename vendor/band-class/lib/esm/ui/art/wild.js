@@ -2,7 +2,7 @@
 import { Px, hex, mix, rng } from '../pixel';
 import { patch, bayer, noise, rough, speck, tone, vivid } from './canvas';
 import { dip, swing } from './dance';
-import { bar, curtain, laser, way } from './lights';
+import { bar, curtain, fireflies, laser, starlight, way } from './lights';
 import { distance, growing, laid, moved, INK, blob, box, ell, extra, glowAt, limb, mod, motes, paint, passing, poly, ramp, screen, shadow, within } from './stage';
 import { birds, daylight, isDark, ripples, sky, steam } from './scenery';
 import { along, balloon, boulder, campfire, clouds, dye, falls, fir, folk, leafy, milkyWay, mirror, onlooker, range, sea, soil, tinter, tones, tuft } from './land';
@@ -357,6 +357,8 @@ export function forest(c) {
         frond(c.close, c.edge.l + x, B + 6, len, lean, col);
     for (const [x, y, s] of [[-4, T + 6, 92], [-52, T - 4, 60]])
         leafy(c.close, c.edge.r + x, y + s * 0.5, s, FALL[2], h.side, 760 + s, { tall: 0.5, trunk: hex('#4a3830') });
+    if (isDark(time))
+        c.live.push((p, m) => fireflies(p, m, { x0: L, x1: R, y0: 196, y1: 262, n: 60, seed: 172, from: c.from, to: c.to }));
 }
 export function observatory(c) {
     const { bg, fg, L, R, T, B, pal, time } = c;
@@ -371,6 +373,8 @@ export function observatory(c) {
     const HZ = 176;
     const sun = time === 'night' ? [58, 146] : time === 'day' ? [296, 150] : [150, 158];
     sky(c, L, T, R - L, HZ + 6 - T, { sun, r: 9, hour: h, stars: 1.8, clouds: 0 });
+    if (time === 'night' || time === 'dusk')
+        within(c, (p, m) => starlight(p, m, { x0: L, x1: R, top: T, below: () => HZ - 6, n: 130, seed: 171, from: c.from, to: c.to }));
     if (time !== 'day')
         milkyWay(c, 120, 372, HZ + 6, time === 'night' ? 48 : 34);
     clouds(c, { cols: DECK[time], cover: time === 'day' ? 0.05 : 0, to: 120, low: low(time), hole: { x: sun[0], y: sun[1], r: 20 } });
@@ -947,6 +951,8 @@ export function garden(c) {
     paint(c.close, limb([[c.edge.r + 6, T + 18], [c.edge.r - 44, T + 30], [c.edge.r - 88, T + 24]], [4, 2.6, 1]), bark, { sh: 1, hi: 1 });
     for (const [x, y, z] of [[-6, 24, 62], [-46, 34, 44], [-84, 26, 26]])
         leafy(c.close, c.edge.r + x, T + y + z * 0.5, z, BLOOM, h.side, 880 + z, { tall: 0.5, trunk: hex('#4a3634') });
+    if (isDark(time))
+        c.live.push((p, m) => fireflies(p, m, { x0: L, x1: R, y0: 186, y1: 250, n: 60, seed: 173, from: c.from, to: c.to }));
 }
 /** Kirkjufell's outline, traced from a photograph taken at the falls. */
 const KIRKJUFELL = along([[196, 192], [204, 190], [238, 178], [273, 158], [303, 134], [318, 114], [326, 100], [330, 92], [341, 82], [349, 75], [357, 71], [363, 70], [368, 73], [378, 76], [387, 85], [395, 96], [402, 109], [417, 120], [425, 131], [444, 142], [467, 156], [501, 167], [520, 174], [558, 184], [600, 192]]);
@@ -1657,6 +1663,10 @@ export function ruins(c) {
             bg.set(x, y, tone(dye(green ? ANDES : GRANITE, h.amb, hz, 0.1 + Math.min(0.3, Math.max(0, y - 150) * 0.004)), 0.5 + rel * 3 + (rough(x / 4, y / 4, 137, 2) - 0.5) * 0.5 + (y < top + 2 ? 0.16 : 0), x, y));
         }
     }
+    // On a clear night the stars keep time: a few at once, then others.
+    if (time === 'night') {
+        c.liveBg.push((p, m) => starlight(p, m, { x0: L, x1: R, top: T, below: (x) => (x > 200 && x < 330 ? peak(x) : 112), n: 90, seed: 161, from: c.from, to: c.to }));
+    }
     // Cloud pours over the saddle and burns away again.
     const mist = mix(hex(DECK[time][2]), [255, 255, 255], dark ? 0 : 0.4);
     const vapour = [mix(mist, hz, 0.6), mix(mist, hz, 0.3), mist];
@@ -1722,12 +1732,65 @@ export function ruins(c) {
             for (let j = 0; j < 5; j++)
                 bg.rect(x + e - 1 - (j < 3 ? 0.6 : 0), y - hh * 0.36 - j, 3 + (j < 2 ? 1 : 0), 1, slot);
     };
-    for (const [x, w, hh, d] of [[-128, 13, 13, 1], [-96, 14, 14, 1], [-64, 15, 15, 1], [-14, 13, 13, 1], [16, 14, 14, 1], [64, 14, 14, 1], [94, 15, 15, 1], [140, 15, 16, 1], [318, 14, 14, -1], [350, 14, 14, -1], [404, 13, 13, -1], [436, 14, 14, -1]])
-        house(x, Math.round(crest(x)) + 5, w, hh, d);
-    for (const [x, y, w, hh, d] of [[-146, 232, 20, 20, 1], [-84, 226, 20, 21, 1], [-46, 224, 18, 19, 1], [22, 218, 20, 19, 1], [66, 214, 20, 20, 1], [374, 228, 20, 19, -1], [454, 240, 20, 20, -1], [-112, 252, 26, 26, 1], [18, 246, 27, 27, 1], [414, 252, 25, 25, -1], [520, 244, 20, 20, -1]])
-        house(x, y, w, hh, d);
-    for (let k = 0; k < 15; k++)
-        bg.rect(196 + k * 0.7, 196 + k * 4.4, 11 + k * 0.5, 3, k % 2 ? wall[3] : wall[2]);
+    // The green between the two halves of the city, winding up toward the peak.
+    const lawn = dye(tones('#3a6a24', '#5a9430', '#84c040', '#b4e058', '#dcf48c'), h.amb, hz, 0.02);
+    const mid = (y) => 250 + (y - 186) * 0.62 + 9 * Math.sin((y - 186) * 0.07);
+    for (let y = 187; y < 262; y++) {
+        const half = 5 + (y - 186) * 0.3;
+        for (let x = Math.round(mid(y) - half); x < mid(y) + half; x++) {
+            const step = mod(y + 1.5 * noise(x / 18, 1, 151), 15) < 2.4;
+            bg.set(x, y, step ? tone(wall, 0.5 + (speck(Math.floor(x / 4), y, 152) - 0.5) * 0.5, x, y) : tone(lawn, 0.62 + (rough(x / 9, y / 3, 153, 2) - 0.5) * 0.6, x, y));
+        }
+    }
+    // Beyond the last terrace on the right, forest straight down into the valley.
+    const brink = (y) => 356 + (y - 196) * 2.2 + 8 * noise(y / 9, 1, 154);
+    const jungle = dye(tones('#16301c', '#264a26', '#406a30', '#6a9040'), h.amb, hz, 0.1);
+    for (let y = 196; y < 272; y++)
+        for (let x = Math.round(brink(y)); x < R; x++)
+            if (y > crest(x))
+                bg.set(x, y, tone(jungle, 0.42 + (rough(x / 6, y / 5, 155) - 0.5) * 1.3 - (x - brink(y)) * 0.0012, x, y));
+    // Rows of houses running up the ridge side by side, every one of them pointing at the peak; smaller as they go.
+    const rows = [];
+    for (let n = 0; n < 6; n++)
+        for (let k = 0; k < 6; k++) {
+            const u = k / 5;
+            const [x0, y0] = [-146 + n * 66, 254 - n * 1.6];
+            const x = x0 + (214 + n * 4 - x0) * u ** 0.86;
+            const y = y0 + (190 + (n % 3) - y0) * u ** 0.72;
+            if (x > mid(y) - 12 - (y - 186) * 0.34)
+                continue;
+            const s = 25 - 16 * u ** 0.8;
+            rows.push([x, y, s, s * 1.05, 1]);
+        }
+    // Across the green, the storehouses, in tiers.
+    for (let n = 0; n < 4; n++)
+        for (let k = 0; k < 4; k++) {
+            const y = 203 + n * 13 + k * 1.5;
+            const x = mid(y) + 20 + n * 6 + k * (17 + n * 2);
+            if (x < brink(y) - 14 && speck(n, k, 159) > 0.12)
+                rows.push([x, y, 11 + n * 2.4, 11 + n * 2, -1]);
+        }
+    // A lane of grass between each row and the next, so they're seen for rows.
+    for (let n = 0; n < 6; n++)
+        for (let j = 0; j < 260; j++) {
+            const u = j / 259;
+            const [x0, y0] = [-112 + n * 66, 256 - n * 1.6];
+            const x = x0 + (220 + n * 4 - x0) * u ** 0.86;
+            const y = y0 + (190 + (n % 3) - y0) * u ** 0.72;
+            if (x < mid(y) - 8 && y < 258)
+                for (let i = -(4 - 3.4 * u); i < 4 - 3.4 * u; i++)
+                    bg.set(x + i * 1.6, y, tone(lawn, 0.4 + (rough(x / 5, y / 3, 163, 2) - 0.5) * 0.7, Math.round(x + i), Math.round(y)));
+        }
+    rows.sort((p, q) => p[1] - q[1]).forEach(([x, y, w, hh, d]) => house(Math.round(x), Math.round(y), Math.round(w), Math.round(hh), d));
+    // The hill of the stone that ties up the sun, at the top of the green; one tree, which everybody photographs.
+    for (let j = 0; j < 16; j++)
+        for (let i = -Math.round(17 - j * 0.9); i <= 17 - j * 0.9; i++)
+            bg.set(226 + i, 190 - j, mod(j, 5) < 2 ? tone(wall, 0.6 + i * h.side * 0.02 + (speck(i + 30, j, 160) - 0.5) * 0.4, i, j) : tone(turf, 0.6 + i * h.side * 0.02, 226 + i, j));
+    bg.rect(224, 171, 5, 3, wall[4]);
+    bg.rect(226, 167, 2, 4, wall[4]);
+    bg.line(150, 192, 151, 176, dye([hex('#5a4636')], h.amb)[0]);
+    for (const [x, y, s] of [[146, 180, 12], [155, 178, 12], [150, 174, 13]])
+        leafy(bg, x, y, s, dye(tones('#2c5224', '#447a30', '#6a9e40', '#a0cc60'), h.amb, hz, 0.06), h.side, x + 1300, { full: 0.6 });
     // The round tower of the sun, built on living rock: its one window looks where the sun comes up.
     const [sx, sy] = [612, 254];
     boulder(bg, sx - 2, sy + 4, 36, 17, dye(GRANITE, h.amb, hz, 0.05), h.side, 1190);

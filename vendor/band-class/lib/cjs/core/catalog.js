@@ -18,7 +18,7 @@ exports.modifierGroupOf = modifierGroupOf;
 exports.cleanModifiers = cleanModifiers;
 exports.KITS = [
     { id: 'bedroom', label: 'Bedroom studio', indoor: true, hint: 'a small room with a bed and a desk; staying in, making things, teenage or early-twenties feelings' },
-    { id: 'rooftop', label: 'City rooftop', indoor: false, hint: 'a roof in Queens across the river from Manhattan, a great bridge, a fire escape, string lights, a copper moon some nights; big-city life, nights out, ambition' },
+    { id: 'rooftop', label: 'New York City', indoor: false, hint: 'Manhattan across the East River from Brooklyn: the bridge with its stone arches, the Empire State and One World Trade lit up, a ferry, pigeons, bulbs over a boardwalk; big-city life, nights out, ambition' },
     { id: 'beach', label: 'Beach', indoor: false, hint: 'a cove under brown cliffs with a bridge along them, a big red umbrella, a surfer; summers, holidays, coastal towns, ease' },
     { id: 'forest', label: 'Autumn river', indoor: false, hint: 'a wide stony river between red and gold trees, a small fire, a bird that comes to the hand; retreat, hiking, quiet, folk' },
     { id: 'cafe', label: 'Café', indoor: true, hint: 'a corner café with a counter, a red coffee merchant across the street; work, study, conversation, routine' },
@@ -39,14 +39,14 @@ exports.KITS = [
     { id: 'studio', label: 'Recording studio', indoor: true, hint: 'a mixing desk and a vocal booth; making music, producing, perfectionism, a breakthrough' },
     { id: 'carnival', label: 'Fairground', indoor: false, hint: 'a big wheel that draws rings of light, hot air balloons, striped tents; fun, fairs, childhood, family days, nostalgia' },
     { id: 'space', label: 'Space station', indoor: true, hint: 'portholes onto stars and a planet; sci-fi, synths, escape, distance, big dreams' },
-    { id: 'rink', label: 'Ice rink', indoor: false, hint: 'skating in a city park under towers and autumn trees, floodlights, a crowd going round; first cold days, crushes, holidays, joy' },
+    { id: 'rink', label: 'Central Park', indoor: false, hint: 'Central Park in the fall: rowing boats by Bow Bridge, towers over the trees, old lamps along a path, a saxophonist, fireflies, leaves coming down; walks, first cold days, crushes, thinking things over' },
     { id: 'square', label: 'Times Square', indoor: false, hint: 'a canyon of screens, yellow cabs, a crossing full of people; arriving, overwhelm, spectacle, fame, pop' },
     { id: 'lanterns', label: 'Taipei', indoor: false, hint: 'the lookout on Elephant Mountain over Taipei: Taipei 101 standing over the whole city, tiers of it lighting up, deep green hills, red lanterns, photographers in a row; travel, appetite, nights abroad, new year, ambition' },
     { id: 'castle', label: 'Castle moat', indoor: false, hint: 'a white Japanese castle lit up over still water, cherry blossom, candle boats, koi; reflection, elegance, patience, old places' },
     { id: 'reef', label: 'Coral reef', indoor: false, hint: 'the sea floor among coral, jellyfish that open and close in time, a turtle, two divers waving; weightless, dreamy, ambient, another world' },
     { id: 'waterfall', label: 'Kirkjufellsfoss', indoor: false, hint: 'the falls in Iceland below Kirkjufell, a peak like a hat, with a small bridge over them, shaggy horses, the northern lights; awe, epic, cold air, road trips' },
     { id: 'hills', label: 'Olive hills', indoor: false, hint: 'a Tuscan morning: olive trees, poppies, a town on a hill, hot air balloons, supper laid in the grass; romance, slow days, warmth' },
-    { id: 'ruins', label: 'Ruins in the clouds', indoor: false, hint: 'old stone houses on green terraces high in the Andes, cloud pouring past the peak, llamas; pilgrimage, effort rewarded, mystery' },
+    { id: 'ruins', label: 'Machu Picchu', indoor: false, hint: 'Machu Picchu in early sun: rows of roofless stone houses running up to Huayna Picchu, green terraces, cloud pouring past the peak, llamas, the Milky Way; pilgrimage, effort rewarded, mystery' },
     { id: 'icecave', label: 'Ice cave', indoor: false, hint: 'a vault of blue ice with light running through it, a stream of meltwater, icicles; stillness, glitch, electronica, something hidden' },
     { id: 'backroom', label: 'Bar stage', indoor: true, hint: 'a tiny stage inside an arch of bulbs in the back room of a bar, a band packed in, candles on red tables; first gigs, jazz, open mics, friends who play' },
     { id: 'skatepark', label: 'Skate park', indoor: false, hint: 'concrete ramps, a painted wall and a chain-link fence by the sea, palms, a boombox; rebellion, pop-punk, endless summer, starting over loudly' },
@@ -58,6 +58,7 @@ exports.KITS = [
     { id: 'seoul', label: 'Seoul', indoor: false, hint: 'Namsan over Seoul: the tower on its hill, jagged mountains behind a sea of lights, a bridge that is a rainbow fountain, a fence of lovers\' padlocks, lotus lanterns; first times alone abroad, romance, K-pop, promises' },
     { id: 'barcelona', label: 'Barcelona', indoor: false, hint: 'a winding bench of broken tiles over Barcelona: the Sagrada Família still going up, searchlights over Montjuïc, the sea, a mosaic dragon, parakeets; warmth, art, long evenings, colour, playfulness' },
     { id: 'sanfrancisco', label: 'San Francisco', indoor: false, hint: 'a green slope thick with yellow flowers over the bay: the Golden Gate in the fog, the Transamerica Pyramid, painted houses, a cable car; new jobs, reinvention, optimism, hills, indie and house' },
+    { id: 'tokyo', label: 'Tokyo', indoor: false, hint: 'a crossing in Tokyo in the rain: signs up every wall, umbrellas, a train over the street, skewers at a stall with red lanterns, Tokyo Tower glowing at the end; neon, city pop, anime, getting lost on purpose, friends abroad' },
 ];
 exports.MODIFIER_GROUPS = [
     {

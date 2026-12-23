@@ -5,6 +5,7 @@
  */
 import { hex, mix, rng } from '../pixel';
 import { beam, rough, speck, tone, vivid } from './canvas';
+import { fireflies } from './lights';
 import { dip, swing } from './dance';
 import { distance, moved, laid, leaning, INK, blob, boards, box, ell, extra, flat, glowAt, limb, mod, motes, paint, passing, plant, poly, ramp, shadow, wire } from './stage';
 import { BOOKS, HOURS, bigText, birds, curtains, daylight, hills, indoorLight, isDark, lamp, pine, sky, snooze, window_ } from './scenery';
@@ -1336,4 +1337,6 @@ export function pinenest(c) {
                     c.close.line(a, e, a + d * 9, e + q * (13 - k * 7), hex(q < 0 ? '#3a7a50' : '#28583c'));
             }
         }
+    if (isDark(time))
+        c.live.push((p, m) => fireflies(p, m, { x0: L, x1: R, y0: 130, y1: 250, n: 60, seed: 174, from: c.from, to: c.to }));
 }

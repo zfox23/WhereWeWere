@@ -47,3 +47,25 @@ export interface Curtain {
 }
 /** A curtain of northern lights from `x0` to `x1`, that's an equalizer too: it stands taller and burns brighter where the music is strong, lows to the left and highs to the right. */
 export declare function curtain(p: Px, m: Music, x0: number, x1: number, c: Curtain): void;
+/** Fireflies from `x0` to `x1`, wandering between `y0` and `y1`: with a song on, half of them light on one beat and half on the next. */
+export declare function fireflies(p: Px, m: Music, o: {
+    x0: number;
+    x1: number;
+    y0: number;
+    y1: number;
+    n: number;
+    seed: number;
+    from: number;
+    to: number;
+}): void;
+/** Stars that keep time: a fifth of them to a beat, and a glint of the rest with the highs. `below(x)`: where the land starts. */
+export declare function starlight(p: Px, m: Music, o: {
+    x0: number;
+    x1: number;
+    top: number;
+    below: (x: number) => number;
+    n: number;
+    seed: number;
+    from: number;
+    to: number;
+}): void;

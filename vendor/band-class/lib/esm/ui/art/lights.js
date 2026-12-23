@@ -8,9 +8,9 @@
  * more than every other beat.
  */
 import { mix } from '../pixel';
-import { screen } from './canvas';
+import { screen, speck } from './canvas';
 import { swing } from './dance';
-import { glowAt } from './stage';
+import { glowAt, mod } from './stage';
 const { sin, cos, floor, max, min, round, abs, PI } = Math;
 const clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 /** How strong the music is at `u`, from its lowest (0) to its highest (1). */
@@ -104,5 +104,37 @@ export function curtain(p, m, x0, x1, c) {
             const u = j / tall;
             screen(p, x, y - j, AURORA[floor(u * 32)], a * (1 - u) ** 1.25 * min(1, j / 3 + 0.3));
         }
+    }
+}
+/** Fireflies from `x0` to `x1`, wandering between `y0` and `y1`: with a song on, half of them light on one beat and half on the next. */
+export function fireflies(p, m, o) {
+    for (let k = 0; k < o.n; k++) {
+        const x = o.x0 + mod(speck(k, 1, o.seed) * (o.x1 - o.x0) + sin(m.clock * 0.3 + k) * 20, o.x1 - o.x0);
+        if (x < o.from || x > o.to)
+            continue;
+        const y = o.y0 + speck(k, 2, o.seed) * (o.y1 - o.y0) + sin(m.clock * 0.8 + k * 2) * 5;
+        const v = m.on ? (mod(m.near + k, 2) === 0 ? m.dip : 0.1) : max(0, sin(m.clock * 1.4 + k * 1.7)) ** 3;
+        p.set(x, y, [236, 255, 140], 0.2 + 0.8 * v);
+        if (v > 0.15)
+            glowAt(p, x, y, 7, 7, [206, 255, 90], 0.85 * v);
+    }
+}
+/** Stars that keep time: a fifth of them to a beat, and a glint of the rest with the highs. `below(x)`: where the land starts. */
+export function starlight(p, m, o) {
+    for (let n = 0; n < o.n; n++) {
+        const x = o.x0 + speck(n, 1, o.seed) * (o.x1 - o.x0);
+        if (x < o.from || x > o.to)
+            continue;
+        const y = o.top + speck(n, 2, o.seed) * 118;
+        if (y > o.below(x) - 3)
+            continue;
+        const v = m.on ? (mod(n + m.near, 5) === 0 ? m.dip : 0) + 0.3 * m.highs * speck(n, floor(m.clock * 3), o.seed + 1) : max(0, sin(m.clock * 1.1 + n * 2)) ** 4;
+        if (v < 0.08)
+            continue;
+        p.set(x, y, [255, 255, 255], v);
+        for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]])
+            p.set(x + i, y + j, [190, 214, 255], 0.6 * v);
+        if (n % 4 === 0)
+            glowAt(p, x, y, 6, 6, [180, 206, 255], 0.6 * v);
     }
 }
