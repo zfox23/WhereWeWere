@@ -9,7 +9,7 @@ import { useEffect, useRef } from 'react';
 import { devicePixelRatio } from './fit';
 import { graphics, QUALITY, useGraphics } from './graphics';
 import { PixelCanvas } from './PixelCanvas';
-import { Stack } from './stack';
+import { Stack, drop } from './stack';
 const wantsStill = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 export function Picture({ scenes, ...props }) {
     const { level } = useGraphics();
@@ -75,7 +75,7 @@ function Layered({ scenes, width: _w, height: _h, label, style, ...rest }) {
             void asked.then((f) => {
                 busy = false;
                 if (gone)
-                    return f?.sets.forEach((s) => s.sheets.forEach((x) => x.bmp?.close()));
+                    return f?.sets.forEach((s) => s.sheets.forEach(drop));
                 if (!f)
                     return;
                 graphics.paint(f.ms);

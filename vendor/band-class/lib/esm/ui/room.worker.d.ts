@@ -1,7 +1,7 @@
 /** Band Class — paints pictures off the main thread (see scene.ts, painter.ts). */
 import type { Time, Touchable } from './art/stage';
 import { type Setting, type Shot } from './scene';
-import type { Sheet } from './stack';
+import { type Sheet } from './stack';
 /** Paint a picture (a room, at these times of day); or a frame of the last one painted, whole or in layers. */
 export type ToRoom = {
     do: 'set';
@@ -12,12 +12,18 @@ export type ToRoom = {
     do: 'shoot';
     n: number;
     shot: Shot;
-} | {
+}
+/** `bitmaps`: hand the layers over as bitmaps, where they've been found to come out right; else as pixels. */
+ | {
     do: 'layers';
     n: number;
     shot: Shot;
     both: boolean;
     close: boolean;
+    bitmaps: boolean;
+} | {
+    do: 'probe';
+    n: number;
 } | {
     do: 'forget';
 };
@@ -40,6 +46,12 @@ export type FromRoom = {
 } | {
     did: 'failed';
     n: number;
+}
+/** One see-through pixel (PROBE in stack.ts) as a bitmap, to see how the page shows it. */
+ | {
+    did: 'probe';
+    n: number;
+    bmp: ImageBitmap | null;
 } | {
     did: 'layers';
     n: number;

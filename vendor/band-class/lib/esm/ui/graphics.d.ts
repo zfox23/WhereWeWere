@@ -51,7 +51,7 @@ export declare function askedFor(search: string): {
     level: Level | null;
     meter: boolean;
 };
-/** Whether layers can be had: painted in a worker, handed over as bitmaps. */
+/** Whether layers can be had: they're painted in a worker. */
 export declare function canLayer(): boolean;
 /** A first guess, before anything's been timed. */
 export declare function guess(cores?: number, memory?: number): Level;
@@ -84,7 +84,7 @@ declare class Graphics {
     /** What moves has been painted, in `ms`. */
     paint(ms: number): void;
     settle(t: number): void;
-    /** Layers can't be had after all (the workers won't start, or can't make bitmaps). */
+    /** Layers can't be had after all (the workers won't start, or can't make them). */
     plain(): void;
     /** For tests: as if just opened. */
     reset(): void;

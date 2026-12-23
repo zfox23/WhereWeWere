@@ -11,7 +11,12 @@ import { TIMES } from './art/stage';
 import { graphics } from './graphics';
 import { isExported } from './host';
 import { Px } from './pixel';
+import { shownRight } from './stack';
 import { sceneFor, timesAt } from './scene';
+/** Whether see-through bitmaps come out right in this browser; found out once. Where they don't, layers come as plain pixels. */
+let bitmaps = null;
+/** For tests: as if just opened. */
+export const forgetBrowser = () => void (bitmaps = null);
 /** A worker, and what's been asked of it. */
 class Hand {
     worker;
@@ -45,7 +50,13 @@ class Hand {
     }
     async layers(shot, o) {
         const { turn } = this;
-        const r = await this.ask({ do: 'layers', n: ++this.n, shot, both: o.both, close: o.close });
+        bitmaps ??= this.ask({ do: 'probe', n: ++this.n }).then((r) => {
+            // (A worker that went away hasn't said: ask the next.)
+            if (!r)
+                bitmaps = null;
+            return r?.did === 'probe' && shownRight(r.bmp);
+        });
+        const r = await this.ask({ do: 'layers', n: ++this.n, shot, both: o.both, close: o.close, bitmaps: await bitmaps });
         if (r?.did === 'failed')
             graphics.plain();
         return r?.did === 'layers' ? { turn, sets: r.sets, touch: r.touch, ms: r.ms } : null;

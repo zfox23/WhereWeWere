@@ -17,6 +17,8 @@ export interface LayerFrame {
     touch: Touchable[];
     ms: number;
 }
+/** For tests: as if just opened. */
+export declare const forgetBrowser: () => undefined;
 export declare class Painter {
     private quick;
     private full;

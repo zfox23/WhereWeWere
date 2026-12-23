@@ -4,6 +4,48 @@
  * graphics chip does without painting anything. So looking around is as smooth
  * as the screen, however long what moves in the room takes to paint.
  */
+/** A see-through pixel, and what it has to look like over black. */
+export const PROBE = [200, 100, 40, 128];
+const OVER_BLACK = [100, 50, 20];
+/** Whether a see-through bitmap is shown as it should be here: tried, on the very kind of canvas it would be shown on. */
+export function shownRight(bmp, doc = document) {
+    if (!bmp)
+        return false;
+    try {
+        const canvas = doc.createElement('canvas');
+        const show = canvas.getContext('bitmaprenderer');
+        const eye = doc.createElement('canvas');
+        [eye.width, eye.height] = [1, 1];
+        const look = eye.getContext('2d', { willReadFrequently: true });
+        if (!show || !look)
+            return false;
+        show.transferFromImageBitmap(bmp);
+        look.fillStyle = '#000';
+        look.fillRect(0, 0, 1, 1);
+        look.drawImage(canvas, 0, 0);
+        const seen = look.getImageData(0, 0, 1, 1).data;
+        return OVER_BLACK.every((v, k) => Math.abs(seen[k] - v) < 8);
+    }
+    catch {
+        return false;
+    }
+}
+/** Let go of a sheet that won't be shown. */
+export const drop = ({ image }) => {
+    if (image && 'close' in image)
+        image.close();
+};
+function fill(el, { image, w, h }) {
+    if (!image)
+        return;
+    if ('close' in image)
+        return el.getContext('bitmaprenderer')?.transferFromImageBitmap(image);
+    if (el.width !== w)
+        el.width = w;
+    if (el.height !== h)
+        el.height = h;
+    el.getContext('2d')?.putImageData(new ImageData(image, w, h), 0, 0);
+}
 /** Everything that makes up one time of day in one room, as painted for one setting. */
 class Group {
     el;
@@ -21,12 +63,12 @@ class Group {
             this.el.append(el);
             this.layers.set(s.slot, (l = { el, at: null, moved: '', size: '' }));
         }
-        if (s.bmp)
-            l.el.getContext('bitmaprenderer')?.transferFromImageBitmap(s.bmp);
+        fill(l.el, s);
         if (l.at?.z !== s.z)
             l.el.style.zIndex = String(s.z);
-        if (!s.bmp !== !l.at?.bmp || !l.at)
-            l.el.style.display = s.bmp ? '' : 'none';
+        if (!s.image !== !l.at?.image || !l.at)
+            l.el.style.display = s.image ? '' : 'none';
+        // (What it was made from has been handed on: only whether there was anything matters now.)
         l.at = s;
     }
     /** Only these of the slots that come and go are there now. */
@@ -41,7 +83,7 @@ class Group {
         // To the nearest of the screen's own pixels: finer than the art's, so it glides, and never blurred.
         const snap = (v) => Math.round(v * dpr) / dpr;
         for (const [slot, l] of this.layers) {
-            if (!l.at?.bmp)
+            if (!l.at?.image)
                 continue;
             if (slot === 'close')
                 l.el.style.display = close ? '' : 'none';
@@ -96,7 +138,7 @@ export class Stack {
     live(key, sheets, slots) {
         const g = this.groups.get(key);
         if (!g)
-            return sheets.forEach((s) => s.bmp?.close());
+            return sheets.forEach(drop);
         for (const s of sheets)
             g.put(s);
         g.keep(new Set(slots), new Set([...(this.stills.get(key) ?? []), ...HOURLY]));

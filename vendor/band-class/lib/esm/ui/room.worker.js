@@ -1,5 +1,6 @@
 /** Band Class — paints pictures off the main thread (see scene.ts, painter.ts). */
 import { sceneFor } from './scene';
+import { PROBE } from './stack';
 const ctx = self;
 let scene = null;
 let latest = 0;
@@ -14,14 +15,31 @@ function filled(px) {
         b--;
     return [Math.floor(a / px.w), Math.ceil(b / px.w)];
 }
-async function sheet({ slot, z, x, y, slide, px }) {
-    const [from, to] = filled(px);
-    if (to <= from)
-        return { slot, z, x, y, slide, w: 0, h: 0, bmp: null };
-    const image = new ImageData(px.data.subarray(from * px.w * 4, to * px.w * 4), px.w, to - from);
-    return { slot, z, x, y: y + from, slide, w: px.w, h: to - from, bmp: await createImageBitmap(image) };
+let easel = null;
+/**
+ * Pixels as a bitmap, by way of a canvas. (Straight from pixels, with
+ * createImageBitmap, some browsers forget that a see-through colour has to be
+ * thinned first: fog and glows then come out as pure light.)
+ */
+function bitmap(data, w, h) {
+    easel ??= new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+    const { canvas } = easel;
+    [canvas.width, canvas.height] = [w, h];
+    easel.putImageData(new ImageData(data, w, h), 0, 0);
+    return canvas.transferToImageBitmap();
 }
-ctx.onmessage = async ({ data: e }) => {
+function sheet({ slot, z, x, y, slide, px }, bitmaps) {
+    let [from, to] = filled(px);
+    if (to <= from)
+        return { slot, z, x, y, slide, w: 0, h: 0, image: null };
+    // (A canvas that takes pixels is made afresh when its size changes: let it change seldom.)
+    if (!bitmaps)
+        [from, to] = [Math.floor(from / 48) * 48, Math.min(px.h, Math.ceil(to / 48) * 48)];
+    const data = px.data.subarray(from * px.w * 4, to * px.w * 4);
+    // (Either is a copy: the pictures are used again for the next frame.)
+    return { slot, z, x, y: y + from, slide, w: px.w, h: to - from, image: bitmaps ? bitmap(data, px.w, to - from) : data.slice() };
+}
+ctx.onmessage = ({ data: e }) => {
     if (e.do === 'forget')
         return scene?.forget();
     if (e.do === 'shoot') {
@@ -31,15 +49,25 @@ ctx.onmessage = async ({ data: e }) => {
         ctx.postMessage({ did: 'shoot', n: e.n, w: px.w, h: px.h, data: px.data, touch }, [px.data.buffer]);
         return;
     }
+    if (e.do === 'probe') {
+        let bmp = null;
+        try {
+            bmp = bitmap(new Uint8ClampedArray(PROBE), 1, 1);
+        }
+        catch {
+            /* no canvases off the page here */
+        }
+        return ctx.postMessage({ did: 'probe', n: e.n, bmp }, bmp ? [bmp] : []);
+    }
     if (e.do === 'layers') {
         if (!scene)
             return;
         try {
             const from = performance.now();
             const { sets, touch } = scene.layers(e.shot, e);
-            // (Each bitmap is a copy: the pictures are used again for the next frame, which isn't asked for before this has gone.)
-            const out = await Promise.all(sets.map(async (s) => ({ time: s.time, still: s.still, slots: s.slots, sheets: await Promise.all(s.pieces.map(sheet)) })));
-            ctx.postMessage({ did: 'layers', n: e.n, sets: out, touch, ms: performance.now() - from }, out.flatMap((s) => s.sheets.flatMap((q) => (q.bmp ? [q.bmp] : []))));
+            const out = sets.map((s) => ({ time: s.time, still: s.still, slots: s.slots, sheets: s.pieces.map((q) => sheet(q, e.bitmaps)) }));
+            const given = out.flatMap((s) => s.sheets.flatMap((q) => (!q.image ? [] : q.image instanceof Uint8ClampedArray ? [q.image.buffer] : [q.image])));
+            ctx.postMessage({ did: 'layers', n: e.n, sets: out, touch, ms: performance.now() - from }, given);
         }
         catch (err) {
             console.error('Band Class: a frame couldn’t be made in layers:', err);

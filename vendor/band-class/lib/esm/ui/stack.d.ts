@@ -4,7 +4,7 @@
  * graphics chip does without painting anything. So looking around is as smooth
  * as the screen, however long what moves in the room takes to paint.
  */
-/** A piece of a picture as it comes from the worker (art/stage.ts, `Piece`): its pixels as a bitmap, null when there's nothing on it. */
+/** A piece of a picture as it comes from the worker (art/stage.ts, `Piece`): its pixels, as a bitmap or as they are; null when there's nothing on it. */
 export interface Sheet {
     slot: string;
     z: number;
@@ -15,8 +15,14 @@ export interface Sheet {
     slide: number;
     w: number;
     h: number;
-    bmp: ImageBitmap | null;
+    image: ImageBitmap | Uint8ClampedArray<ArrayBuffer> | null;
 }
+/** A see-through pixel, and what it has to look like over black. */
+export declare const PROBE: number[];
+/** Whether a see-through bitmap is shown as it should be here: tried, on the very kind of canvas it would be shown on. */
+export declare function shownRight(bmp: ImageBitmap | null, doc?: Document): boolean;
+/** Let go of a sheet that won't be shown. */
+export declare const drop: ({ image }: Sheet) => void;
 export interface Camera {
     /** Where the room's core is in the picture, looking straight ahead, and how far along we look (all art px; `pan` needn't be whole). */
     ox: number;

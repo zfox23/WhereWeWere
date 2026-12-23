@@ -144,9 +144,9 @@ export function askedFor(search) {
     const kept = get(tab, FORCED);
     return { level: isLevel(kept) ? kept : null, meter: get(tab, METER) === '1' };
 }
-/** Whether layers can be had: painted in a worker, handed over as bitmaps. */
+/** Whether layers can be had: they're painted in a worker. */
 export function canLayer() {
-    return !isExported() && typeof Worker !== 'undefined' && typeof createImageBitmap === 'function' && typeof ImageBitmapRenderingContext !== 'undefined';
+    return !isExported() && typeof Worker !== 'undefined';
 }
 /** A first guess, before anything's been timed. */
 export function guess(cores = navigator.hardwareConcurrency ?? 4, memory = navigator.deviceMemory ?? 8) {
@@ -211,7 +211,7 @@ class Graphics {
     settle(t) {
         this.governor?.settle(t);
     }
-    /** Layers can't be had after all (the workers won't start, or can't make bitmaps). */
+    /** Layers can't be had after all (the workers won't start, or can't make them). */
     plain() {
         if (this.snapshot.level === 'basic')
             return;
