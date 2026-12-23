@@ -136,7 +136,7 @@ export class Soundscape {
         // The lake's all along the back; there's more to hear of it on the jetty, and among the canoes.
         set('water', { x: ear.x, y: SHORE - 20 }, 0.22 + 0.4 * Math.max(near('jetty', 260), near('canoes', 220)));
         set('fire', { x: FIRE[0], y: FIRE[1] }, s.fire ? 0.8 : 0);
-        set('wind', { x: 1200, y: 170 }, 0.6);
+        set('wind', { x: 1200, y: 170 }, 0.2);
         const chirp = { dawn: 0.12, day: 0, dusk: 0.6, night: 0.9 }[s.time];
         set('crickets0', { x: 210, y: 282 }, chirp);
         set('crickets1', { x: 880, y: 285 }, chirp * 0.8);

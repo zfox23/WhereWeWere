@@ -167,8 +167,8 @@ function paintCamp(c, things, farOff, look) {
             for (const q of [-2, 0, 2])
                 fg.line(x + q * 0.6, y, x + q, y - 3 - (i % 3), i % 2 ? grass[3] : grass[0]);
     }
-    // Little waves along the sand.
-    c.liveBg.push((p, m) => {
+    // Little waves along the sand (they go by with the ground, not the lake).
+    c.live.push((p, m) => {
         for (let x = L; x < R; x++) {
             const w = Math.sin(m.clock * 0.9 + x * 0.05) * 1.2 + Math.sin(x * 0.13 + m.clock * 0.4) * 0.8;
             if ((x + Math.floor(m.clock * 3)) % 5)
@@ -505,17 +505,23 @@ function layLake(p, bg, x0, look) {
 }
 /** Someone's stride: a step about every 7 px. */
 const strideOf = (w) => Math.floor(mod(w.x * 0.32 + w.y * 0.32, 8)) & 7;
-/** The lake, the ground and everyone on it, from the horizon down; and what's in the air over them. */
+/** The lake, and what's on it, from the horizon down. */
+function drawLake(p, camp, x0, m, o) {
+    const { ctx: c } = camp;
+    p.ox = -x0;
+    p.oy = camp.top;
+    layLake(p, c.bg, x0, camp.look);
+    for (const d of c.liveBg)
+        d(p, m);
+    drawSights(p, m, camp.sights, o.sights ?? [], 'lake', x0, camp.look);
+}
+/** The ground and everyone on it; and what's in the air over them. */
 function drawNear(p, camp, x0, campers, m, o) {
     const { ctx: c } = camp;
     const sights = o.sights ?? [];
     const w = p.w;
     p.ox = -x0;
     p.oy = camp.top;
-    layLake(p, c.bg, x0, camp.look);
-    for (const d of c.liveBg)
-        d(p, m);
-    drawSights(p, m, camp.sights, sights, 'lake', x0, camp.look);
     windowed(p, c.fg, x0);
     if (camp.rays)
         through(p, camp.rays.ground, glimmer(m));
@@ -627,6 +633,7 @@ export function drawCamp(camp, w, x0, campers, m, o = {}) {
         lay(f);
         lit(k + 1);
     });
+    drawLake(p, camp, x0, m, o);
     drawNear(p, camp, x0, campers, m, o);
     return p;
 }
@@ -634,6 +641,8 @@ export function drawCamp(camp, w, x0, campers, m, o = {}) {
 const berth = (rate, w) => -(1 - rate) * (CAMP_W / 2 - w / 2);
 /** What never moves of itself, in pieces to be slid along (stage.ts, `Piece`). */
 export const farPieces = (camp, w) => camp.far.map(({ slot, px, rate }, k) => ({ slot, z: k ? 4 + k * 2 : 0, x: berth(rate, w), y: 0, slide: rate, px }));
+/** How deep each strip of the lake is (px). */
+const STRIP = 6;
 /** What moves: the sky's, and all that's near, each on a see-through picture with `spare` px at its sides. */
 export function campPieces(camp, w, x0, spare, campers, m, o) {
     Object.assign(camp.look, { mid: x0 + w / 2, w });
@@ -648,7 +657,25 @@ export function campPieces(camp, w, x0, spare, campers, m, o) {
         out.push({ slot: `ray-${k}`, z: 5 + k * 2, x: left + berth(rate, w), y: 0, slide: rate, px });
     });
     const from = Math.max(0, x0 - spare);
-    const p = new Px(Math.min(CAMP_W, x0 + w + spare) - from, h);
+    const wide = Math.min(CAMP_W, x0 + w + spare) - from;
+    // The lake in strips, each going by as fast as it's far off: until the next painting they're slid along by the page, and all
+    // of a piece the water, the boats and what's reflected would go with the ground, and then jump back.
+    const lake = new Px(wide, SHORE + 12 + camp.top);
+    lake.glass = true;
+    drawLake(lake, camp, from, m, o);
+    if (camp.rays)
+        through(lake, camp.rays.ground, glimmer(m));
+    let y = 0;
+    for (let k = 0; y < lake.h; k++) {
+        // (What stands up from the far shore's water goes with that.)
+        const end = Math.min(lake.h, HORIZON + camp.top + (k + 1) * STRIP);
+        const slide = lakeRate((k ? y + end : 2 * end - STRIP) / 2 - camp.top);
+        const px = Px.of(wide, end - y, lake.data.slice(y * wide * 4, end * wide * 4));
+        // (It's right where it was painted for; from there it goes at its own pace.)
+        out.push({ slot: `lake${k}`, z: 14, x: from - x0 * (1 - slide), y, slide, px });
+        y = end;
+    }
+    const p = new Px(wide, h);
     p.glass = true;
     drawNear(p, camp, from, campers, m, o);
     out.push({ slot: 'all', z: 20, x: from, y: 0, slide: 1, px: p });
