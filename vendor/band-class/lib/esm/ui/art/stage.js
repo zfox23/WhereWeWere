@@ -13,7 +13,7 @@
 import { Px, hex, lay, mix, rng } from '../pixel';
 import { blob, box, ell, flat, glow, limb, lightFigure, paint, poly, ramp, relight, screen } from './canvas';
 import { modifierGroupOf } from '../../core/catalog';
-import { ARC, FACE, drawStill, bodyReach, bodyZone, castSprite, drawBody, drawShadows, findOpen, findUprights, layGround, nowAt } from './heavens';
+import { ARC, FACE, eclipsed, drawStill, bodyReach, bodyZone, castSprite, drawBody, drawShadows, findOpen, findUprights, layGround, nowAt } from './heavens';
 import { dip, nearest, paceOf, stepping, steps, sway } from './dance';
 import { airspace, depths, fallen, flying, layRays, lightAir, raysOf, shineIn } from './rays';
 import { FIG_X, FIG_Y, feelOf, figureFrame, seedOf } from './figure';
@@ -400,7 +400,7 @@ function perform(room, who, m, hours, v, easel, o) {
     const { heaven, ground, fg } = c;
     const now = nowAt(hours, heaven?.arc ?? ARC, heaven?.r);
     if (heaven)
-        now.seen = shown(room, { ...v, pan: 0 }, now.x + v.ox, now.y + v.oy);
+        now.seen = shown(room, { ...v, pan: 0 }, now.x + v.ox, now.y + v.oy) * (heaven.eclipse ? 1 - eclipsed(now).dark : 1);
     // Where the sun is in the picture, from its left edge as the core is.
     const sunX = now.x - slid(c, SKY_RATE, v.pan, true);
     /** Look at what goes by at `rate`: what's drawn on the picture it gives lands where that is. */
@@ -740,6 +740,8 @@ export function rayPieces(room, hours, v, m) {
     const pan = Math.round(v.pan / RAY_PAN) * RAY_PAN;
     const now = nowAt(Math.round(mod(hours, 4) / RAY_HOUR) * RAY_HOUR, heaven.arc, heaven.r);
     const light = raysOf(now, heaven.copper);
+    if (heaven.eclipse)
+        light.a *= 1 - eclipsed(now).dark;
     const slides = layers.map((l) => slid(c, l.rate, pan, true));
     const sun = { x: now.x - slides[0], y: now.y };
     const [w, h] = [v.w + RAY_SPARE * 2, Math.min(v.h, v.oy + RAYS_END)];

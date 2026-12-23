@@ -33,6 +33,15 @@ export function nowAt(hours, arc = ARC, r = 13) {
     const e = (arc.top + under) * Math.sin(Math.PI * u) - under;
     return { kind: sun ? 'sun' : 'moon', x: arc.x0 + (arc.x1 - arc.x0) * u, y: arc.hz - e, high: clamp(e / arc.top), a: smooth((e + under * 0.6) / 26), lean: 1 - 2 * u, seen: 1 };
 }
+/** An eclipse: how far the moon is from the middle of the sun, in their diameters (it comes in from the right), and how much of the light is gone, 0..1. */
+export function eclipsed(n) {
+    if (n.kind !== 'sun')
+        return { aside: 9, dark: 0, total: 0 };
+    // (Steps of the day from noon, as the light leans; the last third of one, on either side, sees it all.)
+    const aside = (n.lean * SUN_UP) / 0.36;
+    const dark = clamp(1 - Math.abs(aside));
+    return { aside, dark: dark ** 1.5, total: smooth((0.13 - Math.abs(aside)) / 0.1) };
+}
 /** Where the sun or moon is touched, on a canvas of its own coordinates (null when it's down). */
 export const bodyZone = (n, r) => {
     const reach = Math.max(r + 6, 16);
@@ -81,7 +90,8 @@ export function drawBody(p, h, n, world) {
     const col = sun ? mix([255, 150, 84], [255, 246, 208], up) : copper ? [200, 90, 60] : [120, 130, 220];
     const rx = Math.round(h.r * (sun ? 9 - 4 * up : copper ? 3 : 4));
     const ry = Math.round(h.r * (sun ? 6 - up : copper ? 3 : 4));
-    const a0 = (sun ? 0.85 : copper ? 0.4 : 0.55) * n.a;
+    const over = h.eclipse && sun ? eclipsed(n) : null;
+    const a0 = (sun ? 0.85 : copper ? 0.4 : 0.55) * n.a * (over ? 1 - 0.9 * over.dark : 1);
     for (let y = Math.max(0, cy - ry); y < Math.min(p.h, cy + ry); y++)
         for (let x = Math.max(0, cx - rx); x < Math.min(p.w, cx + rx); x++) {
             const i = y * p.w + x;
@@ -99,7 +109,7 @@ export function drawBody(p, h, n, world) {
                 for (let k = 0; k < 3; k++)
                     d[i * 4 + k] += (255 - d[i * 4 + k]) * (col[k] / 255) * f;
         }
-    const R = sun ? Math.round(h.r * (1.25 - 0.4 * up)) : h.r;
+    const R = sun ? Math.round(h.r * (over ? 1 : 1.25 - 0.4 * up)) : h.r;
     const face = sun ? mix([255, 226, 164], [255, 250, 224], up) : [0, 0, 0];
     const pale = ramp('#efe8d2');
     for (let b = -R; b <= R; b++)
@@ -114,6 +124,18 @@ export function drawBody(p, h, n, world) {
             if (!o)
                 continue;
             let c = face;
+            if (over && (a - over.aside * 2 * R) ** 2 + (b + over.aside * 0.5 * R) ** 2 <= (R + 0.6) ** 2) {
+                // The moon: only more sky, until it's all there is.
+                if (over.total <= 0)
+                    continue;
+                const v = o * over.total;
+                if (p.glass)
+                    lay(d, i * 4, 8, 12, 22, v);
+                else
+                    for (let k = 0; k < 3; k++)
+                        d[i * 4 + k] += ([8, 12, 22][k] - d[i * 4 + k]) * v;
+                continue;
+            }
             if (copper)
                 c = mix(mix(hex('#a8482c'), hex('#e08a54'), 0.5 + 0.5 * Math.sin(a * 0.7 + 2) * Math.cos(b * 0.6)), [255, 236, 214], Math.min(0.9, Math.max(0, (a - b) / 21 - 0.35) * 1.3));
             else if (!sun) {

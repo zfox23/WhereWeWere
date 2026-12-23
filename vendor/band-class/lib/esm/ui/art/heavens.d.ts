@@ -27,6 +27,8 @@ export interface Heaven {
     r: number;
     /** A moon in eclipse. */
     copper?: boolean;
+    /** The moon goes over the sun in the middle of the day: all of it, at noon. */
+    eclipse?: boolean;
     /** The bare sky, and the sky with its clouds, as they were painted (0: no sky there). */
     bare: Uint32Array;
     clouded: Uint32Array;
@@ -51,6 +53,12 @@ export interface Now {
 export declare const ARC: Arc;
 /** What's in the sky at `hours` (0 dawn, 1 day, 2 dusk, 3 night, and round again). */
 export declare function nowAt(hours: number, arc?: Arc, r?: number): Now;
+/** An eclipse: how far the moon is from the middle of the sun, in their diameters (it comes in from the right), and how much of the light is gone, 0..1. */
+export declare function eclipsed(n: Now): {
+    aside: number;
+    dark: number;
+    total: number;
+};
 /** Where the sun or moon is touched, on a canvas of its own coordinates (null when it's down). */
 export declare const bodyZone: (n: Now, r: number) => {
     x: number;
