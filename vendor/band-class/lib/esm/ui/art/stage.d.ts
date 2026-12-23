@@ -144,7 +144,7 @@ export interface Ctx {
     now: Now;
     /** Close to us, in front of everybody: it slides past quicker than the ground. It's lit darker. Keep to the first or last 110 px inside `edge`, and low. */
     close: Px;
-    /** The picture's left and right edges on the close layer, when looking as far as there is. */
+    /** Just outside the picture's left and right edges on the close layer, when looking as far as there is. */
     edge: {
         l: number;
         r: number;

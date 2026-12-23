@@ -8,7 +8,10 @@
  * shadow of an upright thing lies along the line from the point on the
  * horizon under the sun through the thing's foot, and ends where the line
  * from the sun through its top meets that. So they swing round as the sun
- * crosses and stretch as it sinks. Pure (no DOM).
+ * crosses and stretch as it sinks. The sun is as good as endlessly far off, so
+ * it's in the same direction from everything in the room, wherever that is and
+ * wherever we look: each thing's shadow falls as if we stood in front of it.
+ * Pure (no DOM).
  */
 import { Px } from '../pixel';
 /** Where the sun and moon go, in core coordinates. */
@@ -89,21 +92,20 @@ export interface Ground {
 export declare function layGround(p: Px, hz: number, y0: (x: number) => number): Ground;
 /** Find what has been stood on the ground since it was laid (`near`: and on the layer over it), each piece by itself. */
 export declare function findUprights(g: Ground, fg: Px, near: Px): void;
-/** Lay one upright's shadow into `shade`, as dark as `a` (0..1) at its foot. */
-export declare function throwShadow(shade: Uint8Array, w: number, h: number, u: Upright, sun: {
-    x: number;
+/** Where the light comes from: how far to the right of straight ahead the sun is, and its height in the picture (px, canvas coordinates). */
+export interface Bearing {
+    aside: number;
     y: number;
-}, hz: number, a: number, each?: (i: number, was: number, is: number) => void): void;
+}
+/** Lay one upright's shadow into `shade`, as dark as `a` (0..1) at its foot. */
+export declare function throwShadow(shade: Uint8Array, w: number, h: number, u: Upright, sun: Bearing, hz: number, a: number, each?: (i: number, was: number, is: number) => void): void;
 /** What a picture carries while it's drawn, so that anyone drawn on it throws a shadow too. */
 export interface Casting {
     ground: Ground;
-    sun: {
-        x: number;
-        y: number;
-    };
+    sun: Bearing;
     hz: number;
     a: number;
-    /** The whole of the ground's size, and how far into it the picture starts. The sun and `hz` are in its coordinates. */
+    /** The whole of the ground's size, and how far into it the picture starts. The sun's `y` and `hz` are in its coordinates. */
     w: number;
     h: number;
     dx: number;

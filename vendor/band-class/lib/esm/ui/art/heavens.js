@@ -8,7 +8,10 @@
  * shadow of an upright thing lies along the line from the point on the
  * horizon under the sun through the thing's foot, and ends where the line
  * from the sun through its top meets that. So they swing round as the sun
- * crosses and stretch as it sinks. Pure (no DOM).
+ * crosses and stretch as it sinks. The sun is as good as endlessly far off, so
+ * it's in the same direction from everything in the room, wherever that is and
+ * wherever we look: each thing's shadow falls as if we stood in front of it.
+ * Pure (no DOM).
  */
 import { hex, mix } from '../pixel';
 import { bayer, ramp } from './canvas';
@@ -207,6 +210,7 @@ export function findUprights(g, fg, near) {
 export function throwShadow(shade, w, h, u, sun, hz, a, each) {
     const e = hz - sun.y;
     const d = u.foot - hz;
+    const sunX = u.x + u.w / 2 + sun.aside;
     if (e < 1 || d < 4 || a <= 0)
         return;
     for (let gy = u.foot; gy < h; gy++) {
@@ -216,11 +220,11 @@ export function throwShadow(shade, w, h, u, sun, hz, a, each) {
         if (up > u.h)
             break;
         const sy = Math.round(u.foot - up);
-        const from = Math.max(0, Math.floor(sun.x + (u.x - sun.x) * t));
-        const to = Math.min(w - 1, Math.ceil(sun.x + (u.x + u.w - sun.x) * t));
+        const from = Math.max(0, Math.floor(sunX + (u.x - sunX) * t));
+        const to = Math.min(w - 1, Math.ceil(sunX + (u.x + u.w - sunX) * t));
         const dark = Math.round(255 * a * (1 - 0.5 * Math.min(1, up / 90)));
         for (let gx = from; gx <= to; gx++) {
-            const sx = Math.round(sun.x + (gx - sun.x) / t);
+            const sx = Math.round(sunX + (gx - sunX) / t);
             if (sx < u.x || sx >= u.x + u.w || !u.solid(sx, sy))
                 continue;
             const i = gy * w + gx;
@@ -242,7 +246,7 @@ const standing = (g, w, h, x, y) => x >= 0 && x < w && [0, 1, 2, 3].some((k) => 
 /** Everything standing in the room, and `who` (a sprite with its top-left at x, y and its foot `foot` down): their shadows, on `p`. */
 export function drawShadows(p, c, who) {
     const g = c.ground;
-    const key = `${Math.round(c.sun.x * 2)}|${Math.round(c.sun.y * 2)}|${Math.round(c.a * 200)}`;
+    const key = `${Math.round(c.sun.aside * 2)}|${Math.round(c.sun.y * 2)}|${Math.round(c.a * 200)}`;
     if (key !== g.key) {
         g.key = key;
         g.still.fill(0);

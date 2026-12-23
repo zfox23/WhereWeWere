@@ -125,7 +125,7 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
         is: (id, usual = true) => usual !== !!visit?.flipped[id],
         touch: [], floor: [[60, 286], [420, 284], [100, 294], [380, 294]], wall: [[240, 60]], gear: [308, 280],
         outdoors: false, dark: false, fixed: false, heaven: null, ground: null, now: nowAt(TIMES.indexOf(time)),
-        close: sized({ ...f, w: f.w + CLOSE_PAD * 2, ox: f.ox + CLOSE_PAD }), layers: [], edge: { l: -f.ox - 0.4 * (f.reach ?? 0), r: f.w - f.ox + 0.4 * (f.reach ?? 0) }, rate: 0.62, reach: f.reach ?? 0, beyond: 0, from: -f.ox, to: f.w - f.ox,
+        close: sized({ ...f, w: f.w + CLOSE_PAD * 2, ox: f.ox + CLOSE_PAD }), layers: [], edge: { l: -f.ox - 0.4 * (f.reach ?? 0) - TUCKED, r: f.w - f.ox + 0.4 * (f.reach ?? 0) + TUCKED }, rate: 0.62, reach: f.reach ?? 0, beyond: 0, from: -f.ox, to: f.w - f.ox,
     };
     art(c);
     if (c.heaven)
@@ -230,6 +230,8 @@ const SKY_RATE = 0.12;
 const CLOSE_RATE = 1.4;
 /** Room at the sides of the close layer, for how much further it slides. */
 const CLOSE_PAD = 140;
+/** How far close things are tucked out past the picture's edges, to leave more of the room clear. */
+const TUCKED = 38;
 /**
  * Everything painted on the background since the last call (or since the sky)
  * is this far away: it goes by at `rate` (0.12, the sky; 1, the ground) as we
@@ -389,12 +391,14 @@ export function drawRoom(room, who, m, hours = TIMES.indexOf(room.c.time), view)
     at(1, false);
     over(p, fg);
     const x = STAND[0] + Math.round(who?.along ?? 0);
+    // The sun's direction is the same wherever we look, and wherever they've walked to: only the hour changes it.
+    const aside = now.x - STAND[0];
     const feel = who && feelOf(m.t, m.on ? m.energy : null, m.clock, c.seed, who.look);
-    const fig = who && feel && figureFrame(who.character, who.pal, who.walk ? { ...feel, step: (who.stride ?? 0) & 7, walk: who.walk, look: who.walk } : feel, lightOn(room, c.now.x - x));
+    const fig = who && feel && figureFrame(who.character, who.pal, who.walk ? { ...feel, step: (who.stride ?? 0) & 7, walk: who.walk, look: who.walk } : feel, lightOn(room, aside));
     if (ground && heaven) {
         // Behind a hill or a tower, the sun throws next to nothing.
-        const a = (now.kind === 'sun' ? 0.44 : 0.26) * now.a * (0.25 + 0.75 * shown(room, v, sunX, now.y + v.oy));
-        p.casting = { ground, sun: { x: c.now.x + fg.ox, y: now.y + fg.oy }, hz: ground.hz + fg.oy, a, w: fg.w, h: fg.h, dx: fg.ox - p.ox, dy: fg.oy - p.oy };
+        const a = (now.kind === 'sun' ? 0.44 : 0.26) * now.a * (0.25 + 0.75 * shown(room, { ...v, pan: 0 }, now.x + v.ox, now.y + v.oy));
+        p.casting = { ground, sun: { aside, y: now.y + fg.oy }, hz: ground.hz + fg.oy, a, w: fg.w, h: fg.h, dx: fg.ox - p.ox, dy: fg.oy - p.oy };
         drawShadows(p, p.casting, fig ? { px: fig, x: x - FIG_X + p.ox, y: STAND[1] - FIG_Y + p.oy, foot: FIG_Y } : undefined);
     }
     for (const d of c.live)
@@ -417,7 +421,7 @@ export function drawRoom(room, who, m, hours = TIMES.indexOf(room.c.time), view)
     p.casting = undefined;
     return p;
 }
-/** How much of the sun or moon can be seen past what's in front of it, 0..1, at (x, y) of the picture. */
+/** How much of the sun or moon can be seen past what's in front of it, 0..1, at (x, y) of the picture (looking straight ahead: a glance aside doesn't put the room in the shade). */
 function shown({ c, layers }, v, x, y) {
     let sum = 0;
     for (const [a, b] of FACE) {

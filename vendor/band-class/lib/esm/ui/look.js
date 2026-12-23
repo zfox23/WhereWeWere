@@ -6,12 +6,13 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { STAND } from './art/stage';
-/** As far again as can be seen, half to each side; no more than this (px) a side, for what it takes to paint. */
-const MOST = 330;
+/** How far it swings to each side: a quarter of what can be seen, and no more than this (px). */
+const SWING = 0.25;
+const MOST = 165;
 /** `freeW`: how much of the picture's width (CSS px, from its left) is clear. */
 export function outlook(fit, freeW) {
     const clear = Math.min(fit.w, freeW / fit.scale);
-    const reach = Math.round(Math.min(MOST, clear / 2));
+    const reach = Math.round(Math.min(MOST, clear * SWING));
     return {
         view: { w: fit.w, h: fit.h, ox: fit.ox, oy: fit.oy },
         world: { w: fit.w + reach * 2, h: fit.h, ox: fit.ox + reach, oy: fit.oy, reach },
