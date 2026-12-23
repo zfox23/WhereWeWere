@@ -8,10 +8,29 @@ import { albumArtUrl, previewAudioUrl } from './media';
 import { EMPTY_STATE } from '../core';
 import { bandHost } from './host';
 import { songOf } from './format';
+import { hasUniverse } from './Universe';
 import { EXPORT_BEATS_KEY, EXPORT_LEVELS_KEY, findBeats, packGrid, packedLevelsOf } from './tempo';
 /** Every album art a member's pages show or take colours from. */
 export function artIdsOf(m) {
     return [...m.stats.top_songs.map((s) => s.art_id), ...m.stats.top_albums.map((a) => a.art_id)].filter((id) => !!id);
+}
+/**
+ * As much of the universe as the classroom tells of (Universe.tsx): never what
+ * a place really stands for, nor what a student wants, hides or is about to do.
+ */
+function universeForExport(view) {
+    const { lore } = view.state;
+    if (!lore || !hasUniverse(view))
+        return null;
+    const here = new Set(view.members.map((m) => m.id));
+    return {
+        premise: lore.premise,
+        places: lore.places.map((p) => ({ real: '', guise: p.guise, about: p.about, members: p.members.filter((id) => here.has(id)) })),
+        threads: lore.threads,
+        members: Object.fromEntries(Object.entries(lore.members)
+            .filter(([id, m]) => here.has(id) && m.role)
+            .map(([id, m]) => [id, { name: '', setting: '', role: m.role, want: '', secret: '', arc: '', ties: '', essence: '', heard: '' }])),
+    };
 }
 /**
  * The class as the exported file shows it: previews only for the songs that
@@ -26,6 +45,7 @@ export function viewForExport(view, carried) {
         detected: [],
         state: {
             ...EMPTY_STATE,
+            lore: universeForExport(view),
             title: view.state.title,
             subtitle: view.state.subtitle,
             cast_only: view.state.cast_only,

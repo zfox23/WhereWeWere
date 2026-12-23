@@ -9,7 +9,7 @@ import { Link } from 'react-router-dom';
 import { displayName } from './format';
 import { RichLine } from './Rich';
 import { STORY } from './theme';
-/** Whether there's a universe to read about (only its owner is sent one). */
+/** Whether there's a universe to read about (only its owner is sent one, and an exported copy has what's shown here). */
 export const hasUniverse = (view) => !!view.state.lore && Object.values(view.state.lore.members).some((m) => m.role);
 const HEAD = 'text-[11px] uppercase tracking-[0.25em] text-stone-500';
 export function Universe({ view }) {

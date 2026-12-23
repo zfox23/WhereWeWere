@@ -5,7 +5,7 @@
  * about to do, stay out of it.
  */
 import type { BandView } from '../core';
-/** Whether there's a universe to read about (only its owner is sent one). */
+/** Whether there's a universe to read about (only its owner is sent one, and an exported copy has what's shown here). */
 export declare const hasUniverse: (view: BandView) => boolean;
 export declare function Universe({ view }: {
     view: BandView;
