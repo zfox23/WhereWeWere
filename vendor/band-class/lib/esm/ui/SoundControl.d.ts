@@ -5,13 +5,21 @@
  * the first click anywhere starts it. Once started in this visit, a page
  * starts it at once, so going from the classroom to a student keeps playing.
  * The M key turns it on and off.
+ *
+ * While it's on it's only the speaker; the slider slides out under a mouse or
+ * for the keyboard. With a finger, a tap brings the slider out, another on the
+ * speaker mutes, and it goes in again by itself.
  */
 export interface SoundEngine {
     start(): void;
     stop(): void;
 }
-export declare function SoundControl({ engine, onChange, listeningLabel }: {
+interface Props {
     engine: SoundEngine;
     onChange?: (on: boolean) => void;
     listeningLabel?: string;
-}): import("react").JSX.Element;
+    /** Which way the slider comes out: away from whatever the control is up against, so that the speaker stays put. */
+    grows?: 'left' | 'right';
+}
+export declare function SoundControl({ engine, onChange, listeningLabel, grows }: Props): import("react").JSX.Element;
+export {};
