@@ -2,21 +2,20 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
 /**
  * Band Camp — at a camp. The scene fills the window and is wider than it:
  * drag to look along it, or walk one of your characters (tap where they
- * should go) and it follows them. You hear what's playing nearest them.
+ * should go) and it follows them. One song plays for the whole camp.
  * Tap a character for their card, what you have in common, and to talk.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, BookText, Footprints, MessageCircle, Users, UsersRound, X } from 'lucide-react';
 import { LINE_MS } from '../core/people';
-import { CAMP_H, CAMP_W, SPOTS, spotById } from '../core/camp/ground';
-import { turnAt, turnStart } from '../core/camp/jam';
+import { CAMP_H, CAMP_W, spotById } from '../core/camp/ground';
+import { SONG_MS, TURN_MS, turnAt } from '../core/camp/jam';
 import { besides, canTalk, everyoneAt, gatherings } from '../core/camp/wander';
 import { hourOf } from './art/classroom';
 import { BODY_H, BODY_W } from './art/figure';
 import { musicOf, newVisit, touch as touchThing } from './art/stage';
 import { campApi } from './api';
-import { mixWeights } from './audio';
 import { CampAudio, unheard } from './campAudio';
 import { CampCard, CampDrawer } from './CampPanels';
 import { devicePixelRatio, useBoxSize } from './fit';
@@ -31,8 +30,6 @@ import { AMBER, STORY } from './theme';
 import { useCamp } from './useCamp';
 /** The least of the camp shown across, in art px, however narrow the window. */
 const LEAST_W = 250;
-/** How far a gathering's music carries, in art px. */
-const CARRY = 120;
 /** A drag, rather than a tap (CSS px). */
 const DRAG = 8;
 /** How long one's character keeps trying to walk up to someone who's on the move. */
@@ -136,21 +133,26 @@ export default function CampPage() {
     const cam = useRef(Math.round(CAMP_W / 4));
     const following = useRef(true);
     const everyone = useRef(new Map());
-    const turns = useRef(new Map());
-    /** What each spot is playing: worked out from who was there when its turn began, and kept to until it's over. */
-    const turnOf = useCallback((spot, t, present) => {
-        const from = turnStart(view.seed, spot, t);
-        const held = turns.current.get(spot);
-        if (held?.from === from)
-            return present.length ? held : null;
-        const then = gatherings(everyoneAt(view.seed, keys, from, steers.current)).get(spot) ?? [];
-        const who = new Set(then.length ? then : present);
-        const turn = turnAt(view.seed, spot, cast.filter((c) => who.has(c.card.key)).map((c) => ({ key: c.card.key, songs: c.card.songs.filter((s) => s.preview).map((s) => s.song_key) })), t);
-        if (turn)
-            turns.current.set(spot, turn);
-        return present.length ? turn : null;
-    }, [view, keys, cast, steers]);
-    useEffect(() => turns.current.clear(), [turnOf]);
+    const turn = useRef(null);
+    /** What the camp is playing. A song that has begun is played out, whoever comes or goes, unless its player does. */
+    const players = useMemo(() => cast.map((c) => ({ key: c.card.key, mood: c.card.mood, songs: c.card.songs.filter((s) => s.preview).map((s) => s.song_key) })), [cast]);
+    const turnNow = useCallback((t) => {
+        const held = turn.current;
+        if (held && t >= held.from && t < held.from + TURN_MS && players.some((p) => p.key === held.player))
+            return held;
+        return (turn.current = view ? turnAt(view.seed, players, t) : null);
+    }, [view, players]);
+    const nextTurn = useMemo(() => {
+        let of = null;
+        let next = null;
+        return (now) => {
+            if (now !== of) {
+                of = now;
+                next = now && view ? turnAt(view.seed, players, now.from + TURN_MS) : null;
+            }
+            return next;
+        };
+    }, [view, players]);
     // --- a frame --------------------------------------------------------------------------
     const labels = useRef(new Map());
     const bubble = useRef(null);
@@ -195,28 +197,15 @@ export default function CampPage() {
         const t = now();
         const clock = performance.now() / 1000;
         const at = everyone.current;
-        const me = walkerRef.current ? at.get(walkerRef.current) : undefined;
         const x0 = Math.round(cam.current);
-        const groups = gatherings(at);
-        const ear = me && following.current ? me : { x: x0 + w / 2, y: 240 };
-        const loud = mixWeights(SPOTS.filter((s) => groups.has(s.id)).map((s) => ({ id: s.id, x: s.at[0], y: s.at[1] })), ear, null, CARRY, 2);
-        const spots = new Map();
-        const spotOf = new Map();
-        const playing = new Map();
-        for (const [spot, there] of groups) {
-            const turn = turnOf(spot, t, there);
-            if (!turn)
-                continue;
-            playing.set(spot, turn);
-            for (const k of there)
-                spotOf.set(k, spot);
-            // The far one's only a murmur.
-            const level = loud.get(spot) ?? 0;
-            spots.set(spot, { turn, level: level < 0.12 ? 0 : level });
-        }
-        audio.setSpots(spots);
+        const spotOf = new Map([...gatherings(at)].flatMap(([spot, there]) => there.map((k) => [k, spot])));
+        const playing = turnNow(t);
+        const said = speechRef.current && speechRef.current.text !== '…' ? at.get(speechRef.current.key) : undefined;
+        audio.set(playing, nextTurn(playing), !!said && said.x >= x0 && said.x <= x0 + w);
         const quiet = musicOf(null, still ? 0 : clock, visit.poked);
-        const music = new Map([...playing].map(([spot, turn]) => [spot, still ? quiet : musicOf(audio.hearing(spot) ?? unheard(turn, t), clock)]));
+        // Between songs, everyone takes a breath.
+        const song = !still && playing && t < playing.from + SONG_MS ? (audio.hearing() ?? unheard(playing, t)) : null;
+        const music = song ? musicOf(song, clock) : quiet;
         const campers = cast.flatMap(({ card }) => {
             const where = at.get(card.key);
             if (!where)
@@ -226,13 +215,12 @@ export default function CampPage() {
             return [{
                     key: card.key,
                     where,
-                    music: heardOf((spot && music.get(spot)) || quiet),
+                    music: heardOf(spot ? music : quiet),
                     look: Math.abs(middle - where.x) < 20 ? 0 : middle < where.x ? -1 : 1,
-                    playing: !!spot && playing.get(spot)?.player === card.key,
+                    playing: !!song && playing?.player === card.key,
                 }];
         });
-        const lead = audio.loudest();
-        const place = still ? quiet : musicOf(lead ? audio.hearing(lead) : null, clock, visit.poked, visit.flow);
+        const place = still ? quiet : musicOf(audio.hearing(), clock, visit.poked, visit.flow);
         return {
             kind: 'camp',
             music: heardOf(place),
@@ -243,16 +231,15 @@ export default function CampPage() {
             hovered: pick.current.hovered ?? pick.current.chosen,
             mine: walkerRef.current && steers.current.get(walkerRef.current)?.until === null ? walkerRef.current : null,
         };
-    }, [cast, now, steers, audio, w, turnOf, visit]);
+    }, [cast, now, audio, w, turnNow, nextTurn, visit]);
     const scenes = useMemo(() => ({ painter, look, shot, touch: (z) => void (things.current = z) }), [look, shot]);
     // What's heard, in words; and whose line it is, in a conversation being told.
     const songs = useMemo(() => new Map(cast.flatMap((c) => c.card.songs.map((s) => [s.song_key, s]))), [cast]);
     useEffect(() => {
         const timer = setInterval(() => {
-            const spot = audio.loudest();
-            const turn = spot ? turns.current.get(spot) : undefined;
-            const song = turn && songs.get(turn.song);
-            const who = turn && cast.find((c) => c.card.key === turn.player);
+            const on = audio.playing ? turn.current : null;
+            const song = on && songs.get(on.song);
+            const who = on && cast.find((c) => c.card.key === on.player);
             setHeard((h0) => {
                 if (!song || !who)
                     return null;

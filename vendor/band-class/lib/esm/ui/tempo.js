@@ -74,6 +74,27 @@ export function levelsOf(songKey) {
     return opened.get(songKey);
 }
 export const packedLevelsOf = (songKey) => packed.get(songKey);
+/** How loud each song's recording is (RMS over all of it; 0: couldn't be found), to even them out. */
+const LOUD_KEY = 'wwp.band.loudness.v1';
+const loudness = new Map((() => {
+    try {
+        return Object.entries(JSON.parse(localStorage.getItem(LOUD_KEY) ?? '{}'));
+    }
+    catch {
+        return [];
+    }
+})());
+/** Null: not known (yet). */
+export const loudnessOf = (songKey) => loudness.get(songKey) ?? null;
+function keepLoudness(key, rms) {
+    loudness.set(key, Math.round(rms * 1e4) / 1e4);
+    try {
+        localStorage.setItem(LOUD_KEY, JSON.stringify(Object.fromEntries([...loudness].slice(-KEEP))));
+    }
+    catch {
+        /* private mode or full */
+    }
+}
 // --- analysis -----------------------------------------------------------------
 let worker;
 const replies = new Map();
@@ -127,7 +148,12 @@ async function analyse(songKey) {
         for (let i = 0; i < d.length; i++)
             mono[i] += d[i] / buf.numberOfChannels;
     }
-    return inWorker(songKey, mono, buf.sampleRate);
+    let sum = 0;
+    for (const x of mono)
+        sum += x * x;
+    // (Before the samples are handed to the worker.)
+    const loud = Math.sqrt(sum / Math.max(1, mono.length));
+    return { ...(await inWorker(songKey, mono, buf.sampleRate)), loud };
 }
 function keep(key, f) {
     known.set(key, f.grid);
@@ -136,6 +162,7 @@ function keep(key, f) {
     packed.set(key, f.levels ?? '');
     opened.delete(key);
     saveLevels();
+    keepLoudness(key, f.loud ?? 0);
 }
 const queue = [];
 const waiting = new Set();
@@ -175,8 +202,8 @@ function seedFromExport() {
 export function beatOf(songKey) {
     seedFromExport();
     const grid = known.get(songKey);
-    // Beats found before levels were kept: look once more, for the levels.
-    if (grid !== undefined && (packed.has(songKey) || isExported()))
+    // Beats found before levels (or loudness) were kept: look once more, for those.
+    if (grid !== undefined && ((packed.has(songKey) && loudness.has(songKey)) || isExported()))
         return grid;
     if (typeof window === 'undefined' || waiting.has(songKey))
         return grid ?? null;

@@ -1,24 +1,40 @@
 /**
- * Band Camp — its sound. Each gathering plays through its people's songs by
- * the camp's clock (core/camp/jam.ts), so everyone listening hears the same
- * thing at the same moment. One hears the nearest gathering or two, louder
- * the closer one is.
+ * Band Camp — its sound: one song at a time for the whole camp, by the camp's
+ * clock (core/camp/jam.ts), so everyone listening hears the same thing at the
+ * same moment, wherever they are in it. Each fades out before the next comes
+ * in; loud recordings are turned down to the quiet ones; and it all drops
+ * while two characters are heard talking.
  */
-import { OVERLAP_MS, TURN_MS } from '../core/camp/jam';
+import { SONG_MS } from '../core/camp/jam';
 import { getVolume } from './audio';
 import { previewAudioUrl } from './media';
-import { beatPhase, hearingOf, knownBeat } from './tempo';
+import { beatOf, beatPhase, hearingOf, knownBeat, loudnessOf } from './tempo';
 /** How far a song may drift from the camp's clock before it's put right (s). */
 const DRIFT = 0.4;
-/** Softer than this isn't worth fetching a song for. */
-const FAINT = 0.05;
-/** How loud a turn's song is at time `t`, 0–1: up as it comes in, down as the next does. */
-export const turnLevel = (turn, t) => Math.max(0, Math.min(1, (t - turn.from) / OVERLAP_MS, (turn.from + TURN_MS + OVERLAP_MS - t) / OVERLAP_MS));
+/** How long a song takes to come in, and to go (ms). */
+export const FADE_MS = 1_500;
+/** The next song is fetched this long before it starts (ms). */
+const AHEAD_MS = 8_000;
+/** What's left of the music under a conversation. */
+export const UNDER_TALK = 0.33;
+/** How loud every recording is brought down to (RMS), and by how much at most. */
+const EVEN = 0.126;
+const LEAST_GAIN = 0.25;
+const STEP_MS = 50;
+/** How loud a turn's song is at time `t`, 0–1: up as it comes in, and gone before the next. */
+export const turnLevel = (turn, t) => Math.max(0, Math.min(1, (t - turn.from) / FADE_MS, (turn.from + SONG_MS - t) / FADE_MS));
+/** What to turn a recording this loud down to (one that isn't known yet: somewhere between). */
+export const evenGain = (rms) => (rms === null ? 0.6 : rms <= 0 ? 1 : Math.max(LEAST_GAIN, Math.min(1, EVEN / rms)));
+const toward = (at, goal, by) => at + Math.sign(goal - at) * Math.min(Math.abs(goal - at), by);
 export class CampAudio {
     clock;
+    /** The song now, and the next once it's being fetched; by turn. */
     voices = new Map();
-    levels = new Map();
-    wanted = new Map();
+    now = null;
+    next = null;
+    level = 0;
+    duck = 1;
+    talking = false;
     timer = null;
     on = false;
     /** `clock`: the camp's time now (ms). */
@@ -31,13 +47,13 @@ export class CampAudio {
     start() {
         this.on = true;
         if (!this.timer)
-            this.timer = setInterval(() => this.step(), 50);
+            this.timer = setInterval(() => this.step(), STEP_MS);
     }
     stop() {
         this.on = false;
         for (const id of [...this.voices.keys()])
             this.drop(id);
-        this.levels.clear();
+        this.level = 0;
         if (this.timer)
             clearInterval(this.timer);
         this.timer = null;
@@ -45,31 +61,16 @@ export class CampAudio {
     destroy() {
         this.stop();
     }
-    /** What each spot in earshot is playing, and how loud it is from here. */
-    setSpots(spots) {
-        this.wanted = spots;
+    /** What the camp is playing, what's next, and whether a conversation is being heard. */
+    set(now, next, talking) {
+        this.now = now;
+        this.next = next;
+        this.talking = talking;
     }
-    /** The song at a spot as it sounds now; null when it isn't being heard. */
-    hearing(spot) {
-        if (!this.on)
-            return null;
-        let best = null;
-        for (const v of this.voices.values()) {
-            if (v.spot !== spot || v.failed)
-                continue;
-            const level = turnLevel(v.turn, this.clock());
-            if (!best || level > best.level)
-                best = { v, level };
-        }
-        return best ? hearingOf(best.v.el, best.v.turn.song, Math.max(0.5, this.levels.get(spot) ?? 0)) : null;
-    }
-    /** The spot heard most. */
-    loudest() {
-        let best = null;
-        for (const [s, l] of this.levels)
-            if (l > FAINT && l > (this.levels.get(best ?? '') ?? 0))
-                best = s;
-        return this.on ? best : null;
+    /** The song as it sounds now; null when it isn't being heard. */
+    hearing() {
+        const v = this.on && this.now ? this.voices.get(idOf(this.now)) : undefined;
+        return v && !v.failed ? hearingOf(v.el, v.turn.song, Math.max(0.5, this.level)) : null;
     }
     drop(id) {
         const v = this.voices.get(id);
@@ -79,37 +80,37 @@ export class CampAudio {
         v.el.pause();
         v.el.src = '';
     }
+    fetch(turn) {
+        if (this.voices.has(idOf(turn)))
+            return;
+        const el = new Audio(previewAudioUrl(turn.song));
+        const v = { turn, el, failed: false, checked: 0, gain: evenGain(loudnessOf(turn.song)) };
+        el.preload = 'auto';
+        el.volume = 0;
+        el.addEventListener('error', () => (v.failed = true));
+        el.addEventListener('loadedmetadata', () => this.align(v));
+        this.voices.set(idOf(turn), v);
+        // How loud it is, and its beat, are found while it's on its way.
+        beatOf(turn.song);
+    }
     step() {
         const now = this.clock();
-        for (const spot of new Set([...this.levels.keys(), ...this.wanted.keys()])) {
-            const goal = this.wanted.get(spot)?.level ?? 0;
-            const at = this.levels.get(spot) ?? 0;
-            const next = at + Math.sign(goal - at) * Math.min(Math.abs(goal - at), 0.05);
-            if (next <= 0.001)
-                this.levels.delete(spot);
-            else
-                this.levels.set(spot, next);
-        }
-        for (const [spot, { turn, level }] of this.wanted) {
-            const id = `${spot}|${turn.n}`;
-            if (level < FAINT || this.voices.has(id))
-                continue;
-            const el = new Audio(previewAudioUrl(turn.song));
-            const v = { spot, turn, el, failed: false, checked: 0 };
-            el.preload = 'auto';
-            el.volume = 0;
-            el.addEventListener('error', () => (v.failed = true));
-            el.addEventListener('loadedmetadata', () => this.align(v));
-            this.voices.set(id, v);
-            el.play().catch(() => { });
-        }
+        this.level = toward(this.level, 1, 0.05);
+        this.duck = toward(this.duck, this.talking ? UNDER_TALK : 1, 0.03);
+        if (this.now && now < this.now.from + SONG_MS)
+            this.fetch(this.now);
+        if (this.next && now >= this.next.from - AHEAD_MS)
+            this.fetch(this.next);
+        const wanted = new Set([this.now, this.next].flatMap((t) => (t ? [idOf(t)] : [])));
         for (const [id, v] of this.voices) {
-            const level = this.levels.get(v.spot) ?? 0;
-            if (level === 0 || now > v.turn.from + TURN_MS + OVERLAP_MS) {
+            if (!wanted.has(id) || now >= v.turn.from + SONG_MS) {
                 this.drop(id);
                 continue;
             }
-            v.el.volume = Math.max(0, Math.min(1, level * turnLevel(v.turn, now) * getVolume()));
+            if (now < v.turn.from)
+                continue;
+            v.gain = toward(v.gain, evenGain(loudnessOf(v.turn.song)), 0.01);
+            v.el.volume = Math.max(0, Math.min(1, this.level * this.duck * v.gain * turnLevel(v.turn, now) * getVolume()));
             if (v.failed || v.el.ended)
                 continue;
             if (v.el.paused)
@@ -121,17 +122,20 @@ export class CampAudio {
     /** Put a song where the camp's clock says it is. */
     align(v) {
         const now = this.clock();
+        if (now < v.turn.from)
+            return;
         v.checked = now;
-        const at = Math.max(0, (now - v.turn.from) / 1000);
+        const at = (now - v.turn.from) / 1000;
         if (v.el.readyState < 1 || (Number.isFinite(v.el.duration) && at >= v.el.duration))
             return;
         if (Math.abs(v.el.currentTime - at) > DRIFT)
             v.el.currentTime = at;
     }
 }
+const idOf = (t) => `${t.n}|${t.song}`;
 /**
- * A gathering out of earshot (or with the sound off) still plays: to its
- * song's beat when that's known, or a steady one of its own.
+ * With the sound off, the camp still plays: to its song's beat when that's
+ * known, or a steady one of its own.
  */
 export function unheard(turn, now) {
     const t = Math.max(0, (now - turn.from) / 1000);

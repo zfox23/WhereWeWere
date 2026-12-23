@@ -1,18 +1,29 @@
 /**
- * Band Camp — its sound. Each gathering plays through its people's songs by
- * the camp's clock (core/camp/jam.ts), so everyone listening hears the same
- * thing at the same moment. One hears the nearest gathering or two, louder
- * the closer one is.
+ * Band Camp — its sound: one song at a time for the whole camp, by the camp's
+ * clock (core/camp/jam.ts), so everyone listening hears the same thing at the
+ * same moment, wherever they are in it. Each fades out before the next comes
+ * in; loud recordings are turned down to the quiet ones; and it all drops
+ * while two characters are heard talking.
  */
 import { type Turn } from '../core/camp/jam';
 import { type Hearing } from './tempo';
-/** How loud a turn's song is at time `t`, 0–1: up as it comes in, down as the next does. */
+/** How long a song takes to come in, and to go (ms). */
+export declare const FADE_MS = 1500;
+/** What's left of the music under a conversation. */
+export declare const UNDER_TALK = 0.33;
+/** How loud a turn's song is at time `t`, 0–1: up as it comes in, and gone before the next. */
 export declare const turnLevel: (turn: Pick<Turn, 'from'>, t: number) => number;
+/** What to turn a recording this loud down to (one that isn't known yet: somewhere between). */
+export declare const evenGain: (rms: number | null) => number;
 export declare class CampAudio {
     private readonly clock;
+    /** The song now, and the next once it's being fetched; by turn. */
     private voices;
-    private levels;
-    private wanted;
+    private now;
+    private next;
+    private level;
+    private duck;
+    private talking;
     private timer;
     private on;
     /** `clock`: the camp's time now (ms). */
@@ -21,22 +32,18 @@ export declare class CampAudio {
     start(): void;
     stop(): void;
     destroy(): void;
-    /** What each spot in earshot is playing, and how loud it is from here. */
-    setSpots(spots: Map<string, {
-        turn: Turn;
-        level: number;
-    }>): void;
-    /** The song at a spot as it sounds now; null when it isn't being heard. */
-    hearing(spot: string): Hearing | null;
-    /** The spot heard most. */
-    loudest(): string | null;
+    /** What the camp is playing, what's next, and whether a conversation is being heard. */
+    set(now: Turn | null, next: Turn | null, talking: boolean): void;
+    /** The song as it sounds now; null when it isn't being heard. */
+    hearing(): Hearing | null;
     private drop;
+    private fetch;
     private step;
     /** Put a song where the camp's clock says it is. */
     private align;
 }
 /**
- * A gathering out of earshot (or with the sound off) still plays: to its
- * song's beat when that's known, or a steady one of its own.
+ * With the sound off, the camp still plays: to its song's beat when that's
+ * known, or a steady one of its own.
  */
 export declare function unheard(turn: Turn, now: number): Hearing;
