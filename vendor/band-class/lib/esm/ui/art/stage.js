@@ -15,6 +15,7 @@ import { blob, box, ell, flat, glow, limb, lightFigure, paint, poly, ramp, relig
 import { modifierGroupOf } from '../../core/catalog';
 import { ARC, FACE, drawStill, bodyReach, bodyZone, castSprite, drawBody, drawShadows, findOpen, findUprights, layGround, nowAt } from './heavens';
 import { dip, nearest, paceOf, stepping, steps, sway } from './dance';
+import { airspace, depths, fallen, flying, layRays, lightAir, raysOf, shineIn } from './rays';
 import { FIG_X, FIG_Y, feelOf, figureFrame, seedOf } from './figure';
 export const CORE_W = 480;
 export const CORE_H = 300;
@@ -136,7 +137,7 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
         figure: { ambient: [255, 255, 255], rim: { col: [255, 255, 255], a: 0.2, side: 1 } },
         is: (id, usual = true) => usual !== !!visit?.flipped[id],
         touch: [], floor: [[60, 286], [420, 284], [100, 294], [380, 294]], wall: [[240, 60]], gear: [308, 280],
-        outdoors: false, dark: false, fixed: false, heaven: null, ground: null, now: nowAt(TIMES.indexOf(time)),
+        outdoors: false, dark: false, fixed: false, heaven: null, flyers: [], ground: null, floorboards: null, depths: null, now: nowAt(TIMES.indexOf(time)),
         close: sized({ ...f, w: f.w + CLOSE_PAD * 2, ox: f.ox + CLOSE_PAD }), layers: [], edge: { l: -f.ox - 0.4 * (f.reach ?? 0) - TUCKED, r: f.w - f.ox + 0.4 * (f.reach ?? 0) + TUCKED }, rate: 0.62, reach: f.reach ?? 0, beyond: 0, from: -f.ox, to: f.w - f.ox, past: 0,
     };
     art(c);
@@ -145,9 +146,10 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
     dress?.(c);
     // Shadows are for out of doors: inside, the light comes from all round.
     if (!c.outdoors)
-        c.ground = null;
-    if (c.ground)
-        findUprights(c.ground, c.fg, c.near);
+        [c.floorboards, c.ground] = [c.ground, null];
+    for (const g of [c.ground, c.floorboards])
+        if (g)
+            findUprights(g, c.fg, c.near);
     const lights = c.lights.map((l) => ({ ...l, x: l.x + f.ox, y: l.y + f.oy }));
     relight(c.fg, c.ambient, lights);
     for (const e of c.emit)
@@ -162,9 +164,10 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
     if (!c.fixed)
         for (const p of [c.fg, c.near, c.close])
             byRows(p);
-    if (c.ground)
-        c.ground.laid = new Uint32Array(0);
-    return { c, layers: layersOf(c), rims: new Map() };
+    for (const g of [c.ground, c.floorboards])
+        if (g)
+            g.laid = new Uint32Array(0);
+    return { c, layers: layersOf(c), rims: new Map(), air: null, rays: { key: '', pieces: [] } };
 }
 /** Where the background was left unpainted, carry on what's above (or below) it. */
 function fillGaps(p) {
@@ -396,6 +399,8 @@ function perform(room, who, m, hours, v, easel, o) {
     const { c } = room;
     const { heaven, ground, fg } = c;
     const now = nowAt(hours, heaven?.arc ?? ARC, heaven?.r);
+    if (heaven)
+        now.seen = shown(room, { ...v, pan: 0 }, now.x + v.ox, now.y + v.oy);
     // Where the sun is in the picture, from its left edge as the core is.
     const sunX = now.x - slid(c, SKY_RATE, v.pan, true);
     /** Look at what goes by at `rate`: what's drawn on the picture it gives lands where that is. */
@@ -431,6 +436,7 @@ function perform(room, who, m, hours, v, easel, o) {
         for (const { d, i, k: of } of inside)
             if (of === k)
                 draw(`far${i}`, (slot) => at(slot, rateOf(c, i, 'live')), d, `far-in${k}`);
+        o.rays?.(at('all', l.rate), k);
     }
     c.liveBg.forEach((d, i) => {
         if (c.inside.has(d))
@@ -447,10 +453,11 @@ function perform(room, who, m, hours, v, easel, o) {
     const fig = who && feel && figureFrame(who.character, who.pal, who.walk ? { ...feel, stride: (who.stride ?? 0) & 7, walk: who.walk, look: who.walk } : feel, lightOn(room, aside));
     if (ground && heaven) {
         // Behind a hill or a tower, the sun throws next to nothing.
-        const a = (now.kind === 'sun' ? 0.44 : 0.26) * now.a * (0.25 + 0.75 * shown(room, { ...v, pan: 0 }, now.x + v.ox, now.y + v.oy));
+        const a = (now.kind === 'sun' ? 0.44 : 0.26) * now.a * (0.25 + 0.75 * now.seen);
         p.casting = { ground, sun: { aside, y: now.y + fg.oy }, hz: ground.hz + fg.oy, a, w: fg.w, h: fg.h, dx: fg.ox - p.ox, dy: fg.oy - p.oy };
         drawShadows(p, p.casting, fig ? { px: fig, x: x - FIG_X + p.ox, y: STAND[1] - FIG_Y + p.oy, foot: FIG_Y } : undefined, o.shade === 'too');
     }
+    o.rays?.(p, 'ground');
     const casting = p.casting;
     /** The foreground's picture, whichever it is: they all throw their shadows on the one ground. */
     const near = (slot) => {
@@ -485,9 +492,10 @@ function perform(room, who, m, hours, v, easel, o) {
 /**
  * One frame of a room. `hours`: how far round the day it is (0 dawn, 1 day,
  * 2 dusk, 3 night), for the sun, the moon and shadows; its own time of day if
- * not said. `view`: the part of it to show; all of it if not said.
+ * not said. `view`: the part of it to show; all of it if not said. `hold`: the
+ * sun's rays may stay as they are, if there are any.
  */
-export function drawRoom(room, who, m, hours = TIMES.indexOf(room.c.time), view) {
+export function drawRoom(room, who, m, hours = TIMES.indexOf(room.c.time), view, hold = false) {
     const { fg } = room.c;
     const v = view ?? { w: fg.w, h: fg.h, ox: fg.ox, oy: fg.oy, pan: 0 };
     const p = sized(v);
@@ -495,7 +503,14 @@ export function drawRoom(room, who, m, hours = TIMES.indexOf(room.c.time), view)
         p.ox = v.ox - Math.round(v.pan * slide);
         return p;
     };
-    perform(room, who, m, hours, v, easel, { still: over, sun: 'with the sky', shade: 'too', close: true });
+    const rays = hold && room.rays.pieces.length ? room.rays.pieces : rayPieces(room, hours, v, m);
+    const a = glimmer(m);
+    const lay = (to, after) => {
+        const q = rays.find((r) => r.slot === `ray-${after}`);
+        if (q)
+            through(to, q.px, a);
+    };
+    perform(room, who, m, hours, v, easel, { still: over, sun: 'with the sky', shade: 'too', rays: lay, close: true });
     return p;
 }
 /** From one layer of the background to the next, in `z`: room between for what moves among them, and for the sun. */
@@ -506,7 +521,7 @@ export function stillPieces({ c, layers }) {
     return [
         ...layers.map((l, k) => piece(`layer${k}`, k * LAYER_Z, l.px, slideOf(c, l.rate, true))),
         piece('ground', 200, c.fg, 1),
-        ...(c.reach ? [piece('close', 202, c.close, CLOSE_RATE)] : []),
+        ...(c.reach ? [piece('close', 203, c.close, CLOSE_RATE)] : []),
     ];
 }
 /** The first rows of a picture (sharing its pixels). */
@@ -663,17 +678,104 @@ export function sunPiece({ c, layers }, hours) {
     drawBody(px, c.heaven, now, layers[0].px);
     return { slot: 'sun', z: 1, x: -px.ox, y: -px.oy, slide: slideOf(c, SKY_RATE, true), px };
 }
+/** How strongly rays show just now, 0..1: the haze drifts, and the middle of the song stirs it. */
+export const glimmer = (m) => 0.74 + 0.05 * Math.sin(m.clock * 0.31) + 0.21 * m.mids;
+/** See-through `src` onto `p`, as much of it as `a`. */
+export function through(p, src, a) {
+    const [dx, dy] = [src.ox - p.ox, src.oy - p.oy];
+    const [d, s] = [p.data, src.data];
+    for (let y = Math.max(0, -dy); y < p.h && y + dy < src.h; y++)
+        for (let x = Math.max(0, -dx); x < p.w && x + dx < src.w; x++) {
+            const j = ((y + dy) * src.w + x + dx) * 4;
+            if (!s[j + 3])
+                continue;
+            const k = (s[j + 3] / 255) * a;
+            const i = (y * p.w + x) * 4;
+            for (let q = 0; q < 3; q++)
+                d[i + q] += (s[j + q] - d[i + q]) * k;
+        }
+}
+/** How far past the picture's edges rays are painted (px). */
+export const RAY_SPARE = 64;
+/** They're worked out again each time we've looked this much further along (px), and as often round the day as this. */
+export const RAY_PAN = 6;
+const RAY_HOUR = 0.02;
+/** Which rays there are to see from here just now: the same for the same. */
+export const raysKey = ({ c }, hours, v, m) => `${Math.round(mod(hours, 4) / RAY_HOUR)}|${Math.round(v.pan / RAY_PAN)}|${v.w}|${v.h}|${v.ox}|${v.oy}|${c.flyers.map((f) => f(m).map((q) => `${Math.round(q.x / 3)},${Math.round(q.y / 3)}`)).join()}`;
+/** Find what's in the light's way in a room, if any gets there: it takes a while, once. (Under the sea, and in a cave, it's another matter; indoors, what comes in at the window has beams of its own.) */
+export function airOf(room) {
+    const { c, layers } = room;
+    if (!c.heaven || !c.outdoors || c.dark || c.fixed)
+        return null;
+    return (room.air ??= airspace({ fg: c.fg, ground: c.ground, open: c.heaven.open, hz: c.heaven.arc.hz, layers: layers.slice(1) }));
+}
+/** Below this, by our feet, there's hardly any air between us and the ground for light to show on. */
+const RAYS_END = 316;
+/**
+ * The sun's rays, in see-through pieces: one before each layer of the
+ * background, for the air between it and the next, and one on the ground and
+ * what stands there. They change with the hour, and as things pass in front of
+ * the sun when we look along.
+ */
+export function rayPieces(room, hours, v, m) {
+    const { c, layers } = room;
+    const { heaven, fg } = c;
+    const air = airOf(room);
+    if (!heaven || !air)
+        return [];
+    const key = raysKey(room, hours, v, m);
+    if (room.rays.key === key)
+        return room.rays.pieces;
+    const pan = Math.round(v.pan / RAY_PAN) * RAY_PAN;
+    const now = nowAt(Math.round(mod(hours, 4) / RAY_HOUR) * RAY_HOUR, heaven.arc, heaven.r);
+    const light = raysOf(now, heaven.copper);
+    const slides = layers.map((l) => slid(c, l.rate, pan, true));
+    const sun = { x: now.x - slides[0], y: now.y };
+    const [w, h] = [v.w + RAY_SPARE * 2, Math.min(v.h, v.oy + RAYS_END)];
+    const below = Math.max(1, Math.min(h, coveredFrom(fg) - fg.oy + v.oy));
+    // Each layer's air: from it to the next one nearer.
+    const zs = [air.clouds.z, ...air.layers.map((l) => l.z)];
+    const parts = [...zs.map((z, k) => [zs[k + 1] ?? 0, z]), ...air.things.map((t) => [0, t.z])];
+    const from = { x: -v.ox - RAY_SPARE, y: -v.oy };
+    const lit = light.a < 0.01 ? null : lightAir({
+        sun, ...from, w, h, haze: air.haze, parts, ground: air.ground,
+        blockers: [{ b: air.clouds, slid: slides[0] }, ...air.layers.map((b, k) => ({ b, slid: slides[k + 1] })), ...air.things.map((b) => ({ b, slid: pan })), ...c.flyers.flatMap((f) => f(m)).map((q) => ({ b: flying(q), slid: slid(c, q.rate, pan, true) }))],
+    });
+    const piece = (slot, z, slide, rows, field, pick) => {
+        const px = new Px(w, rows);
+        px.glass = true;
+        px.ox = v.ox + RAY_SPARE;
+        px.oy = v.oy;
+        if (lit)
+            layRays(px, lit, from.x, from.y, light, field, pick);
+        // (Worked out where it is in the picture; it's to be put where it is in the room.)
+        px.ox -= Math.round(pan * slide);
+        return { slot, z, x: -px.ox, y: -px.oy, slide, px };
+    };
+    const pieces = layers.map((l, k) => piece(`ray-${k}`, k * LAYER_Z + 7, slideOf(c, l.rate, true), below, lit?.parts[k] ?? null));
+    const on = (px, py) => {
+        const [x, y] = [px - v.ox - RAY_SPARE + pan + fg.ox, py - v.oy + fg.oy];
+        const what = x >= 0 && y >= 0 && x < fg.w && y < fg.h ? air.on[y * fg.w + x] : 0;
+        return what === 0 ? null : what === 1 ? lit.ground : lit.parts[layers.length + what - 2];
+    };
+    pieces.push(piece('ray-ground', 202, 1, h, null, on));
+    room.rays = { key, pieces };
+    return pieces;
+}
+/** Where a room's sun or moon is at an hour. */
+export const nowOf = ({ c }, hours) => nowAt(hours, c.heaven?.arc, c.heaven?.r);
 /** How much of the sun or moon can be seen past what's in front of it, 0..1, at (x, y) of the picture (looking straight ahead: a glance aside doesn't put the room in the shade). */
 function shown({ c, layers }, v, x, y) {
     let sum = 0;
     for (const [a, b] of FACE) {
         const i = Math.round(x + a * c.heaven.r);
         const j = Math.round(y + b * c.heaven.r);
+        // (Indoors, the wall doesn't count: it's what comes through its windows that matters.)
         const solid = (q, ox) => {
             const [s, t] = [i + q.ox - ox, j + q.oy - v.oy];
             return s >= 0 && t >= 0 && s < q.w && t < q.h && q.data[(t * q.w + s) * 4 + 3] >= 200;
         };
-        if (solid(c.fg, v.ox - v.pan) || layers.some((l, k) => k > 0 && solid(l.px, v.ox - slid(c, l.rate, v.pan, true))))
+        if ((c.outdoors && solid(c.fg, v.ox - v.pan)) || layers.some((l, k) => k > 0 && solid(l.px, v.ox - slid(c, l.rate, v.pan, true))))
             continue;
         // (Out of the picture, nothing's known to be in the way.)
         const q = layers[0].px;
@@ -738,8 +840,32 @@ export function easeHours(shown, target, dt) {
 }
 /** How the light from the window leans now, on this side of it: `most` at sunrise, across to -`most` at sunset. */
 export const leaning = (c, most) => c.now.lean * most;
+/**
+ * A sunbeam (or a moonbeam) in at a window, for a room to draw live: `at` says
+ * where it goes just now. It goes behind furniture and onto it, the window's
+ * bars and curtains (`curtain`: their id) are in its way, and it's gone when the
+ * sun is behind something outside.
+ */
+export function sunbeam(c, at, col, o = {}) {
+    const dx = c.fg.ox + c.L;
+    let was = '';
+    let light = null;
+    return (p, a) => {
+        const b = at();
+        // (Curtains hang in a fifth of the window at each side, open.)
+        const drawn = o.curtain ? (c.is(o.curtain) ? 0.2 : 0.52) * b.w : 0;
+        const key = `${b.x}|${b.y}|${b.w}|${b.end}|${b.foot.map(Math.round)}`;
+        if (key !== was || !light) {
+            was = key;
+            c.depths ??= depths(c.fg, c.floorboards, 150, true);
+            light = fallen(c.fg, c.depths, { ...b, foot: [Math.round(b.foot[0]), Math.round(b.foot[1])], drawn }, dx);
+        }
+        // (High up, it's over whatever's across the way.)
+        shineIn(p, light, col, a * c.now.a * Math.max(c.now.seen, c.now.high) * (c.now.kind === 'sun' ? 1 : (o.moon ?? 0.4)));
+    };
+}
 /** The sun's (or moon's) track on water, for `ripples`: strongest when it's low. */
-export const glint = (c, col) => ({ x: c.now.x, col: c.now.kind === 'sun' ? col : [214, 220, 255], a: c.now.a * (1 - 0.7 * c.now.high) });
+export const glint = (c, col) => ({ x: c.now.x, col: c.now.kind === 'sun' ? col : [214, 220, 255], a: c.now.a * c.now.seen * (1 - 0.7 * c.now.high) });
 /** A floor in perspective: `f(u, v)` gives the colour at a point on it. */
 export function floor3d(c, p, y0, vanish, f) {
     for (let y = y0; y < c.B; y++) {

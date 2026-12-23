@@ -15,6 +15,7 @@ import { blob, box, ell, flat, limb, paint, poly, ramp, screen, type Light, type
 import type { Character } from '../../core/state';
 import type { Hearing } from '../tempo';
 import { type Ground, type Heaven, type Now } from './heavens';
+import { type Airspace, type Beam, type Depths, type Flyer } from './rays';
 import { type FigureLight, type Palette } from './figure';
 export declare const CORE_W = 480;
 export declare const CORE_H = 300;
@@ -147,8 +148,14 @@ export interface Ctx {
     fixed: boolean;
     /** Its sky, for the sun and moon to cross. */
     heaven: Heaven | null;
+    /** What's in the air, drawn live, for the sun to be behind. */
+    flyers: ((m: Music) => Flyer[])[];
     /** Its ground, for shadows to fall on. */
     ground: Ground | null;
+    /** Indoors, the floor and what's on it: no shadows fall there, but beams come in at the windows. */
+    floorboards: Ground | null;
+    /** How far off everything indoors is, once a beam has asked. */
+    depths: Depths | null;
     /** The sun or moon in the frame being drawn. */
     now: Now;
     /** Close to us, in front of everybody: it slides past quicker than the ground. It's lit darker. Keep to the first or last 110 px inside `edge`, and low. */
@@ -188,6 +195,12 @@ export interface Room {
     }[];
     /** The light on the student, by where the sun is. */
     rims: Map<number, FigureLight>;
+    /** What's in the light's way, once it's been asked; and its rays as last worked out. */
+    air: Airspace | null;
+    rays: {
+        key: string;
+        pieces: Piece[];
+    };
 }
 /** The ground is painted (from `y0` down, its lines meeting at `hz`): what's painted on the foreground after this stands on it. */
 export declare function laid(c: Ctx, hz: number, y0: number | ((x: number) => number)): void;
@@ -256,9 +269,10 @@ export interface Who {
 /**
  * One frame of a room. `hours`: how far round the day it is (0 dawn, 1 day,
  * 2 dusk, 3 night), for the sun, the moon and shadows; its own time of day if
- * not said. `view`: the part of it to show; all of it if not said.
+ * not said. `view`: the part of it to show; all of it if not said. `hold`: the
+ * sun's rays may stay as they are, if there are any.
  */
-export declare function drawRoom(room: Room, who: Who | null, m: Music, hours?: number, view?: View): Px;
+export declare function drawRoom(room: Room, who: Who | null, m: Music, hours?: number, view?: View, hold?: boolean): Px;
 /**
  * A piece of a frame, for a page to lay over the others itself. (x, y): where
  * its top-left is in the room; `slide`: how much of our looking along it goes
@@ -316,6 +330,27 @@ export declare function livePieces(room: Room, who: Who | null, m: Music, hours:
 export declare function shadePiece({ c }: Room): Piece | null;
 /** The sun or moon in its sky, by itself: it only changes with the hour. */
 export declare function sunPiece({ c, layers }: Room, hours: number): Piece | null;
+/** How strongly rays show just now, 0..1: the haze drifts, and the middle of the song stirs it. */
+export declare const glimmer: (m: Music) => number;
+/** See-through `src` onto `p`, as much of it as `a`. */
+export declare function through(p: Px, src: Px, a: number): void;
+/** How far past the picture's edges rays are painted (px). */
+export declare const RAY_SPARE = 64;
+/** They're worked out again each time we've looked this much further along (px), and as often round the day as this. */
+export declare const RAY_PAN = 6;
+/** Which rays there are to see from here just now: the same for the same. */
+export declare const raysKey: ({ c }: Room, hours: number, v: View, m: Music) => string;
+/** Find what's in the light's way in a room, if any gets there: it takes a while, once. (Under the sea, and in a cave, it's another matter; indoors, what comes in at the window has beams of its own.) */
+export declare function airOf(room: Room): Airspace | null;
+/**
+ * The sun's rays, in see-through pieces: one before each layer of the
+ * background, for the air between it and the next, and one on the ground and
+ * what stands there. They change with the hour, and as things pass in front of
+ * the sun when we look along.
+ */
+export declare function rayPieces(room: Room, hours: number, v: View, m: Music): Piece[];
+/** Where a room's sun or moon is at an hour. */
+export declare const nowOf: ({ c }: Room, hours: number) => Now;
 export declare const mod: (a: number, n: number) => number;
 export declare const INK: RGB;
 /**
@@ -336,6 +371,16 @@ export declare function touchable({ c }: Room, pan?: number): Touchable[];
 export declare function easeHours(shown: number, target: number, dt: number): number;
 /** How the light from the window leans now, on this side of it: `most` at sunrise, across to -`most` at sunset. */
 export declare const leaning: (c: Ctx, most: number) => number;
+/**
+ * A sunbeam (or a moonbeam) in at a window, for a room to draw live: `at` says
+ * where it goes just now. It goes behind furniture and onto it, the window's
+ * bars and curtains (`curtain`: their id) are in its way, and it's gone when the
+ * sun is behind something outside.
+ */
+export declare function sunbeam(c: Ctx, at: () => Omit<Beam, 'drawn'>, col: RGB, o?: {
+    curtain?: string;
+    moon?: number;
+}): (p: Px, a: number) => void;
 /** The sun's (or moon's) track on water, for `ripples`: strongest when it's low. */
 export declare const glint: (c: Ctx, col: RGB) => {
     x: number;

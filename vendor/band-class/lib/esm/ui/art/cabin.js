@@ -1,9 +1,9 @@
 /** Band Class art — the snowy cabin: firelight against blue snow; a sunbeam by day, an aurora by night. */
 import { hex, mix, rng } from '../pixel';
-import { beam, bayer } from './canvas';
+import { bayer } from './canvas';
 import { swing } from './dance';
 import { curtain } from './lights';
-import { distance, within, leaning, INK, blob, boards, box, ell, flat, glowAt, limb, mod, motes, moved, paint, plant, poly, ramp, shadow } from './stage';
+import { distance, within, leaning, INK, blob, boards, box, ell, flat, glowAt, limb, mod, motes, moved, paint, plant, poly, ramp, shadow, sunbeam } from './stage';
 import { hang } from './prints';
 import { HOURS, curtains, dog, sky, steam, window_ } from './scenery';
 const LOOK = {
@@ -441,10 +441,9 @@ export function cabin(c) {
     if (time === 'day' || time === 'dusk' || time === 'dawn')
         moved(c, BY_WINDOW, () => {
             // Sun through the panes, onto the floor.
+            const light = sunbeam(c, () => ({ x: WX + 1, w: WW - 2, y: WY + 4, foot: [WX - 4 + leaning(c, 102), WX + WW + 4 + leaning(c, 102)], end: 292, fade: 0.45 }), k.win, { curtain: 'curtains' });
             c.live.push((p, m) => {
-                const a = time === 'day' ? 0.3 : 0.24;
-                for (const x of [WX + 2, WX + 51, WX + 98])
-                    beam(p, [[x, WY + 4], [x + 42, WY + 4], [x + 48 + leaning(c, 102), 286], [x - 6 + leaning(c, 102), 286]], k.win, a * c.now.a, 0.45);
+                light(p, time === 'day' ? 0.3 : 0.24);
                 motes(p, 110, 90, 170, 170, 26, m.clock, [255, 246, 214], 0.75, 2 + 6 * m.energy);
             });
         });

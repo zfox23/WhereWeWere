@@ -5,7 +5,7 @@
  * the work; by night the great red lattice burns.
  */
 import { hex, mix, rng } from '../pixel';
-import { beam, bayer, noise, rough, speck, tone, vivid } from './canvas';
+import { bayer, noise, rough, speck, tone, vivid } from './canvas';
 import { sway, swing } from './dance';
 import { distance, laid, moved, stands, INK, blob, box, ell, extra, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow } from './stage';
 import { along, clouds, dye, inside, milkyWay, onlooker, walker } from './land';
@@ -42,14 +42,6 @@ export function desert(c) {
     const high = time === 'day' || time === 'night';
     clouds(c, { cols: k.cloud, cover: k.cover, to: HORIZON - 8, low: !high, hole: { x: k.sun[0], y: k.sun[1], r: k.r * (high ? 1 : 1.35) + 1 } });
     mountains(c, k, h);
-    c.liveBg.push((p, m) => {
-        // Light comes over the walls in shafts, when the sun's low.
-        if (time === 'dusk' || time === 'dawn')
-            for (const [x, w, lean] of [[c.now.x - 6, 16, -120], [c.now.x + 6, 18, 96]]) {
-                const y = Math.min(HORIZON - 6, c.now.y + 8);
-                beam(p, [[x, y], [x + w * 0.4, y], [x + lean + w * 2.4, HORIZON + 2], [x + lean - w * 1.4, HORIZON + 2]], h.sun, (0.08 + 0.08 * m.mids) * c.now.a, 0.5);
-            }
-    });
     distance(c, 0.07);
     c.rate = 0.25;
     farCamp(c, dark, k);

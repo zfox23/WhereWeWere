@@ -1416,8 +1416,10 @@ export function carnival(c) {
     // Balloons tethered behind the tents, glowing in turn when their burners go.
     const envelopes = [[hex('#e8482c'), hex('#f0b42c'), hex('#e87a2c'), hex('#8a8a34')], [vivid(pal.accent, 0.56), hex('#f4e8d0')], [vivid(pal.primary, 0.5), hex('#f0c43c'), hex('#d8402c')]];
     c.touch.push({ id: 'balloons', kind: 'poke', x: 116, y: 40, w: 130, h: 90, far: true });
+    const TETHERED = [[2, 132, 66, 15], [1, 226, 104, 20], [0, 178, 82, 30]];
+    c.flyers.push(() => TETHERED.map(([, x, y, r]) => ({ x, y, r, rate: 0.35 })));
     c.liveBg.push((p, m) => {
-        for (const [k, x, y, r] of [[2, 132, 66, 15], [1, 226, 104, 20], [0, 178, 82, 30]]) {
+        for (const [k, x, y, r] of TETHERED) {
             const s = m.since('balloons');
             const own = m.on ? Math.max(0, 1 - mod(m.t - k * 1.4, 4) / 1.5) : Math.max(0, Math.sin(m.clock * 0.7 + k * 2) - 0.6) * 2.4;
             const fire = Math.max(own * (dark ? 1 : 0.5), dark ? 0.4 : 0, s < 2.5 ? 1 - s / 2.5 : 0);

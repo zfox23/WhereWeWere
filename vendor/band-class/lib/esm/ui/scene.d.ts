@@ -84,6 +84,8 @@ export interface LayerSet {
     time: string;
     pieces: Piece[];
     slots: string[];
+    /** How strongly those that are rays of light show now, 0 to 1. */
+    rays?: number;
     /** The layers that stay as they are, which come once. */
     still: boolean;
 }

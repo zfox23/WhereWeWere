@@ -19,8 +19,10 @@ import { FIG_X, FIG_Y, feelOf, figureFrame, seedOf } from './figure';
 import { HOURS, cat, daylight, hills, isDark, pine, ripples, sky, steam, tree, water } from './scenery';
 import { AIR_RATE, CLOUD_RATE, FAR_SHORE, HILLS_RATE, HORIZON, SKY_RATE, anySights, drawSights, lakeRate } from './campsights';
 import { swing } from './dance';
+import { layGround } from './heavens';
+import { airspace, blocker, layRays, lightAir, raysOf } from './rays';
 import { tinter } from './land';
-import { INK, blob, box, buildRoom, byRows, over, ell, flat, glowAt, limb, mod, motes, paint, passing, poly, ramp, shadow, wire } from './stage';
+import { INK, RAY_PAN, RAY_SPARE, blob, box, buildRoom, byRows, glimmer, over, through, ell, flat, glowAt, limb, mod, motes, paint, passing, poly, ramp, shadow, wire } from './stage';
 /** What's `rate` far off is drawn this much along from where it was painted. */
 const slip = (look, rate) => (1 - rate) * (look.mid - CAMP_W / 2);
 const PAL = { primary: hex('#c8553d'), secondary: hex('#f2c46d'), accent: hex('#3f8f8a') };
@@ -34,18 +36,19 @@ export function buildCamp(time, h, visit) {
     let hour = HOURS[time];
     const room = buildRoom((c) => void (hour = paintCamp(c, things, far, look)), time, PAL, 5, { w: CAMP_W, h: CAMP_H + top, ox: 0, oy: top }, visit);
     things.sort((a, b) => a.y - b.y);
-    return { time, top, ctx: room.c, things, touch: room.c.touch, far, look, sights: { time, dark: isDark(time), hour, top, light: tinter(room.c), strips: new Map() } };
+    return { time, top, ctx: room.c, things, touch: room.c.touch, far, look, sights: { time, dark: isDark(time), hour, top, light: tinter(room.c), strips: new Map() }, air: null, rays: null };
 }
+/** Where the sun or moon is. (Near the middle: the sky hardly moves, so it's to be seen from everywhere, however narrow the window.) */
+const sunAt = (time) => [time === 'dawn' ? 566 : 714, time === 'day' ? 30 : time === 'night' ? 26 : 92];
 function paintCamp(c, things, farOff, look) {
     const { bg, fg, L, R, T, B, time } = c;
     const h = daylight(c);
     const dark = isDark(time);
     c.outdoors = true;
     c.fixed = true;
-    // (Near the middle: the sky hardly moves, so it's to be seen from everywhere, however narrow the window.)
-    const sunX = time === 'dawn' ? 566 : 714;
+    const [sunX, sunY] = sunAt(time);
     // --- sky, far hills, and the lake -------------------------------------------------
-    sky(c, L, T, R - L, HORIZON - T + 4, { sun: [sunX, time === 'day' ? 30 : time === 'night' ? 26 : 92], r: 14, clouds: 0, hour: h });
+    sky(c, L, T, R - L, HORIZON - T + 4, { sun: [sunX, sunY], r: 14, clouds: 0, hour: h });
     const r = rng(71);
     let before = new Uint32Array(bg.data.buffer).slice();
     /** What's been painted since the last is a layer of its own. */
@@ -148,6 +151,8 @@ function paintCamp(c, things, farOff, look) {
             fg.set(x, y, d < 1.5 ? mix(cols[1], near, 0.45) : tone(cols, v, x, y));
         }
     }
+    // (For the sun's rays to know what stands on it.)
+    c.ground = layGround(fg, HORIZON, shoreAt);
     // Tufts and flowers, off the beaten ground.
     for (let i = 0; i < 520; i++) {
         const x = Math.round(L + r() * (R - L));
@@ -512,6 +517,8 @@ function drawNear(p, camp, x0, campers, m, o) {
         d(p, m);
     drawSights(p, m, camp.sights, sights, 'lake', x0, camp.look);
     windowed(p, c.fg, x0);
+    if (camp.rays)
+        through(p, camp.rays.ground, glimmer(m));
     for (const d of c.live)
         d(p, m);
     drawSights(p, m, camp.sights, sights, 'ground', x0, camp.look);
@@ -528,12 +535,72 @@ function drawNear(p, camp, x0, campers, m, o) {
 }
 /** What's in the sky, by how far off: behind the hills, all of it. */
 const SKIES = [['far', CLOUD_RATE], ['air', AIR_RATE]];
+/** What's in the sky, on see-through pictures of its own, with `spare` px at the sides of the view. */
+function skies(camp, w, x0, spare, m, sights) {
+    return SKIES.flatMap(([which, rate], k) => {
+        if (!anySights(sights, which))
+            return [];
+        const left = Math.round(x0 - slip(camp.look, rate)) - spare;
+        const p = new Px(w + spare * 2, HORIZON + camp.top);
+        p.glass = true;
+        [p.ox, p.oy] = [-left, camp.top];
+        drawSights(p, m, camp.sights, sights, which, left, camp.look);
+        return [{ which, rate, k, left, px: p }];
+    });
+}
+/** Work out the sun's rays from here (rays.ts), if they're not as they were: they change as we look along, and as clouds and balloons pass. */
+function shine(camp, w, x0, m, o, up) {
+    const sights = o.sights ?? [];
+    const key = `${Math.round(x0 / RAY_PAN)}|${w}|${Math.floor(m.clock / 1.5)}|${sights.filter((s) => anySights([s], 'far') || anySights([s], 'air')).map((s) => `${s.id}${s.seed}:${Math.round(s.age / 1.5)}`).join()}`;
+    const was = camp.rays;
+    if (was && was.w === w && (was.key === key || o.hold))
+        return;
+    const { ctx: c, look, far, time, top } = camp;
+    const { fg } = c;
+    // (The sky and what's in it is the first layer; the lake and the ground lie before the last.)
+    const air = (camp.air ??= airspace({ fg, ground: c.ground, open: new Uint8Array(fg.w * fg.h), hz: HORIZON, layers: far.slice(1).map(({ px, rate }) => {
+            const q = Px.of(px.w, px.h, px.data);
+            q.oy = top;
+            return { px: q, rate };
+        }) }));
+    const [x, y] = sunAt(time);
+    const sun = { x: x + slip(look, SKY_RATE), y };
+    const light = raysOf({ kind: time === 'night' ? 'moon' : 'sun', ...sun, high: (HORIZON - y) / 100, a: 1, lean: 0, seen: 1 });
+    const zs = [1 / CLOUD_RATE, ...air.layers.map((l) => l.z)];
+    const parts = [...zs.map((z, k) => [zs[k + 1] ?? 0, z]), ...air.things.map((t) => [0, t.z])];
+    const from = x0 - RAY_SPARE;
+    const [wide, h] = [w + RAY_SPARE * 2, CAMP_H + top];
+    // (After dark what's up there gives light, more than it's in the way of any.)
+    const aloft = time === 'night' ? [] : (up ?? skies(camp, w, x0, RAY_SPARE, m, sights));
+    const lit = lightAir({
+        sun, x: from, y: -top, w: wide, h, haze: air.haze, parts, ground: air.ground,
+        blockers: [
+            ...aloft.map(({ px, rate }) => ({ b: blocker(px, 1 / rate, 255, (i) => px.data[i * 4 + 3] * 0.85), slid: -slip(look, rate) })),
+            ...air.layers.map((b, k) => ({ b, slid: -slip(look, far[k + 1].rate) })),
+            ...air.things.map((b) => ({ b, slid: 0 })),
+        ],
+    });
+    const picture = (rows, field, pick) => {
+        const px = new Px(wide, rows);
+        px.glass = true;
+        layRays(px, lit, 0, 0, light, field, pick);
+        return px;
+    };
+    const ground = picture(h, null, (px, py) => {
+        const [gx, gy] = [px + from, py];
+        const what = gx >= 0 && gx < fg.w ? air.on[gy * fg.w + gx] : 0;
+        return what > 1 ? lit.parts[zs.length + what - 2] : what || gy >= HORIZON + top ? lit.ground : null;
+    });
+    [ground.ox, ground.oy] = [-from, top];
+    camp.rays = { key, w, ground, far: far.map(({ rate }, k) => ({ px: picture(HORIZON + top, lit.parts[k]), left: Math.round(x0 - slip(look, rate)) - RAY_SPARE })) };
+}
 /**
  * One frame of the camp: `w` art px of it from `x0`. `m`: what's heard, for
  * the place itself; each camper dances to their own gathering's.
  */
 export function drawCamp(camp, w, x0, campers, m, o = {}) {
     Object.assign(camp.look, o.look ?? { mid: x0 + w / 2, w });
+    shine(camp, w, x0, m, o);
     const p = new Px(w, CAMP_H + camp.top);
     const lay = ({ px, rate }) => {
         p.ox = -Math.round(x0 - slip(camp.look, rate));
@@ -547,8 +614,19 @@ export function drawCamp(camp, w, x0, campers, m, o = {}) {
         p.ox = -left;
         drawSights(p, m, camp.sights, o.sights ?? [], which, left, camp.look);
     }
-    for (const f of camp.far.slice(1))
+    /** The rays before one of the layers. */
+    const lit = (k) => {
+        const { px, left } = camp.rays.far[k];
+        p.ox = -Math.round(x0 - slip(camp.look, camp.far[k].rate));
+        p.oy = 0;
+        px.ox = -left;
+        through(p, px, glimmer(m));
+    };
+    lit(0);
+    camp.far.slice(1).forEach((f, k) => {
         lay(f);
+        lit(k + 1);
+    });
     drawNear(p, camp, x0, campers, m, o);
     return p;
 }
@@ -561,15 +639,13 @@ export function campPieces(camp, w, x0, spare, campers, m, o) {
     Object.assign(camp.look, { mid: x0 + w / 2, w });
     const h = CAMP_H + camp.top;
     const out = [];
-    SKIES.forEach(([which, rate], k) => {
-        if (!anySights(o.sights ?? [], which))
-            return;
-        const left = Math.round(x0 - slip(camp.look, rate)) - spare;
-        const p = new Px(w + spare * 2, HORIZON + camp.top);
-        p.glass = true;
-        [p.ox, p.oy] = [-left, camp.top];
-        drawSights(p, m, camp.sights, o.sights ?? [], which, left, camp.look);
-        out.push({ slot: which, z: 2 + k * 2, x: left + berth(rate, w), y: 0, slide: rate, px: p });
+    const up = skies(camp, w, x0, spare, m, o.sights ?? []);
+    for (const { which, rate, k, left, px } of up)
+        out.push({ slot: which, z: 2 + k * 2, x: left + berth(rate, w), y: 0, slide: rate, px });
+    shine(camp, w, x0, m, o, up);
+    camp.rays.far.forEach(({ px, left }, k) => {
+        const { rate } = camp.far[k];
+        out.push({ slot: `ray-${k}`, z: 5 + k * 2, x: left + berth(rate, w), y: 0, slide: rate, px });
     });
     const from = Math.max(0, x0 - spare);
     const p = new Px(Math.min(CAMP_W, x0 + w + spare) - from, h);

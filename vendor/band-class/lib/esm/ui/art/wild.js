@@ -1298,39 +1298,30 @@ export function hills(c) {
     const hz = mix(hex(h.sky[h.sky.length - 1]), hex(h.far), 0.45);
     // Ridge after ridge going blue.
     const LAND = tones('#2c4022', '#456030', '#6a8640', '#98ac58', '#c8d080');
-    // Shafts of light down through the cloud.
-    c.liveBg.push((p, m) => {
-        if (time !== 'night')
-            for (let k = 0; k < 6; k++) {
-                const x0 = 150 + k * 44 + 6 * Math.sin(m.clock * 0.1 + k);
-                for (let y = Math.max(T, 20); y < 172; y++) {
-                    const half = 5 + (y - 20) * 0.09;
-                    const cx = x0 + (y - 20) * (0.2 + k * 0.07) * c.now.lean;
-                    for (let x = Math.round(cx - half); x < cx + half; x++)
-                        if ((low(time) ? 0.3 : 0.16) * (1 - y / 210) * (0.7 + 0.5 * m.mids) > bayer(x, y))
-                            screen(p, x, y, h.sun, 0.3);
-                }
-            }
-    });
     // --- balloons ---
     const LASERS = [vivid(pal.accent, 0.62), [90, 255, 170], [255, 90, 200], [90, 190, 255]];
     const balloons = () => {
         const SETS = [[hex('#1f6fa8'), hex('#2f8fc4'), hex('#1a5a8c'), hex('#f0b42c'), hex('#d8402c'), hex('#f0b42c')], [vivid(pal.accent, 0.56), hex('#f4e8d0'), vivid(pal.primary, 0.5)], [hex('#e8702c'), hex('#f4c43c'), hex('#a83c5c')], [vivid(pal.secondary, 0.5), hex('#f4efe4')]];
         c.touch.push({ id: 'balloon', kind: 'poke', x: 150, y: 30, w: 80, h: 100, far: true });
-        c.liveBg.push((p, m) => {
-            const fire = (k) => {
-                const own = m.on ? Math.max(0, 1 - mod(m.t - k * 2, 8) / 1.6) : Math.max(0, Math.sin(m.clock * 0.7 + k * 2) - 0.7) * 3;
-                return Math.max(own * (dark ? 1 : 0.65), dark ? 0.32 : 0, m.since('balloon') < 2 ? 1 - m.since('balloon') / 2 : 0);
-            };
+        const BALLOONS = 0.09;
+        const aloft = (m) => {
             const up = m.since('balloon') < 6 ? 12 * Math.sin((m.since('balloon') / 6) * Math.PI) : 0;
             const drift = (x, v) => Math.round(L - 50 + mod(x - L + 50 + m.clock * v, R - L + 100));
-            const all = [
+            return [
                 { k: 3, x: drift(290, 0.5), y: Math.round(98 + 2 * Math.sin(m.clock * 0.3 + 3)), r: 7, far: 0.3 },
                 { k: 2, x: drift(60, 0.7), y: Math.round(92 + 2 * Math.sin(m.clock * 0.3 + 2)), r: 10, far: 0.3 },
                 { k: 1, x: drift(424, 0.9), y: Math.round(62 + 3 * Math.sin(m.clock * 0.23)), r: 15, far: 0.12 },
                 { k: 0, x: drift(186, 1.2), y: Math.round(74 - up + 4 * Math.sin(m.clock * 0.26 + 1)), r: 29, far: 0 },
             ];
-            for (const { k, x, y, r, far } of all) {
+        };
+        // The sun goes behind them, and they comb its light.
+        c.flyers.push((m) => aloft(m).map((q) => ({ ...q, rate: BALLOONS })));
+        c.liveBg.push((p, m) => {
+            const fire = (k) => {
+                const own = m.on ? Math.max(0, 1 - mod(m.t - k * 2, 8) / 1.6) : Math.max(0, Math.sin(m.clock * 0.7 + k * 2) - 0.7) * 3;
+                return Math.max(own * (dark ? 1 : 0.65), dark ? 0.32 : 0, m.since('balloon') < 2 ? 1 - m.since('balloon') / 2 : 0);
+            };
+            for (const { k, x, y, r, far } of aloft(m)) {
                 // Lasers from its basket, down over the hills: more of them, and wider, as the song builds.
                 if (dark && m.on) {
                     const n = k ? 5 : 9;

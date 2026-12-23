@@ -31,7 +31,7 @@ export function nowAt(hours, arc = ARC, r = 13) {
     // It starts and ends out of sight, below the horizon.
     const under = r * 1.6;
     const e = (arc.top + under) * Math.sin(Math.PI * u) - under;
-    return { kind: sun ? 'sun' : 'moon', x: arc.x0 + (arc.x1 - arc.x0) * u, y: arc.hz - e, high: clamp(e / arc.top), a: smooth((e + under * 0.6) / 26), lean: 1 - 2 * u };
+    return { kind: sun ? 'sun' : 'moon', x: arc.x0 + (arc.x1 - arc.x0) * u, y: arc.hz - e, high: clamp(e / arc.top), a: smooth((e + under * 0.6) / 26), lean: 1 - 2 * u, seen: 1 };
 }
 /** Where the sun or moon is touched, on a canvas of its own coordinates (null when it's down). */
 export const bodyZone = (n, r) => {
@@ -139,7 +139,7 @@ export function layGround(p, hz, y0) {
         for (let y = Math.max(0, Math.round(y0(x - p.ox) + p.oy)); y < p.h; y++)
             if (p.data[(y * p.w + x) * 4 + 3] === 255)
                 at[y * p.w + x] = 1;
-    return { hz, laid: words(p).slice(), at, uprights: [], shade: new Uint8Array(n), still: new Uint8Array(n), key: '' };
+    return { hz, laid: words(p).slice(), at, uprights: [], broad: [], shade: new Uint8Array(n), still: new Uint8Array(n), key: '' };
 }
 /** Whether a colour is only another one in the shade (the patch painted under a thing's feet). */
 function shaded(is, was) {
@@ -200,15 +200,14 @@ export function findUprights(g, fg, near) {
             for (const i of mine)
                 if (g.at[i])
                     g.at[i] = 1 + 128;
-            if (pw > WIDEST || y1 >= h - 1)
-                continue;
             const foot = mine.find((i) => Math.floor(i / w) === y1) % w;
-            if (![0, 1, 2, 3].some((k) => at(foot, y1 + k)))
+            if (y1 < h - 1 && ![0, 1, 2, 3].some((k) => at(foot, y1 + k)))
                 continue;
             const bits = new Uint8Array(pw * ph);
             for (const i of mine)
                 bits[(Math.floor(i / w) - y0) * pw + (i % w) - x0] = 1;
-            g.uprights.push({ x: x0, y: y0, w: pw, h: ph, foot: y1, solid: (x, y) => bits[(y - y0) * pw + x - x0] === 1 });
+            const whole = pw <= WIDEST && y1 < h - 1;
+            (whole ? g.uprights : g.broad).push({ x: x0, y: y0, w: pw, h: ph, foot: y1, solid: (x, y) => bits[(y - y0) * pw + x - x0] === 1 });
         }
     }
     for (let i = 0; i < g.at.length; i++)

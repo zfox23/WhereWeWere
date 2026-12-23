@@ -7,7 +7,7 @@ import { hex, mix, rng } from '../pixel';
 import { beam, rough, speck, tone, vivid } from './canvas';
 import { fireflies } from './lights';
 import { dip, swing } from './dance';
-import { distance, moved, laid, leaning, INK, blob, boards, box, ell, extra, flat, glowAt, limb, mod, motes, paint, passing, plant, poly, ramp, shadow, wire } from './stage';
+import { distance, moved, laid, leaning, INK, blob, boards, box, ell, extra, flat, glowAt, limb, mod, motes, paint, passing, plant, poly, ramp, shadow, sunbeam, wire } from './stage';
 import { BOOKS, HOURS, bigText, birds, curtains, daylight, hills, indoorLight, isDark, lamp, pine, sky, snooze, window_ } from './scenery';
 import { tinter, tones } from './land';
 const { round, abs, sin, cos, sqrt, max, min, floor } = Math;
@@ -436,9 +436,9 @@ export function saloon(c) {
         // Daylight on the boards, in from the street.
         if (time !== 'night') {
             c.lights.push({ x: 90, y: 230, rx: 150, ry: 80, col: h.sun, a: time === 'day' ? 0.7 : 0.55 });
+            const light = sunbeam(c, () => ({ x: 42, w: 66, y: 60, foot: [14 + leaning(c, 78), 136 + leaning(c, 78)], end: 296, fade: 0.5 }), h.sun);
             c.live.push((p, m) => {
-                const to = leaning(c, 78);
-                beam(p, [[42, 60], [108, 60], [136 + to, 296], [14 + to, 296]], h.sun, 0.18 * c.now.a, 0.5);
+                light(p, 0.18);
                 motes(p, 60, 80, 130, 200, 22, m.clock, h.sun, 0.7, 3.5);
             });
         }
@@ -721,9 +721,9 @@ export function nursery(c) {
         window_(c, 40, 34, 104, 108, hex('#f4ece4'));
         curtains(c, 'curtains', 40, 34, 104, 108, mix(hex('#ffb8d0'), pal.primary, 0.3));
         c.lights.push({ x: 150, y: 210, rx: 180, ry: 120, col: h.sun, a: time === 'night' ? 0.25 : 0.5 });
+        const light = sunbeam(c, () => ({ x: 46, w: 92, y: 40, foot: [30 + leaning(c, 80), 156 + leaning(c, 80)], end: 296, fade: 0.55 }), h.sun, { curtain: 'curtains', moon: 0.45 });
         c.live.push((p, m) => {
-            const to = leaning(c, 80);
-            beam(p, [[46, 40], [138, 40], [156 + to, 296], [30 + to, 296]], h.sun, (c.now.kind === 'sun' ? 0.2 : 0.09) * c.now.a, 0.55);
+            light(p, 0.2);
             motes(p, 60, 60, 150, 220, 18, m.clock, h.sun, 0.6, 2.5);
         });
     });
@@ -1236,10 +1236,7 @@ export function pinenest(c) {
         if (isDark(time))
             for (const [x, y, s] of caps)
                 glowAt(p, x, y - s * 1.4, 14, 11, [130, 255, 220], 0.3 + 0.4 * m.bass * m.pulse);
-        // Light down through the branches, and needles coming down in it.
-        if (time !== 'night')
-            for (const [x, w] of [[130, 22], [206, 14], [262, 26]])
-                beam(p, [[x, T], [x + w, T], [x + w + 18 + leaning(c, 60), 286], [x - 18 + leaning(c, 60), 286]], h.sun, (0.09 + 0.05 * m.mids) * c.now.a, 0.4);
+        // Needles coming down in the light.
         for (let k = 0; k < 16; k++) {
             const v = mod(m.clock * (0.05 + (k % 4) * 0.012) + k * 0.137, 1);
             const x = L + mod(k * 71.3, R - L) + sin(m.clock * 0.9 + k) * 9;

@@ -100,7 +100,7 @@ function Layered({ scenes, width: _w, height: _h, label, style, ...rest }) {
                         now.current.painter.current?.forget();
                         continue;
                     }
-                    stack.live(key, s.sheets, s.slots);
+                    stack.live(key, s.sheets, s.slots, s.rays);
                     ready.add(key);
                 }
                 now.current.touch(f.touch);

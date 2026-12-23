@@ -44,6 +44,8 @@ export interface Now {
     a: number;
     /** Which way light leans, coming in past us: 1 at its rising (to the right), -1 at its setting. */
     lean: number;
+    /** How much of it can be seen past the land and the clouds, 0..1 (a frame of a room works it out; else 1). */
+    seen: number;
 }
 /** The arc of a room with no sky of its own to say. */
 export declare const ARC: Arc;
@@ -88,6 +90,8 @@ export interface Ground {
     /** 1 where there's ground at all; 2 where nothing covers it. */
     at: Uint8Array;
     uprights: Upright[];
+    /** What's too broad to throw a shadow of its own, but still stands there (a sofa with its lamp and table). */
+    broad: Upright[];
     /** How dark each pixel is this frame, and with only the room's own things (kept while the light is the same). */
     shade: Uint8Array;
     still: Uint8Array;

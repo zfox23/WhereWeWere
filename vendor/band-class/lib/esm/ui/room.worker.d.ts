@@ -31,6 +31,7 @@ export interface Sheets {
     time: string;
     still: boolean;
     slots: string[];
+    rays?: number;
     sheets: Sheet[];
 }
 export type FromRoom = {

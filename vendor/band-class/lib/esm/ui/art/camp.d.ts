@@ -17,6 +17,7 @@ import type { Where } from '../../core/camp/wander';
 import { Px } from '../pixel';
 import { type Palette } from './figure';
 import { type SightCtx } from './campsights';
+import { type Airspace } from './rays';
 import { type Piece, type Ctx, type Music, type Time, type Touchable, type Visit } from './stage';
 /** Something standing on the ground: whoever is nearer is drawn over it. */
 interface Thing {
@@ -42,6 +43,19 @@ export interface Camp {
     }[];
     look: Look;
     sights: SightCtx;
+    /** What's in the light's way, once it's been asked, and the sun's rays as last worked out. */
+    air: Airspace | null;
+    rays: Rays | null;
+}
+/** The rays, for a view: a picture for what's in front of each layer of `far`, and one for the lake, the ground and what's on it. */
+interface Rays {
+    key: string;
+    w: number;
+    far: {
+        px: Px;
+        left: number;
+    }[];
+    ground: Px;
 }
 /** Where one's looking from: the middle of the view, along the camp, and how wide it is. */
 export interface Look {
@@ -65,6 +79,8 @@ interface Extras {
     hovered?: string | null;
     mine?: string | null;
     sights?: readonly Sight[];
+    /** The sun's rays may stay as they were, if there are any: they've only just been worked out. */
+    hold?: boolean;
     /** Where one's looking from, when more is drawn than is in view. */
     look?: Look;
 }

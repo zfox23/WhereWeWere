@@ -71,10 +71,17 @@ class Group {
         // (What it was made from has been handed on: only whether there was anything matters now.)
         l.at = s;
     }
+    /** How strongly rays of light show. */
+    shine(a) {
+        const o = a.toFixed(2);
+        for (const [slot, l] of this.layers)
+            if (isRay(slot) && l.el.style.opacity !== o)
+                l.el.style.opacity = o;
+    }
     /** Only these of the slots that come and go are there now. */
     keep(live, still) {
         for (const [slot, l] of this.layers)
-            if (!live.has(slot) && !still.has(slot)) {
+            if (!live.has(slot) && !still.has(slot) && !isRay(slot)) {
                 l.el.remove();
                 this.layers.delete(slot);
             }
@@ -113,6 +120,8 @@ class Group {
 }
 /** These change with the hour, and only come when they do. */
 const HOURLY = ['sun', 'shade'];
+/** So do these; and as we look along. */
+const isRay = (slot) => slot.startsWith('ray-');
 export class Stack {
     host;
     groups = new Map();
@@ -135,12 +144,13 @@ export class Stack {
         this.stills.set(key, new Set([...(this.stills.get(key) ?? []), ...sheets.map((s) => s.slot)]));
     }
     /** What moves, as it is now. `slots`: all there are; those without a new sheet stay as they were. */
-    live(key, sheets, slots) {
+    live(key, sheets, slots, rays = 1) {
         const g = this.groups.get(key);
         if (!g)
             return sheets.forEach(drop);
         for (const s of sheets)
             g.put(s);
+        g.shine(rays);
         g.keep(new Set(slots), new Set([...(this.stills.get(key) ?? []), ...HOURLY]));
     }
     /** Lay it all out for this moment. */

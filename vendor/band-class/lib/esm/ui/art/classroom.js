@@ -640,7 +640,9 @@ cursor = null) {
     });
     if (r.time !== 'night')
         for (const x of r.windows) {
-            beam(p, [[x, 40], [x + 70, 40], [x + 170, f.h - f.top], [x + 70, f.h - f.top]], k.sun, r.time === 'day' ? 0.13 : 0.2, 0.6);
+            // (The bar down the middle of the window is in its way.)
+            for (const [a, b] of [[0, 33], [38, 70]])
+                beam(p, [[x + a, 40], [x + b, 40], [x + 70 + b * 1.43, f.h - f.top], [x + 70 + a * 1.43, f.h - f.top]], k.sun, r.time === 'day' ? 0.13 : 0.2, 0.6);
             motes(p, x + 10, 60, 130, 180, 14, m.clock + x, k.sun, 0.7, 2);
         }
     // Seats are in canvas coordinates; whoever's further back is drawn first.

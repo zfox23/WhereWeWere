@@ -3,7 +3,7 @@ import { hex, mix, rng } from '../pixel';
 import { beam, bayer, speck, vivid } from './canvas';
 import { bigText } from './scenery';
 import { dip, sway, swing } from './dance';
-import { moved, INK, blob, box, ell, extra, flat, floor3d, glowAt, limb, mod, motes, paint, poly, ramp, screen, shadow } from './stage';
+import { moved, INK, blob, box, ell, extra, flat, floor3d, glowAt, limb, mod, motes, paint, poly, ramp, screen, shadow, sunbeam } from './stage';
 const LOOK = {
     dawn: { amb: [176, 138, 178], fig: [226, 200, 220], rim: [255, 170, 190], rimA: 0.6, side: 1, show: 0.25 },
     day: { amb: [330, 312, 318], fig: [246, 240, 240], rim: [255, 246, 220], rimA: 0.4, side: 1, show: 0 },
@@ -582,9 +582,10 @@ export function club(c) {
     if (time === 'day' || time === 'dawn') {
         const sun = time === 'day' ? [255, 248, 214] : [255, 176, 170];
         c.lights.push({ x: 536, y: 170, rx: 170, ry: 110, col: sun, a: 0.7 }, { x: 420, y: 190, rx: 160, ry: 110, col: sun, a: 0.4 });
+        const high = wins.filter((w) => w > 200 && w < 720).map((x) => sunbeam(c, () => ({ x, w: 40, y: 34, foot: [x - 160, x - 90], end: 292, fade: 0.55, panes: [[0, 13], [14, 26], [27, 40]] }), sun));
         c.live.push((p, m) => {
-            for (const x of wins.filter((w) => w > 200 && w < 720))
-                beam(p, [[x, 34], [x + 40, 34], [x - 90, 292], [x - 160, 292]], sun, time === 'day' ? 0.28 : 0.3, 0.55);
+            for (const light of high)
+                light(p, time === 'day' ? 0.28 : 0.3);
             beam(p, [[517, 124], [546, 124], [518, 296], [436, 296]], sun, 0.22, 0.4);
             motes(p, 260, 60, 330, 220, 44, m.clock, sun, 0.8, 2);
         });
