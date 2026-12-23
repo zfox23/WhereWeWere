@@ -1,18 +1,20 @@
 /**
  * The veil between someone's life and the stories made from it.
  *
+ *   gentleLife   the life with its hardest entries taken out, before any LLM reads it
  *   makeVeil     finds the real things (places, events, names, dates, phrases from
  *                notes) in what the LLM wrote, and can cut the sentences they're in
  *
  * It finds what no story says, too: illness of the mind, by any name, and
- * wanting to die. Hard times are read by the reader and told as fiction, so a
- * low moment gets through; a diagnosis doesn't, whoever's it is.
+ * wanting to die. A heavy season gets through; a diagnosis doesn't, whoever's
+ * it is.
  *
  * The prompts ask for all this too, but a prompt is a request. This is what
  * holds: stories are read by visitors, by link, and out loud at Band Camp.
  */
 import type { BandStats } from '../core';
 import type { LifeContext } from './facts';
+export declare function gentleLife(l: LifeContext): LifeContext;
 export interface VeilSource {
     lives: LifeContext[];
     /** The user's own notes in the margin. */

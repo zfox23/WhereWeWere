@@ -79,9 +79,6 @@ const loreReply = (...names: string[]) =>
     students: names.map((name, i) => ({ n: i + 1, name, setting: `Island ${i + 1}`, role: `Keeper of bell ${i + 1}.`, want: 'A boat.', secret: 'Hates bells.', arc: 'Learns to row.', ties: 'Owes the others a song.' })),
   });
 
-/** The editor, with nothing to ask for. */
-const FINE = '{"fixes":[]}';
-
 describe('music: band class', () => {
   beforeAll(setupIntegrationDatabase);
   beforeEach(async () => {
@@ -149,15 +146,13 @@ describe('music: band class', () => {
       loreReply('Ignored', 'Ash Vale'),
       studentReply('Drafted One'),
       studentReply('Drafted Two'),
-      FINE,
     ];
     const res = await request(app).post('/api/v1/music/band/draft').send({});
     expect(res.status).toBe(202);
     expect((await waitForJob(res.body.job.id)).status).toBe('completed');
     // The note is read once; from there on it's a landmark, then a place that never was.
-    const [reading, world, first, second, edited] = llm.prompts;
-    expect(llm.prompts).toHaveLength(5);
-    expect(edited).toContain('Ash Vale, the quiet one');
+    const [reading, world, first, second] = llm.prompts;
+    expect(llm.prompts).toHaveLength(4);
     expect(reading).toContain('The year I started at Farpoint Labs.');
     expect(world).toContain('Name (keep it): Mine.');
     expect(world).toContain('Farpoint Labs: Work that felt like play.');
@@ -172,9 +167,8 @@ describe('music: band class', () => {
     expect(first).toContain('Where: Island 1');
     expect(first).toContain('Ash Vale: Keeper of bell 2.');
     expect(second).toContain('Mine: Keeper of bell 1.');
-    // What's told already is there to agree with.
-    expect(first).not.toContain('THE STORIES SO FAR (');
-    expect(second).toMatch(/THE STORIES SO FAR[^]*Mine, the quiet one\nSits by the window\.\nLong walks\./);
+    // Nobody's writer reads the others' stories.
+    expect(second).not.toContain('Long walks.');
     let view = (await request(app).get('/api/v1/music/band')).body;
     const [a, b] = view.members;
     expect(a.character.name).toBe('Mine');
@@ -220,9 +214,9 @@ describe('music: band class', () => {
     await request(app).patch('/api/v1/music/band/characters/e-2020-07').send({ note: '' });
     // Everyone again: a new one.
     llm.prompts = [];
-    llm.replies = [loreReply('Ada Reef', 'Bo Tarn'), studentReply('Ada Reef'), studentReply('Bo Tarn'), FINE];
+    llm.replies = [loreReply('Ada Reef', 'Bo Tarn'), studentReply('Ada Reef'), studentReply('Bo Tarn')];
     await draft({});
-    expect(llm.prompts).toHaveLength(4);
+    expect(llm.prompts).toHaveLength(3);
     view = (await request(app).get('/api/v1/music/band')).body;
     expect(view.state.lore.members['e-2020-01'].name).toBe('Ada Reef');
   });
@@ -287,17 +281,6 @@ describe('music: band class', () => {
     let now = (await request(app).get(B)).body;
     expect([now.members, now.state.lore]).toEqual([before.members, before.state.lore]);
 
-    // Read together at the end; the one the editor sends back is written again, in the look they had.
-    const mended = JSON.stringify({ ...JSON.parse(studentReply('Bo Tarn')), instrument: 'flute', sections: { who: 'Mended.', life: 'Mended.', music: 'Mended.', ending: 'Mended.' } });
-    llm.prompts = [];
-    llm.replies = [readerReply('Going back.'), loreReply('Ada Reef', 'Bo Tarn'), studentReply('Ada Reef'), studentReply('Bo Tarn'), JSON.stringify({ fixes: [{ n: 2, ask: 'Find the tuning fork.' }] }), mended];
-    await draft({ fresh: true });
-    expect(llm.prompts).toHaveLength(6);
-    expect(llm.prompts[4]).toMatch(/1\. Ada Reef, the quiet one[^]*2\. Bo Tarn/);
-    expect(llm.prompts[5]).toContain('THE EDITOR ASKS: Find the tuning fork.');
-    now = (await request(app).get(B)).body;
-    expect(now.members[1].character).toMatchObject({ name: 'Bo Tarn', instrument: 'cello', sections: { life: 'Mended.' } });
-
     // One who can't be written, twice, isn't left with a story from the universe before.
     llm.replies = [readerReply('Going back.'), loreReply('Cy Fen', 'Di Holm'), studentReply('Cy Fen')];
     await draft({ fresh: true });
@@ -321,7 +304,8 @@ describe('music: band class', () => {
     llm.prompts = [];
     llm.replies = [readerReply('Going back.'), loreReply('Ada Reef', 'Bo Tarn'), studentReply('Ada Reef'), studentReply('Bo Tarn')];
     await draft({ fresh: true });
-    expect(llm.prompts[1]).not.toMatch(/keep it/);
+    // Nor is the old universe held against the new one.
+    expect(llm.prompts[1]).not.toMatch(/keep it|THROWN AWAY/);
     for (const p of llm.prompts.slice(2)) expect(p).not.toMatch(/Mine|My own words|ALREADY DECIDED/);
     const { members } = (await request(app).get(B)).body;
     expect(members.map((m: any) => m.character.name)).toEqual(['Ada Reef', 'Bo Tarn']);
@@ -358,6 +342,8 @@ describe('music: band class', () => {
     }
 
     await query(`INSERT INTO mood_checkins (user_id, mood, note, checked_in_at) VALUES ($1, 1, 'The worst of it, in full.', '2020-08-20')`, [DEFAULT_USER_ID]);
+    await query(`INSERT INTO mood_checkins (user_id, mood, checked_in_at) SELECT $1, 2, d FROM generate_series('2020-09-01T10:00:00Z'::timestamptz, '2020-09-03T10:00:00Z', '1 day') d`, [DEFAULT_USER_ID]);
+    // More than it takes to get the feel of an era: none of this is sent.
 
     const spoken = (await query(`INSERT INTO note_checkins (user_id, title, checked_in_at) VALUES ($1, 'Voice memo', '2020-10-20') RETURNING id`, [DEFAULT_USER_ID])).rows[0].id;
     await query(`INSERT INTO note_audio (user_id, note_id, filename, mime, bytes, sha256, status, transcript_text) VALUES ($1, $2, 'a.m4a', 'audio/mp4', 1, repeat('a', 64), 'done', 'I miss the pier. I miss all of it, really.')`, [DEFAULT_USER_ID, spoken]);
@@ -373,30 +359,21 @@ describe('music: band class', () => {
 
     const leaky = JSON.parse(studentReply('Two'));
     leaky.sections.life = 'She mends bells. She thinks: I should build the boat before I am old. She rows to Lisbon.';
-    llm.replies = [readerReply('Settled.'), readerReply('Restless.'), loreReply('One', 'Two'), studentReply('One'), ...Array(3).fill(JSON.stringify(leaky)), FINE];
+    llm.replies = [readerReply('Settled.'), readerReply('Restless.'), loreReply('One', 'Two'), studentReply('One'), ...Array(3).fill(JSON.stringify(leaky))];
     await waitForJob((await request(app).post('/api/v1/music/band/draft').send({})).body.job.id);
-    const [early, late, world, ...stories] = llm.prompts.slice(0, -1);
+    const [early, late, world, ...stories] = llm.prompts;
     expect(late).toContain('Lisbon, Portugal, September 2020 (for the first time): 1 day; went to Belem Tower.');
-    expect(late).toContain('At Belem Tower, morning, September 2020: Climbed it in the rain');
+    expect(late).toContain('At Belem Tower, September 2020: Climbed it in the rain');
     expect(late).toContain('A new regular place: Climbing Wall');
     expect(late).toContain('Stopped going to Old Cafe');
     expect(late).toContain('Finished the film "The Long Swim" and loved it, November 2020.');
     expect(late).toContain('running: 6 times, 30 km in all; new since the era before.');
     expect(late).toContain('painting');
     for (let i = 1; i <= 9; i++) expect(late).toContain(`Thought number ${i}:`);
-    // The next town over isn't a trip, and sleep is left out; the worst days aren't.
-    expect(late).not.toMatch(/Bradford|sleep early/);
-    expect(late).toContain('Felt 1/5 in August 2020: The worst of it, in full.');
-    // The music and how they listened, and what they said, liked, ate and saw.
-    expect(late).toContain('[music] Listened on 6 days, about 10 songs each, most of all in the afternoon.');
-    expect(late).toContain('Said aloud in October 2020: Voice memo: I miss the pier.');
-    expect(late).toContain('On their list Comfort films, #2. Noted: Watched it twice.');
-    expect(late).toContain('Climbing Wall, rated 4/4.');
-    expect(late).toContain('Music of the era on their lists: "Neon Hour" by Synth Club (Best, #1).');
-    expect(late).toContain('Dived at Pinnacle Reef, September 2020: 18 m deep; 40 minutes; saw an octopus');
-    expect(late).not.toContain('Buddy Person');
-    expect(late).toContain('Soup, August 2020: far too much garlic');
-    expect(late).toContain('About 9000 steps a day');
+    // The next town over isn't a trip; sleep, and the worst days, are left out, but not the shape of the months.
+    expect(late).not.toMatch(/Bradford|sleep early|The worst of it/);
+    expect(late).toContain('Month by month: August 2020 3.7, September 2020 2.');
+    expect(late).not.toMatch(/\[music\]|Voice memo|the pier|Comfort films|Watched it twice|rated 4|on their lists|Pinnacle Reef|Buddy Person|garlic|steps a day/);
     // Nothing was recorded before the first era, so nothing in it is "new".
     expect(early).toContain('Regular places: Old Cafe');
     expect(early).not.toContain('A new regular place');
