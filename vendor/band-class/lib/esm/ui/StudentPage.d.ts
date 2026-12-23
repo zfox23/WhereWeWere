@@ -7,6 +7,6 @@
  * student standing in the room to its left; on a narrow one it's a sheet
  * that slides up from the bottom, the student kept in view above it. The
  * room starts at the time of day they were drafted with; scrolling their page
- * moves it on, through night and day.
+ * moves it on, through night and day, the sun and moon crossing the sky.
  */
 export default function StudentPage(): import("react").JSX.Element;

@@ -5,7 +5,7 @@
  */
 import { hex, mix, rng } from '../pixel';
 import { beam, rough, speck, tone, vivid } from './canvas';
-import { INK, blob, boards, box, ell, extra, flat, glowAt, limb, mod, motes, paint, passing, plant, poly, ramp, shadow, wire } from './stage';
+import { laid, leaning, INK, blob, boards, box, ell, extra, flat, glowAt, limb, mod, motes, paint, passing, plant, poly, ramp, shadow, wire } from './stage';
 import { BOOKS, HOURS, bigText, birds, curtains, daylight, hills, indoorLight, isDark, pine, sky, snooze, window_ } from './scenery';
 import { tinter, tones } from './land';
 const { round, abs, sin, cos, sqrt, max, min, floor } = Math;
@@ -117,6 +117,7 @@ export function skatepark(c) {
         const x0 = s < 0 ? L : x + 14;
         paint(fg, box(x0, FLAT - RAMP - 23, max(1, s < 0 ? x - 12 - L : R - x0), 3), ramp('#c8553d'), { sh: 1, hi: 1 });
     }
+    laid(c, 172, FLAT + 4);
     // A stripe worn into the floor, and a rail to grind.
     for (let y = 262; y < 270; y++)
         for (let x = L; x < R; x++)
@@ -199,7 +200,7 @@ export function saloon(c) {
     c.wall = [[150, 50], [330, 50]];
     // --- the frontier, through the doors and the window ---
     const land = (x, w) => {
-        sky(c, x, 40, w, 130, { sun: [x + w * 0.6, time === 'day' ? 66 : 122], r: 9, clouds: 1 });
+        sky(c, x, 40, w, 130, { sun: [x + w * 0.6, time === 'day' ? 66 : 122], r: 9, clouds: 1, arc: { x0: 20, x1: 460, hz: 122, top: 58 } });
         const mesa = ramp(mix(hex('#a8543c'), hex(h.far), time === 'day' ? 0.2 : time === 'night' ? 0.84 : 0.5));
         for (const [u, half, tall] of [[0.2, 17, 34], [0.62, 26, 24], [0.98, 16, 40]]) {
             paint(bg, poly([[x + w * u - half - 5, 152], [x + w * u - half, 150 - tall], [x + w * u + half, 150 - tall], [x + w * u + half + 5, 152]]), mesa, { sh: 5, hi: 1, line: false });
@@ -290,7 +291,8 @@ export function saloon(c) {
     if (time !== 'night') {
         c.lights.push({ x: 90, y: 230, rx: 150, ry: 80, col: h.sun, a: time === 'day' ? 0.7 : 0.55 });
         c.live.push((p, m) => {
-            beam(p, [[42, 60], [108, 60], [214, 296], [92, 296]], h.sun, 0.18, 0.5);
+            const to = leaning(c, 78);
+            beam(p, [[42, 60], [108, 60], [136 + to, 296], [14 + to, 296]], h.sun, 0.18 * c.now.a, 0.5);
             motes(p, 60, 80, 130, 200, 22, m.clock, h.sun, 0.7, 3.5);
         });
     }
@@ -461,7 +463,8 @@ export function nursery(c) {
     curtains(c, 'curtains', 40, 34, 104, 108, mix(hex('#ffb8d0'), pal.primary, 0.3));
     c.lights.push({ x: 150, y: 210, rx: 180, ry: 120, col: h.sun, a: time === 'night' ? 0.25 : 0.5 });
     c.live.push((p, m) => {
-        beam(p, [[46, 40], [138, 40], [236, 296], [110, 296]], h.sun, time === 'night' ? 0.09 : 0.2, 0.55);
+        const to = leaning(c, 80);
+        beam(p, [[46, 40], [138, 40], [156 + to, 296], [30 + to, 296]], h.sun, (c.now.kind === 'sun' ? 0.2 : 0.09) * c.now.a, 0.55);
         motes(p, 60, 60, 150, 220, 18, m.clock, h.sun, 0.6, 2.5);
     });
     // A shelf of friends.
@@ -613,7 +616,7 @@ export function pinenest(c) {
     c.outdoors = true;
     c.floor = [[158, 284], [326, 284], [118, 290], [372, 290]];
     c.wall = [[180, 92], [300, 84]];
-    sky(c, L, T, R - L, 220 - T, { sun: [150, time === 'day' ? 54 : 88], r: 13, clouds: 2 });
+    sky(c, L, T, R - L, 220 - T, { sun: [150, time === 'day' ? 54 : 88], r: 13, clouds: 2, arc: { x0: 96, x1: 388, hz: 150, top: 112 } });
     const far = hex(h.far);
     hills(bg, L, R, 128, 190, 26, mix(far, hex(h.sky[1]), 0.35), 3, h.side);
     // Pines behind pines behind pines, a mist lying between them.
@@ -657,6 +660,7 @@ export function pinenest(c) {
             fg.set(x, y, moss ? tone(tones('#28482c', '#3e6a3a', '#5a8a48', '#80ac5c', '#acd080'), 0.5 + (v < 2 ? 0.34 : 0) + (rough(x / 4, y / 3, 6) - 0.5) * 0.9, x, y) : tone(bark, 0.52 + (grain - 0.5) * 1.2 - v * 0.002, x, y));
         }
     }
+    laid(c, 186, top);
     // Two trunks going up out of sight.
     const trunk = (x0, w) => {
         for (let y = T; y < 262; y++) {
@@ -798,7 +802,7 @@ export function pinenest(c) {
         // Light down through the branches, and needles coming down in it.
         if (time !== 'night')
             for (const [x, w] of [[130, 22], [206, 14], [262, 26]])
-                beam(p, [[x, T], [x + w, T], [x + w + 70, 286], [x + 34, 286]], h.sun, 0.09 + 0.05 * m.mids, 0.4);
+                beam(p, [[x, T], [x + w, T], [x + w + 18 + leaning(c, 60), 286], [x - 18 + leaning(c, 60), 286]], h.sun, (0.09 + 0.05 * m.mids) * c.now.a, 0.4);
         for (let k = 0; k < 16; k++) {
             const v = mod(m.clock * (0.05 + (k % 4) * 0.012) + k * 0.137, 1);
             const x = L + mod(k * 71.3, R - L) + sin(m.clock * 0.9 + k) * 9;

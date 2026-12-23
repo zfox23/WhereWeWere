@@ -5,6 +5,7 @@
  */
 import { Px, hex, mix, rng } from '../pixel';
 import { bayer, ditherSky } from './canvas';
+import { newHeaven, skyPainted } from './heavens';
 import { INK, blob, box, ell, flat, glowAt, limb, mod, paint, poly, ramp } from './stage';
 export const HOURS = {
     dawn: { sky: ['#4a4684', '#94679f', '#e58a98', '#fbb98f', '#ffe6b4'], cloud: '#f2aaa8', far: '#a989b0', amb: [214, 184, 198], fig: [242, 220, 224], rim: [255, 200, 150], rimA: 0.5, side: -1, sun: [255, 206, 160] },
@@ -32,7 +33,11 @@ export function indoorLight(c, amb, opts = {}) {
     return h;
 }
 export const isDark = (t) => t === 'night' || t === 'dusk';
-/** A sky in x..x+w, y..y+h of the background, with stars, clouds, and a sun or moon (touch it to move the hour on). */
+/**
+ * A sky in x..x+w, y..y+h of the background, with stars, clouds, and a sun or
+ * moon (touch it to move the hour on), which `arc` says the way of: across
+ * the whole of it, unless told.
+ */
 export function sky(c, x, y, w, h, o = {}) {
     const { bg, time } = c;
     const k = o.hour ?? HOURS[time];
@@ -51,15 +56,21 @@ export function sky(c, x, y, w, h, o = {}) {
         }
     }
     const R = o.r ?? 13;
+    if (!c.fixed) {
+        // Drawn as it goes, once everything else is known.
+        const wide = w > 300;
+        c.heaven ??= newHeaven(bg, { x0: wide ? 56 : x - w * 0.1, x1: wide ? 424 : x + w * 1.1, hz: y + h, top: wide ? y + h - 36 : h * 0.76, ...o.arc }, R);
+        skyPainted(c.heaven, bg, x, y, w, h, true);
+    }
     const at = o.sun ?? [x + w * 0.74, y + h * (time === 'day' ? 0.24 : time === 'night' ? 0.28 : 0.62)];
-    if (time === 'night') {
+    if (c.fixed && time === 'night') {
         glowAt(bg, at[0], at[1], R * 4, R * 4, [120, 130, 220], 0.55);
         paint(bg, ell(Math.round(at[0]), Math.round(at[1]), R), ramp('#efe8d2'), { sh: Math.round(R / 3), hi: 0, line: false });
         if (R > 8)
             for (const [a, b, q] of [[-5, -3, 3], [4, 5, 2], [3, -6, 1]])
                 flat(bg, ell(Math.round(at[0]) + a, Math.round(at[1]) + b, q), hex('#cfc5b4'));
     }
-    else {
+    else if (c.fixed) {
         glowAt(bg, at[0], at[1], R * (time === 'day' ? 5 : 9), R * (time === 'day' ? 5 : 6), time === 'day' ? [255, 246, 208] : k.sun, 0.85);
         flat(bg, ell(Math.round(at[0]), Math.round(at[1]), Math.round(R * (time === 'day' ? 0.85 : 1.25))), [255, 250, 224]);
     }
@@ -68,6 +79,8 @@ export function sky(c, x, y, w, h, o = {}) {
     const n = o.clouds ?? Math.max(1, Math.round(w / 170));
     for (let i = 0; i < n; i++)
         cloud(bg, x + ((i + 0.3 + r() * 0.4) / n) * w, y + h * (0.16 + r() * 0.3), 9 + r() * 8, k, i + c.seed);
+    if (c.heaven)
+        skyPainted(c.heaven, bg, x, y, w, h, false);
 }
 export function cloud(p, x, y, s, h, seed) {
     const q = rng(seed * 13 + 3);
@@ -135,12 +148,12 @@ export function ripples(p, x, w, y0, y1, m, col, glint = null, at) {
             continue;
         p.rect(xx, y, len, 1, col, 0.35 + 0.35 * v);
     }
-    if (glint)
+    if (glint && (glint.a ?? 1) > 0.04)
         for (let k = 0; k < 46; k++) {
             const v = k / 46;
             const sp = 4 + v * 20;
             if (Math.sin(k * 2.7 + m.clock * 3 + roll) > -0.2 - 0.6 * m.highs)
-                p.rect(glint.x + Math.sin(k * 12.9) * sp - 2, y0 + 1 + v * (y1 - y0 - 2), 3 + v * 5, 1, glint.col, 0.75);
+                p.rect(glint.x + Math.sin(k * 12.9) * sp - 2, y0 + 1 + v * (y1 - y0 - 2), 3 + v * 5, 1, glint.col, 0.75 * (glint.a ?? 1));
         }
 }
 /** Birds: a few gliding across by day. */

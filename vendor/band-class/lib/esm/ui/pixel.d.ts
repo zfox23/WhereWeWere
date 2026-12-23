@@ -3,6 +3,7 @@
  * circles and a 3×5 font. Pure (no DOM), so the art can be drawn in Node too
  * (see the preview script in the tests) and blitted with ImageData in the page.
  */
+import type { Casting } from './art/heavens';
 export type RGB = [number, number, number];
 export declare function hex(h: string): RGB;
 export declare const toHex: (c: RGB) => string;
@@ -20,6 +21,8 @@ export declare class Px {
     /** Shift applied to every draw (for sprites drawn into a scene). */
     ox: number;
     oy: number;
+    /** The light things drawn on this throw shadows in, if any. */
+    casting?: Casting;
     constructor(w: number, h: number);
     set(x: number, y: number, c: RGB, a?: number): void;
     get(x: number, y: number): RGB | null;

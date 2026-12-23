@@ -15,7 +15,7 @@ export function train(c) {
     const xs = [];
     for (let x = 28 - Math.ceil((28 - L) / 148) * 148; x < R; x += 148)
         xs.push(x);
-    sky(c, L, 40, R - L, 110, { sun: [392, 76], r: 9, clouds: 4 });
+    sky(c, L, 40, R - L, 110, { sun: [392, 76], r: 9, clouds: 4, arc: { hz: 106, top: 40 } });
     // Iceland going by. Two long strips, painted once: snowy mountains, slowly; then the plain, quicker.
     const LONG = 1500;
     const strip = (hh) => ({ px: new Px(LONG, hh), ctx: { ...c, L: 0, R: LONG, B: hh } });

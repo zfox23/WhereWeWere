@@ -8,8 +8,9 @@
  * final colours: `dye` gives a set of colours the hour's light first.
  */
 import { hex, mix } from '../pixel';
+import { skyPainted } from './heavens';
 import { bayer, noise, rough, speck, tone } from './canvas';
-import { INK, blob, ell, glowAt, limb, mod, paint, ramp, shadow } from './stage';
+import { laid, INK, blob, ell, glowAt, limb, mod, paint, ramp, shadow } from './stage';
 export const tones = (...h) => h.map(hex);
 /** The hour's light on something drawn live. */
 export const tinter = (c) => (v) => v.map((q, i) => (q * Math.min(255, c.figure.ambient[i])) / 255);
@@ -47,7 +48,7 @@ export function clouds(c, o) {
     for (let y = T; y < o.to; y++) {
         const far = 216 / (o.to + 8 - y + 40);
         for (let x = L; x < R; x++) {
-            if (o.hole && Math.hypot(x - o.hole.x, y - o.hole.y) < o.hole.r)
+            if (c.fixed && o.hole && Math.hypot(x - o.hole.x, y - o.hole.y) < o.hole.r)
                 continue;
             const u = ((x - 240) * far) / size + 7;
             const v = far * 9;
@@ -59,6 +60,8 @@ export function clouds(c, o) {
             bg.set(x, y, tone(cols, 0.5 + lit - dense * 1.1, x, y), Math.min(1, 0.55 + dense * 5));
         }
     }
+    if (c.heaven)
+        skyPainted(c.heaven, bg, L, T, R - L, o.to - T, false);
 }
 /** The Milky Way from (x0, top) to (x1, `to`): a glow with dark lanes through it, thick with stars. */
 export function milkyWay(c, x0, x1, to, wide = 44) {
@@ -77,6 +80,8 @@ export function milkyWay(c, x0, x1, to, wide = 44) {
             if (speck(x, y, seed) < a * 0.09)
                 p.set(x, y, speck(x, y, 7) < 0.3 ? [255, 220, 190] : [232, 230, 255], 0.35 + 0.65 * speck(y, x, 3));
         }
+    if (c.heaven)
+        skyPainted(c.heaven, p, L, T, R - L, to - T, true);
 }
 /** A mountain, a hill or a cliff, with the relief the weather has given it. */
 export function range(p, c, o) {
@@ -121,6 +126,8 @@ export function soil(p, c, o) {
                 p.set(x, y, o.cols[0]);
             }
         }
+    if (p === c.fg)
+        laid(c, o.horizon - 7, o.y0);
 }
 /** Open water between two heights, wave on wave, from `far` at the horizon to `near`. `at` says where there is any. */
 export function sea(p, c, o) {

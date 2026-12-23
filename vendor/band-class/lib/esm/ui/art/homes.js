@@ -1,18 +1,18 @@
 /** Band Class art — rooms to stay in: the bedroom studio, the café, the library, the recording studio and the diner. */
 import { hex, mix, rng } from '../pixel';
 import { beam, speck, stroke, vivid } from './canvas';
-import { INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, limb, mod, motes, paint, plant, poly, ramp, screen, shadow } from './stage';
+import { INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, leaning, limb, mod, motes, paint, plant, poly, ramp, screen, shadow } from './stage';
 import { hang } from './prints';
 import { BOOKS, HOURS, bigText, cat, curtains, hills, indoorLight, isDark, lamp, shelves, sky, snooze, steam, table, tree, window_ } from './scenery';
 const INDOOR = { dawn: [184, 162, 186], day: [242, 232, 220], dusk: [150, 114, 134], night: [84, 76, 122] };
-/** Sun (or moon) through a window onto the floor. */
+/** Sun (or moon) through a window onto the floor, crossing it as the day goes: `lean`, how far to either side. */
 function shaft(c, x, y, w, lean, a = 0.26) {
     const h = HOURS[c.time];
-    if (c.time === 'night')
-        a *= 0.35;
-    c.lights.push({ x: x + w / 2 + lean * 0.5, y: 190, rx: 170, ry: 130, col: h.sun, a: c.time === 'night' ? 0.25 : 0.55 });
+    const leanAt = leaning(c, lean);
+    c.lights.push({ x: x + w / 2 + leanAt * 0.5, y: 190, rx: 170, ry: 130, col: h.sun, a: c.time === 'night' ? 0.25 : 0.55 });
     c.live.push((p, m) => {
-        beam(p, [[x, y], [x + w, y], [x + w + lean * 1.25, 294], [x + lean * 0.8, 294]], h.sun, a, 0.55);
+        const to = leaning(c, lean);
+        beam(p, [[x, y], [x + w, y], [x + w + to * 1.03 + lean * 0.22, 294], [x + to * 1.03 - lean * 0.22, 294]], h.sun, a * c.now.a * (c.now.kind === 'sun' ? 1 : 0.4), 0.55);
         if (c.time !== 'night')
             motes(p, x, y + 30, w + Math.abs(lean), 190, 16, m.clock, h.sun, 0.7, 2 + 5 * m.energy);
     });
@@ -367,7 +367,7 @@ export function library(c) {
             for (let i = 0; i < Math.min(44, cut); i++)
                 fg.set(s ? 283 - i : 196 + i, y, w[2]);
         }
-    shaft(c, 202, 40, 76, time === 'dusk' ? 60 : -60, 0.24);
+    shaft(c, 202, 40, 76, 60, 0.24);
     // The gallery and its rail; a ladder that rolls along it.
     paint(fg, box(L - 2, 116, 198 - L, 10), ramp('#9a6240'), { sh: 2, hi: 2 });
     paint(fg, box(284, 116, R - 282, 10), ramp('#9a6240'), { sh: 2, hi: 2 });

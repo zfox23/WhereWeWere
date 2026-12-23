@@ -89,6 +89,8 @@ export class Px {
     /** Shift applied to every draw (for sprites drawn into a scene). */
     ox = 0;
     oy = 0;
+    /** The light things drawn on this throw shadows in, if any. */
+    casting;
     constructor(w, h) {
         this.w = w;
         this.h = h;

@@ -31,6 +31,7 @@ function paintCamp(c, things) {
     const h = daylight(c);
     const dark = isDark(time);
     c.outdoors = true;
+    c.fixed = true;
     // --- sky, far hills, and the lake -------------------------------------------------
     sky(c, L, T, R - L, HORIZON - T + 4, { sun: [time === 'dawn' ? 420 : 860, time === 'day' ? 30 : time === 'night' ? 26 : 92], r: 14, clouds: 0, hour: h });
     const r = rng(71);

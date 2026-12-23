@@ -1,7 +1,7 @@
 /** Band Class art — out of town: a river in autumn, a ridge under the Milky Way, pink fields below Fuji, falls in Iceland, olive hills, old stones in the clouds, a cave of blue ice. */
 import { Px, hex, mix, rng } from '../pixel';
 import { bayer, noise, rough, speck, tone, vivid } from './canvas';
-import { INK, blob, box, ell, extra, glowAt, limb, mod, motes, paint, passing, poly, ramp, screen, shadow } from './stage';
+import { growing, laid, INK, blob, box, ell, extra, glowAt, limb, mod, motes, paint, passing, poly, ramp, screen, shadow } from './stage';
 import { birds, daylight, isDark, ripples, sky, steam } from './scenery';
 import { along, balloon, boulder, campfire, clouds, dye, falls, fir, folk, leafy, milkyWay, mirror, onlooker, range, sea, soil, tinter, tones, tuft } from './land';
 const DECK = {
@@ -21,7 +21,7 @@ export function forest(c) {
     c.wall = [];
     c.gear = [302, 284];
     const sun = time === 'day' ? [304, 34] : time === 'night' ? [300, 44] : [216, 104];
-    sky(c, L, T, R - L, 190 - T, { sun, r: 13, hour: h, clouds: 0 });
+    sky(c, L, T, R - L, 190 - T, { sun, r: 13, hour: h, clouds: 0, arc: { x0: 80, x1: 400, hz: 150, top: 114 } });
     clouds(c, { cols: DECK[time], cover: time === 'night' ? 0.1 : 0.55, to: 150, low: low(time), hole: { x: sun[0], y: sun[1], r: 18 } });
     const hz = mix(hex(h.sky[h.sky.length - 1]), hex(h.far), 0.55);
     range(bg, c, { top: along([[-300, 120], [60, 124], [130, 112], [186, 92], [226, 84], [262, 92], [320, 112], [420, 124], [900, 120]]), to: 192, cols: dye(tones('#26405a', '#3a5c74', '#54788a', '#7c9aa0'), h.amb, hz, 0.34), side: h.side, seed: 4, haze: hz, mist: 0.7 });
@@ -211,14 +211,9 @@ export function observatory(c) {
     c.gear = [302, 284];
     const HZ = 176;
     const sun = time === 'night' ? [58, 146] : time === 'day' ? [296, 150] : [150, 158];
-    sky(c, L, T, R - L, HZ + 6 - T, { sun, r: time === 'night' ? 3 : 10, hour: h, stars: 1.8, clouds: 0 });
+    sky(c, L, T, R - L, HZ + 6 - T, { sun, r: 9, hour: h, stars: 1.8, clouds: 0 });
     if (time !== 'day')
         milkyWay(c, 120, 372, HZ + 6, time === 'night' ? 48 : 34);
-    if (time === 'day')
-        for (let k = 0; k < 14; k++)
-            for (let d = 14; d < 52; d++)
-                if (bayer(Math.round(sun[0] + Math.cos(k * 0.449) * d), Math.round(sun[1] + Math.sin(k * 0.449) * d)) < 1 - d / 52)
-                    bg.set(sun[0] + Math.cos(k * 0.449) * d, sun[1] + Math.sin(k * 0.449) * d, [255, 250, 224], 0.7);
     clouds(c, { cols: DECK[time], cover: time === 'day' ? 0.05 : 0, to: 120, low: low(time), hole: { x: sun[0], y: sun[1], r: 20 } });
     const hz = mix(hex(skies[skies.length - 1]), hex(h.far), 0.4);
     range(bg, c, { top: (x) => 164 - 7 * noise(x / 60, 2, 5) - 4 * noise(x / 19, 3, 5), to: 192, cols: dye(tones('#2a3450', '#3f4c68', '#5c6a82', '#8a94a0'), h.amb, hz, 0.45), side: h.side, seed: 41 });
@@ -315,6 +310,7 @@ export function observatory(c) {
             continue;
         tuft(fg, x, Math.min(B, 300) - 2 - q() * 32 + (B > 300 ? q() * (B - 300) : 0), 0.5 + q() * 0.4, blades, q, 14);
     }
+    laid(c, 186, top);
     // Someone up on the knob, looking; a cairn.
     c.live.push((p, m) => {
         const ink = dark ? mix(t(hex('#2c2a3c')), INK, 0.4) : t(hex('#4a3f58'));
@@ -450,6 +446,7 @@ export function garden(c) {
             fg.set(240 + i, y, tone(tones('#5a4434', '#8a6a4c', '#b08c64', '#d0ae80'), 0.55 + (speck(row, 1, 7) - 0.5) * 0.4 + (rough((240 + i) / 14, y / 1.6, 8, 2) - 0.5) * 0.7 - (gap ? 0.5 : 0) - (Math.abs(i) > half - 2 ? 0.3 : 0), 240 + i, y));
         }
     }
+    laid(c, 186, edge);
     // --- a cherry in bloom, and a street lamp in among it ---
     const bark = ramp('#4a3634');
     paint(fg, limb([[2, 298], [10, 244], [24, 190], [18, 140]], [10, 7, 5, 3]), bark, { sh: 4, hi: 1 });
@@ -566,7 +563,7 @@ export function icefalls(c) {
     c.wall = [];
     c.gear = [302, 284];
     const sun = time === 'day' ? [70, 40] : time === 'night' ? [60, 40] : [92, 122];
-    sky(c, L, T, R - L, 176 - T, { sun, r: 12, hour: h, stars: 1.3, clouds: 0 });
+    sky(c, L, T, R - L, 176 - T, { sun, r: 12, hour: h, stars: 1.3, clouds: 0, arc: { x0: 30, x1: 300 } });
     clouds(c, { cols: time === 'day' ? ['#6c7f98', '#a8b8c8', '#f0f4f6'] : DECK[time], cover: time === 'night' ? 0 : 0.85, to: 150, low: low(time), hole: { x: sun[0], y: sun[1], r: 17 }, size: 78 });
     const hz = mix(hex(h.sky[h.sky.length - 1]), hex(h.far), 0.5);
     if (time === 'night' || time === 'dusk') {
@@ -799,7 +796,7 @@ export function hills(c) {
                 const x0 = 150 + k * 44 + 6 * Math.sin(m.clock * 0.1 + k);
                 for (let y = Math.max(T, 20); y < 172; y++) {
                     const half = 5 + (y - 20) * 0.09;
-                    const cx = x0 + (y - 20) * (0.2 + k * 0.07) * -h.side;
+                    const cx = x0 + (y - 20) * (0.2 + k * 0.07) * c.now.lean;
                     for (let x = Math.round(cx - half); x < cx + half; x++)
                         if ((low(time) ? 0.3 : 0.16) * (1 - y / 210) * (0.7 + 0.5 * m.mids) > bayer(x, y))
                             screen(p, x, y, h.sun, 0.3);
@@ -880,17 +877,19 @@ export function hills(c) {
                 fg.rect(x, y, 2, 1, hex(speck(x, y, 8) > 0.5 ? '#3a2a4a' : '#7a8a34'));
         }
     const heads = [];
-    for (let k = 0; k < (R - L) * 0.42; k++) {
-        const x = L + q() * (R - L);
-        const y = field(x) + 14 + q() ** 0.7 * (B - field(x) - 14);
-        const w = road(y);
-        if (Math.abs(x - w.x) < w.w + 3)
-            continue;
-        if (k % 3)
-            tuft(fg, x, y, 0.25 + (y - 190) / 170, GRASS, q, 9);
-        else
-            heads.push([x, y, 1 + (y - 190) / 50]);
-    }
+    growing(c, () => {
+        for (let k = 0; k < (R - L) * 0.42; k++) {
+            const x = L + q() * (R - L);
+            const y = field(x) + 14 + q() ** 0.7 * (B - field(x) - 14);
+            const w = road(y);
+            if (Math.abs(x - w.x) < w.w + 3)
+                continue;
+            if (k % 3)
+                tuft(fg, x, y, 0.25 + (y - 190) / 170, GRASS, q, 9);
+            else
+                heads.push([x, y, 1 + (y - 190) / 50]);
+        }
+    });
     c.live.push((p, m) => {
         for (const [i, [x, y, s]] of heads.entries()) {
             const bend = Math.sin(m.clock * 1.3 + x * 0.03) * s * 0.7 + (m.on ? Math.sin(Math.PI * m.t + x * 0.02) * s * 0.8 * m.energy : 0);
@@ -942,7 +941,7 @@ export function ruins(c) {
     c.wall = [];
     c.gear = [302, 284];
     const sun = time === 'day' ? [70, 34] : time === 'night' ? [84, 42] : [92, 92];
-    sky(c, L, T, R - L, 190 - T, { sun, r: 12, hour: h, clouds: 0 });
+    sky(c, L, T, R - L, 190 - T, { sun, r: 12, hour: h, clouds: 0, arc: { hz: 100, top: 66 } });
     if (time === 'night')
         milkyWay(c, 150, 420, 150, 36);
     clouds(c, { cols: DECK[time], cover: time === 'night' ? 0 : 0.2, to: 120, low: low(time), hole: { x: sun[0], y: sun[1], r: 17 } });
@@ -1035,6 +1034,7 @@ export function ruins(c) {
     soil(fg, c, { y0: edge, cols: TURF, horizon: 190, seed: 139, grit: 0.006 });
     for (let x = L; x < R; x += 9)
         boulder(fg, x + 4, edge(x) + 4, 5.4, 7, WALL, h.side, Math.round(x) + 1200);
+    laid(c, 183, edge);
     const q = rng(c.seed + 29);
     for (let k = 0; k < (R - L) / 7; k++) {
         const x = L + q() * (R - L);

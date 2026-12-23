@@ -6,7 +6,7 @@
  */
 import { hex, mix, rng } from '../pixel';
 import { beam, bayer, noise, rough, speck, tone, vivid } from './canvas';
-import { INK, blob, box, cast, ell, extra, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow } from './stage';
+import { laid, stands, INK, blob, box, ell, extra, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow } from './stage';
 import { along, clouds, inside, milkyWay, onlooker, walker } from './land';
 import { daylight, isDark, sky } from './scenery';
 /** Where the plain meets the mountains. */
@@ -33,7 +33,7 @@ export function desert(c) {
     c.wall = [];
     const tint = (v) => v.map((q, i) => (q * Math.min(255, c.figure.ambient[i])) / 255);
     const lit = { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side };
-    sky(c, L, T, R - L, HORIZON - T, { sun: k.sun, r: k.r, hour: h, stars: 1.7, clouds: 0 });
+    sky(c, L, T, R - L, HORIZON - T, { sun: k.sun, r: 12, hour: h, stars: 1.7, clouds: 0, arc: { top: 156 } });
     if (time === 'night')
         milkyWay(c, 112, 212, HORIZON);
     const high = time === 'day' || time === 'night';
@@ -41,30 +41,27 @@ export function desert(c) {
     mountains(c, k, h);
     // --- the plain ---
     ground(c, time);
-    // Long shadows run away from the sun: toward us when it's low behind the gap.
-    const thrown = (pts, x, y, a = 0.3) => {
-        if (time !== 'night')
-            cast(fg, pts, y, k.throws[0] ? (time === 'day' ? k.throws[0] : (x - k.sun[0]) * k.throws[0]) : 0, k.throws[1], a);
-    };
+    laid(c, HORIZON - 7, HORIZON);
     farCamp(c, dark);
     c.liveBg.push((p, m) => {
         // Light comes over the walls in shafts, when the sun's low.
         if (time === 'dusk' || time === 'dawn')
-            for (const [x, w, lean] of [[k.sun[0] - 6, 16, -120], [k.sun[0] + 6, 18, 96]]) {
-                beam(p, [[x, k.sun[1] + 8], [x + w * 0.4, k.sun[1] + 8], [x + lean + w * 2.4, HORIZON + 2], [x + lean - w * 1.4, HORIZON + 2]], h.sun, 0.08 + 0.08 * m.mids, 0.5);
+            for (const [x, w, lean] of [[c.now.x - 6, 16, -120], [c.now.x + 6, 18, 96]]) {
+                const y = Math.min(HORIZON - 6, c.now.y + 8);
+                beam(p, [[x, y], [x + w * 0.4, y], [x + lean + w * 2.4, HORIZON + 2], [x + lean - w * 1.4, HORIZON + 2]], h.sun, (0.08 + 0.08 * m.mids) * c.now.a, 0.5);
             }
     });
-    fort(c, 455, 198, tint, dark, thrown);
-    face(c, 366, 198, thrown);
-    arch(c, tint, thrown);
+    fort(c, 455, 198, tint, dark);
+    face(c, 366, 198);
+    arch(c, tint);
     passersBy(c, tint, k.dust, dark);
-    wheel(c, tint, dark, thrown);
-    pyramids(c, dark, thrown);
-    thorns(c, h.side, dark, tint, thrown);
-    lattice(c, tint, dark, thrown);
-    mushroom(c, 398, 215, tint, dark, thrown);
+    wheel(c, tint, dark);
+    pyramids(c, dark);
+    thorns(c, h.side, dark, tint);
+    lattice(c, tint, dark);
+    mushroom(c, 398, 215, tint, dark);
     rug(c);
-    bicycle(c, 58, 269, thrown);
+    bicycle(c, 58, 269);
     // --- who's about ---
     c.live.push((p, m) => {
         // Two watching the tower, in furs and tulle; after dark one of them spins fire.
@@ -305,9 +302,8 @@ function ground(c, time) {
     }
 }
 /** A straw fort: three round towers under thatch, posts through their crowns, an arch to go in by. */
-function fort(c, x, y, tint, dark, thrown) {
+function fort(c, x, y, tint, dark) {
     const { fg } = c;
-    thrown(inside(box(x - 21, y - 18, 43, 18)), x, y, 0.26);
     const straw = ramp('#d0a45c');
     const thatch = ramp('#8f6f48');
     const round = (cx, half, up, peak) => {
@@ -347,10 +343,9 @@ function fort(c, x, y, tint, dark, thrown) {
     });
 }
 /** A great white head made of flat facets, looking at nothing. */
-function face(c, x, y, thrown) {
+function face(c, x, y) {
     const { fg } = c;
     const head = poly([[x - 7, y], [x - 8, y - 12], [x - 5, y - 19], [x + 2, y - 21], [x + 8, y - 17], [x + 8, y - 6], [x + 6, y]]);
-    thrown(inside(head), x, y, 0.3);
     const w = [hex('#8f94a4'), hex('#b9bdc8'), hex('#dcdee2'), hex('#f4f3ee')];
     const facets = [
         [[[x - 8, y - 12], [x - 5, y - 19], [x + 2, y - 21], [x, y - 14]], 3], [[[x + 2, y - 21], [x + 8, y - 17], [x + 8, y - 12], [x, y - 14]], 2],
@@ -370,11 +365,10 @@ function face(c, x, y, thrown) {
     fg.line(x - 2, y - 4, x + 3, y - 4, w[0]);
 }
 /** A toadstool you could live in: a puckered red cap with white spots over a round wooden house. */
-function mushroom(c, x, y, tint, dark, thrown) {
+function mushroom(c, x, y, tint, dark) {
     const { fg } = c;
     const cap = blob([[x - 19, y - 17], [x - 18, y - 26], [x - 10, y - 35], [x, y - 38], [x + 10, y - 35], [x + 18, y - 26], [x + 19, y - 17], [x + 12, y - 15], [x + 5, y - 17], [x - 5, y - 17], [x - 12, y - 15]]);
     const house = poly([[x - 15, y - 1], [x - 15, y - 9], [x - 6, y - 17], [x + 6, y - 17], [x + 15, y - 9], [x + 15, y - 1], [x + 9, y + 1], [x - 9, y + 1]]);
-    thrown(inside(cap.or(house)), x, y, 0.3);
     shadow(fg, x, y + 1, 20, 0.3);
     const wood = ramp('#d8c8ba');
     paint(fg, house, wood, { sh: 3, hi: 1 });
@@ -444,7 +438,7 @@ function spinner(p, x, y, m) {
     }
 }
 /** A field of little painted pyramids, row on row. A wave of light crosses it with the beat. */
-function pyramids(c, dark, thrown) {
+function pyramids(c, dark) {
     const { fg } = c;
     const all = [];
     for (let r = 0; r < 5; r++)
@@ -452,8 +446,6 @@ function pyramids(c, dark, thrown) {
             const s = 3 + r * 0.55;
             all.push({ x: Math.round(143 + k * (7.6 + r * 0.75) - r * 3.4), y: 215 + r * 4, s, k, r });
         }
-    for (const { x, y, s } of all)
-        thrown(inside(poly([[x - s, y], [x, y - s * 1.3], [x + s, y]])), x, y, 0.24);
     const faces = [['#d8443a', '#8e2c3c'], ['#ef9a34', '#b8562e'], ['#d8443a', '#5a3f94'], ['#ef9a34', '#6a4a9c']].map((f) => f.map(hex));
     const face = (p, a, lit, light) => {
         const [f1, f2] = faces[mod(a.k * 3 + a.r * 5, 4)];
@@ -521,7 +513,7 @@ function rug(c) {
     fg.rect(275, 260, 2, 2, hex('#c9ced8'));
 }
 /** A bicycle left lying where its rider got off. */
-function bicycle(c, x, y, thrown) {
+function bicycle(c, x, y) {
     const { fg, pal } = c;
     const wheel = (cx, cy) => {
         for (let a = 0; a < 44; a++) {
@@ -534,7 +526,6 @@ function bicycle(c, x, y, thrown) {
         }
         fg.rect(cx, cy, 2, 1, hex('#e8e2ea'));
     };
-    thrown(inside(box(x - 18, y - 3, 38, 4)), x, y, 0.15);
     wheel(x - 13, y);
     wheel(x + 14, y - 1);
     const f = ramp(pal.secondary);
@@ -726,7 +717,7 @@ function farCamp(c, dark) {
     });
 }
 /** Great curved thorns, shingled in burnt planks and tipped with steel, leaning together. */
-function thorns(c, side, dark, tint, thrown) {
+function thorns(c, side, dark, tint) {
     const { fg, pal } = c;
     const all = [[58, 224, 84, 6], [118, 226, 74, 6], [20, 230, 122, 9], [84, 231, 126, 9], [38, 237, 146, 11], [102, 238, 112, 9]];
     const ROW = 9;
@@ -734,12 +725,6 @@ function thorns(c, side, dark, tint, thrown) {
     const wood = ramp('#4d454f');
     const steel = ramp('#b4b8c6');
     const at = (x, tall, u) => x + tall * (0.06 * u + 0.3 * u * u);
-    for (const [x, y, tall] of all)
-        thrown(Array.from({ length: tall * 9 }, (_, i) => {
-            const j = Math.floor(i / 9);
-            const u = j / tall;
-            return [at(x, tall, u) + ((i % 9) - 4) * 2 * (1 - u), y - j];
-        }), x, y, 0.3);
     for (const [n, [x, y, tall, w]] of all.entries()) {
         shadow(fg, x + 4, y, w + 7, 0.34);
         for (let j = 0; j < tall; j++) {
@@ -827,10 +812,9 @@ function thorns(c, side, dark, tint, thrown) {
 }
 const RAINBOW = ['#c8443a', '#d9853a', '#dcc04a', '#5fa35a', '#4a7fc0', '#5a4a9c'].map(hex);
 /** A rainbow made of sticks, with a swing hung under it. */
-function arch(c, tint, thrown) {
+function arch(c, tint) {
     const { fg } = c;
     const [cx, y, RX, RY] = [241, 196, 15, 12];
-    thrown(Array.from({ length: 240 }, (_, i) => [cx - Math.cos((i / 239) * Math.PI) * RX, y - Math.sin((i / 239) * Math.PI) * RY]), cx, y, 0.3);
     for (let k = 0; k < 84; k++) {
         const a = Math.PI + (k / 83) * Math.PI;
         // The sticks poke out past the bow, some further than others.
@@ -857,7 +841,7 @@ function arch(c, tint, thrown) {
  * that aren't all finished, and one more standing by itself beside it, every
  * panel cut through with stars. Touch it to light it; by night it's burning.
  */
-function lattice(c, tint, dark, thrown) {
+function lattice(c, tint, dark) {
     const { fg } = c;
     const [x, y] = [302, 208];
     const arch = blob([[x - 8, y + 2], [x - 8, y - 14], [x - 5, y - 25], [x, y - 30], [x + 5, y - 25], [x + 8, y - 14], [x + 8, y + 2]]);
@@ -874,12 +858,6 @@ function lattice(c, tint, dark, thrown) {
     ].reduce((a, b) => a.or(b));
     // Bare timber still to be covered.
     const timber = [[x - 18, y - 97, 7, 13], [x + 3, y - 80, 6, 20], [x - 40, y - 90, 8, 8]];
-    const everything = function* () {
-        yield* inside(clad);
-        for (const [a, b, w, h] of timber)
-            yield* inside(box(a, b, w, h));
-    };
-    thrown(everything(), x, y, 0.34);
     shadow(fg, x, y, 26, 0.3);
     shadow(fg, x - 37, y, 11, 0.3);
     // Decking, offcuts, and the panels that power its lamps.
@@ -979,7 +957,7 @@ function blaze(p, x, y, m, front) {
     glowAt(p, x, y - 40, 150, 104, [255, 126, 46], 0.3 + 0.16 * m.pulse * m.bass + 0.1 * m.energy);
 }
 /** A wheel of painted slats, every colour round, turning slowly. Touch it for a whole turn. */
-function wheel(c, tint, dark, thrown) {
+function wheel(c, tint, dark) {
     const [cx, cy, R1, R0] = [176, 185, 25, 11];
     const SLATS = 36;
     const hues = Array.from({ length: SLATS / 2 }, (_, k) => {
@@ -987,11 +965,8 @@ function wheel(c, tint, dark, thrown) {
         return mix(RAINBOW[Math.floor(a)], RAINBOW[(Math.floor(a) + 1) % RAINBOW.length], a % 1);
     });
     const disc = ell(cx, cy, R1);
-    thrown((function* () {
-        for (const [i, j] of inside(disc))
-            if (Math.hypot(i - cx, j - cy) > R0)
-                yield [i, j];
-    })(), cx, 212, 0.3);
+    // (It turns, so it's drawn live: say what its shadow is.)
+    stands(c, disc.and((i, j) => Math.hypot(i - cx, j - cy) > R0), 212);
     shadow(c.fg, cx, 212, 22, 0.24);
     // An A-frame either side, braced, held down with sandbags.
     const steel = ramp('#5a5060');

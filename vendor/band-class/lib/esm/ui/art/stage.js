@@ -10,6 +10,7 @@
 import { Px, hex, mix, rng } from '../pixel';
 import { blob, box, ell, flat, glow, limb, lightFigure, paint, poly, ramp, relight, screen } from './canvas';
 import { modifierGroupOf } from '../../core/catalog';
+import { ARC, bodyZone, castSprite, drawBody, drawShadows, findOpen, findUprights, layGround, nowAt, shownOf } from './heavens';
 import { FIG_X, FIG_Y, feelOf, figureFrame } from './figure';
 export const CORE_W = 480;
 export const CORE_H = 300;
@@ -68,6 +69,11 @@ export function touch(v, z, time, clock) {
         v.rev++;
     }
 }
+/** The ground is painted (from `y0` down, its lines meeting at `hz`): what's painted on the foreground after this stands on it. */
+export function laid(c, hz, y0) {
+    if (!c.fixed)
+        c.ground = layGround(c.fg, hz, typeof y0 === 'number' ? () => y0 : y0);
+}
 const sized = (f) => {
     const p = new Px(f.w, f.h);
     p.ox = f.ox;
@@ -115,10 +121,17 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
         figure: { ambient: [255, 255, 255], rim: { col: [255, 255, 255], a: 0.2, side: 1 } },
         is: (id, usual = true) => usual !== !!visit?.flipped[id],
         touch: [], floor: [[60, 286], [420, 284], [100, 294], [380, 294]], wall: [[240, 60]], gear: [308, 280],
-        outdoors: false, dark: false,
+        outdoors: false, dark: false, fixed: false, heaven: null, ground: null, now: nowAt(TIMES.indexOf(time)),
     };
     art(c);
+    if (c.heaven)
+        c.now = nowAt(TIMES.indexOf(time), c.heaven.arc, c.heaven.r);
     dress?.(c);
+    // Shadows are for out of doors: inside, the light comes from all round.
+    if (!c.outdoors)
+        c.ground = null;
+    if (c.ground)
+        findUprights(c.ground, c.fg, c.near);
     const lights = c.lights.map((l) => ({ ...l, x: l.x + f.ox, y: l.y + f.oy }));
     relight(c.fg, c.ambient, lights);
     for (const e of c.emit)
@@ -128,8 +141,10 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
         for (const e of c.emitNear)
             e(c.near);
     }
+    if (c.heaven)
+        findOpen(c.heaven, c.bg);
     fillGaps(c.bg);
-    return { c };
+    return { c, rims: new Map() };
 }
 /** Where the background was left unpainted, carry on what's above (or below) it. */
 function fillGaps(p) {
@@ -165,25 +180,63 @@ export function over(p, src) {
                 p.data[i * 4 + q] += (src.data[i * 4 + q] - p.data[i * 4 + q]) * k;
         }
 }
-export function drawRoom(room, who, m) {
+/** Grass and the like: what `draw` paints on the ground is part of it, for shadows to fall on, not something standing there. */
+export function growing(c, draw) {
+    const now = new Uint32Array(c.fg.data.buffer);
+    const was = now.slice();
+    draw();
+    const g = c.ground;
+    if (g)
+        for (let i = 0; i < now.length; i++)
+            if (now[i] !== was[i] && was[i] === g.laid[i])
+                g.laid[i] = now[i];
+}
+/** Something that's drawn live stands on the ground too, its foot at `foot`: throw this shape's shadow. */
+export function stands(c, s, foot) {
+    const { ox, oy } = c.fg;
+    c.ground?.uprights.push({ x: s.x + ox, y: s.y + oy, w: s.w, h: s.h, foot: foot + oy, solid: (x, y) => s.has(x - ox, y - oy) });
+}
+/** The light on the student: its edge is on the side the sun's on, and thinner when it's overhead. */
+function lightOn({ c, rims }) {
+    if (!c.heaven || !c.outdoors)
+        return c.figure;
+    const off = Math.max(-3, Math.min(3, Math.round((c.now.x - STAND[0]) / 30))) || 1;
+    let l = rims.get(off);
+    if (!l)
+        rims.set(off, (l = { ...c.figure, rim: c.figure.rim && { ...c.figure.rim, side: off < 0 ? -1 : 1, a: c.figure.rim.a * (0.4 + 0.2 * Math.abs(off)) } }));
+    return l;
+}
+/** One frame of a room. `hours`: how far round the day it is (0 dawn, 1 day, 2 dusk, 3 night), for the sun, the moon and shadows; its own time of day if not said. */
+export function drawRoom(room, who, m, hours = TIMES.indexOf(room.c.time)) {
     const { c } = room;
+    const { heaven, ground } = c;
+    const now = (c.now = nowAt(hours, heaven?.arc ?? ARC, heaven?.r));
     const p = sized({ w: c.bg.w, h: c.bg.h, ox: c.bg.ox, oy: c.bg.oy });
     p.data.set(c.bg.data);
+    if (heaven)
+        drawBody(p, heaven, now);
     for (const d of c.liveBg)
         d(p, m);
     over(p, c.fg);
+    const fig = who && figureFrame(who.character, who.pal, feelOf(m.t, m.on ? m.energy : null, m.clock, c.seed, who.look), lightOn(room));
+    if (ground && heaven) {
+        // Behind a hill or a tower, the sun throws next to nothing.
+        const a = (now.kind === 'sun' ? 0.44 : 0.26) * now.a * (0.25 + 0.75 * shownOf(heaven, p, c.fg, now));
+        p.casting = { ground, sun: { x: now.x + p.ox, y: now.y + p.oy }, hz: ground.hz + p.oy, a };
+        drawShadows(p, p.casting, fig ? { px: fig, x: STAND[0] - FIG_X + p.ox, y: STAND[1] - FIG_Y + p.oy, foot: FIG_Y } : undefined);
+    }
     for (const d of c.live)
         d(p, m);
-    if (who) {
+    if (fig) {
         // Touched, they hop.
         const s = m.since('student');
         const hop = s < 0.5 ? Math.round(9 * Math.sin((s / 0.5) * Math.PI)) : 0;
         shadow(p, STAND[0], STAND[1], 20 - (hop >> 1));
-        const fig = figureFrame(who.character, who.pal, feelOf(m.t, m.on ? m.energy : null, m.clock, c.seed, who.look), c.figure);
         p.blit(fig, STAND[0] - FIG_X, STAND[1] - FIG_Y - hop);
     }
     for (const d of c.front)
         d(p, m);
+    p.casting = undefined;
     return p;
 }
 // --- shared pieces ---------------------------------------------------------------
@@ -226,6 +279,22 @@ export function cast(p, pts, y, dx, dy, a = 0.3) {
         p.set(x1, y1, [24, 12, 34], a * (1 - Math.min(0.6, up / 260)));
     }
 }
+/** What can be touched in a room just now: the sun or moon is where it was last drawn. */
+export function touchable({ c }) {
+    if (!c.heaven)
+        return c.touch;
+    const at = bodyZone(c.now, c.heaven.r);
+    return c.touch.flatMap((z) => (z.id !== 'sky' ? [z] : at ? [{ ...z, ...at }] : []));
+}
+/** From `shown` hours toward `target`, the short way round the day, `dt` seconds on. */
+export function easeHours(shown, target, dt) {
+    const d = mod(target - shown + 2, 4) - 2;
+    return Math.abs(d) < 0.002 ? mod(target, 4) : mod(shown + d * (1 - Math.exp(-dt / 0.14)), 4);
+}
+/** How the light from the window leans now, on this side of it: `most` at sunrise, across to -`most` at sunset. */
+export const leaning = (c, most) => c.now.lean * most;
+/** The sun's (or moon's) track on water, for `ripples`: strongest when it's low. */
+export const glint = (c, col) => ({ x: c.now.x, col: c.now.kind === 'sun' ? col : [214, 220, 255], a: c.now.a * (1 - 0.7 * c.now.high) });
 /** A floor in perspective: `f(u, v)` gives the colour at a point on it. */
 export function floor3d(c, p, y0, vanish, f) {
     for (let y = y0; y < c.B; y++) {
@@ -234,6 +303,8 @@ export function floor3d(c, p, y0, vanish, f) {
         for (let x = c.L; x < c.R; x++)
             p.set(x, y, f((x - 240) * k, v, x, y));
     }
+    if (p === c.fg)
+        laid(c, vanish, y0);
 }
 /** Boards running away from the viewer. */
 export function boards(c, y0, vanish, base, width = 14) {
@@ -317,6 +388,8 @@ export function extra(p, x, y, l, t, amp) {
             people.clear();
         people.set(key, q);
     }
+    if (p.casting)
+        castSprite(p, q, Math.round(x) - 28 + p.ox, Math.round(y) - 66 + p.oy, 66);
     p.blit(q, x - 28, y - 66);
 }
 function person(l, step, amp) {

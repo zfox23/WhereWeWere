@@ -1,7 +1,7 @@
 /** Band Class art — by the sea: a cove under brown cliffs, a light at the end of a sandstone spit, a great bridge in fog, and the reef below. */
 import { hex, mix, rng } from '../pixel';
 import { bayer, noise, rough, speck, tone, vivid } from './canvas';
-import { INK, blob, box, cast, ell, extra, floor3d, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow } from './stage';
+import { laid, glint, INK, blob, box, ell, extra, floor3d, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow } from './stage';
 import { birds, daylight, isDark, ripples, sky } from './scenery';
 import { along, boulder, campfire, clouds, dye, folk, range, sea, soil, suspension, tinter, tones } from './land';
 const DECK = {
@@ -27,7 +27,7 @@ export function beach(c) {
     c.wall = [];
     const HZ = 136;
     const sun = time === 'day' ? [120, 38] : time === 'night' ? [120, 46] : [150, 118];
-    sky(c, L, T, R - L, HZ + 2 - T, { sun, r: 14, hour: h, clouds: 0 });
+    sky(c, L, T, R - L, HZ + 2 - T, { sun, r: 14, hour: h, clouds: 0, arc: { x0: 10, x1: 326 } });
     clouds(c, { cols: DECK[time], cover: time === 'night' ? 0.05 : 0.45, to: HZ - 4, low: low(time), hole: { x: sun[0], y: sun[1], r: 19 } });
     const deep = mix(hex('#1f5f96'), hex(h.sky[0]), time === 'day' ? 0.05 : 0.5);
     const shallow = mix(hex('#4fd0c4'), hex(h.sky[1]), time === 'day' ? 0 : time === 'night' ? 0.72 : 0.42);
@@ -74,7 +74,7 @@ export function beach(c) {
     birds(c, 62, 5);
     c.liveBg.push((p, m) => {
         const foam = mix([255, 255, 255], hex(h.sky[1]), time === 'night' ? 0.4 : 0.08);
-        ripples(p, L, R - L, HZ, 228, m, mix(shallow, [255, 255, 255], 0.5), time === 'day' ? null : { x: sun[0], col: h.rim }, (x, y) => x < 256 || (x < 326 ? y > 144 : y > foot(x) + 8));
+        ripples(p, L, R - L, HZ, 228, m, mix(shallow, [255, 255, 255], 0.5), glint(c, h.rim), (x, y) => x < 256 || (x < 326 ? y > 144 : y > foot(x) + 8));
         const swell = m.on ? 0.5 + 0.5 * Math.cos((Math.PI * m.roll) / 2) : 0.5 + 0.5 * Math.sin(m.clock * 0.9);
         // Surf along the cove, and round the rocks.
         for (let row = 0; row < 3; row++)
@@ -117,6 +117,7 @@ export function beach(c) {
         for (let y = Math.round(shore(x)); y < shore(x) + 10; y++)
             if (bayer(x, y) < 1.1 - (y - shore(x)) / 10)
                 fg.set(x, y, tone(wet, rough(x / 12, y / 2, 5), x, y));
+    laid(c, 169, shore);
     c.live.push((p, m) => {
         const run = m.on ? 2 + 8 * Math.cos((Math.PI * m.t) / 2) ** 2 * (0.4 + 0.6 * m.energy) : 4 + 3 * Math.sin(m.clock * 0.9);
         const foam = t([250, 252, 255]);
@@ -150,10 +151,6 @@ export function beach(c) {
             fg.rect(x, y, 2, 1, k % 3 ? hex('#fff6e8') : sand[0]);
     }
     // --- the red umbrella, two chairs under it, something cold between ---
-    if (time !== 'night')
-        cast(fg, (function* () { for (let i = -52; i <= 52; i++)
-            for (let j = 0; j < 7; j++)
-                yield [82 + i, 262 - 62 - j]; })(), 262, time === 'day' ? 0.3 : -0.15, time === 'day' ? 0.12 : 0.26, 0.26);
     // (These stand in front of the water's edge.)
     c.touch.push({ id: 'umbrella', kind: 'flip', x: 26, y: 178, w: 112, h: 34 });
     const open = c.is('umbrella');
@@ -345,7 +342,7 @@ export function lighthouse(c) {
     birds(c, 78, 6);
     const foam = mix([255, 255, 255], hex(h.sky[1]), time === 'night' ? 0.45 : 0.1);
     c.liveBg.push((p, m) => {
-        ripples(p, L, R - L, HZ, 262, m, mix(shallow, [255, 255, 255], 0.5), time === 'day' ? null : { x: sun[0], col: h.rim }, (x, y) => (x < 114 ? y > cliffFoot(x) + 2 : x < 250 || y > under(x) + 3 || y < 154));
+        ripples(p, L, R - L, HZ, 262, m, mix(shallow, [255, 255, 255], 0.5), glint(c, h.rim), (x, y) => (x < 114 ? y > cliffFoot(x) + 2 : x < 250 || y > under(x) + 3 || y < 154));
         const beat = m.on ? m.roll : m.clock * 0.5;
         // Rollers come in on a slant.
         for (let k = 0; k < 7; k++) {
@@ -441,6 +438,7 @@ export function lighthouse(c) {
             fg.set(x, y, tone(near, 0.6 + (rough((x - 240) / (30 * z), y / (7 * z), 98) - 0.5) * 0.9 - (comb < 0.34 ? 0.34 : comb > 0.7 ? -0.12 : 0) + (vein ? 0.26 : 0) + (y < top + 2 ? 0.2 : 0), x, y));
         }
     }
+    laid(c, 190, shelf);
     const mushroom = (x, y, s, seed) => {
         shadow(fg, x, y, 15 * s, 0.34);
         for (let j = 0; j < 46 * s; j++) {
@@ -528,7 +526,7 @@ export function harbor(c) {
             bg.set(330 + i, y, tone(dye(tones('#5a5a60', '#8a8a8c', '#b4b2ae'), h.amb), 0.5 + (i / 17) * h.side * 0.4 + (speck(i, y, 4) - 0.5) * 0.3, i, y));
     range(bg, c, { top: along([[404, 224], [418, 206], [440, 190], [470, 180], [520, 172], [900, 160]]), to: 238, cols: dye(tones('#141c18', '#23302a', '#38483a', '#566650'), h.amb), side: h.side, seed: 33, sx: 6, sy: 7, from: 404 });
     c.liveBg.push((p, m) => {
-        ripples(p, L, R - L, 166, 236, m, mix(water, [255, 255, 255], 0.4), low(time) ? { x: sun[0], col: h.rim } : null, (x) => x < 408);
+        ripples(p, L, R - L, 166, 236, m, mix(water, [255, 255, 255], 0.4), glint(c, h.rim), (x) => x < 408);
         for (let i = -20; i <= 20; i++)
             if (speck(i, Math.floor(m.roll * 2), 3) > 0.4)
                 p.rect(330 + i, 219 + Math.sin(i + m.roll), 2, 1, [246, 250, 252], 0.8);

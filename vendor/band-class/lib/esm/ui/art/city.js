@@ -1,9 +1,9 @@
 /** Band Class art — cities: a roof in Queens, the rink in the park, Times Square, a street of red lanterns, a castle in its moat. */
 import { hex, mix, rng } from '../pixel';
 import { beam, noise, rough, speck, tone, vivid } from './canvas';
-import { INK, blob, boards, box, bricks, ell, extra, flat, glowAt, limb, mod, paint, passing, plant, poly, ramp, shadow, wire } from './stage';
+import { laid, glint, INK, blob, boards, box, bricks, ell, extra, flat, glowAt, limb, mod, paint, passing, plant, poly, ramp, shadow, wire } from './stage';
 import { bigText, cat, daylight, isDark, ripples, sky, steam } from './scenery';
-import { COATS, block, boulder, clouds, dye, empire, fir, folk, inside, leafy, mirror, skyline, soil, suspension, tinter, tones } from './land';
+import { COATS, block, boulder, clouds, dye, empire, fir, folk, leafy, mirror, skyline, soil, suspension, tinter, tones } from './land';
 const CITY = {
     dawn: { wall: tones('#5f5482', '#84709a', '#aa8ea8', '#dcb4b0'), on: hex('#ffe0a8'), off: hex('#54487a'), lit: 0.12, haze: hex('#f0b8a8'), mist: 0.6 },
     day: { wall: tones('#56678a', '#7a8ca8', '#a2b2c6', '#d0dae2'), on: hex('#d4e8f2'), off: hex('#3e5070'), lit: 0.16, haze: hex('#bcd4e4'), mist: 0.5 },
@@ -29,16 +29,10 @@ export function rooftop(c) {
     c.wall = [];
     const look = CITY[time];
     const sun = time === 'day' ? [146, 38] : time === 'night' ? [128, 50] : [276, 128];
-    sky(c, L, T, R - L, 180 - T, { sun, r: time === 'night' ? 15 : 13, hour: h, clouds: 0 });
+    sky(c, L, T, R - L, 180 - T, { sun, r: 14, hour: h, clouds: 0, arc: { x0: 70, x1: 350, hz: 160, top: 124 } });
     clouds(c, { cols: DECK[time], cover: time === 'night' ? 0.1 : 0.45, to: 150, low: low(time), hole: { x: sun[0], y: sun[1], r: 18 } });
-    if (time === 'night') {
-        // The moon in eclipse, copper, one edge still bright.
-        glowAt(bg, sun[0], sun[1], 46, 46, [200, 90, 60], 0.4);
-        for (const [x, y] of inside(ell(sun[0], sun[1], 15))) {
-            const lit = Math.max(0, (x - sun[0] + (sun[1] - y)) / 21 - 0.35);
-            bg.set(x, y, mix(mix(hex('#a8482c'), hex('#e08a54'), rough(x / 7, y / 7, 5, 3)), [255, 236, 214], Math.min(0.9, lit * 1.3)));
-        }
-    }
+    // The moon over it is in eclipse, copper, one edge still bright.
+    c.heaven.copper = true;
     // Midtown across the river, row behind row.
     const RIVER = 180;
     skyline(bg, c, { base: RIVER, look: { ...look, wall: look.wall.map((v) => mix(v, look.haze, 0.42)), lit: look.lit * 0.6 }, side: h.side, seed: 3, low: 24, high: 74, wide: 12 });
@@ -60,7 +54,7 @@ export function rooftop(c) {
     const deck = (x) => 160 + Math.max(0, x - 84) * 0.1;
     suspension(bg, { x0: L, x1: 196, deck, towers: L < -150 ? [{ x: -160, top: 98, foot: 192, w: 11 }, { x: 84, top: 88, foot: 198, w: 14 }] : [{ x: 84, top: 88, foot: 198, w: 14 }], cols: dye(tones('#3f6266', '#5f8a8c', '#86b0ae', '#b8d6ce'), h.amb, look.haze, dark ? 0.16 : 0.1), every: 6 });
     c.liveBg.push((p, m) => {
-        ripples(p, L, R - L, RIVER, 214, m, mix(hex(h.sky[h.sky.length - 1]), [255, 255, 255], 0.3), low(time) ? { x: sun[0], col: h.sun } : null);
+        ripples(p, L, R - L, RIVER, 214, m, mix(hex(h.sky[h.sky.length - 1]), [255, 255, 255], 0.3), glint(c, h.sun));
         // The crown of the Empire State keeps the beat, in the student's colours.
         if (dark) {
             const col = vivid(mod(Math.floor(m.t / 4), 2) ? pal.accent : pal.primary, 0.66);
@@ -255,7 +249,7 @@ export function rink(c) {
     c.gear = [306, 284];
     const look = CITY[time];
     const sun = time === 'day' ? [70, 34] : time === 'night' ? [404, 40] : [210, 118];
-    sky(c, L, T, R - L, 170 - T, { sun, r: 12, hour: h, clouds: 0 });
+    sky(c, L, T, R - L, 170 - T, { sun, r: 12, hour: h, clouds: 0, arc: { hz: 144, top: 108 } });
     clouds(c, { cols: DECK[time], cover: time === 'night' ? 0.05 : 0.25, to: 140, low: low(time), hole: { x: sun[0], y: sun[1], r: 16 } });
     // Towers along the south side of the park.
     const base = 168;
@@ -301,6 +295,7 @@ export function rink(c) {
                     v -= 0.3;
             fg.set(x, y, tone(ice, v, x, y));
         }
+    laid(c, 172, 194);
     // Boards round the far side, benches behind them, lamps on tall poles.
     paint(fg, box(L - 2, 184, R - L + 4, 9), ramp('#dfe4ee'), { sh: 2, hi: 1 });
     for (let x = Math.floor(L / 30) * 30; x < R; x += 30)
@@ -422,7 +417,7 @@ export function square(c) {
     c.gear = [302, 284];
     const look = { ...CITY[time], lit: Math.max(0.2, CITY[time].lit) };
     const sun = [240, time === 'day' ? 26 : 96];
-    sky(c, L, T, R - L, 200 - T, { sun, r: 9, hour: h, clouds: 0 });
+    sky(c, L, T, R - L, 200 - T, { sun, r: 9, hour: h, clouds: 0, arc: { x0: 166, x1: 314, hz: 120, top: 90 } });
     clouds(c, { cols: DECK[time], cover: 0.6, to: 150, low: low(time), hole: { x: sun[0], y: sun[1], r: 10 } });
     // The avenue narrows to a point; its buildings stand nearer and taller to either side.
     for (const [x, w, hh, top, s] of [[196, 14, 70, 'step', 1], [272, 13, 84, 'flat', 2], [180, 18, 92, 'flat', 3], [284, 18, 104, 'slant', 4], [156, 26, 128, 'step', 5], [302, 26, 134, 'flat', 6]])
@@ -561,7 +556,7 @@ export function lanterns(c) {
     c.floor = [[166, 286], [326, 288], [122, 292], [372, 294]];
     c.wall = [];
     c.gear = [300, 284];
-    sky(c, L, T, R - L, 200 - T, { sun: time === 'day' ? [244, 32] : [240, 74], r: 9, hour: h, clouds: 0, stars: 0.3 });
+    sky(c, L, T, R - L, 200 - T, { sun: time === 'day' ? [244, 32] : [240, 74], r: 9, hour: h, clouds: 0, stars: 0.3, arc: { x0: 180, x1: 300, hz: 150, top: 112 } });
     clouds(c, { cols: DECK[time], cover: time === 'night' ? 0.1 : 0.55, to: 130, low: low(time), hole: { x: time === 'day' ? 244 : 240, y: time === 'day' ? 32 : 74, r: 11 } });
     const look = CITY[time];
     for (let k = 0; k < 9; k++)
@@ -795,7 +790,7 @@ export function castle(c) {
     c.floor = [[168, 286], [330, 286], [116, 292], [392, 292]];
     c.wall = [];
     const sun = time === 'day' ? [392, 40] : time === 'night' ? [60, 44] : [330, 128];
-    sky(c, L, T, R - L, 188 - T, { sun, r: 12, hour: h, clouds: 0 });
+    sky(c, L, T, R - L, 188 - T, { sun, r: 12, hour: h, clouds: 0, arc: { x1: 380, hz: 176, top: 138 } });
     clouds(c, { cols: DECK[time], cover: time === 'night' ? 0 : 0.35, to: 160, low: low(time), hole: { x: sun[0], y: sun[1], r: 17 } });
     const WATER = 190;
     const look = CITY[time];
@@ -902,6 +897,7 @@ export function castle(c) {
     soil(fg, c, { y0: bank, cols: tones('#6a5f58', '#847870', '#9e9288', '#b8aca0', '#d2c8bc'), horizon: 200, seed: 84, grit: 0.02 });
     for (let x = L; x < R; x += 11)
         boulder(fg, x + (speck(x, 1) - 0.5) * 4, bank(x) + 4, 6 + speck(x, 2) * 2, 6 + speck(x, 3) * 3, tones('#4a4648', '#6a6464', '#8c8480', '#b0a8a0', '#d0c8be'), h.side, Math.round(x) + 900);
+    laid(c, 193, bank);
     const lampOn = c.is('stone-lamp', dark);
     c.touch.push({ id: 'stone-lamp', kind: 'flip', x: 374, y: 214, w: 30, h: 52 });
     const st = ramp('#9a948e');

@@ -8,7 +8,7 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
  * student standing in the room to its left; on a narrow one it's a sheet
  * that slides up from the bottom, the student kept in view above it. The
  * room starts at the time of day they were drafted with; scrolling their page
- * moves it on, through night and day.
+ * moves it on, through night and day, the sun and moon crossing the sky.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -28,7 +28,7 @@ import { InlineConfirm } from './InlineConfirm';
 import { bandApi } from './api';
 import { PixelCanvas } from './PixelCanvas';
 import { AppLink, ArtistList, albumTo, artistTo, dayTo, genreTo, songTo } from './links';
-import { CORE_H, CORE_W, STAND, TIMES, drawRoom, fade, hoursScrolled, lightAt, musicOf, newVisit, timeOf, touch } from './art/stage';
+import { CORE_H, CORE_W, STAND, TIMES, drawRoom, easeHours, fade, hoursScrolled, lightAt, musicOf, newVisit, timeOf, touch, touchable } from './art/stage';
 import { roomFor } from './art/rooms';
 import { devicePixelRatio, fitArt, useBoxSize } from './fit';
 import { fallbackPalette } from './palette';
@@ -235,14 +235,22 @@ export default function StudentPage() {
     }, [character, visit, roomAt]);
     // Times of day gone by, for how far their page is scrolled.
     const hoursRef = useRef(0);
+    // The hour as it's shown (0 dawn, 1 day, 2 dusk, 3 night), gliding after it, so the sun never jumps.
+    const shownRef = useRef(null);
+    useLayoutEffect(() => void (shownRef.current = null), [id]);
     // They dance, and the room moves, to whatever of theirs is playing (a play button's song, else their mix).
     const lookRef = useRef(0);
     const draw = useCallback((_tick, still) => {
         const who = { character: character, pal: palette, look: still ? 0 : lookRef.current };
         const m = still ? musicOf(null, 0) : musicOf(mix.hearing(), performance.now() / 1000, visit.poked, visit.flow);
-        const { from, to, k } = lightAt(timeOf(character, visit), hoursRef.current);
-        const p = drawRoom(roomAt(from), who, m);
-        return k > 0 ? fade(p, drawRoom(roomAt(to), who, m), k) : p;
+        const target = TIMES.indexOf(timeOf(character, visit)) + hoursRef.current;
+        const at = performance.now() / 1000;
+        const was = shownRef.current;
+        const hour = still || !was ? target % TIMES.length : easeHours(was.hour, target, Math.min(0.25, at - was.at));
+        shownRef.current = { hour, at };
+        const { from, to, k } = lightAt(TIMES[0], hour);
+        const p = drawRoom(roomAt(from), who, m, hour);
+        return k > 0 ? fade(p, drawRoom(roomAt(to), who, m, hour), k) : p;
     }, [roomAt, character, palette, mix, visit]);
     // Things in the room answer a touch: lamps, curtains, pets, the sun and moon, and the student.
     const [onThing, setOnThing] = useState(false);
@@ -267,8 +275,8 @@ export default function StudentPage() {
             return { thing: { id: 'student', kind: 'poke', x, y, w: 1, h: 1 }, x };
         if (!character)
             return { thing: null, x };
-        const { from, to, k } = lightAt(timeOf(character, visit), hoursRef.current);
-        const hit = roomAt(k > 0.5 ? to : from).c.touch.filter((z) => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h).sort((a, b) => a.w * a.h - b.w * b.h);
+        const { from, to, k } = lightAt(TIMES[0], shownRef.current?.hour ?? TIMES.indexOf(timeOf(character, visit)));
+        const hit = touchable(roomAt(k > 0.5 ? to : from)).filter((z) => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h).sort((a, b) => a.w * a.h - b.w * b.h);
         return { thing: hit[0] ?? null, x };
     };
     const onRoomMove = (e) => {
@@ -301,7 +309,7 @@ export default function StudentPage() {
         if (e.target !== e.currentTarget)
             return;
         readHours();
-        livelyFor(600);
+        livelyFor(1200);
     };
     const [listening, setListening] = useState(false);
     const instrument = useMemo(() => (character ? effectiveItems('instruments', view.state.catalog).find((i) => i.id === character.instrument)?.label ?? INSTRUMENTS[0].label : ''), [character, view]);
@@ -361,7 +369,7 @@ export default function StudentPage() {
             return;
         el.scrollTo({ top: el.scrollTop < sheetGap - 4 ? sheetGap : 0, behavior: 'smooth' });
     };
-    return (_jsxs("div", { ref: boxRef, className: "relative overflow-hidden", style: { height: 'calc(100dvh - var(--toy-top))', background: '#1b1822' }, children: [_jsx(PixelCanvas, { width: frame?.w ?? CORE_W, height: frame?.h ?? CORE_H, draw: draw, fps: listening || lively ? 24 : 12, onPointerMove: onRoomMove, onPointerLeave: () => {
+    return (_jsxs("div", { ref: boxRef, className: "relative overflow-hidden", style: { height: 'calc(100dvh - var(--toy-top))', background: '#1b1822' }, children: [_jsx(PixelCanvas, { width: frame?.w ?? CORE_W, height: frame?.h ?? CORE_H, draw: draw, fps: lively ? 30 : listening ? 24 : 12, onPointerMove: onRoomMove, onPointerLeave: () => {
                     lookRef.current = 0;
                     setOnThing(false);
                 }, onClick: onRoomClick, label: `${name} in their room`, className: "absolute left-0 top-0", style: { cursor: onThing ? 'pointer' : 'default', ...(fit ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : { width: '100%', height: '100%' }) } }), _jsxs("nav", { ref: navRef, className: "pointer-events-none absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 [&>a]:pointer-events-auto [&>button]:pointer-events-auto [&>div]:pointer-events-auto gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6", style: { right: wide ? PANEL_W : 0 }, children: [_jsxs(Link, { to: "..", relative: "path", className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [_jsx(ArrowLeft, { size: 14 }), " ", view.state.title || view.default_title] }), _jsx("span", { className: "flex-1" }), _jsx(SoundControl, { engine: mix, onChange: (on) => {

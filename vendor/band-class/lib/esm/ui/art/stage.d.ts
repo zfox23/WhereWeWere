@@ -8,9 +8,10 @@
  * Rooms are composed in a 480×300 core and run on to a larger frame's edges.
  */
 import { Px, type RGB } from '../pixel';
-import { blob, box, ell, flat, limb, paint, poly, ramp, screen, type Light, type Pt } from './canvas';
+import { blob, box, ell, flat, limb, paint, poly, ramp, screen, type Light, type Pt, type Shape } from './canvas';
 import type { Character } from '../../core/state';
 import type { Hearing } from '../tempo';
+import { type Ground, type Heaven, type Now } from './heavens';
 import { type FigureLight, type Palette } from './figure';
 export declare const CORE_W = 480;
 export declare const CORE_H = 300;
@@ -126,11 +127,23 @@ export interface Ctx {
     outdoors: boolean;
     /** No daylight reaches this room. */
     dark: boolean;
+    /** The sun and moon stay where `sky` paints them, and throw no shadows (the camp, which has its own way of drawing). */
+    fixed: boolean;
+    /** Its sky, for the sun and moon to cross. */
+    heaven: Heaven | null;
+    /** Its ground, for shadows to fall on. */
+    ground: Ground | null;
+    /** The sun or moon in the frame being drawn. */
+    now: Now;
 }
 export type RoomArt = (c: Ctx) => void;
 export interface Room {
     c: Ctx;
+    /** The light on the student, by where the sun is. */
+    rims: Map<number, FigureLight>;
 }
+/** The ground is painted (from `y0` down, its lines meeting at `hz`): what's painted on the foreground after this stands on it. */
+export declare function laid(c: Ctx, hz: number, y0: number | ((x: number) => number)): void;
 export declare const CORE: Frame;
 /** The room's own time of day: what the visitor last set, else the student's. */
 export declare function timeOf(c: Character, visit?: Visit): Time;
@@ -152,11 +165,16 @@ export declare function fade(p: Px, q: Px, k: number): Px;
 export declare function buildRoom(art: RoomArt, time: Time, pal: Palette, seed: number, f?: Frame, visit?: Visit, dress?: (c: Ctx) => void): Room;
 /** Solid pixels of `src` onto `p` (same size). */
 export declare function over(p: Px, src: Px): void;
+/** Grass and the like: what `draw` paints on the ground is part of it, for shadows to fall on, not something standing there. */
+export declare function growing(c: Ctx, draw: () => void): void;
+/** Something that's drawn live stands on the ground too, its foot at `foot`: throw this shape's shadow. */
+export declare function stands(c: Ctx, s: Shape, foot: number): void;
+/** One frame of a room. `hours`: how far round the day it is (0 dawn, 1 day, 2 dusk, 3 night), for the sun, the moon and shadows; its own time of day if not said. */
 export declare function drawRoom(room: Room, who: {
     character: Character;
     pal: Palette;
     look?: -1 | 0 | 1;
-} | null, m: Music): Px;
+} | null, m: Music, hours?: number): Px;
 export declare const mod: (a: number, n: number) => number;
 export declare const INK: RGB;
 /**
@@ -171,6 +189,18 @@ export declare function shadow(p: Px, x: number, y: number, r: number, a?: numbe
  * its foot at `y`. Every px of height falls `dx` across and `dy` down.
  */
 export declare function cast(p: Px, pts: Iterable<Pt>, y: number, dx: number, dy: number, a?: number): void;
+/** What can be touched in a room just now: the sun or moon is where it was last drawn. */
+export declare function touchable({ c }: Room): Touchable[];
+/** From `shown` hours toward `target`, the short way round the day, `dt` seconds on. */
+export declare function easeHours(shown: number, target: number, dt: number): number;
+/** How the light from the window leans now, on this side of it: `most` at sunrise, across to -`most` at sunset. */
+export declare const leaning: (c: Ctx, most: number) => number;
+/** The sun's (or moon's) track on water, for `ripples`: strongest when it's low. */
+export declare const glint: (c: Ctx, col: RGB) => {
+    x: number;
+    col: RGB;
+    a: number;
+};
 /** A floor in perspective: `f(u, v)` gives the colour at a point on it. */
 export declare function floor3d(c: Ctx, p: Px, y0: number, vanish: number, f: (u: number, v: number, x: number, y: number) => RGB): void;
 /** Boards running away from the viewer. */

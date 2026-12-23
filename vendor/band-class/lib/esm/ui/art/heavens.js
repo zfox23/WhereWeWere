@@ -1,0 +1,293 @@
+/**
+ * Band Class art — the sun and the moon, and the shadows they throw. Each
+ * room has an arc: the sun comes up on the left, crosses and goes down on
+ * the right, and then the moon does the same. They're drawn every frame
+ * behind whatever stands in front of the sky, so they can be anywhere.
+ *
+ * Shadows are worked out, not painted. In a picture in perspective, the
+ * shadow of an upright thing lies along the line from the point on the
+ * horizon under the sun through the thing's foot, and ends where the line
+ * from the sun through its top meets that. So they swing round as the sun
+ * crosses and stretch as it sinks. Pure (no DOM).
+ */
+import { hex, mix } from '../pixel';
+import { bayer, ramp } from './canvas';
+/** The arc of a room with no sky of its own to say. */
+export const ARC = { x0: 56, x1: 424, hz: 150, top: 112 };
+const mod = (a, n) => ((a % n) + n) % n;
+const clamp = (v) => Math.max(0, Math.min(1, v));
+const smooth = (v) => clamp(v) ** 2 * (3 - 2 * clamp(v));
+/** The sun is up from a little before dawn to a little after dusk (steps either side of midday); the moon the rest of the time. */
+const SUN_UP = 1.4;
+/** What's in the sky at `hours` (0 dawn, 1 day, 2 dusk, 3 night, and round again). */
+export function nowAt(hours, arc = ARC, r = 13) {
+    const d = mod(hours - 1 + 2, 4) - 2;
+    const sun = Math.abs(d) <= SUN_UP;
+    const half = sun ? SUN_UP : 2 - SUN_UP;
+    const u = ((sun ? d : mod(hours - 3 + 2, 4) - 2) + half) / (half * 2);
+    // It starts and ends out of sight, below the horizon.
+    const under = r * 1.6;
+    const e = (arc.top + under) * Math.sin(Math.PI * u) - under;
+    return { kind: sun ? 'sun' : 'moon', x: arc.x0 + (arc.x1 - arc.x0) * u, y: arc.hz - e, high: clamp(e / arc.top), a: smooth((e + under * 0.6) / 26), lean: 1 - 2 * u };
+}
+/** Where the sun or moon is touched, on a canvas of its own coordinates (null when it's down). */
+export const bodyZone = (n, r) => {
+    const reach = Math.max(r + 6, 16);
+    return n.a > 0.1 ? { x: n.x - reach, y: n.y - reach, w: reach * 2, h: reach * 2 } : null;
+};
+const words = (p) => new Uint32Array(p.data.buffer);
+export function newHeaven(p, arc, r) {
+    const n = p.w * p.h;
+    return { arc, r, bare: new Uint32Array(n), clouded: new Uint32Array(n), open: new Uint8Array(n) };
+}
+/** Remember part of the sky as painted so far: `bare` before its clouds go on, then with them. */
+export function skyPainted(h, p, x, y, w, hh, bare) {
+    const d = words(p);
+    const [x0, x1] = [Math.max(0, Math.round(x + p.ox)), Math.min(p.w, Math.round(x + w + p.ox))];
+    for (let j = Math.max(0, Math.round(y + p.oy)); j < Math.min(p.h, y + hh + p.oy); j++)
+        for (let i = x0; i < x1; i++) {
+            const k = j * p.w + i;
+            if (bare)
+                h.bare[k] = d[k];
+            if (h.bare[k])
+                h.clouded[k] = d[k];
+        }
+}
+const apart = (a, b) => Math.abs((a & 255) - (b & 255)) + Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)) + Math.abs(((a >> 16) & 255) - ((b >> 16) & 255));
+/** With everything painted: where the sky still shows, and how much of it through cloud. */
+export function findOpen(h, p) {
+    const d = words(p);
+    for (let i = 0; i < d.length; i++) {
+        if (!h.bare[i])
+            continue;
+        // (A thin haze over the sky is still sky.)
+        if (d[i] !== h.clouded[i] && apart(d[i], h.clouded[i]) > 40)
+            continue;
+        h.open[i] = 255 * (1 - 0.8 * Math.min(1, apart(h.clouded[i], h.bare[i]) / 130));
+    }
+}
+/** How much of the sun or moon can be seen past what's in front of it, 0..1. */
+export function shownOf(h, p, front, n) {
+    let sum = 0;
+    let all = 0;
+    for (let b = -2; b <= 2; b++)
+        for (let a = -2; a <= 2; a++) {
+            if (a * a + b * b > 5)
+                continue;
+            const x = Math.round(n.x + p.ox + (a * h.r) / 2);
+            const y = Math.round(n.y + p.oy + (b * h.r) / 2);
+            all++;
+            // Out of the picture, nothing's known to be in the way.
+            if (x < 0 || y < 0 || x >= p.w)
+                sum++;
+            else if (y < p.h && h.open[y * p.w + x] && front.data[(y * p.w + x) * 4 + 3] < 200)
+                sum += 0.5 + h.open[y * p.w + x] / 510;
+        }
+    return sum / all;
+}
+/** Draw the sun or moon, and the glow round it, wherever the sky is open. */
+export function drawBody(p, h, n) {
+    const { open } = h;
+    const sun = n.kind === 'sun';
+    const cx = Math.round(n.x + p.ox);
+    const cy = Math.round(n.y + p.oy);
+    const d = p.data;
+    const up = clamp(n.high / 0.6);
+    const copper = h.copper && !sun;
+    const col = sun ? mix([255, 150, 84], [255, 246, 208], up) : copper ? [200, 90, 60] : [120, 130, 220];
+    const rx = Math.round(h.r * (sun ? 9 - 4 * up : copper ? 3 : 4));
+    const ry = Math.round(h.r * (sun ? 6 - up : copper ? 3 : 4));
+    const a0 = (sun ? 0.85 : copper ? 0.4 : 0.55) * n.a;
+    for (let y = Math.max(0, cy - ry); y < Math.min(p.h, cy + ry); y++)
+        for (let x = Math.max(0, cx - rx); x < Math.min(p.w, cx + rx); x++) {
+            const i = y * p.w + x;
+            if (!open[i])
+                continue;
+            const q = Math.sqrt(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2);
+            if (q >= 1)
+                continue;
+            const v = (1 - q) * (1 - q) * (0.6 + 0.4 * (1 - q)) * 6;
+            const b = Math.floor(v);
+            const f = ((v - b > bayer(x, y) ? b + 1 : b) / 6) * a0;
+            for (let k = 0; k < 3; k++)
+                d[i * 4 + k] += (255 - d[i * 4 + k]) * (col[k] / 255) * f;
+        }
+    const R = sun ? Math.round(h.r * (1.25 - 0.4 * up)) : h.r;
+    const face = sun ? mix([255, 226, 164], [255, 250, 224], up) : [0, 0, 0];
+    const pale = ramp('#efe8d2');
+    for (let b = -R; b <= R; b++)
+        for (let a = -R; a <= R; a++) {
+            if (a * a + b * b > (R + 0.35) ** 2)
+                continue;
+            const [x, y] = [cx + a, cy + b];
+            if (x < 0 || y < 0 || x >= p.w || y >= p.h)
+                continue;
+            const i = y * p.w + x;
+            if (!open[i])
+                continue;
+            let c = face;
+            if (copper)
+                c = mix(mix(hex('#a8482c'), hex('#e08a54'), 0.5 + 0.5 * Math.sin(a * 0.7 + 2) * Math.cos(b * 0.6)), [255, 236, 214], Math.min(0.9, Math.max(0, (a - b) / 21 - 0.35) * 1.3));
+            else if (!sun) {
+                const s = Math.round(R / 3);
+                c = (a + s * 0.8) ** 2 + (b + s * 0.6) ** 2 > (R + 0.35) ** 2 ? pale[1] : pale[2];
+                if (R > 8)
+                    for (const [u, v, q] of [[-5, -3, 3], [4, 5, 2], [3, -6, 1]])
+                        if ((a - u) ** 2 + (b - v) ** 2 <= (q + 0.35) ** 2)
+                            c = hex('#cfc5b4');
+            }
+            const o = open[i] / 255;
+            for (let k = 0; k < 3; k++)
+                d[i * 4 + k] += (c[k] - d[i * 4 + k]) * o;
+        }
+}
+/** The ground is down, from `y0` (at x): what's painted on `p` after this stands on it. */
+export function layGround(p, hz, y0) {
+    const n = p.w * p.h;
+    const at = new Uint8Array(n);
+    for (let x = 0; x < p.w; x++)
+        for (let y = Math.max(0, Math.round(y0(x - p.ox) + p.oy)); y < p.h; y++)
+            if (p.data[(y * p.w + x) * 4 + 3] === 255)
+                at[y * p.w + x] = 1;
+    return { hz, laid: words(p).slice(), at, uprights: [], shade: new Uint8Array(n), still: new Uint8Array(n), key: '' };
+}
+/** Whether a colour is only another one in the shade (the patch painted under a thing's feet). */
+function shaded(is, was) {
+    const g = (was >> 8) & 255;
+    if (g < 24 || was >>> 24 < 200)
+        return false;
+    const a = (g - ((is >> 8) & 255)) / (g - 8);
+    if (a < 0.02 || a > 0.6)
+        return false;
+    return Math.abs((was & 255) * (1 - a) + 14 * a - (is & 255)) < 5 && Math.abs(((was >> 16) & 255) * (1 - a) + 28 * a - ((is >> 16) & 255)) < 5;
+}
+/** Wider than this it's part of the place, not a thing in it. */
+const WIDEST = 190;
+/** Find what has been stood on the ground since it was laid (`near`: and on the layer over it), each piece by itself. */
+export function findUprights(g, fg, near) {
+    const { w, h } = fg;
+    const now = words(fg);
+    const n = words(near);
+    const at = (x, y) => x >= 0 && y >= 0 && x < w && y < h && g.at[y * w + x] > 0;
+    for (const covered of [(i) => now[i] !== g.laid[i] && now[i] >>> 24 > 200 && !shaded(now[i], g.laid[i]), (i) => n[i] >>> 24 > 200]) {
+        const part = new Int32Array(w * h);
+        let id = 0;
+        const stack = [];
+        for (let s = 0; s < part.length; s++) {
+            if (part[s] || !covered(s))
+                continue;
+            id++;
+            const own = id;
+            const mine = [];
+            let [x0, y0, x1, y1] = [w, h, 0, 0];
+            stack.push(s);
+            part[s] = own;
+            while (stack.length) {
+                const i = stack.pop();
+                mine.push(i);
+                const x = i % w;
+                const y = (i - x) / w;
+                x0 = Math.min(x0, x);
+                x1 = Math.max(x1, x);
+                y0 = Math.min(y0, y);
+                y1 = Math.max(y1, y);
+                for (let b = -1; b <= 1; b++)
+                    for (let a = -1; a <= 1; a++) {
+                        const [u, v] = [x + a, y + b];
+                        if (u < 0 || v < 0 || u >= w || v >= h)
+                            continue;
+                        const j = v * w + u;
+                        if (!part[j] && covered(j)) {
+                            part[j] = own;
+                            stack.push(j);
+                        }
+                    }
+            }
+            const [pw, ph] = [x1 - x0 + 1, y1 - y0 + 1];
+            // Lying flat (a rug, a track, a leaf), it's as good as ground.
+            if (ph < 6 || ph < pw * 0.18)
+                continue;
+            for (const i of mine)
+                if (g.at[i])
+                    g.at[i] = 1 + 128;
+            if (pw > WIDEST || y1 >= h - 1)
+                continue;
+            const foot = mine.find((i) => Math.floor(i / w) === y1) % w;
+            if (![0, 1, 2, 3].some((k) => at(foot, y1 + k)))
+                continue;
+            const bits = new Uint8Array(pw * ph);
+            for (const i of mine)
+                bits[(Math.floor(i / w) - y0) * pw + (i % w) - x0] = 1;
+            g.uprights.push({ x: x0, y: y0, w: pw, h: ph, foot: y1, solid: (x, y) => bits[(y - y0) * pw + x - x0] === 1 });
+        }
+    }
+    for (let i = 0; i < g.at.length; i++)
+        g.at[i] = g.at[i] === 1 ? 2 : g.at[i] ? 1 : 0;
+}
+/** Lay one upright's shadow into `shade`, as dark as `a` (0..1) at its foot. */
+export function throwShadow(shade, w, h, u, sun, hz, a, each) {
+    const e = hz - sun.y;
+    const d = u.foot - hz;
+    if (e < 1 || d < 4 || a <= 0)
+        return;
+    for (let gy = u.foot; gy < h; gy++) {
+        // On this row falls the shadow of what stands `up` above the foot, `t` times as far from under the sun.
+        const t = (gy - hz) / d;
+        const up = e * (1 - 1 / t);
+        if (up > u.h)
+            break;
+        const sy = Math.round(u.foot - up);
+        const from = Math.max(0, Math.floor(sun.x + (u.x - sun.x) * t));
+        const to = Math.min(w - 1, Math.ceil(sun.x + (u.x + u.w - sun.x) * t));
+        const dark = Math.round(255 * a * (1 - 0.5 * Math.min(1, up / 90)));
+        for (let gx = from; gx <= to; gx++) {
+            const sx = Math.round(sun.x + (gx - sun.x) / t);
+            if (sx < u.x || sx >= u.x + u.w || !u.solid(sx, sy))
+                continue;
+            const i = gy * w + gx;
+            const was = shade[i];
+            if (was >= dark)
+                continue;
+            shade[i] = dark;
+            each?.(i, was, dark);
+        }
+    }
+}
+const darken = (d, i, k) => {
+    d[i * 4] *= 1 - k;
+    d[i * 4 + 1] *= 1 - k * 0.94;
+    d[i * 4 + 2] *= 1 - k * 0.7;
+};
+/** Whether there's ground under a foot (canvas coordinates). */
+const standing = (g, p, x, y) => x >= 0 && x < p.w && [0, 1, 2, 3].some((k) => y + k < p.h && y + k >= 0 && g.at[(y + k) * p.w + x] > 0);
+/** Everything standing in the room, and `who` (a sprite with its top-left at x, y and its foot `foot` down): their shadows, on `p`. */
+export function drawShadows(p, c, who) {
+    const g = c.ground;
+    const key = `${Math.round(c.sun.x * 2)}|${Math.round(c.sun.y * 2)}|${Math.round(c.a * 200)}`;
+    if (key !== g.key) {
+        g.key = key;
+        g.still.fill(0);
+        for (const u of g.uprights)
+            throwShadow(g.still, p.w, p.h, u, c.sun, c.hz, c.a);
+    }
+    g.shade.set(g.still);
+    if (who)
+        throwShadow(g.shade, p.w, p.h, spriteOf(who.px, who.x, who.y, who.foot), c.sun, c.hz, c.a);
+    for (let i = 0; i < g.shade.length; i++)
+        if (g.shade[i] && g.at[i] === 2)
+            darken(p.data, i, g.shade[i] / 255);
+}
+const spriteOf = (q, x, y, foot) => ({
+    x, y, w: q.w, h: Math.min(q.h, foot + 1), foot: y + foot,
+    solid: (u, v) => u >= x && v >= y && u < x + q.w && v < y + q.h && q.data[((v - y) * q.w + u - x) * 4 + 3] > 200,
+});
+/** One more, drawn while the room is moving: a sprite about to be put at (x, y) of the canvas. */
+export function castSprite(p, q, x, y, foot) {
+    const c = p.casting;
+    if (!c || !standing(c.ground, p, x + (q.w >> 1), y + foot))
+        return;
+    throwShadow(c.ground.shade, p.w, p.h, spriteOf(q, x, y, foot), c.sun, c.hz, c.a, (i, was, is) => {
+        if (c.ground.at[i] === 2)
+            darken(p.data, i, 1 - (1 - is / 255) / (1 - was / 255));
+    });
+}

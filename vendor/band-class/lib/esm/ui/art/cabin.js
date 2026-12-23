@@ -1,9 +1,9 @@
 /** Band Class art — the snowy cabin: firelight against blue snow; a sunbeam by day, an aurora by night. */
 import { hex, mix, rng } from '../pixel';
-import { beam, bayer, ditherSky } from './canvas';
-import { INK, blob, boards, box, ell, flat, glowAt, limb, mod, motes, paint, plant, poly, ramp, screen } from './stage';
+import { beam, bayer } from './canvas';
+import { leaning, INK, blob, boards, box, ell, flat, glowAt, limb, mod, motes, paint, plant, poly, ramp, screen } from './stage';
 import { hang } from './prints';
-import { curtains, dog, steam } from './scenery';
+import { HOURS, curtains, dog, sky, steam } from './scenery';
 const LOOK = {
     dawn: { sky: ['#6f6fb5', '#c08bb8', '#f7b3a6', '#ffdcae'], mtn: '#8d86b8', snow: '#dcd0ea', pine: '#4a5a7c', amb: [138, 118, 144], fig: [226, 204, 214], rim: [255, 196, 176], rimA: 0.5, side: -1, win: [255, 190, 180], winA: 0.9, fire: 0.35, lamp: 0 },
     day: { sky: ['#5fa8e6', '#9ccdf0', '#dff1f8'], mtn: '#8fb0d2', snow: '#f4f8fc', pine: '#3f6f60', amb: [186, 164, 148], fig: [250, 240, 228], rim: [255, 248, 226], rimA: 0.5, side: -1, win: [255, 246, 214], winA: 1.1, fire: 0.45, lamp: 0 },
@@ -31,16 +31,11 @@ export function cabin(c) {
     // --- outside ---
     const x0 = WX - 4;
     const x1 = WX + WW + 4;
-    ditherSky(bg, x0, WY - 4, x1 - x0, 84, k.sky.map(hex), 12);
+    sky(c, x0, WY - 4, x1 - x0, 84, { r: 7, clouds: 0, stars: 0, hour: { ...HOURS[time], sky: k.sky } });
     const r = rng(c.seed + 2);
     if (time === 'night')
         for (let i = 0; i < 50; i++)
             bg.set(x0 + r() * (x1 - x0), WY + r() * 50, [230, 232, 255], 0.4 + r() * 0.6);
-    if (time !== 'night') {
-        const s = time === 'day' ? [150, 66] : time === 'dawn' ? [84, 98] : [142, 100];
-        glowAt(bg, s[0], s[1], 60, 46, time === 'day' ? [255, 250, 220] : k.rim, 0.8);
-        flat(bg, ell(s[0], s[1], time === 'day' ? 6 : 9), [255, 250, 226]);
-    }
     const range = (base, amp, col, cap, sd) => {
         for (let x = x0; x < x1; x++) {
             const h = amp * (0.55 + 0.3 * Math.sin(x * 0.045 + sd) + 0.2 * Math.abs(Math.sin(x * 0.11 + sd * 2)) + 0.05 * Math.sin(x * 0.6));
@@ -401,7 +396,7 @@ export function cabin(c) {
         c.live.push((p, m) => {
             const a = time === 'day' ? 0.3 : 0.24;
             for (const x of [WX + 2, WX + 51, WX + 98])
-                beam(p, [[x, WY + 4], [x + 42, WY + 4], [x + 150, 286], [x + 96, 286]], k.win, a, 0.45);
+                beam(p, [[x, WY + 4], [x + 42, WY + 4], [x + 48 + leaning(c, 102), 286], [x - 6 + leaning(c, 102), 286]], k.win, a * c.now.a, 0.45);
             motes(p, 110, 90, 170, 170, 26, m.clock, [255, 246, 214], 0.75, 2 + 6 * m.energy);
         });
     }

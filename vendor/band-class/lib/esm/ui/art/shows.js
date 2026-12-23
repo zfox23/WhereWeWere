@@ -1,7 +1,7 @@
 /** Band Class art — places for a crowd: the concert stage, the arcade, the festival, the fairground, and a station in space. */
 import { hex, mix, rng } from '../pixel';
 import { beam, bayer, vivid } from './canvas';
-import { INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, limb, mod, motes, paint, poly, ramp, screen, shadow } from './stage';
+import { laid, INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, limb, mod, motes, paint, poly, ramp, screen, shadow } from './stage';
 import { bigText, daylight, hills, isDark, sky } from './scenery';
 import { balloon, clouds, dye, leafy, tones } from './land';
 const tintOf = (c) => (v) => v.map((q, i) => (q * Math.min(255, c.figure.ambient[i])) / 255);
@@ -491,7 +491,7 @@ export function festival(c) {
     const t = tintOf(c);
     const far = hex(h.far);
     const dark = isDark(time);
-    sky(c, L, T, R - L, 176 - T, { sun: time === 'day' ? [70, 40] : [60, 128], r: 15, clouds: 0 });
+    sky(c, L, T, R - L, 176 - T, { sun: time === 'day' ? [70, 40] : [60, 128], r: 15, clouds: 0, arc: { top: 168 } });
     clouds(c, { cols: DECK[time], cover: time === 'night' ? 0.1 : 0.45, to: 150, low: time === 'dawn' || time === 'dusk', hole: time === 'day' ? { x: 70, y: 40, r: 15 } : { x: 60, y: 128, r: 21 } });
     hills(bg, L, R, 146, 206, 14, mix(hex('#5f9a5a'), far, time === 'day' ? 0.35 : 0.7), 5, h.side);
     hills(bg, L, R, 170, 220, 7, mix(hex('#6fae5a'), far, time === 'day' ? 0.12 : 0.55), 8, h.side);
@@ -672,6 +672,7 @@ export function festival(c) {
     for (let y = 246; y < B; y++)
         for (let x = L; x < R; x++)
             fg.set(x, y, bayer(x, y) < 0.24 ? g[3] : bayer(x + 1, y) < 0.16 ? g[1] : g[2]);
+    laid(c, 176, 207);
     c.live.push((p) => {
         const b = ramp(t(hex('#a9a4bc')));
         for (let x = Math.floor(L / 46) * 46; x < R; x += 46) {

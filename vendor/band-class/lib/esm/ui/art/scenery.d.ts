@@ -4,6 +4,7 @@
  * furniture. Each room mixes its own from these.
  */
 import { Px, type RGB } from '../pixel';
+import { type Arc } from './heavens';
 import { type Ctx, type Music, type Pt, type Time } from './stage';
 export interface Hour {
     sky: string[];
@@ -30,13 +31,18 @@ export declare function indoorLight(c: Ctx, amb: Record<Time, RGB>, opts?: {
     side?: -1 | 1;
 }): Hour;
 export declare const isDark: (t: Time) => t is "dusk" | "night";
-/** A sky in x..x+w, y..y+h of the background, with stars, clouds, and a sun or moon (touch it to move the hour on). */
+/**
+ * A sky in x..x+w, y..y+h of the background, with stars, clouds, and a sun or
+ * moon (touch it to move the hour on), which `arc` says the way of: across
+ * the whole of it, unless told.
+ */
 export declare function sky(c: Ctx, x: number, y: number, w: number, h: number, o?: {
     sun?: Pt;
     r?: number;
     clouds?: number;
     hour?: Hour;
     stars?: number;
+    arc?: Partial<Arc>;
 }): void;
 export declare function cloud(p: Px, x: number, y: number, s: number, h: Hour, seed: number): void;
 /** Rolling land along the background, from `y` (its average top) down to `to`. */
@@ -50,6 +56,7 @@ export declare function water(p: Px, x: number, w: number, y0: number, y1: numbe
 export declare function ripples(p: Px, x: number, w: number, y0: number, y1: number, m: Music, col: RGB, glint?: {
     x: number;
     col: RGB;
+    a?: number;
 } | null, at?: (x: number, y: number) => boolean): void;
 /** Birds: a few gliding across by day. */
 export declare function birds(c: Ctx, y: number, n?: number, col?: RGB): void;
