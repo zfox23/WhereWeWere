@@ -1,7 +1,7 @@
 /**
  * Band Class art — the band room, with everyone in it: chalkboard,
  * instrument lockers, shelves, posters and amps, lit by the hour it really is
- * where the viewer is (touch a window to move it on). The wall fills up with
+ * where the viewer is, always. The wall fills up with
  * more of the room as it widens; the students stand on the floor in rows,
  * guests at the front.
  *
@@ -177,8 +177,7 @@ const LOOK = {
     dusk: { sky: ['#3a2c70', '#b34f86', '#ff9a62', '#ffd07c'], amb: [144, 106, 126], fig: [238, 202, 198], rim: [255, 160, 92], rimA: 0.65, side: -1, sun: [255, 146, 84], sunA: 0.95, lamps: 0.55 },
     night: { sky: ['#070b26', '#141c50', '#2c3476'], amb: [84, 74, 116], fig: [230, 208, 202], rim: [255, 206, 140], rimA: 0.5, side: 1, sun: [110, 130, 220], sunA: 0.3, lamps: 1 },
 };
-export function buildClassroom(f, hour, accents, visit) {
-    const time = visit?.time ?? hour;
+export function buildClassroom(f, time, accents, visit) {
     const is = (id, usual = true) => usual !== !!visit?.flipped[id];
     const touch = [];
     const live = [];
@@ -280,7 +279,6 @@ export function buildClassroom(f, hour, accents, visit) {
     for (let x = bx + bw + 24; x + winW <= W - 10; x += 220)
         windows.push(x);
     windows.forEach((x, i) => {
-        zone('sky', 'sky', x, 22, winW, 84);
         ditherSky(p, x, 22, winW, 84, k.sky.map(hex), 10);
         if (time === 'night') {
             const s = rng(i + 3);

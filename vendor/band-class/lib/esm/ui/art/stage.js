@@ -79,6 +79,32 @@ export const CORE = { w: CORE_W, h: CORE_H, ox: 0, oy: 0 };
 export function timeOf(c, visit) {
     return visit?.time ?? c.scene.modifiers.find((m) => modifierGroupOf(m) === 'time') ?? 'day';
 }
+/** How far to scroll for the next time of day (px), at most and at least. */
+const STEP = [600, 150];
+/**
+ * How many times of day have gone by, `top` px down something that scrolls
+ * `max` px: one every STEP, or sooner on a short page, so that reading any
+ * page through is at least a whole day and night.
+ */
+export function hoursScrolled(top, max) {
+    const at = Math.max(0, Math.min(top, max));
+    return at / Math.max(STEP[1], Math.min(STEP[0], max / TIMES.length));
+}
+/** The light `steps` times of day on from `start`: it holds a while, then fades (`k`, 0..1) into the next. */
+export function lightAt(start, steps) {
+    const i = Math.floor(steps);
+    const f = Math.max(0, (steps - i - 0.25) / 0.75);
+    const at = (n) => TIMES[(TIMES.indexOf(start) + n) % TIMES.length];
+    return { from: at(i), to: at(i + 1), k: f * f * (3 - 2 * f) };
+}
+/** Fade `p` into `q` (same size) by `k`, in place. */
+export function fade(p, q, k) {
+    const a = p.data;
+    const b = q.data;
+    for (let i = 0; i < a.length; i++)
+        a[i] += (b[i] - a[i]) * k;
+    return p;
+}
 /** Paint a room's still layers. `dress` adds the student's props, weather and lighting before the light is worked out. */
 export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
     const c = {

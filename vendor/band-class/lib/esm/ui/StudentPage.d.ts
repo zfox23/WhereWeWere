@@ -5,6 +5,8 @@
  * buttons for their songs (the one their mix is on shows how far it's got,
  * and pauses it; another crossfades to that song). On a wide screen that's a panel on the right, the
  * student standing in the room to its left; on a narrow one it's a sheet
- * that slides up from the bottom, the student kept in view above it.
+ * that slides up from the bottom, the student kept in view above it. The
+ * room starts at the time of day they were drafted with; scrolling their page
+ * moves it on, through night and day.
  */
 export default function StudentPage(): import("react").JSX.Element;

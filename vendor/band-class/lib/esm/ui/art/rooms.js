@@ -15,6 +15,6 @@ import { buildRoom, timeOf } from './stage';
 export const ROOMS = {
     bedroom, rooftop, beach, forest, cafe, train, stage, observatory, cabin, desert, library, garden, subway, lighthouse, diner, harbor, club, arcade, festival, studio, carnival, space, rink, square, lanterns, castle, reef, waterfall: icefalls, hills, ruins, icecave, backroom, skatepark, saloon, nursery, pinenest,
 };
-export function roomFor(c, pal, seed, frame, visit) {
-    return buildRoom(ROOMS[c.scene.kit] ?? bedroom, timeOf(c, visit), pal, seed, frame, visit, (ctx) => dressRoom(ctx, c));
+export function roomFor(c, pal, seed, frame, visit, time = timeOf(c, visit)) {
+    return buildRoom(ROOMS[c.scene.kit] ?? bedroom, time, pal, seed, frame, visit, (ctx) => dressRoom(ctx, c));
 }

@@ -134,6 +134,20 @@ export interface Room {
 export declare const CORE: Frame;
 /** The room's own time of day: what the visitor last set, else the student's. */
 export declare function timeOf(c: Character, visit?: Visit): Time;
+/**
+ * How many times of day have gone by, `top` px down something that scrolls
+ * `max` px: one every STEP, or sooner on a short page, so that reading any
+ * page through is at least a whole day and night.
+ */
+export declare function hoursScrolled(top: number, max: number): number;
+/** The light `steps` times of day on from `start`: it holds a while, then fades (`k`, 0..1) into the next. */
+export declare function lightAt(start: Time, steps: number): {
+    from: Time;
+    to: Time;
+    k: number;
+};
+/** Fade `p` into `q` (same size) by `k`, in place. */
+export declare function fade(p: Px, q: Px, k: number): Px;
 /** Paint a room's still layers. `dress` adds the student's props, weather and lighting before the light is worked out. */
 export declare function buildRoom(art: RoomArt, time: Time, pal: Palette, seed: number, f?: Frame, visit?: Visit, dress?: (c: Ctx) => void): Room;
 /** Solid pixels of `src` onto `p` (same size). */

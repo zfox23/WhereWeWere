@@ -1,7 +1,7 @@
 /**
  * Band Class art — the band room, with everyone in it: chalkboard,
  * instrument lockers, shelves, posters and amps, lit by the hour it really is
- * where the viewer is (touch a window to move it on). The wall fills up with
+ * where the viewer is, always. The wall fills up with
  * more of the room as it widens; the students stand on the floor in rows,
  * guests at the front.
  *
@@ -115,7 +115,7 @@ export interface ClassRoom {
     live: ((p: Px, m: Music) => void)[];
     figure: FigureLight;
 }
-export declare function buildClassroom(f: ClassFrame, hour: Time, accents: RGB[], visit?: Visit): ClassRoom;
+export declare function buildClassroom(f: ClassFrame, time: Time, accents: RGB[], visit?: Visit): ClassRoom;
 export interface ClassStudent {
     id: string;
     character: Character;

@@ -6,9 +6,11 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
  * buttons for their songs (the one their mix is on shows how far it's got,
  * and pauses it; another crossfades to that song). On a wide screen that's a panel on the right, the
  * student standing in the room to its left; on a narrow one it's a sheet
- * that slides up from the bottom, the student kept in view above it.
+ * that slides up from the bottom, the student kept in view above it. The
+ * room starts at the time of day they were drafted with; scrolling their page
+ * moves it on, through night and day.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, BookOpen, ChevronUp, ExternalLink, Pause, PenLine, Play, RefreshCw, Search } from 'lucide-react';
 import { albumArtUrl } from './media';
@@ -26,7 +28,7 @@ import { InlineConfirm } from './InlineConfirm';
 import { bandApi } from './api';
 import { PixelCanvas } from './PixelCanvas';
 import { AppLink, ArtistList, albumTo, artistTo, dayTo, genreTo, songTo } from './links';
-import { CORE_H, CORE_W, STAND, drawRoom, musicOf, newVisit, timeOf, touch } from './art/stage';
+import { CORE_H, CORE_W, STAND, TIMES, drawRoom, fade, hoursScrolled, lightAt, musicOf, newVisit, timeOf, touch } from './art/stage';
 import { roomFor } from './art/rooms';
 import { devicePixelRatio, fitArt, useBoxSize } from './fit';
 import { fallbackPalette } from './palette';
@@ -197,20 +199,65 @@ export default function StudentPage() {
     }, [box, nav, wide, roomH]);
     const frame = useMemo(() => (fit ? { w: fit.w, h: fit.h, ox: fit.ox, oy: fit.oy } : undefined), [fit]);
     // The room, as they left it or as the visitor has: painted again when something's switched.
-    const visit = visitOf(id);
+    // Only the time of day starts over each time their page is opened.
+    const visit = useMemo(() => {
+        const v = visitOf(id);
+        v.time = null;
+        return v;
+    }, [id]);
     const [rev, setRev] = useState(0);
-    const room = useMemo(() => {
+    // The room at each time of day, painted when it's first needed.
+    const roomAt = useMemo(() => {
         void rev;
-        return character ? roomFor(character, palette, index, frame, visit) : null;
+        const painted = new Map();
+        return (time) => {
+            let r = painted.get(time);
+            if (!r)
+                painted.set(time, (r = roomFor(character, palette, index, frame, visit, time)));
+            return r;
+        };
     }, [character, palette, index, frame, visit, rev]);
+    // The hours to come are painted ahead, one at a time, so scrolling doesn't wait for them.
+    useEffect(() => {
+        if (!character)
+            return;
+        const start = TIMES.indexOf(timeOf(character, visit));
+        let n = 0;
+        let timer;
+        const ahead = () => {
+            if (++n >= TIMES.length)
+                return;
+            roomAt(TIMES[(start + n) % TIMES.length]);
+            timer = setTimeout(ahead, 250);
+        };
+        timer = setTimeout(ahead, 250);
+        return () => clearTimeout(timer);
+    }, [character, visit, roomAt]);
+    // Times of day gone by, for how far their page is scrolled.
+    const hoursRef = useRef(0);
     // They dance, and the room moves, to whatever of theirs is playing (a play button's song, else their mix).
     const lookRef = useRef(0);
-    const draw = useCallback((_tick, still) => drawRoom(room, { character: character, pal: palette, look: still ? 0 : lookRef.current }, still ? musicOf(null, 0) : musicOf(mix.hearing(), performance.now() / 1000, visit.poked, visit.flow)), [room, character, palette, mix, visit]);
+    const draw = useCallback((_tick, still) => {
+        const who = { character: character, pal: palette, look: still ? 0 : lookRef.current };
+        const m = still ? musicOf(null, 0) : musicOf(mix.hearing(), performance.now() / 1000, visit.poked, visit.flow);
+        const { from, to, k } = lightAt(timeOf(character, visit), hoursRef.current);
+        const p = drawRoom(roomAt(from), who, m);
+        return k > 0 ? fade(p, drawRoom(roomAt(to), who, m), k) : p;
+    }, [roomAt, character, palette, mix, visit]);
     // Things in the room answer a touch: lamps, curtains, pets, the sun and moon, and the student.
     const [onThing, setOnThing] = useState(false);
     const [lively, setLively] = useState(false);
     const livelyTimer = useRef(null);
+    const livelyUntil = useRef(0);
     useEffect(() => () => void (livelyTimer.current && clearTimeout(livelyTimer.current)), []);
+    /** Paint more often for `ms` (or for longer, if already asked to). */
+    const livelyFor = (ms) => {
+        livelyUntil.current = Math.max(livelyUntil.current, performance.now() + ms);
+        setLively(true);
+        if (livelyTimer.current)
+            clearTimeout(livelyTimer.current);
+        livelyTimer.current = setTimeout(() => setLively(false), livelyUntil.current - performance.now());
+    };
     const thingAt = (e) => {
         const r = e.currentTarget.getBoundingClientRect();
         const f = frame ?? { w: CORE_W, h: CORE_H, ox: 0, oy: 0 };
@@ -218,8 +265,11 @@ export default function StudentPage() {
         const y = ((e.clientY - r.top) / r.height) * f.h - f.oy;
         if (Math.abs(x - STAND[0]) < 26 && y > STAND[1] - 78 && y < STAND[1] + 2)
             return { thing: { id: 'student', kind: 'poke', x, y, w: 1, h: 1 }, x };
-        const hit = room?.c.touch.filter((z) => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h).sort((a, b) => a.w * a.h - b.w * b.h);
-        return { thing: hit?.[0] ?? null, x };
+        if (!character)
+            return { thing: null, x };
+        const { from, to, k } = lightAt(timeOf(character, visit), hoursRef.current);
+        const hit = roomAt(k > 0.5 ? to : from).c.touch.filter((z) => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h).sort((a, b) => a.w * a.h - b.w * b.h);
+        return { thing: hit[0] ?? null, x };
     };
     const onRoomMove = (e) => {
         const { thing, x } = thingAt(e);
@@ -234,13 +284,25 @@ export default function StudentPage() {
         if (thing.kind !== 'poke')
             setRev((v) => v + 1);
         // Smooth for as long as what was touched is moving.
-        setLively(true);
-        if (livelyTimer.current)
-            clearTimeout(livelyTimer.current);
-        livelyTimer.current = setTimeout(() => setLively(false), 8000);
+        livelyFor(8000);
     };
-    const sheetRef = useRef(null);
+    /** What scrolls: the panel, or the sheet. */
+    const scrollRef = useRef(null);
     const sheetGap = box ? Math.max(0, box.h - roomH - PEEK) : 0;
+    // Sliding the sheet up isn't reading yet: the hours start once it's up.
+    const readHours = useCallback(() => {
+        const el = scrollRef.current;
+        const gap = wide ? 0 : sheetGap;
+        hoursRef.current = el ? hoursScrolled(el.scrollTop - gap, el.scrollHeight - el.clientHeight - gap) : 0;
+    }, [wide, sheetGap]);
+    useLayoutEffect(readHours, [readHours, id]);
+    const onScroll = (e) => {
+        // (A text box scrolling inside the page isn't the page.)
+        if (e.target !== e.currentTarget)
+            return;
+        readHours();
+        livelyFor(600);
+    };
     const [listening, setListening] = useState(false);
     const instrument = useMemo(() => (character ? effectiveItems('instruments', view.state.catalog).find((i) => i.id === character.instrument)?.label ?? INSTRUMENTS[0].label : ''), [character, view]);
     if (error && !view)
@@ -294,7 +356,7 @@ export default function StudentPage() {
                 }) }), _jsx(Reveal, { data: character.data || (m.auto?.data ?? ''), note: readOnly && view.state.open_notes ? character.note.trim() : '', members: members, self: m.id, mine: !readOnly && !view.state.open_notes }, m.id), _jsx(Guestbook, { book: book, memberId: m.id, title: "Guestbook", placeholder: `Leave a note for ${displayName(m, Math.max(0, eras.indexOf(m)))}` }), _jsxs("aside", { className: "space-y-6 text-xs", children: [m.stats.top_songs.length > 0 && _jsxs("section", { children: [_jsx("h2", { className: "mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500", children: m.stats.plays ? 'Top songs' : 'Their song' }), _jsx("ul", { className: "space-y-2", children: m.stats.top_songs.map((song) => (_jsx(SongRow, { song: song, mix: mix, state: now?.key === song.song_key ? (now.paused ? 'paused' : 'playing') : null, onToggle: () => toggleSong(song.song_key) }, song.song_key))) })] }), m.stats.plays > 0 && _jsxs("section", { children: [_jsx("h2", { className: "mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500", children: "The numbers" }), _jsx(Facts, { m: m })] }), m.stats.top_artists.length > 0 && (_jsxs("section", { children: [_jsx("h2", { className: "mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500", children: "Artists" }), _jsx("ol", { className: "space-y-0.5", children: m.stats.top_artists.map((a) => (_jsxs("li", { className: "flex justify-between gap-2", children: [_jsx(AppLink, { to: artistTo(a.name), className: "truncate text-stone-200", children: a.name }), _jsx("span", { className: "tabular-nums text-stone-500", children: n(a.plays) })] }, a.name))) })] })), m.stats.top_albums.length > 0 && (_jsxs("section", { children: [_jsx("h2", { className: "mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500", children: "Albums" }), _jsx("ul", { className: "grid grid-cols-3 gap-2", children: m.stats.top_albums.map((a) => (_jsx("li", { className: "space-y-1", children: _jsxs(AppLink, { to: albumTo(a.album_ref, a.art_id), title: a.title, className: "block space-y-1", children: [a.art_id ? _jsx("img", { src: albumArtUrl(a.art_id, 'large'), alt: "", className: "aspect-square w-full rounded object-cover" }) : _jsx("div", { className: "aspect-square w-full rounded bg-white/5" }), _jsx("div", { className: "truncate text-stone-300", children: a.title })] }) }, `${a.title}|${a.artist}`))) })] })), (m.stats.genres.length > 0 || m.stats.new_artists.length > 0) && (_jsxs("section", { className: "space-y-2", children: [m.stats.genres.length > 0 && (_jsxs("p", { children: [_jsx("span", { className: "text-stone-500", children: "Sound: " }), _jsx("span", { className: "text-stone-300", children: m.stats.genres.map((g, i) => (_jsxs("span", { children: [i > 0 && ' · ', _jsx(AppLink, { to: genreTo(g.name), children: g.name })] }, g.name))) })] })), m.stats.new_artists.length > 0 && (_jsxs("p", { children: [_jsx("span", { className: "text-stone-500", children: "First heard here: " }), _jsx("span", { className: "text-stone-300", children: _jsx(ArtistList, { names: m.stats.new_artists.map((a) => a.name) }) })] }))] }))] })] }));
     /** On a narrow screen: the sheet up (to just under the student), or back down. */
     const toggleSheet = () => {
-        const el = sheetRef.current;
+        const el = scrollRef.current;
         if (!el)
             return;
         el.scrollTo({ top: el.scrollTop < sheetGap - 4 ? sheetGap : 0, behavior: 'smooth' });
@@ -305,7 +367,7 @@ export default function StudentPage() {
                 }, onClick: onRoomClick, label: `${name} in their room`, className: "absolute left-0 top-0", style: { cursor: onThing ? 'pointer' : 'default', ...(fit ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : { width: '100%', height: '100%' }) } }), _jsxs("nav", { ref: navRef, className: "pointer-events-none absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 [&>a]:pointer-events-auto [&>button]:pointer-events-auto [&>div]:pointer-events-auto gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6", style: { right: wide ? PANEL_W : 0 }, children: [_jsxs(Link, { to: "..", relative: "path", className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [_jsx(ArrowLeft, { size: 14 }), " ", view.state.title || view.default_title] }), _jsx("span", { className: "flex-1" }), _jsx(SoundControl, { engine: mix, onChange: (on) => {
                             setListening(on);
                             readNow();
-                        }, listeningLabel: "Their mix \u00B7 mute" }), prev && (_jsxs("button", { type: "button", onClick: () => navigate(`../${prev.id}`, { relative: 'path' }), className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [_jsx(ArrowLeft, { size: 13 }), " ", displayName(prev, eras.indexOf(prev))] })), next && (_jsxs("button", { type: "button", onClick: () => navigate(`../${next.id}`, { relative: 'path' }), className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [displayName(next, eras.indexOf(next)), " ", _jsx(ArrowRight, { size: 13 })] })), !readOnly && (_jsxs("button", { type: "button", onClick: () => setEditing(!editing), "aria-pressed": editing, className: "flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-stone-300 hover:text-white", children: [editing ? _jsx(BookOpen, { size: 14 }) : _jsx(PenLine, { size: 14 }), editing ? 'Done editing' : 'Edit'] })), wide && strip && _jsx("div", { className: "min-w-0 basis-full", children: strip })] }), wide ? (_jsx("aside", { className: "absolute bottom-0 right-0 top-0 z-10 overflow-y-auto border-l border-white/10 bg-[#15131b]/80 backdrop-blur-md", style: { width: PANEL_W }, children: panel }, m.id)) : (_jsxs("div", { ref: sheetRef, className: "absolute inset-x-0 bottom-0 z-10 overflow-y-auto overscroll-contain", style: { top: roomH }, children: [_jsx("div", { "aria-hidden": true, style: { height: sheetGap } }), _jsxs("div", { className: "rounded-t-2xl border-t border-white/10 bg-[#15131b]/90 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md", style: { minHeight: box ? box.h - roomH : undefined }, children: [_jsx("button", { type: "button", onClick: toggleSheet, "aria-label": "Slide the page up or down", className: "flex w-full justify-center pb-1 pt-2.5", children: _jsx("span", { className: "h-1 w-10 rounded-full bg-white/30" }) }), panel] })] }, m.id))] }));
+                        }, listeningLabel: "Their mix \u00B7 mute" }), prev && (_jsxs("button", { type: "button", onClick: () => navigate(`../${prev.id}`, { relative: 'path' }), className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [_jsx(ArrowLeft, { size: 13 }), " ", displayName(prev, eras.indexOf(prev))] })), next && (_jsxs("button", { type: "button", onClick: () => navigate(`../${next.id}`, { relative: 'path' }), className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [displayName(next, eras.indexOf(next)), " ", _jsx(ArrowRight, { size: 13 })] })), !readOnly && (_jsxs("button", { type: "button", onClick: () => setEditing(!editing), "aria-pressed": editing, className: "flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-stone-300 hover:text-white", children: [editing ? _jsx(BookOpen, { size: 14 }) : _jsx(PenLine, { size: 14 }), editing ? 'Done editing' : 'Edit'] })), wide && strip && _jsx("div", { className: "min-w-0 basis-full", children: strip })] }), wide ? (_jsx("aside", { ref: scrollRef, onScroll: onScroll, className: "absolute bottom-0 right-0 top-0 z-10 overflow-y-auto border-l border-white/10 bg-[#15131b]/80 backdrop-blur-md", style: { width: PANEL_W }, children: panel }, m.id)) : (_jsxs("div", { ref: scrollRef, onScroll: onScroll, className: "absolute inset-x-0 bottom-0 z-10 overflow-y-auto overscroll-contain", style: { top: roomH }, children: [_jsx("div", { "aria-hidden": true, style: { height: sheetGap } }), _jsxs("div", { className: "rounded-t-2xl border-t border-white/10 bg-[#15131b]/90 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md", style: { minHeight: box ? box.h - roomH : undefined }, children: [_jsx("button", { type: "button", onClick: toggleSheet, "aria-label": "Slide the page up or down", className: "flex w-full justify-center pb-1 pt-2.5", children: _jsx("span", { className: "h-1 w-10 rounded-full bg-white/30" }) }), panel] })] }, m.id))] }));
 }
 function NoteField({ value, onSave }) {
     const [draft, setDraft] = useState(value);
