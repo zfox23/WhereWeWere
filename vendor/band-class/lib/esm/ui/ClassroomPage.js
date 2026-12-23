@@ -11,7 +11,7 @@ import { clampView, homeView, pinch, shownFraction, zoomAt, MAX_ZOOM } from './z
 import { bandApi } from './api';
 import { ClassAudio, mixWeights } from './audio';
 import { SoundControl } from './SoundControl';
-import { CORE_FRAME, STRIP_H, boardRect, buildClassroom, drawClassroom, drawSongStrip, fitClass, hourOf, layoutClass, } from './art/classroom';
+import { CORE_FRAME, STRIP_H, boardRect, drawSongStrip, fitClass, hourOf, layoutClass, } from './art/classroom';
 import { musicOf, newVisit, touch as touchThing } from './art/stage';
 import { hex } from './pixel';
 import { devicePixelRatio, useBoxSize } from './fit';
@@ -24,7 +24,10 @@ import { INSTRUMENTS } from '../core/catalog';
 import { inClassRedraft } from '../core/state';
 import { RichLine } from './Rich';
 import { InlineConfirm } from './InlineConfirm';
+import { Picture } from './Picture';
+import { Painter } from './painter';
 import { PixelCanvas } from './PixelCanvas';
+import { heardOf } from './scene';
 import { AMBER, STORY } from './theme';
 import { Universe, hasUniverse } from './Universe';
 import { useBandContext } from './useBand';
@@ -205,28 +208,45 @@ export default function ClassroomPage() {
         const cols = classStudents.flatMap((s) => [s.palette.primary, s.palette.accent]).slice(0, 14);
         return cols.length >= 5 ? cols : POSTER_COLOURS;
     }, [classStudents]);
-    const room = useMemo(() => {
-        void rev; // painted again when something's been switched
-        return buildClassroom(frame, hour, accents, classVisit);
-    }, [frame, hour, accents, rev]);
+    // It's painted off the page, and again when something's been switched, or anyone changes.
+    const painter = useRef(null);
+    useEffect(() => {
+        const p = (painter.current = new Painter());
+        return () => p.end();
+    }, []);
+    const paintedFor = useRef('');
+    useEffect(() => {
+        void rev;
+        const size = `${frame.w}|${frame.h}|${frame.top}`;
+        void painter.current?.set({ kind: 'class', frame, hour, accents, flipped: { ...classVisit.flipped }, title, students: classStudents, seats }, 0, paintedFor.current !== size);
+        paintedFor.current = size;
+    }, [frame, hour, accents, rev, title, classStudents, seats]);
     const lastChalk = book.notes.find((x) => x.member_id === null);
     const chalked = useMemo(() => (lastChalk ? { title: lastChalk.text.replace(/\s+/g, ' '), artist: `- ${firstName(lastChalk.author.name)}` } : null), [lastChalk]);
     const cursorRef = useRef(null);
     const [onThing, setOnThing] = useState(false);
-    const thingAt = (x, y) => room.touch.filter((z) => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h).sort((a, b) => a.w * a.h - b.w * b.h)[0] ?? null;
+    const things = useRef([]);
+    const thingAt = (x, y) => things.current.filter((z) => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h).sort((a, b) => a.w * a.h - b.w * b.h)[0] ?? null;
     const touchRoom = (x, y) => {
         const z = thingAt(x, y);
         if (!z)
             return;
-        touchThing(classVisit, z, room.time, performance.now() / 1000);
+        touchThing(classVisit, z, hour, performance.now() / 1000);
         setRev(classVisit.rev);
     };
-    const draw = useCallback((_tick, still) => {
+    const shot = useCallback((still) => {
         const now = audio.nowPlaying();
         const m = still ? musicOf(null, 0) : musicOf(audio.hearing(), performance.now() / 1000, classVisit.poked, classVisit.flow);
         // With nothing playing, the board shows what a visitor last chalked on it.
-        return drawClassroom(room, title, now ? (songInfo.get(now.key) ?? null) : chalked, classStudents, seats, m, hoveredRef.current, cursorRef.current);
-    }, [title, classStudents, seats, audio, songInfo, room, chalked]);
+        return { kind: 'class', music: heardOf(m), poked: { ...classVisit.poked }, song: now ? (songInfo.get(now.key) ?? null) : chalked, hovered: hoveredRef.current, cursor: cursorRef.current };
+    }, [audio, songInfo, chalked]);
+    const scale = fit?.scale ?? 1;
+    const scenes = useMemo(() => ({
+        painter,
+        look: () => ({ camera: { ox: 0, oy: 0, pan: 0, scale: scale * zoomRef.current.z }, from: 'all', to: null, k: 0 }),
+        shot,
+        touch: (z) => void (things.current = z),
+    }), [shot, scale]);
     // The strip is drawn at three CSS px per art pixel, whatever the room's zoom.
     const stripW = Math.max(40, Math.ceil((box?.w ?? 300) / 3));
     const drawStrip = useCallback((tick) => {
@@ -484,7 +504,7 @@ export default function ClassroomPage() {
                             // Fingers are ours here: one listens, two zoom and pan.
                             touchAction: 'none',
                             cursor: grab ? 'grab' : undefined,
-                        }, onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp, onPointerLeave: onLeave, onContextMenu: (e) => e.preventDefault(), children: [_jsx(PixelCanvas, { width: frame.w, height: frame.h, draw: draw, fps: listening ? 24 : 12, label: `A classroom of ${students.length} students, one for each era of ${theirs ? 'their' : 'your'} listening${guests.length ? `, with ${guests.length} guest${guests.length === 1 ? '' : 's'} at the front` : ''}`, className: "block h-full w-full", style: { cursor: grab ? 'grab' : hovered || onThing ? 'pointer' : 'default' }, onClick: (e) => {
+                        }, onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp, onPointerLeave: onLeave, onContextMenu: (e) => e.preventDefault(), children: [_jsx(Picture, { width: frame.w, height: frame.h, scenes: scenes, label: `A classroom of ${students.length} students, one for each era of ${theirs ? 'their' : 'your'} listening${guests.length ? `, with ${guests.length} guest${guests.length === 1 ? '' : 's'} at the front` : ''}`, className: "block h-full w-full", style: { cursor: grab ? 'grab' : hovered || onThing ? 'pointer' : 'default' }, onClick: (e) => {
                                     const pt = toRoom(e);
                                     const seat = seatAt(pt.x, pt.y);
                                     const tap = touch.current;

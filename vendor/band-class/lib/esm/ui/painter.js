@@ -1,20 +1,24 @@
 /**
- * Band Class — has a student's room painted without holding up the page. Two
- * workers: `quick` paints a new setting at the hour that's showing, and takes
- * over as soon as it has; then `full` paints it at every hour, and takes over
- * from that. Meanwhile whichever was showing carries on, so the room keeps
- * moving while a lamp that's been touched is painted in. Where there are no
- * workers (an exported file, an old browser), it's all done here.
+ * Band Class — has pictures painted without holding up the page. For a room,
+ * two workers: `quick` paints a new setting at the hour that's showing, and
+ * takes over as soon as it has; then `full` paints it at every hour, and takes
+ * over from that. Meanwhile whichever was showing carries on, so the room
+ * keeps moving while a lamp that's been touched is painted in. (The classroom
+ * and the camp have the one hour: there the two just take turns.) Where there
+ * are no workers (an exported file, an old browser), it's all done here.
  */
 import { TIMES } from './art/stage';
+import { graphics } from './graphics';
 import { isExported } from './host';
 import { Px } from './pixel';
-import { Scene, timesAt } from './scene';
+import { sceneFor, timesAt } from './scene';
 /** A worker, and what's been asked of it. */
 class Hand {
     worker;
     n = 0;
     waiting = new Map();
+    /** Which setting it's on. */
+    turn = 0;
     constructor(onLost) {
         this.worker = new Worker(new URL('./room.worker.js', import.meta.url), { type: 'module' });
         this.worker.onmessage = ({ data }) => {
@@ -38,6 +42,16 @@ class Hand {
     async shoot(shot) {
         const r = await this.ask({ do: 'shoot', n: ++this.n, shot });
         return r?.did === 'shoot' ? { px: Px.of(r.w, r.h, r.data), touch: r.touch } : null;
+    }
+    async layers(shot, o) {
+        const { turn } = this;
+        const r = await this.ask({ do: 'layers', n: ++this.n, shot, both: o.both, close: o.close });
+        if (r?.did === 'failed')
+            graphics.plain();
+        return r?.did === 'layers' ? { turn, sets: r.sets, touch: r.touch, ms: r.ms } : null;
+    }
+    forget() {
+        this.worker.postMessage({ do: 'forget' });
     }
     end() {
         this.worker.terminate();
@@ -76,19 +90,22 @@ export class Painter {
         this.quick?.end();
         this.full?.end();
         this.quick = this.full = this.showing = null;
+        graphics.plain();
         if (this.setting && !this.ended)
             this.setHere(this.setting, 0);
     }
     setHere(setting, hour) {
-        const scene = (this.here = new Scene(setting));
+        const scene = (this.here = sceneFor(setting));
         // The hours to come are painted ahead, one at a time, so scrolling doesn't wait for them.
         clearTimeout(this.timer);
+        if (setting.kind !== 'room')
+            return;
         const left = this.from(hour);
         const ahead = () => {
             const t = left.shift();
             if (!t || this.here !== scene)
                 return;
-            scene.room(t);
+            scene.ready(t);
             this.timer = setTimeout(ahead, 250);
         };
         this.timer = setTimeout(ahead, 250);
@@ -98,25 +115,41 @@ export class Painter {
         const i = Math.floor(hour);
         return TIMES.map((_, k) => TIMES[(i + k) % TIMES.length]);
     }
-    /** Paint this from now on. `hour`: what's showing. `anew`: a different room, so nothing of the last is shown meanwhile. */
-    async set(setting, hour, anew) {
+    /** Paint this from now on. `hour`: what's showing, in a room. `anew`: a different picture, so nothing of the last is shown meanwhile. */
+    async set(setting, hour = 0, anew = false) {
         this.setting = setting;
         const turn = ++this.turn;
         if (!this.hands())
             return this.setHere(setting, hour);
         if (anew)
             this.showing = null;
-        const { quick, full } = this;
-        if (!(await quick.set(setting, timesAt(hour))) || turn !== this.turn)
+        const one = setting.kind !== 'room';
+        // (The one that isn't showing, where there's no telling them apart.)
+        const first = one && this.showing === this.quick ? this.full : this.quick;
+        if (!(await first.set(setting, one ? [] : timesAt(hour))) || turn !== this.turn)
             return;
-        this.showing = quick;
+        first.turn = turn;
+        this.showing = first;
+        if (one)
+            return;
+        const { full } = this;
         if (!(await full.set(setting, this.from(hour))) || turn !== this.turn)
             return;
+        full.turn = turn;
         this.showing = full;
     }
     /** A frame (null: not painted yet). Straight away, when it's painted here. */
     shoot(shot) {
         return this.here ? this.here.shoot(shot) : (this.showing?.shoot(shot) ?? null);
+    }
+    /** A frame in layers, for a Stack (null: not painted yet, or there are no workers). */
+    layers(shot, o) {
+        return this.showing?.layers(shot, o) ?? null;
+    }
+    /** A new Stack: it has none of the still layers yet. */
+    forget() {
+        this.quick?.forget();
+        this.full?.forget();
     }
     end() {
         this.ended = true;

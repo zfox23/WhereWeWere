@@ -1704,7 +1704,7 @@ export function space(c) {
     const q = rng(c.seed + 50);
     // What's outside goes by at its own rates: the near stars with the background, and `k` of the way to standing still, these.
     c.beyond = 150;
-    const drift = (k) => Math.round((c.from - L - c.reach) * k);
+    const drift = (k) => Math.round(c.past * k);
     // Nebula and stars, all but still; a few nearer ones in front.
     const deep = new Px(bg.w, bg.h);
     [deep.ox, deep.oy] = [bg.ox, bg.oy];

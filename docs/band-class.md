@@ -31,6 +31,21 @@ To see whether the built copy is behind (no output means it's up to date):
 git -C ~/code/band-class log --oneline "$(node -p "require('./vendor/band-class/package.json').builtFrom")"..
 ```
 
+## Graphics
+
+The rooms, the classroom and Band Camp aim for 60 frames a second or more, and pick how finely to draw by watching how long frames take. What a device settles on is remembered in its browser. To force it, add to any Band Class address (it holds for that tab):
+
+| In the address | What it does |
+|---|---|
+| `?graphics=high` | Everything; what moves is painted up to 60 times a second |
+| `?graphics=medium` | Painted up to 30 times; one hour fades into the next more simply |
+| `?graphics=low` | Up to 20 times, and nothing close up at the edges |
+| `?graphics=basic` | One plain canvas, for browsers without the rest. An exported file always uses it |
+| `?graphics=auto` | Lets go of a forced level |
+| `?fps=1` (`?fps=0`) | Shows (hides) the frame rate, the level, and how long painting takes |
+
+In all but basic, looking around runs at the screen's own rate.
+
 ## What stays in WhereWeWere
 
 Band Class asks its host app for whatever it can't know. A standalone app would have its own version of these:

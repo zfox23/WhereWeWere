@@ -64,6 +64,12 @@ export declare function noise(x: number, y: number, seed?: number): number;
  * bumps a few steps wide. Ask for x going up.
  */
 export declare function gently(at: (x: number) => number, step?: number): (x: number) => number;
+/**
+ * Smooth noise over a wide patch, for fog, mist and light on water drawn live:
+ * `at` is worked out on a grid `sx` by `sy` px and filled in evenly between.
+ * Gives a row at a time, for y going up: its values from x = `from` to `to`.
+ */
+export declare function patch(at: (x: number, y: number) => number, from: number, to: number, sx?: number, sy?: number): (y: number) => Float32Array;
 /** Noise on noise, finer and fainter each time: rock, cloud, dirt. About 0..1, mostly near a half. */
 export declare function rough(x: number, y: number, seed?: number, octaves?: number): number;
 /** One of several tones, dark to light: `v` 0..1, dithered from each to the next. */

@@ -28,10 +28,11 @@ import { Pickers } from './Pickers';
 import { GuestForm } from './GuestForm';
 import { InlineConfirm } from './InlineConfirm';
 import { bandApi } from './api';
-import { PixelCanvas } from './PixelCanvas';
+import { Picture } from './Picture';
 import { AppLink, ArtistList, albumTo, artistTo, dayTo, genreTo, songTo } from './links';
-import { CORE_H, CORE_W, STAND, TIMES, easeHours, hoursScrolled, musicOf, newVisit, timeOf, touch } from './art/stage';
+import { CORE_H, CORE_W, STAND, TIMES, easeHours, hoursScrolled, lightAt, musicOf, newVisit, timeOf, touch } from './art/stage';
 import { Painter } from './painter';
+import { heardOf } from './scene';
 import { devicePixelRatio, fitArt, useBoxSize } from './fit';
 import { cursorLooks, glide, outlook, strollTo, tiltLooks, useTilt, viewOf } from './look';
 import { fallbackPalette } from './palette';
@@ -228,7 +229,7 @@ export default function StudentPage() {
             return;
         const hour = shownRef.current?.hour ?? TIMES.indexOf(timeOf(character, visit));
         const what = `${id}|${frame.w}|${frame.h}`;
-        void painter.current?.set({ character, pal: palette, seed: index, world: frame, flipped: { ...visit.flipped } }, hour, paintedFor.current !== what);
+        void painter.current?.set({ kind: 'room', character, pal: palette, seed: index, world: frame, flipped: { ...visit.flipped } }, hour, paintedFor.current !== what);
         paintedFor.current = what;
     }, [id, character, palette, index, frame, visit, rev]);
     // What the last frame showed that can be touched, and how much of the picture isn't under the sheet (CSS px).
@@ -239,52 +240,42 @@ export default function StudentPage() {
     useLayoutEffect(() => void (looking.current = { cursor: 0, drag: 0, tilt: looking.current.tilt, pan: 0, along: 0, held: false }), [id]);
     const tilt = useTilt((degrees) => {
         looking.current.tilt = tiltLooks(degrees, 1);
-        livelyFor(500);
     });
     // They dance, and the room moves, to whatever of theirs is playing (a play button's song, else their mix).
     const lookRef = useRef(0);
-    const draw = useCallback((_tick, still) => {
-        const m = still ? musicOf(null, 0) : musicOf(mix.hearing(), performance.now() / 1000, visit.poked, visit.flow);
+    /** The moment being shown, for what's painted next. */
+    const moment = useRef({ hour: 0, walk: 0, stride: 0 });
+    /** Where we're looking, and what time it is there: gliding after the cursor and the page, however often it's asked. */
+    const look = useCallback((still, at) => {
+        if (!character || !out || !fit)
+            return null;
         const target = TIMES.indexOf(timeOf(character, visit)) + hoursRef.current;
-        const at = performance.now() / 1000;
         const was = shownRef.current;
-        const hour = still || !was ? target % TIMES.length : easeHours(was.hour, target, Math.min(0.25, at - was.at));
+        const dt = was ? Math.min(0.25, at - was.at) : 0;
+        const hour = still || !was ? target % TIMES.length : easeHours(was.hour, target, dt);
         shownRef.current = { hour, at };
         // Where we're looking, and the student coming along.
         const l = looking.current;
-        const dt = was ? Math.min(0.25, at - was.at) : 0;
         const aim = Math.max(-1, Math.min(1, l.cursor + l.drag + l.tilt));
-        if (out)
-            l.pan = still ? aim * out.reach : glide(l.pan, aim * out.reach, dt, l.held ? 0.05 : 0.16);
-        const stroll = out ? strollTo(out, l.pan, l.along) : { along: 0, walk: 0, stride: 0 };
+        l.pan = still ? aim * out.reach : glide(l.pan, aim * out.reach, dt, l.held ? 0.05 : 0.16);
+        const stroll = strollTo(out, l.pan, l.along);
         l.along = stroll.along;
-        const who = { ...stroll, look: still ? 0 : lookRef.current, walk: still ? 0 : stroll.walk };
-        const seen = out ? viewOf(out, l.pan) : undefined;
-        if (seen)
-            seen.h = Math.max(1, Math.min(seen.h, Math.ceil(clearRef.current / fit.scale)));
-        const { since: _, ...music } = m;
-        const keep = (f) => {
-            if (f)
-                touchRef.current = f.touch;
-            return f && f.px;
-        };
-        const got = painter.current?.shoot({ hour, music, poked: { ...visit.poked }, who, view: seen }) ?? null;
-        return got instanceof Promise ? got.then(keep) : keep(got);
-    }, [character, mix, visit, out, fit]);
+        moment.current = { hour, walk: still ? 0 : stroll.walk, stride: stroll.stride };
+        const { from, to, k } = lightAt(TIMES[0], hour);
+        return { camera: { ox: out.view.ox, oy: out.view.oy, pan: l.pan, scale: fit.scale }, from, to: k > 0 ? to : null, k };
+    }, [character, visit, out, fit]);
+    const shot = useCallback((still) => {
+        if (!out || !fit)
+            return null;
+        const m = still ? musicOf(null, 0) : musicOf(mix.hearing(), performance.now() / 1000, visit.poked, visit.flow);
+        const { hour, walk, stride } = moment.current;
+        const view = viewOf(out, looking.current.pan);
+        view.h = Math.max(1, Math.min(view.h, Math.ceil(clearRef.current / fit.scale)));
+        return { kind: 'room', hour, music: heardOf(m), poked: { ...visit.poked }, who: { along: looking.current.along, walk, stride, look: still ? 0 : lookRef.current }, view };
+    }, [mix, visit, out, fit]);
+    const scenes = useMemo(() => ({ painter, look, shot, touch: (z) => void (touchRef.current = z) }), [look, shot]);
     // Things in the room answer a touch: lamps, curtains, pets, the sun and moon, and the student.
     const [onThing, setOnThing] = useState(false);
-    const [lively, setLively] = useState(false);
-    const livelyTimer = useRef(null);
-    const livelyUntil = useRef(0);
-    useEffect(() => () => void (livelyTimer.current && clearTimeout(livelyTimer.current)), []);
-    /** Paint more often for `ms` (or for longer, if already asked to). */
-    const livelyFor = (ms) => {
-        livelyUntil.current = Math.max(livelyUntil.current, performance.now() + ms);
-        setLively(true);
-        if (livelyTimer.current)
-            clearTimeout(livelyTimer.current);
-        livelyTimer.current = setTimeout(() => setLively(false), livelyUntil.current - performance.now());
-    };
     const thingAt = (e) => {
         const r = e.currentTarget.getBoundingClientRect();
         const f = out?.view ?? { w: CORE_W, h: CORE_H, ox: 0, oy: 0 };
@@ -321,7 +312,6 @@ export default function StudentPage() {
         }
         else
             return;
-        livelyFor(900);
     };
     const dragging = useRef(null);
     const dragged = useRef(false);
@@ -350,8 +340,6 @@ export default function StudentPage() {
         touch(visit, thing, timeOf(character, visit), performance.now() / 1000);
         if (thing.kind !== 'poke')
             setRev((v) => v + 1);
-        // Smooth for as long as what was touched is moving.
-        livelyFor(8000);
     };
     /** What scrolls: the panel, or the sheet. */
     const scrollRef = useRef(null);
@@ -370,9 +358,7 @@ export default function StudentPage() {
         if (e.target !== e.currentTarget)
             return;
         readHours();
-        livelyFor(1200);
     };
-    const [listening, setListening] = useState(false);
     const instrument = useMemo(() => (character ? effectiveItems('instruments', view.state.catalog).find((i) => i.id === character.instrument)?.label ?? INSTRUMENTS[0].label : ''), [character, view]);
     if (error && !view)
         return _jsx("p", { className: "p-10 text-center text-red-300", children: error });
@@ -430,15 +416,11 @@ export default function StudentPage() {
             return;
         el.scrollTo({ top: el.scrollTop < sheetGap - 4 ? sheetGap : 0, behavior: 'smooth' });
     };
-    return (_jsxs("div", { ref: boxRef, className: "relative overflow-hidden", style: { height: 'calc(100dvh - var(--toy-top))', background: '#1b1822' }, children: [_jsx(PixelCanvas, { width: out?.view.w ?? CORE_W, height: out?.view.h ?? CORE_H, draw: draw, fps: lively ? 30 : listening ? 24 : 12, onPointerMove: onRoomMove, onPointerLeave: () => {
+    return (_jsxs("div", { ref: boxRef, className: "relative overflow-hidden", style: { height: 'calc(100dvh - var(--toy-top))', background: '#1b1822' }, children: [_jsx(Picture, { width: out?.view.w ?? CORE_W, height: out?.view.h ?? CORE_H, scenes: scenes, onPointerMove: onRoomMove, onPointerLeave: () => {
                     lookRef.current = 0;
                     setOnThing(false);
                     looking.current.cursor = 0;
-                    livelyFor(900);
-                }, onPointerDown: onRoomDown, onPointerUp: onRoomUp, onPointerCancel: onRoomUp, onClick: onRoomClick, label: `${name} in their room`, className: "absolute left-0 top-0", style: { touchAction: 'pan-y', cursor: onThing ? 'pointer' : 'default', ...(fit ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : { width: '100%', height: '100%' }) } }), _jsxs("nav", { ref: navRef, className: "pointer-events-none absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 [&>a]:pointer-events-auto [&>button]:pointer-events-auto [&>div]:pointer-events-auto gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6", style: { right: wide ? PANEL_W : 0 }, children: [_jsxs(Link, { to: "..", relative: "path", className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [_jsx(ArrowLeft, { size: 14 }), " ", view.state.title || view.default_title] }), _jsx("span", { className: "flex-1" }), _jsx(SoundControl, { engine: mix, onChange: (on) => {
-                            setListening(on);
-                            readNow();
-                        }, listeningLabel: "Their mix \u00B7 mute" }), tilt.can && (_jsxs("button", { type: "button", onClick: () => void tilt.toggle(), "aria-pressed": tilt.on, "aria-label": "Look around by tilting the phone", className: `flex items-center gap-1 rounded-full border px-2.5 py-1.5 ${tilt.on ? 'border-amber-300 text-amber-200' : 'border-white/10 bg-black/30 text-stone-300'}`, children: [_jsx(Smartphone, { size: 13 }), " Tilt"] })), prev && (_jsxs("button", { type: "button", onClick: () => navigate(`../${prev.id}`, { relative: 'path' }), className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [_jsx(ArrowLeft, { size: 13 }), " ", displayName(prev, eras.indexOf(prev))] })), next && (_jsxs("button", { type: "button", onClick: () => navigate(`../${next.id}`, { relative: 'path' }), className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [displayName(next, eras.indexOf(next)), " ", _jsx(ArrowRight, { size: 13 })] })), !readOnly && (_jsxs("button", { type: "button", onClick: () => setEditing(!editing), "aria-pressed": editing, className: "flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-stone-300 hover:text-white", children: [editing ? _jsx(BookOpen, { size: 14 }) : _jsx(PenLine, { size: 14 }), editing ? 'Done editing' : 'Edit'] })), wide && strip && _jsx("div", { className: "min-w-0 basis-full", children: strip })] }), wide ? (_jsx("aside", { ref: scrollRef, onScroll: onScroll, className: "absolute bottom-0 right-0 top-0 z-10 overflow-y-auto border-l border-white/10 bg-[#15131b]/80 backdrop-blur-md", style: { width: PANEL_W }, children: panel }, m.id)) : (_jsxs("div", { ref: scrollRef, onScroll: onScroll, className: "absolute inset-x-0 bottom-0 z-10 overflow-y-auto overscroll-contain", style: { top: roomH }, children: [_jsx("div", { "aria-hidden": true, style: { height: sheetGap } }), _jsxs("div", { className: "rounded-t-2xl border-t border-white/10 bg-[#15131b]/90 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md", style: { minHeight: box ? box.h - roomH : undefined }, children: [_jsx("button", { type: "button", onClick: toggleSheet, "aria-label": "Slide the page up or down", className: "flex w-full justify-center pb-1 pt-2.5", children: _jsx("span", { className: "h-1 w-10 rounded-full bg-white/30" }) }), panel] })] }, m.id))] }));
+                }, onPointerDown: onRoomDown, onPointerUp: onRoomUp, onPointerCancel: onRoomUp, onClick: onRoomClick, label: `${name} in their room`, className: "absolute left-0 top-0", style: { touchAction: 'pan-y', cursor: onThing ? 'pointer' : 'default', ...(fit ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : { width: '100%', height: '100%' }) } }), _jsxs("nav", { ref: navRef, className: "pointer-events-none absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 [&>a]:pointer-events-auto [&>button]:pointer-events-auto [&>div]:pointer-events-auto gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6", style: { right: wide ? PANEL_W : 0 }, children: [_jsxs(Link, { to: "..", relative: "path", className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [_jsx(ArrowLeft, { size: 14 }), " ", view.state.title || view.default_title] }), _jsx("span", { className: "flex-1" }), _jsx(SoundControl, { engine: mix, onChange: readNow, listeningLabel: "Their mix \u00B7 mute" }), tilt.can && (_jsxs("button", { type: "button", onClick: () => void tilt.toggle(), "aria-pressed": tilt.on, "aria-label": "Look around by tilting the phone", className: `flex items-center gap-1 rounded-full border px-2.5 py-1.5 ${tilt.on ? 'border-amber-300 text-amber-200' : 'border-white/10 bg-black/30 text-stone-300'}`, children: [_jsx(Smartphone, { size: 13 }), " Tilt"] })), prev && (_jsxs("button", { type: "button", onClick: () => navigate(`../${prev.id}`, { relative: 'path' }), className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [_jsx(ArrowLeft, { size: 13 }), " ", displayName(prev, eras.indexOf(prev))] })), next && (_jsxs("button", { type: "button", onClick: () => navigate(`../${next.id}`, { relative: 'path' }), className: "flex items-center gap-1 text-stone-200 hover:text-white", children: [displayName(next, eras.indexOf(next)), " ", _jsx(ArrowRight, { size: 13 })] })), !readOnly && (_jsxs("button", { type: "button", onClick: () => setEditing(!editing), "aria-pressed": editing, className: "flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-stone-300 hover:text-white", children: [editing ? _jsx(BookOpen, { size: 14 }) : _jsx(PenLine, { size: 14 }), editing ? 'Done editing' : 'Edit'] })), wide && strip && _jsx("div", { className: "min-w-0 basis-full", children: strip })] }), wide ? (_jsx("aside", { ref: scrollRef, onScroll: onScroll, className: "absolute bottom-0 right-0 top-0 z-10 overflow-y-auto border-l border-white/10 bg-[#15131b]/80 backdrop-blur-md", style: { width: PANEL_W }, children: panel }, m.id)) : (_jsxs("div", { ref: scrollRef, onScroll: onScroll, className: "absolute inset-x-0 bottom-0 z-10 overflow-y-auto overscroll-contain", style: { top: roomH }, children: [_jsx("div", { "aria-hidden": true, style: { height: sheetGap } }), _jsxs("div", { className: "rounded-t-2xl border-t border-white/10 bg-[#15131b]/90 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md", style: { minHeight: box ? box.h - roomH : undefined }, children: [_jsx("button", { type: "button", onClick: toggleSheet, "aria-label": "Slide the page up or down", className: "flex w-full justify-center pb-1 pt-2.5", children: _jsx("span", { className: "h-1 w-10 rounded-full bg-white/30" }) }), panel] })] }, m.id))] }));
 }
 function NoteField({ value, onSave }) {
     const [draft, setDraft] = useState(value);

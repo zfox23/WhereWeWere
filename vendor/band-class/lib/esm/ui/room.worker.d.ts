@@ -1,7 +1,8 @@
-/** Band Class — paints a student's room off the main thread (see scene.ts, painter.ts). */
-import type { Time } from './art/stage';
-import { Scene, type Setting, type Shot } from './scene';
-/** Paint a room at these times of day; or a frame of the last one painted. */
+/** Band Class — paints pictures off the main thread (see scene.ts, painter.ts). */
+import type { Time, Touchable } from './art/stage';
+import { type Setting, type Shot } from './scene';
+import type { Sheet } from './stack';
+/** Paint a picture (a room, at these times of day); or a frame of the last one painted, whole or in layers. */
 export type ToRoom = {
     do: 'set';
     n: number;
@@ -11,7 +12,21 @@ export type ToRoom = {
     do: 'shoot';
     n: number;
     shot: Shot;
+} | {
+    do: 'layers';
+    n: number;
+    shot: Shot;
+    both: boolean;
+    close: boolean;
+} | {
+    do: 'forget';
 };
+export interface Sheets {
+    time: string;
+    still: boolean;
+    slots: string[];
+    sheets: Sheet[];
+}
 export type FromRoom = {
     did: 'set';
     n: number;
@@ -21,5 +36,14 @@ export type FromRoom = {
     w: number;
     h: number;
     data: Uint8ClampedArray<ArrayBuffer>;
-    touch: ReturnType<Scene['shoot']>['touch'];
+    touch: Touchable[];
+} | {
+    did: 'failed';
+    n: number;
+} | {
+    did: 'layers';
+    n: number;
+    sets: Sheets[];
+    touch: Touchable[];
+    ms: number;
 };

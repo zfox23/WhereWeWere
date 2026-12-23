@@ -311,25 +311,28 @@ export function club(c) {
         if (s < 0.12 && time !== 'dawn')
             return;
         const n = Math.floor(m.t);
-        for (let y = FLOOR_Y; y < B; y++) {
+        // (It falls off toward us, below the room itself: on a tall screen there's a lot of floor there.)
+        for (let y = FLOOR_Y; y < Math.min(B, p.h - p.oy, 470); y++) {
+            const near = Math.min(1, (470 - y) / 130);
             const g = 100 / (y - VANISH);
             const v = 60 * g;
             const row = Math.floor(v / ROW);
             if (mod(v, ROW) < 6000 / (y - VANISH) ** 2)
                 continue;
-            const half = (tile * 4) / g;
-            for (let x = Math.max(L, Math.ceil(240 - half)); x < Math.min(R, 240 + half); x++) {
-                const u = (x - 240) * g;
-                if (mod(u, tile) < g * 1.4)
-                    continue;
-                const col = Math.floor(u / tile);
+            const far = mod(v, ROW) > ROW - 0.5;
+            // A tile at a time: along a row it's one colour, but for its lit edge.
+            const wide = tile / g;
+            for (let col = Math.max(-4, Math.floor((c.from - 240) / wide)); col < 4 && 240 + col * wide < c.to; col++) {
+                const x0 = 240 + col * wide;
                 const h = mod(col * 7 + row * 13 + n * 5, 8);
                 const on = h < 2 ? 1 : h < 4 ? 0.45 : 0.1;
-                const edge = mod(u, tile) < g * 3 || mod(v, ROW) > ROW - 0.5 ? 1 : 0;
-                const a = on * (0.35 + 0.5 * m.pulse) * (0.35 + 0.65 * s) + edge * 0.12 * s;
-                const lvl = Math.floor(a * 5 + bayer(x, y) * 0.9) / 5;
-                if (lvl > 0)
-                    screen(p, x, y, neon[mod(col + row + n, 4)], Math.min(0.9, lvl));
+                const a = on * (0.35 + 0.5 * m.pulse) * (0.35 + 0.65 * s) * near;
+                const hue = neon[mod(col + row + n, 4)];
+                for (let x = Math.max(c.from, Math.ceil(x0 + 1.4)); x < Math.min(c.to, x0 + wide); x++) {
+                    const lvl = Math.floor((a + (far || x < x0 + 3 ? 0.12 * s * near : 0)) * 5 + bayer(x, y) * 0.9 * near) / 5;
+                    if (lvl > 0)
+                        screen(p, x, y, hue, Math.min(0.9, lvl));
+                }
             }
         }
     });

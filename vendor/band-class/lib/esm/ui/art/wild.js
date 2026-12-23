@@ -1,6 +1,6 @@
 /** Band Class art — out of town: a river in autumn, a ridge under the Milky Way, pink fields below Fuji, falls in Iceland, olive hills, old stones in the clouds, a cave of blue ice. */
 import { Px, hex, mix, rng } from '../pixel';
-import { bayer, noise, rough, speck, tone, vivid, gently } from './canvas';
+import { patch, bayer, noise, rough, speck, tone, vivid } from './canvas';
 import { distance, growing, laid, moved, INK, blob, box, ell, extra, glowAt, limb, mod, motes, paint, passing, poly, ramp, screen, shadow } from './stage';
 import { birds, daylight, isDark, ripples, sky, steam } from './scenery';
 import { along, balloon, boulder, campfire, clouds, dye, falls, fir, folk, leafy, milkyWay, mirror, onlooker, range, sea, soil, tinter, tones, tuft } from './land';
@@ -398,15 +398,19 @@ export function observatory(c) {
     range(bg, c, { top: (x) => 164 - 7 * noise(x / 60, 2, 5) - 4 * noise(x / 19, 3, 5), to: 192, cols: dye(tones('#2a3450', '#3f4c68', '#5c6a82', '#8a94a0'), h.amb, hz, 0.45), side: h.side, seed: 41 });
     // Down in the valley: a sea of cloud, slowly turning over.
     const [ca, cb, cc] = (time === 'night' ? ['#16243c', '#26384e', '#3e5264'] : time === 'day' ? ['#c89a84', '#f2ccaa', '#fff4dc'] : DECK[time]).map(hex);
+    const swell = [ca, mix(ca, cb, 0.5), cb, mix(cb, cc, 0.5), cc];
     c.liveBg.push((p, m) => {
-        for (let y = 172; y < 258; y++) {
+        const drift = patch((x, y) => {
             const z = (y - 164) / 26;
-            const drift = gently((x) => noise((x - 240) / (32 * z) + m.clock * 0.022, y / (5 * z), 6) * 0.62 + noise((x - 240) / (12 * z) - m.clock * 0.03, y / (2.6 * z), 7) * 0.38, 3);
+            return noise((x - 240) / (32 * z) + m.clock * 0.022, y / (5 * z), 6) * 0.62 + noise((x - 240) / (12 * z) - m.clock * 0.03, y / (2.6 * z), 7) * 0.38;
+        }, c.from, c.to, 3, 1);
+        for (let y = 172; y < 258; y++) {
+            const row = drift(y);
             for (let x = c.from; x < c.to; x++) {
-                const n = drift(x);
+                const n = row[x - c.from];
                 if (y < 177 && n < 0.5 + (177 - y) * 0.05)
                     continue;
-                p.set(x, y, tone([ca, mix(ca, cb, 0.5), cb, mix(cb, cc, 0.5), cc], n * 1.5 - 0.24 + (y < 184 ? 0.12 : 0), x, y));
+                p.set(x, y, tone(swell, n * 1.5 - 0.24 + (y < 184 ? 0.12 : 0), x, y));
             }
         }
     });
@@ -963,6 +967,8 @@ export function icefalls(c) {
             if (!green)
                 return;
             const k = 0.55 + 0.45 * (m.on ? m.energy : 0.3);
+            // Its colours, foot to top.
+            const hues = Array.from({ length: 33 }, (_, i) => (i / 32 < 0.55 ? mix([60, 255, 150], [90, 240, 200], i / 32) : mix([90, 240, 200], [190, 90, 240], (i / 32 - 0.55) * 2)));
             for (let b = 0; b < 3; b++)
                 for (let x = c.from; x < c.to; x++) {
                     const y0 = 96 - b * 22 + 17 * Math.sin(x * 0.011 + m.clock * 0.13 + b * 2) + 7 * Math.sin(x * 0.033 - m.clock * 0.21 + b);
@@ -970,9 +976,9 @@ export function icefalls(c) {
                     const pleat = 0.45 + 0.75 * noise(x / 3.6 + b * 40 + m.clock * 0.3, m.clock * 0.1, 8);
                     for (let j = 0; j < tall; j++) {
                         const v = j / tall;
-                        const a = k * pleat * (1 - v) ** 1.1 * Math.min(1, j / 4 + 0.35) * (1 - b * 0.2);
+                        const a = k * pleat * (1 - v) * (1 - v * 0.08) * Math.min(1, j / 4 + 0.35) * (1 - b * 0.2);
                         if (a > bayer(x, Math.round(y0 - j)) * 0.85)
-                            screen(p, x, y0 - j, v < 0.55 ? mix([60, 255, 150], [90, 240, 200], v) : mix([90, 240, 200], [190, 90, 240], (v - 0.55) * 2), 0.55);
+                            screen(p, x, y0 - j, hues[Math.floor(v * 32)], 0.55);
                     }
                 }
         });
@@ -1301,12 +1307,14 @@ export function hills(c) {
     paint(bg, poly([[373, 88], [376, 81], [380, 88]]), ramp(roofs[1]), { sh: 0, hi: 1, line: false });
     // Mist in the hollows; windows lit in the town.
     c.liveBg.push((p, m) => {
-        for (let y = 138; y < 182; y++)
-            for (let x = c.from; x < c.to; x++) {
-                const n = noise(x / 50 + m.clock * 0.05, y / 9, 31) * 0.7 + noise(x / 18 - m.clock * 0.08, y / 5, 32) * 0.3;
-                if ((n - 0.5) * (1 - Math.abs(y - 160) / 24) * 2.2 > bayer(x, y))
-                    p.set(x, y, mix(hz, [255, 255, 255], dark ? 0 : 0.2), 0.42);
-            }
+        const lying = patch((x, y) => noise(x / 50 + m.clock * 0.05, y / 9, 31) * 0.7 + noise(x / 18 - m.clock * 0.08, y / 5, 32) * 0.3, c.from, c.to, 4, 2);
+        const white = mix(hz, [255, 255, 255], dark ? 0 : 0.2);
+        for (let y = 138; y < 182; y++) {
+            const row = lying(y);
+            for (let x = c.from; x < c.to; x++)
+                if ((row[x - c.from] - 0.5) * (1 - Math.abs(y - 160) / 24) * 2.2 > bayer(x, y))
+                    p.set(x, y, white, 0.42);
+        }
         if (dark)
             bright.forEach(([x, y], i) => {
                 if (speck(i, 7) < 0.35)
@@ -1548,15 +1556,17 @@ export function ruins(c) {
     }
     // Cloud pours over the saddle and burns away again.
     const mist = mix(hex(DECK[time][2]), [255, 255, 255], dark ? 0 : 0.4);
+    const vapour = [mix(mist, hz, 0.6), mix(mist, hz, 0.3), mist];
     c.liveBg.push((p, m) => {
+        const drift = patch((x, y) => noise(x / 46 - m.clock * 0.1, y / 14 + m.clock * 0.02, 33) * 0.62 + noise(x / 17 - m.clock * 0.17, y / 7, 34) * 0.38, c.from, c.to, 4, 2);
         for (let y = 84; y < 206; y++) {
             const band = Math.exp(-(((y - 172) / 26) ** 2)) + 0.62 * Math.exp(-(((y - 112 - 8 * Math.sin(m.clock * 0.05)) / 13) ** 2));
-            const drift = gently((x) => noise(x / 46 - m.clock * 0.1, y / 14 + m.clock * 0.02, 33) * 0.62 + noise(x / 17 - m.clock * 0.17, y / 7, 34) * 0.38, 3);
+            const row = drift(y);
             for (let x = c.from; x < c.to; x++) {
-                const n = drift(x);
+                const n = row[x - c.from];
                 const a = (n - 0.44) * band * 3.2;
                 if (a > bayer(x, y))
-                    p.set(x, y, tone([mix(mist, hz, 0.6), mix(mist, hz, 0.3), mist], n * 1.3 - 0.1, x, y), 0.85);
+                    p.set(x, y, tone(vapour, n * 1.3 - 0.1, x, y), 0.85);
                 else if (a > bayer(x, y) - 0.4)
                     p.set(x, y, mist, 0.3);
             }

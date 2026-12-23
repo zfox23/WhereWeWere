@@ -1,7 +1,7 @@
 /** Band Class art — by the sea: a cove under brown cliffs, a light at the end of a sandstone spit, a great bridge in fog, and the reef below. */
 import { hex, mix, rng } from '../pixel';
 import { newHeaven } from './heavens';
-import { bayer, noise, rough, speck, tone, vivid, gently } from './canvas';
+import { patch, bayer, noise, rough, speck, tone, vivid } from './canvas';
 import { distance, moved, laid, glint, INK, blob, box, ell, extra, floor3d, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow } from './stage';
 import { birds, daylight, isDark, ripples, sky, steam } from './scenery';
 import { along, boulder, campfire, clouds, dye, folk, range, sea, skyline, soil, suspension, tinter, tones } from './land';
@@ -638,11 +638,12 @@ export function lighthouse(c) {
 }
 /** Mist in banks, thinning and closing. `lo`, `hi`: where it lies. */
 function fogBank(p, c, lo, hi, col, thick, clock, seed) {
+    const fog = patch((x, y) => noise(x / 62 - clock * 0.09, y / 20 + seed, seed) * 0.62 + noise(x / 23 - clock * 0.16, y / 9, seed + 1) * 0.38, c.from, c.to, 6, 3);
     for (let y = Math.max(c.T, lo); y < hi; y++) {
         const v = Math.min(1, 1.9 * (1 - Math.abs((y - (lo + hi) / 2) / ((hi - lo) / 2))));
-        const fog = gently((x) => noise(x / 62 - clock * 0.09, y / 20 + seed, seed) * 0.62 + noise(x / 23 - clock * 0.16, y / 9, seed + 1) * 0.38);
+        const row = fog(y);
         for (let x = c.from; x < c.to; x++) {
-            const n = fog(x);
+            const n = row[x - c.from];
             const a = (n - 0.26) * v * thick * 2.6;
             if (a > bayer(x, y))
                 p.set(x, y, col, 0.62);
@@ -1209,13 +1210,20 @@ export function reef(c) {
     laid(c, 190, bed);
     c.live.push((p, m) => {
         // (Below the picture, there's no need.)
-        for (let y = 240; y < Math.min(B, p.h - p.oy); y++) {
-            const z = (y - 196) / 44;
-            const web = gently((x) => noise((x - 240) / (15 * z) + m.clock * 0.22, y / (7 * z) - m.clock * 0.13, 12) + noise((x - 240) / (11 * z) - m.clock * 0.18, y / (6 * z), 13) - 1, Math.max(2, Math.min(12, Math.floor(z * 2))));
-            for (let x = c.from; x < c.to; x++) {
-                const n = Math.abs(web(x));
-                if (n < 0.05 + 0.03 * m.highs)
-                    screen(p, x, y, k.ray, 0.42 * k.rays * (1 - n * 8));
+        const end = Math.min(B, p.h - p.oy);
+        // (Wider the nearer it is, so it can be worked out more roughly there.)
+        for (const [y0, y1, sx, sy] of [[240, 320, 3, 2], [320, 460, 6, 4], [460, end, 12, 8]]) {
+            const web = patch((x, y) => {
+                const z = (y - 196) / 44;
+                return noise((x - 240) / (15 * z) + m.clock * 0.22, y / (7 * z) - m.clock * 0.13, 12) + noise((x - 240) / (11 * z) - m.clock * 0.18, y / (6 * z), 13) - 1;
+            }, c.from, c.to, sx, sy);
+            for (let y = y0; y < Math.min(y1, end); y++) {
+                const row = web(y);
+                for (let x = c.from; x < c.to; x++) {
+                    const n = Math.abs(row[x - c.from]);
+                    if (n < 0.05 + 0.03 * m.highs)
+                        screen(p, x, y, k.ray, 0.42 * k.rays * (1 - n * 8));
+                }
             }
         }
     });

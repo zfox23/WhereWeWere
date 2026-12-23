@@ -11,11 +11,12 @@ import CampsPage from './CampsPage';
 import ClassroomPage from './ClassroomPage';
 import { bandHost } from './host';
 import PeoplePage from './PeoplePage';
+import { GraphicsMeter } from './Picture';
 import StudentPage from './StudentPage';
 import { BAND_BG, MONO } from './theme';
 function Frame({ bare, children }) {
     const { Shell } = bandHost();
-    return (_jsx(Shell, { bare: bare, className: "text-stone-300", style: { background: BAND_BG, fontFamily: MONO }, credit: _jsxs(_Fragment, { children: ["inspired by misslivirose\u2019s", ' ', _jsx("a", { href: "https://github.com/misslivirose/band", target: "_blank", rel: "noopener noreferrer", className: "underline underline-offset-2", children: "band" })] }), children: children }));
+    return (_jsxs(Shell, { bare: bare, className: "text-stone-300", style: { background: BAND_BG, fontFamily: MONO }, credit: _jsxs(_Fragment, { children: ["inspired by misslivirose\u2019s", ' ', _jsx("a", { href: "https://github.com/misslivirose/band", target: "_blank", rel: "noopener noreferrer", className: "underline underline-offset-2", children: "band" })] }), children: [children, _jsx(GraphicsMeter, {})] }));
 }
 /** A class, whoever's: the room, and a page for each in it. */
 function Class({ source }) {

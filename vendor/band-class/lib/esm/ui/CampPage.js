@@ -12,7 +12,6 @@ import { LINE_MS } from '../core/people';
 import { CAMP_H, CAMP_W, SPOTS, spotById } from '../core/camp/ground';
 import { turnAt, turnStart } from '../core/camp/jam';
 import { besides, canTalk, everyoneAt, gatherings } from '../core/camp/wander';
-import { buildCamp, drawCamp } from './art/camp';
 import { hourOf } from './art/classroom';
 import { BODY_H, BODY_W } from './art/figure';
 import { musicOf, newVisit, touch as touchThing } from './art/stage';
@@ -23,7 +22,9 @@ import { CampCard, CampDrawer } from './CampPanels';
 import { devicePixelRatio, useBoxSize } from './fit';
 import { firstName } from './format';
 import { bandHost } from './host';
-import { PixelCanvas } from './PixelCanvas';
+import { Painter } from './painter';
+import { Picture } from './Picture';
+import { heardOf } from './scene';
 import { MAIN_BUTTON, PILL } from './Plain';
 import { SoundControl } from './SoundControl';
 import { AMBER, STORY } from './theme';
@@ -114,10 +115,21 @@ export default function CampPage() {
         const t = setInterval(() => setHour(hourOf(new Date())), 60_000);
         return () => clearInterval(t);
     }, []);
-    const scene = useMemo(() => {
-        void rev; // painted again when something's been switched
-        return buildCamp(visit.time ?? hour, h, visit);
-    }, [h, hour, rev, visit]);
+    const lit = visit.time ?? hour;
+    /** How much sky there is over the camp as it's laid out. */
+    const top = Math.max(0, Math.round(h) - CAMP_H);
+    // It's painted off the page, and again when something's been switched, or someone comes or goes.
+    const painter = useRef(null);
+    useEffect(() => {
+        const p = (painter.current = new Painter());
+        return () => p.end();
+    }, []);
+    const paintedFor = useRef(0);
+    useEffect(() => {
+        void painter.current?.set({ kind: 'camp', hour: lit, h, flipped: { ...visit.flipped }, cast: cast.map(({ card, character, palette }) => ({ key: card.key, character, palette })) }, 0, paintedFor.current !== h);
+        paintedFor.current = h;
+    }, [h, lit, rev, visit, cast]);
+    const things = useRef([]);
     // --- the sound ----------------------------------------------------------------------
     const audio = useMemo(() => new CampAudio(now), [now]);
     useEffect(() => () => audio.destroy(), [audio]);
@@ -149,18 +161,41 @@ export default function CampPage() {
     walkerRef.current = walkerKey;
     const pick = useRef({ hovered: null, chosen: null });
     pick.current = { hovered, chosen };
-    const draw = useCallback((_tick, still) => {
+    const lastLook = useRef(null);
+    /** Everyone's places at this moment, and where one's looking: gliding after them, as often as the screen refreshes. */
+    const look = useCallback((still, clock) => {
         const t = now();
-        const clock = performance.now() / 1000;
+        const dt = lastLook.current === null ? 0 : Math.min(0.25, clock - lastLook.current);
+        lastLook.current = clock;
         const at = view ? everyoneAt(view.seed, keys, t, steers.current) : new Map();
         everyone.current = at;
         // Where one's looking: after whoever's being walked, or where it was dragged to.
         const me = walkerRef.current ? at.get(walkerRef.current) : undefined;
         if (me && following.current) {
             const goal = me.x - w / 2;
-            cam.current += still ? goal - cam.current : (goal - cam.current) * 0.09;
+            cam.current += still ? goal - cam.current : (goal - cam.current) * (1 - Math.exp(-dt * 2.3));
         }
         cam.current = Math.max(0, Math.min(CAMP_W - w, cam.current));
+        const x0 = cam.current;
+        // Names, and what's being said, go with them.
+        for (const [key, el] of labels.current) {
+            const p = at.get(key);
+            if (p)
+                el.style.transform = `translate(-50%, 0) translate(${(p.x - x0) * scale}px, ${(p.y + 5 + top) * scale}px)`;
+        }
+        const said = speechRef.current && at.get(speechRef.current.key);
+        if (said && bubble.current) {
+            const half = Math.min(130, (w * scale) / 2 - 8);
+            const x = Math.max(half + 8, Math.min(w * scale - half - 8, (said.x - x0) * scale));
+            bubble.current.style.transform = `translate(-50%, -100%) translate(${x}px, ${Math.max(150, (said.y - BODY_H - 8 + top) * scale)}px)`;
+        }
+        return { camera: { ox: 0, oy: 0, pan: x0, scale }, from: 'all', to: null, k: 0 };
+    }, [view, keys, now, steers, w, scale, top]);
+    const shot = useCallback((still) => {
+        const t = now();
+        const clock = performance.now() / 1000;
+        const at = everyone.current;
+        const me = walkerRef.current ? at.get(walkerRef.current) : undefined;
         const x0 = Math.round(cam.current);
         const groups = gatherings(at);
         const ear = me && following.current ? me : { x: x0 + w / 2, y: 240 };
@@ -182,36 +217,34 @@ export default function CampPage() {
         audio.setSpots(spots);
         const quiet = musicOf(null, still ? 0 : clock, visit.poked);
         const music = new Map([...playing].map(([spot, turn]) => [spot, still ? quiet : musicOf(audio.hearing(spot) ?? unheard(turn, t), clock)]));
-        const campers = cast.map(({ card, character, palette }) => {
+        const campers = cast.flatMap(({ card }) => {
             const where = at.get(card.key);
+            if (!where)
+                return [];
             const spot = spotOf.get(card.key);
             const middle = spot ? spotById(spot).at[0] : where.x;
-            return {
-                key: card.key,
-                character,
-                palette,
-                where,
-                music: (spot && music.get(spot)) || quiet,
-                look: Math.abs(middle - where.x) < 20 ? 0 : middle < where.x ? -1 : 1,
-                playing: !!spot && playing.get(spot)?.player === card.key,
-            };
+            return [{
+                    key: card.key,
+                    where,
+                    music: heardOf((spot && music.get(spot)) || quiet),
+                    look: Math.abs(middle - where.x) < 20 ? 0 : middle < where.x ? -1 : 1,
+                    playing: !!spot && playing.get(spot)?.player === card.key,
+                }];
         });
         const lead = audio.loudest();
         const place = still ? quiet : musicOf(lead ? audio.hearing(lead) : null, clock, visit.poked, visit.flow);
-        // Names, and what's being said, go with them.
-        for (const [key, el] of labels.current) {
-            const p = at.get(key);
-            if (p)
-                el.style.transform = `translate(-50%, 0) translate(${(p.x - x0) * scale}px, ${(p.y + 5 + scene.top) * scale}px)`;
-        }
-        const said = speechRef.current && at.get(speechRef.current.key);
-        if (said && bubble.current) {
-            const half = Math.min(130, (w * scale) / 2 - 8);
-            const x = Math.max(half + 8, Math.min(w * scale - half - 8, (said.x - x0) * scale));
-            bubble.current.style.transform = `translate(-50%, -100%) translate(${x}px, ${Math.max(150, (said.y - BODY_H - 8 + scene.top) * scale)}px)`;
-        }
-        return drawCamp(scene, w, x0, campers, place, { hovered: pick.current.hovered ?? pick.current.chosen, mine: walkerRef.current && (steers.current.get(walkerRef.current)?.until === null) ? walkerRef.current : null });
-    }, [view, keys, cast, now, steers, audio, scene, w, scale, turnOf, visit]);
+        return {
+            kind: 'camp',
+            music: heardOf(place),
+            poked: { ...visit.poked },
+            x0,
+            w,
+            campers,
+            hovered: pick.current.hovered ?? pick.current.chosen,
+            mine: walkerRef.current && steers.current.get(walkerRef.current)?.until === null ? walkerRef.current : null,
+        };
+    }, [cast, now, steers, audio, w, turnOf, visit]);
+    const scenes = useMemo(() => ({ painter, look, shot, touch: (z) => void (things.current = z) }), [look, shot]);
     // What's heard, in words; and whose line it is, in a conversation being told.
     const songs = useMemo(() => new Map(cast.flatMap((c) => c.card.songs.map((s) => [s.song_key, s]))), [cast]);
     useEffect(() => {
@@ -294,7 +327,7 @@ export default function CampPage() {
     const drag = useRef(null);
     const toArt = (e) => {
         const r = e.currentTarget.getBoundingClientRect();
-        return { x: Math.round(cam.current) + ((e.clientX - r.left) / r.width) * w, y: ((e.clientY - r.top) / r.height) * h - scene.top };
+        return { x: cam.current + ((e.clientX - r.left) / r.width) * w, y: ((e.clientY - r.top) / r.height) * h - top };
     };
     const camperAt = (x, y) => {
         let best = null;
@@ -304,7 +337,7 @@ export default function CampPage() {
                 [best, front] = [key, p.y];
         return best;
     };
-    const thingAt = (x, y) => scene.touch.filter((z) => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h).sort((a, b) => a.w * a.h - b.w * b.h)[0] ?? null;
+    const thingAt = (x, y) => things.current.filter((z) => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h).sort((a, b) => a.w * a.h - b.w * b.h)[0] ?? null;
     if (camp.over || (camp.error && !view))
         return (_jsxs("div", { className: "mx-auto max-w-lg space-y-4 px-6 py-24 text-center", children: [_jsx("p", { style: { fontFamily: STORY }, children: camp.over ? 'You’re not at this camp any more.' : camp.error }), _jsx(Link, { to: `${base}/camp`, className: "underline", style: { color: AMBER }, children: "Your camps" })] }));
     if (!view)
@@ -317,7 +350,7 @@ export default function CampPage() {
         { id: 'bring', label: 'Your characters', icon: _jsx(UsersRound, { size: 14 }) },
         { id: 'journal', label: 'Journal', icon: _jsx(BookText, { size: 14 }) },
     ];
-    return (_jsxs("div", { className: "relative overflow-hidden", style: { height: 'calc(100dvh - var(--toy-top))', background: '#101542' }, children: [_jsx("div", { ref: boxRef, "aria-hidden": true, className: "pointer-events-none invisible absolute inset-0" }), _jsx(PixelCanvas, { width: w, height: h, draw: draw, fps: 24, label: `${view.name}: ${cast.length} character${cast.length === 1 ? '' : 's'} by a lake`, className: "absolute bottom-0 left-0 select-none", style: { width: w * scale, height: h * scale, touchAction: 'none', cursor: hovered ? 'pointer' : 'default' }, onPointerDown: (e) => {
+    return (_jsxs("div", { className: "relative overflow-hidden", style: { height: 'calc(100dvh - var(--toy-top))', background: '#101542' }, children: [_jsx("div", { ref: boxRef, "aria-hidden": true, className: "pointer-events-none invisible absolute inset-0" }), _jsx(Picture, { width: w, height: h, scenes: scenes, label: `${view.name}: ${cast.length} character${cast.length === 1 ? '' : 's'} by a lake`, className: "absolute bottom-0 left-0 select-none", style: { width: w * scale, height: h * scale, touchAction: 'none', cursor: hovered ? 'pointer' : 'default' }, onPointerDown: (e) => {
                     e.currentTarget.setPointerCapture?.(e.pointerId);
                     drag.current = { x: e.clientX, cam: cam.current, moved: false };
                 }, onPointerMove: (e) => {
@@ -346,7 +379,7 @@ export default function CampPage() {
                     }
                     const thing = thingAt(pt.x, pt.y);
                     if (thing) {
-                        touchThing(visit, thing, scene.time, performance.now() / 1000);
+                        touchThing(visit, thing, lit, performance.now() / 1000);
                         if (thing.kind !== 'poke')
                             setRev((v) => v + 1);
                         return;

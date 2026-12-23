@@ -1,40 +1,107 @@
 /**
- * Band Class — a student's room, painted at each time of day it's needed,
- * and frames of it. Pure: it runs in a worker (room.worker.ts), or on the
- * page where there are none (painter.ts).
+ * Band Class — the pictures that are painted off the page: a student's room,
+ * the classroom, a camp. Each is painted once for a setting (and a room, at
+ * each time of day it's needed); then come frames of it, whole or in layers.
+ * Pure: it runs in a worker (room.worker.ts), or on the page (painter.ts).
  */
 import type { Character } from '../core/state';
-import { type Frame, type Music, type Room, type Time, type Touchable, type View, type Who } from './art/stage';
+import { type Camper } from './art/camp';
+import { type BoardSong, type ClassFrame, type ClassStudent, type Seat } from './art/classroom';
+import { type Frame, type Music, type Piece, type Time, type Touchable, type View, type Who } from './art/stage';
 import type { Palette } from './art/figure';
-import type { Px } from './pixel';
-/** What a room is painted for: when any of it changes, it's painted again. */
-export interface Setting {
+import type { Px, RGB } from './pixel';
+type Flipped = Record<string, boolean>;
+/** What a picture is painted for: when any of it changes, it's painted again. */
+export type Setting = {
+    kind: 'room';
     character: Character;
     pal: Palette;
     seed: number;
     world?: Frame;
-    /** What's been switched in it. */
-    flipped: Record<string, boolean>;
-}
-/** One frame. (Music without `since`, a function, which can't be sent: `poked` says the same.) */
-export interface Shot {
+    flipped: Flipped;
+} | {
+    kind: 'class';
+    frame: ClassFrame;
+    hour: Time;
+    accents: RGB[];
+    flipped: Flipped;
+    title: string;
+    students: ClassStudent[];
+    seats: Seat[];
+} | {
+    kind: 'camp';
+    hour: Time;
+    h: number;
+    flipped: Flipped;
+    cast: {
+        key: string;
+        character: Character;
+        palette: Palette;
+    }[];
+};
+/** What's heard, without the function in it, which can't be sent: `poked` says the same. */
+export type Heard = Omit<Music, 'since'>;
+export declare const heardOf: ({ since: _, ...m }: Music) => Heard;
+/** One frame. */
+export type Shot = {
+    kind: 'room';
     hour: number;
-    music: Omit<Music, 'since'>;
+    music: Heard;
     poked: Record<string, number>;
     who: Omit<Who, 'character' | 'pal'>;
     view?: View;
-}
+} | {
+    kind: 'class';
+    music: Heard;
+    poked: Record<string, number>;
+    song: BoardSong | null;
+    hovered: string | null;
+    cursor: {
+        x: number;
+        y: number;
+    } | null;
+} | {
+    kind: 'camp';
+    music: Heard;
+    poked: Record<string, number>;
+    x0: number;
+    w: number;
+    campers: (Omit<Camper, 'character' | 'palette' | 'music'> & {
+        music: Heard;
+    })[];
+    hovered: string | null;
+    mine: string | null;
+};
 export interface Frameful {
     px: Px;
-    /** What can be touched, each where it is in the room looking from there. */
+    /** What can be touched, each where it is in the picture's own coordinates, looking from there. */
+    touch: Touchable[];
+}
+/** Some of a picture's layers. `slots`: all of those that come and go, there now. */
+export interface LayerSet {
+    time: string;
+    pieces: Piece[];
+    slots: string[];
+    /** The layers that stay as they are, which come once. */
+    still: boolean;
+}
+export interface Layerful {
+    sets: LayerSet[];
     touch: Touchable[];
 }
 /** The times of day a frame at `hour` is made of: two while one fades into the next. */
 export declare const timesAt: (hour: number) => Time[];
-export declare class Scene {
-    readonly setting: Setting;
-    private painted;
-    constructor(setting: Setting);
-    room(time: Time): Room;
-    shoot({ hour, music, poked, who, view }: Shot): Frameful;
+interface Show {
+    /** Paint it for a time of day, ahead of being asked for it. */
+    ready: (time: Time) => void;
+    shoot: (shot: Shot) => Frameful;
+    layers: (shot: Shot, o: {
+        both: boolean;
+        close: boolean;
+    }) => Layerful;
+    /** Send the still layers again: whoever had them hasn't any more. */
+    forget: () => void;
 }
+export type Scene = Show;
+export declare const sceneFor: (s: Setting) => Scene;
+export {};

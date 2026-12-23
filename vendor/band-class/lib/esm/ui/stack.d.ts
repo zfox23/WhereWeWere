@@ -1,0 +1,51 @@
+/**
+ * Band Class — a picture in layers, put together by the browser: each piece
+ * of it is a small canvas, blown up and slid along with a transform, which the
+ * graphics chip does without painting anything. So looking around is as smooth
+ * as the screen, however long what moves in the room takes to paint.
+ */
+/** A piece of a picture as it comes from the worker (art/stage.ts, `Piece`): its pixels as a bitmap, null when there's nothing on it. */
+export interface Sheet {
+    slot: string;
+    z: number;
+    /** Its top-left, in the room. */
+    x: number;
+    y: number;
+    /** How much of our looking along it slides. */
+    slide: number;
+    w: number;
+    h: number;
+    bmp: ImageBitmap | null;
+}
+export interface Camera {
+    /** Where the room's core is in the picture, looking straight ahead, and how far along we look (all art px; `pan` needn't be whole). */
+    ox: number;
+    oy: number;
+    pan: number;
+    /** CSS px for each art px. */
+    scale: number;
+}
+/** What a frame is made of: one group, and another fading in over it. */
+export interface Showing {
+    from: string;
+    to: string | null;
+    /** How far in `to` is (0..1). */
+    k: number;
+}
+export declare class Stack {
+    private readonly host;
+    private groups;
+    private stills;
+    constructor(host: HTMLElement);
+    has: (key: string) => boolean;
+    private group;
+    /** The pieces that stay as they are. */
+    still(key: string, sheets: Sheet[]): void;
+    /** What moves, as it is now. `slots`: all there are; those without a new sheet stay as they were. */
+    live(key: string, sheets: Sheet[], slots: string[]): void;
+    /** Lay it all out for this moment. */
+    show(s: Showing, c: Camera, dpr: number, close: boolean): void;
+    /** Forget the groups that aren't wanted any more. */
+    only(wanted: (key: string) => boolean): void;
+    clear(): void;
+}

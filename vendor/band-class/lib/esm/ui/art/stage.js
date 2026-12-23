@@ -10,10 +10,10 @@
  * further off is on layers of its own (`distance`), which slide past slower,
  * and what's close to us (`c.close`) quicker.
  */
-import { Px, hex, mix, rng } from '../pixel';
+import { Px, hex, lay, mix, rng } from '../pixel';
 import { blob, box, ell, flat, glow, limb, lightFigure, paint, poly, ramp, relight, screen } from './canvas';
 import { modifierGroupOf } from '../../core/catalog';
-import { ARC, FACE, bodyZone, castSprite, drawBody, drawShadows, findOpen, findUprights, layGround, nowAt } from './heavens';
+import { ARC, FACE, drawStill, bodyReach, bodyZone, castSprite, drawBody, drawShadows, findOpen, findUprights, layGround, nowAt } from './heavens';
 import { FIG_X, FIG_Y, feelOf, figureFrame } from './figure';
 export const CORE_W = 480;
 export const CORE_H = 300;
@@ -125,7 +125,7 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
         is: (id, usual = true) => usual !== !!visit?.flipped[id],
         touch: [], floor: [[60, 286], [420, 284], [100, 294], [380, 294]], wall: [[240, 60]], gear: [308, 280],
         outdoors: false, dark: false, fixed: false, heaven: null, ground: null, now: nowAt(TIMES.indexOf(time)),
-        close: sized({ ...f, w: f.w + CLOSE_PAD * 2, ox: f.ox + CLOSE_PAD }), layers: [], edge: { l: -f.ox - 0.4 * (f.reach ?? 0) - TUCKED, r: f.w - f.ox + 0.4 * (f.reach ?? 0) + TUCKED }, rate: 0.62, reach: f.reach ?? 0, beyond: 0, from: -f.ox, to: f.w - f.ox,
+        close: sized({ ...f, w: f.w + CLOSE_PAD * 2, ox: f.ox + CLOSE_PAD }), layers: [], edge: { l: -f.ox - 0.4 * (f.reach ?? 0) - TUCKED, r: f.w - f.ox + 0.4 * (f.reach ?? 0) + TUCKED }, rate: 0.62, reach: f.reach ?? 0, beyond: 0, from: -f.ox, to: f.w - f.ox, past: 0,
     };
     art(c);
     if (c.heaven)
@@ -202,6 +202,10 @@ export function over(p, src) {
             else if (v >>> 24) {
                 const i = y * p.w + x;
                 const k = (v >>> 24) / 255;
+                if (p.glass) {
+                    lay(p.data, i * 4, src.data[j * 4], src.data[j * 4 + 1], src.data[j * 4 + 2], k);
+                    continue;
+                }
                 for (let q = 0; q < 3; q++)
                     p.data[i * 4 + q] += (src.data[j * 4 + q] - p.data[i * 4 + q]) * k;
             }
@@ -315,20 +319,25 @@ function layersOf(c) {
     // Never a hole behind something that has slid aside.
     if (out.length)
         fillGaps(out[0].px);
+    // (What the ground hides all the way along needn't be kept.)
     if (!c.fixed)
-        for (const l of out)
-            byRows(l.px);
+        for (const l of out) {
+            const kept = top(l.px, coveredFrom(c.fg));
+            kept.data = kept.data.slice();
+            l.px = byRows(kept);
+        }
     c.layers = c.layers.map((l) => ({ ...l, snap: new Uint32Array(0) }));
     if (sky)
         sky.bare = sky.clouded = new Uint32Array(0);
     return out;
 }
-/** How far something going by at `rate` has slid, looking `pan` px along. Indoors, what's outside keeps within what was painted of it. */
-function slid(c, rate, pan, far) {
+/** How much of our looking along something going by at `rate` slides. Indoors, what's outside keeps within what was painted of it. */
+function slideOf(c, rate, far) {
     if (rate === 1 || c.outdoors || !far)
-        return Math.round(pan * rate);
-    return Math.round(pan * (1 - Math.min(0.55, c.beyond / Math.max(1, c.reach))));
+        return rate;
+    return 1 - Math.min(0.55, c.beyond / Math.max(1, c.reach));
 }
+const slid = (c, rate, pan, far) => Math.round(pan * slideOf(c, rate, far));
 /** The rate of whatever was `n`th to be added to a list of the background's, by the layers' counts of it. */
 const rateOf = (c, n, of) => c.layers.find((l) => n < l[of])?.rate ?? c.rate;
 /** Grass and the like: what `draw` paints on the ground is part of it, for shadows to fall on, not something standing there. */
@@ -357,39 +366,43 @@ function lightOn({ c, rims }, off) {
         rims.set(n, (l = { ...c.figure, rim: c.figure.rim && { ...c.figure.rim, side: n < 0 ? -1 : 1, a: c.figure.rim.a * (0.4 + 0.2 * Math.abs(n)) } }));
     return l;
 }
-/**
- * One frame of a room. `hours`: how far round the day it is (0 dawn, 1 day,
- * 2 dusk, 3 night), for the sun, the moon and shadows; its own time of day if
- * not said. `view`: the part of it to show; all of it if not said.
- */
-export function drawRoom(room, who, m, hours = TIMES.indexOf(room.c.time), view) {
+/** Everything in a room that moves, each on its own slot of the easel. `still`: called when a layer that doesn't move belongs next. */
+function perform(room, who, m, hours, v, easel, o) {
     const { c } = room;
     const { heaven, ground, fg } = c;
-    const v = view ?? { w: fg.w, h: fg.h, ox: fg.ox, oy: fg.oy, pan: 0 };
     const now = nowAt(hours, heaven?.arc ?? ARC, heaven?.r);
-    const p = sized(v);
-    /** Look at what goes by at `rate`: from here on, drawing on `p` lands where that is. */
-    const at = (rate, far = true) => {
-        p.ox = v.ox - slid(c, rate, v.pan, far);
+    // Where the sun is in the picture, from its left edge as the core is.
+    const sunX = now.x - slid(c, SKY_RATE, v.pan, true);
+    /** Look at what goes by at `rate`: what's drawn on the picture it gives lands where that is. */
+    const at = (slot, rate, far = true) => {
+        const slide = slideOf(c, rate, far);
+        const p = easel(slot, slide);
         c.from = Math.max(c.L, -p.ox);
-        c.to = Math.min(c.R, v.w - p.ox);
+        c.to = Math.min(c.R, p.w - p.ox);
         // The sun, from where this is.
-        c.now = { ...now, x: sunX - p.ox };
+        c.past = Math.round(v.pan * slide);
+        c.now = { ...now, x: sunX + c.past };
+        return p;
     };
-    // Where the sun is in the picture.
-    const sunX = now.x + v.ox - slid(c, SKY_RATE, v.pan, true);
+    /** Draw one thing: with those before it, or on a picture of its own when the easel has one for it. */
+    const draw = (id, on, d, slot) => {
+        if (o.each)
+            o.each(id, slot, on, (p) => d(p, m));
+        else
+            d(on(slot), m);
+    };
     for (const [k, l] of room.layers.entries()) {
-        at(l.rate);
-        over(p, l.px);
-        if (k === 0 && heaven)
-            drawBody(p, heaven, c.now, l.px);
+        if (o.still)
+            o.still(at('all', l.rate), l.px);
+        if (k === 0 && heaven && o.sun === 'with the sky')
+            drawBody(at('all', l.rate), heaven, c.now, l.px);
     }
     c.liveBg.forEach((d, i) => {
-        at(rateOf(c, i, 'live'));
-        d(p, m);
+        const rate = rateOf(c, i, 'live');
+        draw(`far${i}`, (slot) => at(slot, rate), d, `far${rate}`);
     });
-    at(1, false);
-    over(p, fg);
+    let p = at('main', 1, false);
+    o.still?.(p, fg);
     const x = STAND[0] + Math.round(who?.along ?? 0);
     // The sun's direction is the same wherever we look, and wherever they've walked to: only the hour changes it.
     const aside = now.x - STAND[0];
@@ -399,10 +412,18 @@ export function drawRoom(room, who, m, hours = TIMES.indexOf(room.c.time), view)
         // Behind a hill or a tower, the sun throws next to nothing.
         const a = (now.kind === 'sun' ? 0.44 : 0.26) * now.a * (0.25 + 0.75 * shown(room, { ...v, pan: 0 }, now.x + v.ox, now.y + v.oy));
         p.casting = { ground, sun: { aside, y: now.y + fg.oy }, hz: ground.hz + fg.oy, a, w: fg.w, h: fg.h, dx: fg.ox - p.ox, dy: fg.oy - p.oy };
-        drawShadows(p, p.casting, fig ? { px: fig, x: x - FIG_X + p.ox, y: STAND[1] - FIG_Y + p.oy, foot: FIG_Y } : undefined);
+        drawShadows(p, p.casting, fig ? { px: fig, x: x - FIG_X + p.ox, y: STAND[1] - FIG_Y + p.oy, foot: FIG_Y } : undefined, o.shade === 'too');
     }
-    for (const d of c.live)
-        d(p, m);
+    const casting = p.casting;
+    /** The foreground's picture, whichever it is: they all throw their shadows on the one ground. */
+    const near = (slot) => {
+        p = at(slot, 1, false);
+        p.casting = casting;
+        return p;
+    };
+    c.live.forEach((d, i) => draw(`live${i}`, near, d, 'main'));
+    // (Whoever stands in front of it all.)
+    p = near(o.each ? 'top' : 'main');
     if (fig) {
         // Touched, they hop.
         const s = m.since('student');
@@ -411,15 +432,195 @@ export function drawRoom(room, who, m, hours = TIMES.indexOf(room.c.time), view)
         p.blit(fig, x - FIG_X, STAND[1] - FIG_Y - hop);
     }
     // (With nowhere to look, as in a thumbnail, what's at the edges would only be in the way.)
-    if (c.reach) {
-        at(CLOSE_RATE, false);
-        over(p, c.close);
+    const close = !!c.reach && o.close;
+    if (close && o.still)
+        o.still(at('close', CLOSE_RATE, false), c.close);
+    if (c.front.length) {
+        const f = at(close ? 'front' : o.each ? 'top' : 'main', 1, false);
+        f.casting = casting;
+        for (const d of c.front)
+            d(f, m);
+        f.casting = undefined;
     }
-    at(1, false);
-    for (const d of c.front)
-        d(p, m);
     p.casting = undefined;
+    at('main', 1, false);
+}
+/**
+ * One frame of a room. `hours`: how far round the day it is (0 dawn, 1 day,
+ * 2 dusk, 3 night), for the sun, the moon and shadows; its own time of day if
+ * not said. `view`: the part of it to show; all of it if not said.
+ */
+export function drawRoom(room, who, m, hours = TIMES.indexOf(room.c.time), view) {
+    const { fg } = room.c;
+    const v = view ?? { w: fg.w, h: fg.h, ox: fg.ox, oy: fg.oy, pan: 0 };
+    const p = sized(v);
+    const easel = (_slot, slide) => {
+        p.ox = v.ox - Math.round(v.pan * slide);
+        return p;
+    };
+    perform(room, who, m, hours, v, easel, { still: over, sun: 'with the sky', shade: 'too', close: true });
     return p;
+}
+/** The pieces that never move of themselves: each layer, the ground, what's close. */
+export function stillPieces({ c, layers }) {
+    const piece = (slot, z, px, slide) => ({ slot, z, x: -px.ox, y: -px.oy, slide, px });
+    return [
+        ...layers.map((l, k) => piece(`layer${k}`, k * 2, l.px, slideOf(c, l.rate, true))),
+        piece('ground', 200, c.fg, 1),
+        ...(c.reach ? [piece('close', 202, c.close, CLOSE_RATE)] : []),
+    ];
+}
+/** The first rows of a picture (sharing its pixels). */
+const top = (px, h) => {
+    const p = Px.of(px.w, h, px.data.subarray(0, px.w * h * 4));
+    p.ox = px.ox;
+    p.oy = px.oy;
+    return p;
+};
+/** From which row down the foreground hides everything behind it. */
+function coveredFrom(fg) {
+    let y = fg.h;
+    while (y > 0 && fg.rows?.[y - 1] === 2)
+        y--;
+    return Math.max(1, y);
+}
+/** How far past the picture's edges what moves is painted, so that there's some to spare while the next frame is on its way (px). */
+export const SPARE = 40;
+/**
+ * What's remembered of a room from frame to frame: its pictures, used again,
+ * and how long each moving thing takes to draw. Whatever takes long gets a
+ * picture of its own, painted less often than the rest, so that a bank of fog
+ * never holds up the dancing. What's long depends on the device: it's timed.
+ */
+export class Pace {
+    clock;
+    most;
+    pictures = new Map();
+    spent = new Map();
+    slow = new Map();
+    /** Slow things painted in this frame. */
+    done = 0;
+    frames = 0;
+    /** `most`: longer than this to draw (ms) is long. */
+    constructor(clock = () => performance.now(), most = 1.6) {
+        this.clock = clock;
+        this.most = most;
+    }
+    begin() {
+        this.done = 0;
+        this.frames++;
+    }
+    picture(slot, w, h) {
+        let p = this.pictures.get(slot);
+        if (!p || p.w !== w || p.h !== h)
+            this.pictures.set(slot, (p = new Px(w, h)));
+        else
+            p.data.fill(0);
+        p.glass = true;
+        return p;
+    }
+    isSlow = (id) => this.slow.has(id);
+    /** Whether a slow thing's turn has come: it has waited long enough for what it costs, and no other has gone this frame; or we've looked too far along for what there is of it. */
+    due(id, pan) {
+        const s = this.slow.get(id);
+        const cost = this.spent.get(id) ?? 0;
+        const wait = Math.max(30, Math.min(110, cost * 7));
+        if (!Number.isFinite(s.at) || Math.abs(pan - s.pan) > SPARE - 8)
+            return true;
+        return this.done === 0 && this.clock() - s.at >= wait;
+    }
+    time(id, pan, draw) {
+        const from = this.clock();
+        draw();
+        const ms = this.clock() - from;
+        const was = this.spent.get(id);
+        // (The first few frames are slow whatever they draw.)
+        const now = was === undefined ? ms : was * 0.85 + ms * 0.15;
+        this.spent.set(id, now);
+        const s = this.slow.get(id);
+        if (s) {
+            s.at = from;
+            s.pan = pan;
+            this.done++;
+        }
+        else if (this.frames > 20 && now > this.most)
+            this.slow.set(id, { at: -Infinity, pan });
+    }
+}
+/**
+ * What moves in a frame, in see-through pieces to lay between the still ones.
+ * Every slot there is comes back each time, if only to say it's `kept`; one
+ * that doesn't is gone. `close`: whether the close layer is being shown (what's
+ * in the air has to go in front of it).
+ */
+export function livePieces(room, who, m, hours, v, pace, close = true) {
+    const { c } = room;
+    const out = new Map();
+    const below = coveredFrom(c.fg) - c.fg.oy + v.oy;
+    const w = v.w + SPARE * 2;
+    pace.begin();
+    // What follows a slow thing goes in front of it: on another picture than what came before.
+    const after = new Map();
+    // What's in front of what, by its place in the order things are drawn: always the same for a thing, painted again or not.
+    const depth = new Map([['main', 300], ['top', 800], ['front', 900]]);
+    const easel = (asked, slide) => {
+        // (With nothing slow among what's near, one picture does for all of it.)
+        const slot = asked === 'top' && !after.has('main') ? 'main' : asked;
+        const was = out.get(slot);
+        if (was && 'px' in was)
+            return was.px;
+        const far = slot.startsWith('far');
+        const px = pace.picture(slot, w, Math.max(1, far ? Math.min(v.h, below) : v.h));
+        px.ox = v.ox + SPARE - Math.round(v.pan * slide);
+        px.oy = v.oy;
+        px.behind = far ? undefined : c.fg;
+        out.set(slot, { slot, z: depth.get(slot) ?? 100, x: -px.ox, y: -px.oy, slide, px });
+        return px;
+    };
+    const each = (id, slot, on, draw) => {
+        const far = slot.startsWith('far');
+        const z = (far ? 100 : 301) + Number(id.replace(/\D/g, '')) * 2;
+        if (!depth.has(slot))
+            depth.set(slot, z);
+        if (!pace.isSlow(id))
+            return pace.time(id, v.pan, () => draw(on(after.get(slot) ?? slot)));
+        const own = `${far ? 'far' : 'near'}:${id}`;
+        depth.set(own, z);
+        if (pace.due(id, v.pan))
+            pace.time(id, v.pan, () => draw(on(own)));
+        else
+            out.set(own, { slot: own, kept: true });
+        after.set(slot, `${slot}+${id}`);
+        depth.set(`${slot}+${id}`, z + 1);
+    };
+    perform(room, who, m, hours, v, easel, { each, sun: 'by itself', shade: 'by itself', close });
+    return [...out.values()];
+}
+/** The shadows of what stands still, by themselves: they only change with the hour. Null where there are none. */
+export function shadePiece({ c }) {
+    const g = c.ground;
+    if (!g || !c.heaven || !g.key)
+        return null;
+    const px = new Px(c.fg.w, c.fg.h);
+    px.glass = true;
+    px.ox = c.fg.ox;
+    px.oy = c.fg.oy;
+    drawStill(px, g);
+    return { slot: 'shade', z: 201, x: -px.ox, y: -px.oy, slide: 1, px };
+}
+/** The sun or moon in its sky, by itself: it only changes with the hour. */
+export function sunPiece({ c, layers }, hours) {
+    if (!c.heaven)
+        return null;
+    const now = nowAt(hours, c.heaven.arc, c.heaven.r);
+    const reach = bodyReach(c.heaven.r);
+    const [cx, cy] = [Math.round(now.x), Math.round(now.y)];
+    const px = new Px(reach.x * 2 + 1, reach.y * 2 + 1);
+    px.glass = true;
+    px.ox = reach.x - cx;
+    px.oy = reach.y - cy;
+    drawBody(px, c.heaven, now, layers[0].px);
+    return { slot: 'sun', z: 1, x: -px.ox, y: -px.oy, slide: slideOf(c, SKY_RATE, true), px };
 }
 /** How much of the sun or moon can be seen past what's in front of it, 0..1, at (x, y) of the picture (looking straight ahead: a glance aside doesn't put the room in the shade). */
 function shown({ c, layers }, v, x, y) {

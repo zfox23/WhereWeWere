@@ -63,6 +63,11 @@ export declare function skyPainted(h: Heaven, p: Px, x: number, y: number, w: nu
 export declare function findOpen(h: Heaven): void;
 /** Points over the face of the sun or moon, for telling how much of it can be seen. */
 export declare const FACE: readonly (readonly [number, number])[];
+/** How far from its middle the sun or moon and its glow reach (px). */
+export declare const bodyReach: (r: number) => {
+    x: number;
+    y: number;
+};
 /** Draw the sun or moon, and the glow round it, wherever there's sky: what stands in front of it is laid over them after. */
 export declare function drawBody(p: Px, h: Heaven, n: Now, world: Px): void;
 /** Something upright that throws a shadow: which of its pixels are solid, and the row its foot is on (canvas coordinates). */
@@ -97,8 +102,14 @@ export interface Bearing {
     aside: number;
     y: number;
 }
-/** Lay one upright's shadow into `shade`, as dark as `a` (0..1) at its foot. */
-export declare function throwShadow(shade: Uint8Array, w: number, h: number, u: Upright, sun: Bearing, hz: number, a: number, each?: (i: number, was: number, is: number) => void): void;
+/** The part of the ground that's in the picture (canvas coordinates). */
+export interface Within {
+    from: number;
+    to: number;
+    end: number;
+}
+/** Lay one upright's shadow into `shade`, as dark as `a` (0..1) at its foot. `within`: no further than can be seen. */
+export declare function throwShadow(shade: Uint8Array, w: number, h: number, u: Upright, sun: Bearing, hz: number, a: number, each?: (i: number, was: number, is: number) => void, within?: Within): void;
 /** What a picture carries while it's drawn, so that anyone drawn on it throws a shadow too. */
 export interface Casting {
     ground: Ground;
@@ -117,6 +128,8 @@ export declare function drawShadows(p: Px, c: Casting, who?: {
     x: number;
     y: number;
     foot: number;
-}): void;
+}, still?: boolean): void;
+/** The shadows of what stands still, as last worked out, on a picture the size of the ground. */
+export declare function drawStill(p: Px, g: Ground): void;
 /** One more, drawn while the room is moving: a sprite about to be put at (x, y) of the canvas. */
 export declare function castSprite(p: Px, q: Px, x: number, y: number, foot: number): void;

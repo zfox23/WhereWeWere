@@ -4,7 +4,7 @@
  * would (a dark line, a band of shadow away from the light, a rim of light
  * toward it), ordered dithering, and a light map. Pure (no DOM).
  */
-import { hex, mix } from '../pixel';
+import { hex, mix, shine } from '../pixel';
 // --- colour --------------------------------------------------------------------
 function toHsl([r, g, b]) {
     r /= 255;
@@ -273,6 +273,44 @@ export function gently(at, step = 4) {
         return a + (b - a) * (x / step - j);
     };
 }
+/**
+ * Smooth noise over a wide patch, for fog, mist and light on water drawn live:
+ * `at` is worked out on a grid `sx` by `sy` px and filled in evenly between.
+ * Gives a row at a time, for y going up: its values from x = `from` to `to`.
+ */
+export function patch(at, from, to, sx = 4, sy = 3) {
+    const n = Math.max(0, to - from);
+    const many = Math.ceil(n / sx) + 1;
+    const grid = [new Float32Array(many), new Float32Array(many)];
+    const row = new Float32Array(n);
+    const fill = (g, y) => {
+        for (let i = 0; i < many; i++)
+            g[i] = at(from + i * sx, y);
+    };
+    let j = NaN;
+    return (y) => {
+        const k = Math.floor(y / sy);
+        if (k !== j) {
+            if (k === j + 1)
+                grid.reverse();
+            else
+                fill(grid[0], k * sy);
+            fill(grid[1], (k + 1) * sy);
+            j = k;
+        }
+        const v = y / sy - k;
+        const [a, b] = grid;
+        let left = a[0] + (b[0] - a[0]) * v;
+        for (let i = 0, x = 0; x < n; i++) {
+            const right = a[i + 1] + (b[i + 1] - a[i + 1]) * v;
+            const d = (right - left) / sx;
+            for (let q = 0; q < sx && x < n; q++)
+                row[x++] = left + d * q;
+            left = right;
+        }
+        return row;
+    };
+}
 /** Noise on noise, finer and fainter each time: rock, cloud, dirt. About 0..1, mostly near a half. */
 export function rough(x, y, seed = 0, octaves = 4) {
     let sum = 0;
@@ -388,6 +426,10 @@ export function glow(p, l) {
             if (!f)
                 continue;
             const k = (y * p.w + x) * 4;
+            if (p.glass) {
+                shine(d, k, r * f, g * f, b * f);
+                continue;
+            }
             d[k] += (255 - d[k]) * (r / 255) * f;
             d[k + 1] += (255 - d[k + 1]) * (g / 255) * f;
             d[k + 2] += (255 - d[k + 2]) * (b / 255) * f;
@@ -401,6 +443,8 @@ export function screen(p, x, y, c, a) {
         return;
     const i = (y * p.w + x) * 4;
     const d = p.data;
+    if (p.glass)
+        return shine(d, i, c[0] * a, c[1] * a, c[2] * a);
     for (let k = 0; k < 3; k++)
         d[i + k] = 255 - (255 - d[i + k]) * (1 - (c[k] / 255) * a);
 }
@@ -425,6 +469,10 @@ export function beam(p, pts, c, a, fade = 0.7) {
             if (!v)
                 continue;
             const k = (y * p.w + x) * 4;
+            if (p.glass) {
+                shine(d, k, c[0] * v, c[1] * v, c[2] * v);
+                continue;
+            }
             d[k] += (255 - d[k]) * (c[0] / 255) * v;
             d[k + 1] += (255 - d[k + 1]) * (c[1] / 255) * v;
             d[k + 2] += (255 - d[k + 2]) * (c[2] / 255) * v;

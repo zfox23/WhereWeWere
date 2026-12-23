@@ -1,0 +1,151 @@
+import { jsx as _jsx } from "react/jsx-runtime";
+/**
+ * Band Class — a moving picture, by whichever way suits the device
+ * (graphics.ts): in layers the browser slides about itself, as often as the
+ * screen refreshes, with what moves in them painted by a worker as often as it
+ * manages; or, at the plainest, one canvas painted whole.
+ */
+import { useEffect, useRef } from 'react';
+import { devicePixelRatio } from './fit';
+import { graphics, QUALITY, useGraphics } from './graphics';
+import { PixelCanvas } from './PixelCanvas';
+import { Stack } from './stack';
+const wantsStill = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+export function Picture({ scenes, ...props }) {
+    const { level } = useGraphics();
+    return QUALITY[level].layers ? _jsx(Layered, { scenes: scenes, ...props }) : _jsx(Whole, { scenes: scenes, ...props });
+}
+/** One canvas, painted whole each time. */
+function Whole({ scenes, width, height, ...rest }) {
+    // Frames are still timed, by the screen's own, so that it's known when there's time to spare for more.
+    useEffect(() => {
+        let raf = requestAnimationFrame(function next(t) {
+            graphics.frame(t);
+            raf = requestAnimationFrame(next);
+        });
+        return () => cancelAnimationFrame(raf);
+    }, []);
+    const draw = (_tick, still) => {
+        const from = performance.now();
+        if (!scenes.look(still, from / 1000))
+            return null;
+        const shot = scenes.shot(still);
+        const got = shot && scenes.painter.current?.shoot(shot);
+        if (!got)
+            return null;
+        const keep = (f) => {
+            if (!f)
+                return null;
+            graphics.paint(performance.now() - from);
+            scenes.touch(f.touch);
+            return f.px;
+        };
+        return got instanceof Promise ? got.then(keep) : keep(got);
+    };
+    return _jsx(PixelCanvas, { width: width, height: height, draw: draw, fps: QUALITY.basic.paints, ...rest });
+}
+function Layered({ scenes, width: _w, height: _h, label, style, ...rest }) {
+    const host = useRef(null);
+    const now = useRef(scenes);
+    now.current = scenes;
+    useEffect(() => {
+        const el = host.current;
+        if (!el)
+            return;
+        const stack = new Stack(el);
+        const still = wantsStill();
+        let raf = 0;
+        let gone = false;
+        let busy = false;
+        /** When to ask for the next painting (ms). */
+        let due = 0;
+        let turn = 0;
+        /** The groups that have been filled in: nothing is shown half there. */
+        const ready = new Set();
+        let last = null;
+        now.current.painter.current?.forget();
+        graphics.settle(performance.now());
+        const paint = (t) => {
+            const q = QUALITY[graphics.get().level];
+            const shot = now.current.shot(still);
+            const asked = shot && now.current.painter.current?.layers(shot, { both: q.both, close: q.close });
+            if (!asked)
+                return;
+            busy = true;
+            void asked.then((f) => {
+                busy = false;
+                if (gone)
+                    return f?.sets.forEach((s) => s.sheets.forEach((x) => x.bmp?.close()));
+                if (!f)
+                    return;
+                graphics.paint(f.ms);
+                // As often as is wanted, so long as the worker's idle a quarter of the time: a phone kept flat out gets hot, and slows.
+                due = t + Math.max(1000 / (still ? 10 : q.paints) - 3, f.ms / 0.75);
+                if (f.turn !== turn) {
+                    turn = f.turn;
+                    graphics.settle(performance.now());
+                }
+                for (const s of f.sets) {
+                    const key = `${f.turn}|${s.time}`;
+                    if (s.still) {
+                        stack.still(key, s.sheets);
+                        continue;
+                    }
+                    // (The classroom and the camp have no still layers to come first.)
+                    if (s.time === 'all')
+                        stack.still(key, []);
+                    stack.live(key, s.sheets, s.slots);
+                    ready.add(key);
+                }
+                now.current.touch(f.touch);
+            });
+        };
+        const frame = (t) => {
+            raf = requestAnimationFrame(frame);
+            graphics.frame(t);
+            const m = now.current.look(still, t / 1000);
+            if (!m)
+                return;
+            if (!busy && t >= due)
+                paint(t);
+            // The newest painting's, once it's all there; until then, whatever was showing.
+            const [from, to] = [`${turn}|${m.from}`, m.to && `${turn}|${m.to}`];
+            if (ready.has(from)) {
+                last = to && ready.has(to) ? { from, to, k: m.k } : { from, to: null, k: 0 };
+                for (const key of ready)
+                    if (!key.startsWith(`${turn}|`))
+                        ready.delete(key);
+                stack.only((key) => key.startsWith(`${turn}|`));
+            }
+            if (last)
+                stack.show(last, m.camera, devicePixelRatio(), QUALITY[graphics.get().level].close);
+        };
+        raf = requestAnimationFrame(frame);
+        return () => {
+            gone = true;
+            cancelAnimationFrame(raf);
+            stack.clear();
+        };
+    }, []);
+    return _jsx("div", { ref: host, role: "img", "aria-label": label, style: { overflow: 'hidden', isolation: 'isolate', ...style }, ...rest });
+}
+/** How it's doing, in a corner (?fps=1 in the address). */
+export function GraphicsMeter() {
+    const { level, forced, meter } = useGraphics();
+    const el = useRef(null);
+    useEffect(() => {
+        if (!meter)
+            return;
+        const tell = () => {
+            const { fps, paint, paints } = graphics.readings;
+            if (el.current)
+                el.current.textContent = `${Math.round(fps)} fps · ${level}${forced ? ' (held)' : ''} · paints ${Math.round(paints)}/s, ${paint.toFixed(1)} ms`;
+        };
+        tell();
+        const timer = setInterval(tell, 500);
+        return () => clearInterval(timer);
+    }, [meter, level, forced]);
+    if (!meter)
+        return null;
+    return _jsx("div", { ref: el, "aria-hidden": true, className: "pointer-events-none fixed bottom-2 left-2 z-50 rounded bg-black/70 px-2 py-1 font-mono text-[11px] text-lime-300" });
+}

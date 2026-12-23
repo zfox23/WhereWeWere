@@ -165,6 +165,8 @@ export interface Ctx {
     /** The part of the room in the picture, for what's drawn live all the way across it: `x` from `from` to `to`. */
     from: number;
     to: number;
+    /** How far what's being drawn has slid by, for our looking along (px). */
+    past: number;
 }
 export type RoomArt = (c: Ctx) => void;
 export interface Room {
@@ -237,6 +239,63 @@ export interface Who {
  * not said. `view`: the part of it to show; all of it if not said.
  */
 export declare function drawRoom(room: Room, who: Who | null, m: Music, hours?: number, view?: View): Px;
+/**
+ * A piece of a frame, for a page to lay over the others itself. (x, y): where
+ * its top-left is in the room; `slide`: how much of our looking along it goes
+ * by; `z`: what's in front of what.
+ */
+export interface Piece {
+    slot: string;
+    z: number;
+    x: number;
+    y: number;
+    slide: number;
+    px: Px;
+}
+/** The pieces that never move of themselves: each layer, the ground, what's close. */
+export declare function stillPieces({ c, layers }: Room): Piece[];
+/** How far past the picture's edges what moves is painted, so that there's some to spare while the next frame is on its way (px). */
+export declare const SPARE = 40;
+/** A slot whose picture hasn't been painted again: what it had stays. */
+export type Kept = {
+    slot: string;
+    kept: true;
+};
+/**
+ * What's remembered of a room from frame to frame: its pictures, used again,
+ * and how long each moving thing takes to draw. Whatever takes long gets a
+ * picture of its own, painted less often than the rest, so that a bank of fog
+ * never holds up the dancing. What's long depends on the device: it's timed.
+ */
+export declare class Pace {
+    private readonly clock;
+    private readonly most;
+    readonly pictures: Map<string, Px>;
+    private spent;
+    private slow;
+    /** Slow things painted in this frame. */
+    private done;
+    private frames;
+    /** `most`: longer than this to draw (ms) is long. */
+    constructor(clock?: () => number, most?: number);
+    begin(): void;
+    picture(slot: string, w: number, h: number): Px;
+    isSlow: (id: string) => boolean;
+    /** Whether a slow thing's turn has come: it has waited long enough for what it costs, and no other has gone this frame; or we've looked too far along for what there is of it. */
+    due(id: string, pan: number): boolean;
+    time(id: string, pan: number, draw: () => void): void;
+}
+/**
+ * What moves in a frame, in see-through pieces to lay between the still ones.
+ * Every slot there is comes back each time, if only to say it's `kept`; one
+ * that doesn't is gone. `close`: whether the close layer is being shown (what's
+ * in the air has to go in front of it).
+ */
+export declare function livePieces(room: Room, who: Who | null, m: Music, hours: number, v: View, pace: Pace, close?: boolean): (Piece | Kept)[];
+/** The shadows of what stands still, by themselves: they only change with the hour. Null where there are none. */
+export declare function shadePiece({ c }: Room): Piece | null;
+/** The sun or moon in its sky, by itself: it only changes with the hour. */
+export declare function sunPiece({ c, layers }: Room, hours: number): Piece | null;
 export declare const mod: (a: number, n: number) => number;
 export declare const INK: RGB;
 /**

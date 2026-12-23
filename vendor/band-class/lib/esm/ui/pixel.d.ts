@@ -13,6 +13,13 @@ export declare const shade: (c: RGB, f: number) => RGB;
 export declare const luminance: (c: RGB) => number;
 /** A deterministic random source (mulberry32). */
 export declare function rng(seed: number): () => number;
+/**
+ * Lay a colour over a pixel of see-through paint (`k`: where its red is), so
+ * that the two look right over whatever's put behind them later.
+ */
+export declare function lay(d: Uint8ClampedArray, k: number, r: number, g: number, b: number, a: number): void;
+/** Shine a light on it: `r`, `g`, `b` is how much of each is added (0..255). It shows on whatever's behind, too. */
+export declare function shine(d: Uint8ClampedArray, k: number, r: number, g: number, b: number): void;
 export declare const textWidth: (s: string) => number;
 export declare class Px {
     readonly w: number;
@@ -23,6 +30,10 @@ export declare class Px {
     oy: number;
     /** The light things drawn on this throw shadows in, if any. */
     casting?: Casting;
+    /** See-through: what's drawn on it will be put over something else (see `lay`). */
+    glass: boolean;
+    /** What it will be put over, for the few things that look at what's behind them. */
+    behind?: Px;
     /** Of a finished layer: which rows have nothing on them (0), and which are solid all along (2). */
     rows?: Uint8Array;
     constructor(w: number, h: number);

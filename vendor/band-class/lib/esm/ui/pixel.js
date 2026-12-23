@@ -81,6 +81,40 @@ const GLYPHS = {
     '(': '.#.#..#..#...#.',
     ')': '.#...#..#..#.#.',
 };
+/**
+ * Lay a colour over a pixel of see-through paint (`k`: where its red is), so
+ * that the two look right over whatever's put behind them later.
+ */
+export function lay(d, k, r, g, b, a) {
+    const under = d[k + 3];
+    if (a >= 1 || under === 0) {
+        d[k] = r;
+        d[k + 1] = g;
+        d[k + 2] = b;
+        d[k + 3] = a >= 1 ? 255 : a * 255;
+        return;
+    }
+    const rest = (under / 255) * (1 - a);
+    const all = a + rest;
+    d[k] = (r * a + d[k] * rest) / all;
+    d[k + 1] = (g * a + d[k + 1] * rest) / all;
+    d[k + 2] = (b * a + d[k + 2] * rest) / all;
+    d[k + 3] = all * 255;
+}
+/** Shine a light on it: `r`, `g`, `b` is how much of each is added (0..255). It shows on whatever's behind, too. */
+export function shine(d, k, r, g, b) {
+    if (d[k + 3] === 255) {
+        d[k] += (255 - d[k]) * (r / 255);
+        d[k + 1] += (255 - d[k + 1]) * (g / 255);
+        d[k + 2] += (255 - d[k + 2]) * (b / 255);
+        return;
+    }
+    const most = Math.max(r, g, b);
+    if (most < 0.5)
+        return;
+    const up = 255 / most;
+    lay(d, k, r * up, g * up, b * up, most / 255);
+}
 export const textWidth = (s) => Math.max(0, s.length * 4 - 1);
 export class Px {
     w;
@@ -91,6 +125,10 @@ export class Px {
     oy = 0;
     /** The light things drawn on this throw shadows in, if any. */
     casting;
+    /** See-through: what's drawn on it will be put over something else (see `lay`). */
+    glass = false;
+    /** What it will be put over, for the few things that look at what's behind them. */
+    behind;
     /** Of a finished layer: which rows have nothing on them (0), and which are solid all along (2). */
     rows;
     constructor(w, h) {
@@ -110,6 +148,8 @@ export class Px {
             return;
         const i = (y * this.w + x) * 4;
         const d = this.data;
+        if (this.glass)
+            return lay(d, i, c[0], c[1], c[2], a);
         if (a >= 1 || d[i + 3] === 0) {
             d[i] = c[0];
             d[i + 1] = c[1];
@@ -126,7 +166,13 @@ export class Px {
         if (x < 0 || y < 0 || x >= this.w || y >= this.h)
             return null;
         const i = (y * this.w + x) * 4;
-        return this.data[i + 3] ? [this.data[i], this.data[i + 1], this.data[i + 2]] : null;
+        const own = [this.data[i], this.data[i + 1], this.data[i + 2]];
+        const a = this.data[i + 3];
+        if (a === 255 || !this.behind)
+            return a ? own : null;
+        const b = this.behind;
+        const under = b.get(x - this.ox + b.ox, y - this.oy + b.oy);
+        return under ? mix(under, own, a / 255) : a ? own : null;
     }
     rect(x, y, w, h, c, a = 1) {
         if (a < 1) {
@@ -229,6 +275,10 @@ export class Px {
                         d[q + 3] = a;
                     }
                     else {
+                        if (this.glass) {
+                            lay(d, q, s[k], s[k + 1], s[k + 2], a / 255);
+                            continue;
+                        }
                         const f = a / 255;
                         d[q] += (s[k] - d[q]) * f;
                         d[q + 1] += (s[k + 1] - d[q + 1]) * f;

@@ -1,0 +1,125 @@
+/**
+ * Band Class — a picture in layers, put together by the browser: each piece
+ * of it is a small canvas, blown up and slid along with a transform, which the
+ * graphics chip does without painting anything. So looking around is as smooth
+ * as the screen, however long what moves in the room takes to paint.
+ */
+/** Everything that makes up one time of day in one room, as painted for one setting. */
+class Group {
+    el;
+    layers = new Map();
+    constructor(host) {
+        this.el = host.ownerDocument.createElement('div');
+        this.el.style.cssText = 'position:absolute;inset:0;overflow:hidden;visibility:hidden;pointer-events:none';
+        host.append(this.el);
+    }
+    put(s) {
+        let l = this.layers.get(s.slot);
+        if (!l) {
+            const el = this.el.ownerDocument.createElement('canvas');
+            el.style.cssText = `position:absolute;left:0;top:0;transform-origin:0 0;image-rendering:pixelated;will-change:transform;z-index:${s.z}`;
+            this.el.append(el);
+            this.layers.set(s.slot, (l = { el, at: null, moved: '', size: '' }));
+        }
+        if (s.bmp)
+            l.el.getContext('bitmaprenderer')?.transferFromImageBitmap(s.bmp);
+        if (l.at?.z !== s.z)
+            l.el.style.zIndex = String(s.z);
+        if (!s.bmp !== !l.at?.bmp || !l.at)
+            l.el.style.display = s.bmp ? '' : 'none';
+        l.at = s;
+    }
+    /** Only these of the slots that come and go are there now. */
+    keep(live, still) {
+        for (const [slot, l] of this.layers)
+            if (!live.has(slot) && !still.has(slot)) {
+                l.el.remove();
+                this.layers.delete(slot);
+            }
+    }
+    place(c, dpr, close) {
+        // To the nearest of the screen's own pixels: finer than the art's, so it glides, and never blurred.
+        const snap = (v) => Math.round(v * dpr) / dpr;
+        for (const [slot, l] of this.layers) {
+            if (!l.at?.bmp)
+                continue;
+            if (slot === 'close')
+                l.el.style.display = close ? '' : 'none';
+            const { x, y, slide, w, h } = l.at;
+            const size = `${w * c.scale}px ${h * c.scale}px`;
+            if (size !== l.size) {
+                [l.el.style.width, l.el.style.height] = size.split(' ');
+                l.size = size;
+            }
+            const moved = `translate3d(${snap((c.ox + x - c.pan * slide) * c.scale)}px, ${snap((c.oy + y) * c.scale)}px, 0)`;
+            if (moved !== l.moved)
+                l.el.style.transform = l.moved = moved;
+        }
+    }
+    show(on, opacity = 1, z = 0) {
+        const [v, o] = [on ? 'visible' : 'hidden', String(opacity)];
+        if (this.el.style.visibility !== v)
+            this.el.style.visibility = v;
+        if (this.el.style.opacity !== o)
+            this.el.style.opacity = o;
+        if (this.el.style.zIndex !== String(z))
+            this.el.style.zIndex = String(z);
+    }
+    remove() {
+        this.el.remove();
+    }
+}
+/** These change with the hour, and only come when they do. */
+const HOURLY = ['sun', 'shade'];
+export class Stack {
+    host;
+    groups = new Map();
+    stills = new Map();
+    constructor(host) {
+        this.host = host;
+    }
+    has = (key) => this.groups.has(key);
+    group(key) {
+        let g = this.groups.get(key);
+        if (!g)
+            this.groups.set(key, (g = new Group(this.host)));
+        return g;
+    }
+    /** The pieces that stay as they are. */
+    still(key, sheets) {
+        const g = this.group(key);
+        for (const s of sheets)
+            g.put(s);
+        this.stills.set(key, new Set([...(this.stills.get(key) ?? []), ...sheets.map((s) => s.slot)]));
+    }
+    /** What moves, as it is now. `slots`: all there are; those without a new sheet stay as they were. */
+    live(key, sheets, slots) {
+        const g = this.groups.get(key);
+        if (!g)
+            return sheets.forEach((s) => s.bmp?.close());
+        for (const s of sheets)
+            g.put(s);
+        g.keep(new Set(slots), new Set([...(this.stills.get(key) ?? []), ...HOURLY]));
+    }
+    /** Lay it all out for this moment. */
+    show(s, c, dpr, close) {
+        for (const [key, g] of this.groups) {
+            const on = key === s.from || (key === s.to && s.k > 0);
+            g.show(on, key === s.to ? s.k : 1, key === s.to ? 1 : 0);
+            if (on)
+                g.place(c, dpr, close);
+        }
+    }
+    /** Forget the groups that aren't wanted any more. */
+    only(wanted) {
+        for (const [key, g] of this.groups)
+            if (!wanted(key)) {
+                g.remove();
+                this.groups.delete(key);
+                this.stills.delete(key);
+            }
+    }
+    clear() {
+        this.only(() => false);
+    }
+}
