@@ -153,5 +153,5 @@ export function GraphicsMeter() {
     }, [meter, level, forced]);
     if (!meter)
         return null;
-    return _jsx("div", { ref: el, "aria-hidden": true, className: "pointer-events-none fixed bottom-2 left-2 z-50 rounded bg-black/70 px-2 py-1 font-mono text-[11px] text-lime-300" });
+    return _jsx("div", { ref: el, "aria-hidden": true, className: "pointer-events-none fixed bottom-2 left-1/2 z-50 -translate-x-1/2 rounded bg-black/70 px-2 py-1 font-mono text-[11px] text-lime-300" });
 }
