@@ -13,6 +13,8 @@ import type { SnapshotContext } from './snapshot';
 export declare const EXPORTED_CAMP = "demo";
 /** Where an exported page finds the camp's name, when there's a camp. */
 export declare const EXPORT_CAMP_KEY = "music.band.camp";
+/** Where whoever's looking at a class goes for Band Camp: their camps; in an exported copy the one that came with it, if any. Nowhere for someone with only a link. */
+export declare function campFor(access: 'owner' | 'visitor' | 'link'): string | null;
 declare const NOTHING: {
     keys: string[];
     done: () => void;

@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Download, Loader2 } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import { buildExportHtml, exportFileName } from './html';
 import { isToyExport } from './mode';
 import { recordToy } from './snapshot';
@@ -35,6 +36,7 @@ function download(html: string, name: string) {
 
 export function ToyExportButton({ className = '', iconSize = 14 }: { className?: string; iconSize?: number }) {
   const toy = useToy();
+  const { user } = useAuth();
   const { pathname } = useLocation();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +52,7 @@ export function ToyExportButton({ className = '', iconSize = 14 }: { className?:
         runtimeFile('runtime.css'),
       ]);
       setBusy('Saving…');
-      download(buildExportHtml({ bundle, js, css }), exportFileName(toy.title, bundle.exportedAt));
+      download(buildExportHtml({ bundle, js, css }), exportFileName(toy.title, user?.username, bundle.exportedAt));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Export failed');
     } finally {

@@ -58,10 +58,11 @@ describe('the exported HTML', () => {
     expect((globalThis as unknown as { __t: string[] }).__t).toEqual(['</script>', '<!--', '</SCRIPT']);
   });
 
-  it('names the file after the toy and the day', () => {
-    expect(exportFileName('Band Class', '2026-12-21T10:00:00Z')).toBe('band-class-2026-12-21.html');
-    expect(exportFileName('Room ’14 — Élan!', '2026-01-02T00:00:00Z')).toBe('room-14-elan-2026-01-02.html');
-    expect(exportFileName('★', '2026-01-02T00:00:00Z')).toBe('toy-2026-01-02.html');
+  it('names the file after the toy, whose it is, and the time where they are', () => {
+    const at = new Date(2026, 11, 21, 15, 4, 7).toISOString();
+    expect(exportFileName('Band Class', 'Sam_R.2', at)).toBe('band-class-sam-r-2-2026-12-21-150407.html');
+    expect(exportFileName('Room ’14 — Élan!', 'sam', at)).toBe('room-14-elan-sam-2026-12-21-150407.html');
+    expect(exportFileName('★', null, at)).toBe('toy-2026-12-21-150407.html');
   });
 });
 

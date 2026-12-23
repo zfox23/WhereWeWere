@@ -13,6 +13,14 @@ import { albumArtUrl, mediaUnder, noteMedia, previewAudioUrl } from './media';
 export const EXPORTED_CAMP = 'demo';
 /** Where an exported page finds the camp's name, when there's a camp. */
 export const EXPORT_CAMP_KEY = 'music.band.camp';
+/** Where whoever's looking at a class goes for Band Camp: their camps; in an exported copy the one that came with it, if any. Nowhere for someone with only a link. */
+export function campFor(access) {
+    const { base, exported } = bandHost();
+    const copy = exported();
+    if (copy)
+        return copy.extra(EXPORT_CAMP_KEY) ? `${base}/camp/${EXPORTED_CAMP}` : null;
+    return access === 'link' ? null : `${base}/camp`;
+}
 const TALKS = 3;
 /** The songs a card shows. */
 const SHOWN = 5;

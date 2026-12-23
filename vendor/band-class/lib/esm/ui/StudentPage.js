@@ -38,6 +38,7 @@ import { cursorLooks, glide, outlook, strollTo, tiltLooks, useTilt, viewOf } fro
 import { fallbackPalette } from './palette';
 import { AMBER, HAND, STORY } from './theme';
 import { useBandContext } from './useBand';
+import { campFor } from './campSnapshot';
 import { bandHost, isExported } from './host';
 import { Guestbook, useGuestbook } from './Guestbook';
 /** Wide enough for the side panel (CSS px), and the panel's width. */
@@ -417,7 +418,7 @@ export default function StudentPage() {
         }
         readNow();
     };
-    const strip = _jsx(Strip, { members: members, palettes: palettes, current: m.id, room: view.state.title || view.default_title });
+    const strip = _jsx(Strip, { members: members, palettes: palettes, current: m.id, room: view.state.title || view.default_title, camp: campFor(view.access) });
     /** Floating in their room. */
     const sound = _jsx(SoundControl, { engine: mix, onChange: readNow, listeningLabel: "Their mix \u00B7 mute" });
     const panel = (_jsxs("div", { className: "space-y-6 px-5 py-5 sm:px-6", children: [_jsxs("div", { children: [_jsx("p", { className: "text-[13px] tracking-wide text-stone-300", children: [
