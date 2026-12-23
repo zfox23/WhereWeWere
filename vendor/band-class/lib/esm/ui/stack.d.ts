@@ -31,6 +31,12 @@ export interface Camera {
     /** CSS px for each art px. */
     scale: number;
 }
+/** Which of the layers that can be done without are shown. */
+export interface Wanted {
+    close: boolean;
+    rays: boolean;
+    shadows: boolean;
+}
 /** What a frame is made of: one group, and another fading in over it. */
 export interface Showing {
     from: string;
@@ -52,7 +58,7 @@ export declare class Stack {
     /** The sun's rays, as they are now. */
     rays(key: string, sheets: Sheet[], t?: number): void;
     /** Lay it all out for this moment. */
-    show(s: Showing, c: Camera, dpr: number, close: boolean, t?: number): void;
+    show(s: Showing, c: Camera, dpr: number, wanted: Wanted, t?: number): void;
     /** Forget the groups that aren't wanted any more. */
     only(wanted: (key: string) => boolean): void;
     clear(): void;

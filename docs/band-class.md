@@ -33,15 +33,15 @@ git -C ~/code/band-class log --oneline "$(node -p "require('./vendor/band-class/
 
 ## Graphics
 
-The rooms, the classroom and Band Camp aim for 60 frames a second or more, and pick how finely to draw by watching how long frames take. What a device settles on is remembered in its browser. To force it, add to any Band Class address (it holds for that tab):
+The rooms, the classroom and Band Camp aim for 60 frames a second or more, and pick how finely to draw by watching how long frames take. What a device settles on is remembered in its browser. **Settings**, at the bottom of a student's page, holds it at High, Medium or Low, or at a mixture of one's own (Custom), on that device; **Pick for me** goes back to watching. To force it, add to any Band Class address (it holds for that tab, over what's chosen in Settings):
 
 | In the address | What it does |
 |---|---|
 | `?graphics=high` | Everything; what moves is painted up to 60 times a second |
-| `?graphics=medium` | Painted up to 30 times; one hour fades into the next more simply |
-| `?graphics=low` | Up to 20 times, and nothing close up at the edges |
+| `?graphics=medium` | The same, painted up to 30 times; one hour fades into the next more simply |
+| `?graphics=low` | Up to 20 times, with no sun rays, no shadows and nothing close up at the edges |
 | `?graphics=basic` | One plain canvas, for browsers without the rest. An exported file always uses it |
-| `?graphics=auto` | Lets go of a forced level |
+| `?graphics=auto` | Lets go of a level forced this way |
 | `?fps=1` (`?fps=0`) | Shows (hides) the frame rate, the level, and how long painting takes |
 
 In all but basic, looking around runs at the screen's own rate.

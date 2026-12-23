@@ -16,12 +16,14 @@ import { subway, train } from './travels';
 import { forest, garden, hills, icecave, icefalls, observatory, ruins } from './wild';
 import { lisbon, london, montreal } from './abroad';
 import { eclipse, lakegeorge, oahu, silenci } from './summits';
+import { cave, grandcentral, opera, records, trainshow } from './halls';
+import { airfield, fenway, movienight } from './outings';
 import { torii } from './gates';
 import { nursery, pinenest, saloon, skatepark } from './liv';
 import { dressRoom } from './props';
 import { buildRoom, timeOf } from './stage';
 export const ROOMS = {
-    bedroom, rooftop: newyork, beach, forest, cafe, train, stage, observatory, cabin, desert, library, garden, subway, lighthouse, diner, harbor, club, arcade, festival, studio, carnival, space, rink: centralpark, square, lanterns: taipei, castle, reef, waterfall: icefalls, hills, ruins, icecave, backroom, skatepark, saloon, nursery, pinenest, themepark, capetown, seoul, barcelona, sanfrancisco, tokyo, lisbon, london, montreal, torii, oahu, silenci, lakegeorge, eclipse,
+    bedroom, rooftop: newyork, beach, forest, cafe, train, stage, observatory, cabin, desert, library, garden, subway, lighthouse, diner, harbor, club, arcade, festival, studio, carnival, space, rink: centralpark, square, lanterns: taipei, castle, reef, waterfall: icefalls, hills, ruins, icecave, backroom, skatepark, saloon, nursery, pinenest, themepark, capetown, seoul, barcelona, sanfrancisco, tokyo, lisbon, london, montreal, torii, oahu, silenci, lakegeorge, eclipse, cave, grandcentral, trainshow, opera, records, fenway, airfield, movienight,
 };
 export function roomFor(c, pal, seed, frame, visit, time = timeOf(c, visit)) {
     return buildRoom(ROOMS[c.scene.kit] ?? bedroom, time, pal, seed, frame, visit, (ctx) => dressRoom(ctx, c));

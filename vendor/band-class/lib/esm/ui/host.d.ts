@@ -31,7 +31,7 @@ export interface AppLinks {
     genre: (name: string) => string;
     album: (albumRef: string | null | undefined, artId: string | null | undefined) => string | null;
     day: (date: string) => string;
-    /** Everything that happened between two days, and what that's called. */
+    /** Everything that happened between two days, and what opening it is called. */
     span: {
         to: (from: string, to: string) => string;
         label: string;

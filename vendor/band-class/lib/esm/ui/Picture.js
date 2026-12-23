@@ -12,8 +12,8 @@ import { PixelCanvas } from './PixelCanvas';
 import { Stack, drop } from './stack';
 const wantsStill = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 export function Picture({ scenes, ...props }) {
-    const { level } = useGraphics();
-    return QUALITY[level].layers ? _jsx(Layered, { scenes: scenes, ...props }) : _jsx(Whole, { scenes: scenes, ...props });
+    const { quality } = useGraphics();
+    return quality.layers ? _jsx(Layered, { scenes: scenes, ...props }) : _jsx(Whole, { scenes: scenes, ...props });
 }
 /** One canvas, painted whole each time. */
 function Whole({ scenes, width, height, ...rest }) {
@@ -68,9 +68,9 @@ function Layered({ scenes, width: _w, height: _h, label, style, ...rest }) {
         now.current.painter.current?.forget();
         graphics.settle(performance.now());
         const paint = (t) => {
-            const q = QUALITY[graphics.get().level];
+            const q = graphics.get().quality;
             const shot = now.current.shot(still);
-            const asked = shot && now.current.painter.current?.layers(shot, { both: q.both, close: q.close });
+            const asked = shot && now.current.painter.current?.layers(shot, { both: q.both, close: q.close, rays: q.rays, shadows: q.shadows });
             if (!asked)
                 return;
             busy = true;
@@ -133,7 +133,7 @@ function Layered({ scenes, width: _w, height: _h, label, style, ...rest }) {
                 return;
             if (!busy && t >= due)
                 paint(t);
-            if (!lighting)
+            if (!lighting && graphics.get().quality.rays)
                 light(t);
             // The newest painting's, once it's all there; until then, whatever was showing.
             const [from, to] = [`${turn}|${m.from}`, m.to && `${turn}|${m.to}`];
@@ -145,7 +145,7 @@ function Layered({ scenes, width: _w, height: _h, label, style, ...rest }) {
                 stack.only((key) => key.startsWith(`${turn}|`));
             }
             if (last)
-                stack.show(last, m.camera, devicePixelRatio(), QUALITY[graphics.get().level].close);
+                stack.show(last, m.camera, devicePixelRatio(), graphics.get().quality);
         };
         raf = requestAnimationFrame(frame);
         return () => {
@@ -158,7 +158,7 @@ function Layered({ scenes, width: _w, height: _h, label, style, ...rest }) {
 }
 /** How it's doing, in a corner (?fps=1 in the address). */
 export function GraphicsMeter() {
-    const { level, forced, meter } = useGraphics();
+    const { level, preset, forced, meter } = useGraphics();
     const el = useRef(null);
     useEffect(() => {
         if (!meter)
@@ -166,12 +166,12 @@ export function GraphicsMeter() {
         const tell = () => {
             const { fps, paint, paints } = graphics.readings;
             if (el.current)
-                el.current.textContent = `${Math.round(fps)} fps · ${level}${forced ? ' (held)' : ''} · paints ${Math.round(paints)}/s, ${paint.toFixed(1)} ms`;
+                el.current.textContent = `${Math.round(fps)} fps · ${level === 'basic' ? level : preset}${forced ? ' (held)' : ''} · paints ${Math.round(paints)}/s, ${paint.toFixed(1)} ms`;
         };
         tell();
         const timer = setInterval(tell, 500);
         return () => clearInterval(timer);
-    }, [meter, level, forced]);
+    }, [meter, level, preset, forced]);
     if (!meter)
         return null;
     return _jsx("div", { ref: el, "aria-hidden": true, className: "pointer-events-none fixed bottom-2 left-1/2 z-50 -translate-x-1/2 rounded bg-black/70 px-2 py-1 font-mono text-[11px] text-lime-300" });

@@ -323,9 +323,9 @@ export declare class Pace {
  * What moves in a frame, in see-through pieces to lay between the still ones.
  * Every slot there is comes back each time, if only to say it's `kept`; one
  * that doesn't is gone. `close`: whether the close layer is being shown (what's
- * in the air has to go in front of it).
+ * in the air has to go in front of it). `shadows`: whether what's out of doors throws any.
  */
-export declare function livePieces(room: Room, who: Who | null, m: Music, hours: number, v: View, pace: Pace, close?: boolean): (Piece | Kept)[];
+export declare function livePieces(room: Room, who: Who | null, m: Music, hours: number, v: View, pace: Pace, close?: boolean, shadows?: boolean): (Piece | Kept)[];
 /** The shadows of what stands still, by themselves: they only change with the hour. Null where there are none. */
 export declare function shadePiece({ c }: Room): Piece | null;
 /** The sun or moon in its sky, by itself: it only changes with the hour. */

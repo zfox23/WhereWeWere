@@ -99,11 +99,12 @@ interface Show {
     /** Paint it for a time of day, ahead of being asked for it. */
     ready: (time: Time) => void;
     shoot: (shot: Shot) => Frameful;
-    /** `rays`: with the sun's rays, unless another is seeing to them. */
+    /** `rays`: with the sun's rays, unless another is seeing to them, or they aren't wanted. `shadows`: with those. */
     layers: (shot: Shot, o: {
         both: boolean;
         close: boolean;
         rays?: boolean;
+        shadows?: boolean;
     }) => Layerful;
     /** Only the rays, by one who does nothing else from now on: those that have changed. */
     rays?: (shot: Shot) => {

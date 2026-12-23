@@ -58,7 +58,7 @@ describe('Band Class in WhereWeWere', () => {
     at('/toys/band/e-1');
     expect(await screen.findByRole('link', { name: 'Song' })).toHaveAttribute('href', '/music/song?key=song%7Cone');
     expect(screen.getByRole('link', { name: 'Someone' })).toHaveAttribute('href', '/music/artist?name=Someone');
-    expect(screen.getByRole('link', { name: /These months on Home/ })).toHaveAttribute('href', '/?from=2019-01-01&to=2019-06-30');
+    expect(screen.getByTitle(/Open these months in Home/)).toHaveAttribute('href', '/?from=2019-01-01&to=2019-06-30');
   });
 
   it('opens a shared link without signing in, or even asking who it is', async () => {

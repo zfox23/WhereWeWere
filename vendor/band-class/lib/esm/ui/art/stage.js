@@ -451,7 +451,7 @@ function perform(room, who, m, hours, v, easel, o) {
     const aside = now.x - STAND[0];
     const feel = who && feelOf(m.t, m.on ? m.energy : null, m.clock, seedOf(who.character), who.look, m.pace);
     const fig = who && feel && figureFrame(who.character, who.pal, who.walk ? { ...feel, stride: (who.stride ?? 0) & 7, walk: who.walk, look: who.walk } : feel, lightOn(room, aside));
-    if (ground && heaven) {
+    if (ground && heaven && o.shade !== 'none') {
         // Behind a hill or a tower, the sun throws next to nothing.
         const a = (now.kind === 'sun' ? 0.44 : 0.26) * now.a * (0.25 + 0.75 * now.seen);
         p.casting = { ground, sun: { aside, y: now.y + fg.oy }, hz: ground.hz + fg.oy, a, w: fg.w, h: fg.h, dx: fg.ox - p.ox, dy: fg.oy - p.oy };
@@ -605,9 +605,9 @@ export class Pace {
  * What moves in a frame, in see-through pieces to lay between the still ones.
  * Every slot there is comes back each time, if only to say it's `kept`; one
  * that doesn't is gone. `close`: whether the close layer is being shown (what's
- * in the air has to go in front of it).
+ * in the air has to go in front of it). `shadows`: whether what's out of doors throws any.
  */
-export function livePieces(room, who, m, hours, v, pace, close = true) {
+export function livePieces(room, who, m, hours, v, pace, close = true, shadows = true) {
     const { c } = room;
     const out = new Map();
     const below = coveredFrom(c.fg) - c.fg.oy + v.oy;
@@ -649,7 +649,7 @@ export function livePieces(room, who, m, hours, v, pace, close = true) {
         after.set(slot, `${slot}+${id}`);
         depth.set(`${slot}+${id}`, next + 1);
     };
-    perform(room, who, m, hours, v, easel, { each, sun: 'by itself', shade: 'by itself', close });
+    perform(room, who, m, hours, v, easel, { each, sun: 'by itself', shade: shadows ? 'by itself' : 'none', close });
     return [...out.values()];
 }
 /** The shadows of what stands still, by themselves: they only change with the hour. Null where there are none. */

@@ -71,7 +71,7 @@ class Hand {
                 bitmaps = null;
             return r?.did === 'probe' && shownRight(r.bmp);
         });
-        const r = await this.ask({ do: 'layers', n: ++this.n, shot, both: o.both, close: o.close, rays: o.rays, bitmaps: await bitmaps });
+        const r = await this.ask({ do: 'layers', n: ++this.n, shot, ...o, bitmaps: await bitmaps });
         if (r?.did === 'failed')
             graphics.plain();
         if (r?.did !== 'layers')
@@ -185,7 +185,7 @@ export class Painter {
     }
     /** A frame in layers, for a Stack (null: not painted yet, or there are no workers). */
     layers(shot, o) {
-        return this.showing?.layers(shot, { ...o, rays: !this.lighter }) ?? null;
+        return this.showing?.layers(shot, { ...o, rays: o.rays && !this.lighter }) ?? null;
     }
     /** Whether someone's free to work out the sun's rays by themselves. */
     get lights() {

@@ -2,7 +2,8 @@
  * Band Class — how finely the pictures are drawn, so that they keep up. By
  * itself it starts at the best the device ought to manage, watches how long
  * frames really take, and steps down when they're late (and back up, warily,
- * when there's time to spare). What a device settled on is remembered.
+ * when there's time to spare). What a device settled on is remembered. Once
+ * someone has chosen for themselves (SettingsDialog.tsx) it's kept to that.
  *
  * In the address, for this tab: ?graphics=high, medium, low or basic holds it
  * there (auto lets go), and ?fps=1 shows how it's doing (?fps=0 hides it).
@@ -18,8 +19,24 @@ export interface Quality {
     both: boolean;
     /** Show what's close to us at the edges. */
     close: boolean;
+    /** Rays of sun through the clouds and round what's in their way. */
+    rays: boolean;
+    /** What stands out of doors throws a shadow. */
+    shadows: boolean;
 }
 export declare const QUALITY: Record<Level, Quality>;
+/** What there is to choose from: a level, or one's own mixture. (Basic is only for browsers that can't do the rest.) */
+export type Preset = 'high' | 'medium' | 'low' | 'custom';
+export type Custom = Omit<Quality, 'layers'>;
+/** How often things that move may be painted, a second. */
+export declare const PAINTS: readonly [15, 20, 30, 45, 60];
+export interface Choice {
+    preset: Preset;
+    /** One's own mixture, kept while a level is chosen too. */
+    custom: Custom | null;
+}
+/** A choice as it was kept; null when it's no use. */
+export declare function cleanChoice(v: unknown): Choice | null;
 /**
  * Decides the level from frames' lengths. Pure: it's told the time.
  * A screen, or a phone saving its battery, can also be held to fewer frames
@@ -61,9 +78,21 @@ export interface Readings {
     paint: number;
     paints: number;
 }
+export interface GraphicsNow {
+    /** The level it's at. (With one's own mixture, `quality` is what counts.) */
+    level: Level;
+    preset: Preset;
+    quality: Quality;
+    /** Held there by the address, for this tab. */
+    forced: boolean;
+    /** Held there by a choice in the settings, on this device. */
+    chosen: boolean;
+    /** One's own mixture, last time there was one. */
+    custom: Custom | null;
+    meter: boolean;
+}
 declare class Graphics {
     private governor;
-    private forced;
     private listeners;
     private snapshot;
     private started;
@@ -73,12 +102,15 @@ declare class Graphics {
     private since;
     /** Read the address, and what this device settled on before. */
     start(): void;
+    private chose;
+    private byItself;
+    private tell;
+    /** Keep to this from now on, on this device; `custom` to change one's own mixture. */
+    choose(preset: Preset, custom?: Custom): void;
+    /** Let it see for itself again what the device can manage. */
+    letGo(): void;
     subscribe: (f: () => void) => () => undefined;
-    get: () => {
-        level: Level;
-        forced: boolean;
-        meter: boolean;
-    };
+    get: () => GraphicsNow;
     /** A frame has been shown, at `t` ms. */
     frame(t: number): void;
     /** What moves has been painted, in `ms`. */
@@ -90,9 +122,5 @@ declare class Graphics {
     reset(): void;
 }
 export declare const graphics: Graphics;
-export declare const useGraphics: () => {
-    level: Level;
-    forced: boolean;
-    meter: boolean;
-};
+export declare const useGraphics: () => GraphicsNow;
 export {};

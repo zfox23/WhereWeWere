@@ -55,7 +55,7 @@ configureBand({
     genre: genrePath,
     album: (albumRef, artId) => (albumRef != null || artId ? albumPath({ albumRef, artId }) : null),
     day: (date) => `/summary/${date}`,
-    span: { to: (from, to) => `/?from=${from}&to=${to}`, label: 'These months on Home' },
+    span: { to: (from, to) => `/?from=${from}&to=${to}`, label: 'Open these months in Home' },
   },
   eyebrow: 'Data Toys · Band Class',
   setUp: { llm: '/data?tab=connection:llm', music: '/settings?tab=plugin:music', musicLabel: 'Settings › Music' },

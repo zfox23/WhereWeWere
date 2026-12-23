@@ -112,7 +112,7 @@ class Group {
                 this.layers.delete(slot);
             }
     }
-    place(c, dpr, close, t) {
+    place(c, dpr, wanted, t) {
         // To the nearest of the screen's own pixels: finer than the art's, so it glides, and never blurred.
         const snap = (v) => Math.round(v * dpr) / dpr;
         const put = (l) => {
@@ -129,13 +129,13 @@ class Group {
                 l.el.style.transform = l.moved = moved;
         };
         for (const [slot, l] of this.layers) {
-            if (slot === 'close' && l.at?.image)
-                l.el.style.display = close ? '' : 'none';
+            if ((slot === 'close' || slot === 'shade') && l.at?.image)
+                l.el.style.display = (slot === 'close' ? wanted.close : wanted.shadows) ? '' : 'none';
             put(l);
         }
         const k = this.blend.for ? Math.min(1, Math.max(0, (t - this.blend.at) / this.blend.for)) : 1;
         const fade = (l, a) => {
-            const o = a.toFixed(3);
+            const o = (wanted.rays ? a : 0).toFixed(3);
             if (l.el.style.opacity !== o)
                 l.el.style.opacity = o;
         };
@@ -210,12 +210,12 @@ export class Stack {
             sheets.forEach(drop);
     }
     /** Lay it all out for this moment. */
-    show(s, c, dpr, close, t = performance.now()) {
+    show(s, c, dpr, wanted, t = performance.now()) {
         for (const [key, g] of this.groups) {
             const on = key === s.from || (key === s.to && s.k > 0);
             g.show(on, key === s.to ? s.k : 1, key === s.to ? 1 : 0);
             if (on)
-                g.place(c, dpr, close, t);
+                g.place(c, dpr, wanted, t);
         }
     }
     /** Forget the groups that aren't wanted any more. */

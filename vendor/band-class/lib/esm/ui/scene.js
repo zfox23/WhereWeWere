@@ -89,7 +89,7 @@ class RoomShow {
             this.rayed = performance.now() + Math.max(RAYS_EVERY, (performance.now() - began) * RAYS_REST);
         return { px, touch: touchable(this.room(k > 0.5 ? to : from), view?.pan ?? 0) };
     }
-    layers(shot, { both, close, rays: lit = true }) {
+    layers(shot, { both, close, rays: lit = true, shadows = true }) {
         const { hour, music, poked, who, view } = shot;
         const { character, pal } = this.setting;
         const m = musicFrom(music, poked);
@@ -107,7 +107,7 @@ class RoomShow {
             let pace = this.paces.get(time);
             if (!pace)
                 this.paces.set(time, (pace = new Pace()));
-            return livePieces(this.room(time), them, m, hour, v, pace, close);
+            return livePieces(this.room(time), them, m, hour, v, pace, close, shadows);
         };
         // Not both: what moves is painted once, by the light there's more of, and goes on the two of them.
         const once = both || times.length < 2 ? null : live(main);
@@ -128,7 +128,7 @@ class RoomShow {
             // (Worked out as what moves is drawn; if that was in the other's light, only that one's are up to date.)
             const g = room.c.ground;
             const at = performance.now();
-            if (g && g.key !== sent.shade && at - sent.shaded > SHADE_EVERY) {
+            if (shadows && g && g.key !== sent.shade && at - sent.shaded > SHADE_EVERY) {
                 [sent.shade, sent.shaded] = [g.key, at];
                 const q = shadePiece(room);
                 if (q)
@@ -214,10 +214,10 @@ class CampShow {
         const px = this.resting((hold) => drawCamp(this.camp, s.w, s.x0, this.campers(s), musicFrom(s.music, s.poked), { ...s, hold }));
         return { px, touch: campTouch(this.camp) };
     }
-    layers(shot) {
+    layers(shot, { rays = true } = {}) {
         const s = shot;
         const m = musicFrom(s.music, s.poked);
-        const all = this.resting((hold) => campPieces(this.camp, s.w, s.x0, SPARE, this.campers(s), m, { ...s, hold }));
+        const all = this.resting((hold) => campPieces(this.camp, s.w, s.x0, SPARE, this.campers(s), m, { ...s, hold: hold || !rays })).filter((p) => rays || !p.slot.startsWith('ray-'));
         // (Rays that are as they were have been sent.)
         const pieces = all.filter((p) => this.lit.get(p.slot) !== p.px);
         for (const p of pieces)

@@ -21,6 +21,13 @@ export interface LayerFrame {
     touch: Touchable[];
     ms: number;
 }
+/** How much of a frame is wanted (graphics.ts says). */
+export interface LayerWants {
+    both: boolean;
+    close: boolean;
+    rays: boolean;
+    shadows: boolean;
+}
 /** The sun's rays by themselves, for a Stack that has the rest. */
 export interface RayFrame {
     turn: number;
@@ -55,10 +62,7 @@ export declare class Painter {
     /** A frame (null: not painted yet). Straight away, when it's painted here. */
     shoot(shot: Shot): Frameful | null | Promise<Frameful | null>;
     /** A frame in layers, for a Stack (null: not painted yet, or there are no workers). */
-    layers(shot: Shot, o: {
-        both: boolean;
-        close: boolean;
-    }): Promise<LayerFrame | null> | null;
+    layers(shot: Shot, o: LayerWants): Promise<LayerFrame | null> | null;
     /** Whether someone's free to work out the sun's rays by themselves. */
     get lights(): boolean;
     /** The sun's rays, where someone's free to work them out while the rest is painted (null: nobody is, or they're as they were). `t`: ms. */

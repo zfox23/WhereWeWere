@@ -2,7 +2,8 @@
  * Band Class — how finely the pictures are drawn, so that they keep up. By
  * itself it starts at the best the device ought to manage, watches how long
  * frames really take, and steps down when they're late (and back up, warily,
- * when there's time to spare). What a device settled on is remembered.
+ * when there's time to spare). What a device settled on is remembered. Once
+ * someone has chosen for themselves (SettingsDialog.tsx) it's kept to that.
  *
  * In the address, for this tab: ?graphics=high, medium, low or basic holds it
  * there (auto lets go), and ?fps=1 shows how it's doing (?fps=0 hides it).
@@ -11,11 +12,23 @@ import { useSyncExternalStore } from 'react';
 import { isExported } from './host';
 export const LEVELS = ['high', 'medium', 'low', 'basic'];
 export const QUALITY = {
-    high: { layers: true, paints: 60, both: true, close: true },
-    medium: { layers: true, paints: 30, both: false, close: true },
-    low: { layers: true, paints: 20, both: false, close: false },
-    basic: { layers: false, paints: 20, both: false, close: false },
+    high: { layers: true, paints: 60, both: true, close: true, rays: true, shadows: true },
+    medium: { layers: true, paints: 30, both: false, close: true, rays: true, shadows: true },
+    low: { layers: true, paints: 20, both: false, close: false, rays: false, shadows: false },
+    basic: { layers: false, paints: 20, both: false, close: false, rays: true, shadows: true },
 };
+/** How often things that move may be painted, a second. */
+export const PAINTS = [15, 20, 30, 45, 60];
+/** A choice as it was kept; null when it's no use. */
+export function cleanChoice(v) {
+    const r = (v && typeof v === 'object' ? v : {});
+    if (!['high', 'medium', 'low', 'custom'].includes(r.preset))
+        return null;
+    const c = r.custom && typeof r.custom === 'object' ? r.custom : null;
+    const on = (k) => (typeof c?.[k] === 'boolean' ? c[k] : QUALITY.medium[k]);
+    const custom = c ? { paints: PAINTS.includes(c.paints) ? c.paints : QUALITY.medium.paints, both: on('both'), close: on('close'), rays: on('rays'), shadows: on('shadows') } : null;
+    return r.preset === 'custom' && !custom ? null : { preset: r.preset, custom };
+}
 /** The frame rate to keep to, and what counts as a late frame (ms): one and a half of its frames. */
 const TARGET = 60;
 const LATE = (1000 / TARGET) * 1.5;
@@ -109,6 +122,7 @@ const isLevel = (v) => LEVELS.includes(v);
 const FORCED = 'wwp.band.graphics';
 const METER = 'wwp.band.fps';
 const SETTLED = 'wwp.band.graphics.settled.v1';
+const CHOSEN = 'wwp.band.graphics.chosen.v1';
 const get = (s, k) => {
     try {
         return s().getItem(k);
@@ -156,11 +170,11 @@ export function guess(cores = navigator.hardwareConcurrency ?? 4, memory = navig
         return 'medium';
     return 'high';
 }
+const nowAt = (level, o = {}) => ({ level, preset: level === 'basic' ? 'low' : level, quality: QUALITY[level], forced: false, chosen: false, custom: null, meter: false, ...o });
 class Graphics {
     governor = null;
-    forced = null;
     listeners = new Set();
-    snapshot = { level: 'high', forced: false, meter: false };
+    snapshot = nowAt('high');
     started = false;
     readings = { fps: 0, paint: 0, paints: 0 };
     frames = 0;
@@ -173,12 +187,61 @@ class Graphics {
         this.started = true;
         const { level, meter } = askedFor(window.location.search);
         const can = canLayer();
-        this.forced = level;
-        const settled = get(device, SETTLED);
+        let kept = null;
+        try {
+            kept = cleanChoice(JSON.parse(get(device, CHOSEN) ?? 'null'));
+        }
+        catch {
+            /* not one of ours */
+        }
+        const custom = kept?.custom ?? null;
         // (Without layers there's only basic, whatever's asked.)
-        const from = !can ? 'basic' : (level ?? (isLevel(settled) ? settled : guess()));
-        this.governor = can && !level ? new Governor(from) : null;
-        this.snapshot = { level: from, forced: !!level, meter };
+        if (!can)
+            this.snapshot = nowAt('basic', { forced: !!level, custom, meter });
+        else if (level)
+            this.snapshot = nowAt(level, { forced: true, custom, meter });
+        else if (kept)
+            this.snapshot = this.chose(kept, meter);
+        else
+            this.byItself(custom, meter);
+    }
+    chose({ preset, custom }, meter) {
+        return preset === 'custom' ? nowAt('high', { preset, quality: { ...custom, layers: true }, chosen: true, custom, meter }) : nowAt(preset, { chosen: true, custom, meter });
+    }
+    byItself(custom, meter) {
+        const settled = get(device, SETTLED);
+        const from = isLevel(settled) ? settled : guess();
+        this.governor = new Governor(from);
+        this.snapshot = nowAt(from, { custom, meter });
+    }
+    tell() {
+        this.listeners.forEach((f) => f());
+    }
+    /** Keep to this from now on, on this device; `custom` to change one's own mixture. */
+    choose(preset, custom) {
+        this.start();
+        if (!canLayer())
+            return;
+        const { quality, custom: had, meter } = this.snapshot;
+        // One's own begins as whatever is showing.
+        const { layers: _, ...now } = quality;
+        const choice = { preset, custom: custom ?? had ?? (preset === 'custom' ? now : null) };
+        put(device, CHOSEN, JSON.stringify(choice));
+        put(tab, FORCED, null);
+        this.governor = null;
+        this.snapshot = this.chose(choice, meter);
+        this.tell();
+    }
+    /** Let it see for itself again what the device can manage. */
+    letGo() {
+        this.start();
+        if (!canLayer())
+            return;
+        put(device, CHOSEN, null);
+        put(device, SETTLED, null);
+        put(tab, FORCED, null);
+        this.byItself(this.snapshot.custom, this.snapshot.meter);
+        this.tell();
     }
     subscribe = (f) => {
         this.listeners.add(f);
@@ -200,8 +263,8 @@ class Graphics {
             return;
         const { level } = this.governor;
         put(device, SETTLED, level);
-        this.snapshot = { ...this.snapshot, level };
-        this.listeners.forEach((f) => f());
+        this.snapshot = nowAt(level, { custom: this.snapshot.custom, meter: this.snapshot.meter });
+        this.tell();
     }
     /** What moves has been painted, in `ms`. */
     paint(ms) {
@@ -216,8 +279,8 @@ class Graphics {
         if (this.snapshot.level === 'basic')
             return;
         this.governor = null;
-        this.snapshot = { ...this.snapshot, level: 'basic' };
-        this.listeners.forEach((f) => f());
+        this.snapshot = nowAt('basic', { forced: this.snapshot.forced, custom: this.snapshot.custom, meter: this.snapshot.meter });
+        this.tell();
     }
     /** For tests: as if just opened. */
     reset() {
