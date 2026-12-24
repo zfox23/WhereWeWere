@@ -32,7 +32,7 @@ Add as many as you like; one is the **default**. **Who writes what** lists the f
 |---|---|
 | Model | Loaded from the provider once the address or key is in (which also checks the connection), or typed. |
 | Reasoning | "Model's default" sends nothing. Not every model takes every level; an error says so. Anthropic has no "none": use `low`. |
-| Context window | Filled in when the provider reports it (Anthropic, Google, vLLM, llama-server). OpenAI doesn't, so check the model's page. Decides whether a period fits in one request or is condensed in chunks first. |
+| Context window | Filled in when the provider reports it (Anthropic, Google, vLLM, llama-server). OpenAI doesn't, so check the model's page. Decides whether a period fits in one request or is condensed in chunks first. Band Class (with the Search Constellation) lets a reply, thinking included, take up to half of it. |
 | Longest reply | The model's output limit, if reported. Cloud requests ask for 16,000 tokens more than the reply needs, because hidden thinking counts towards the limit; this caps that. Set it if a model refuses the request as too long. |
 
 OpenAI and Google are called through chat completions (Google's OpenAI-compatible endpoint), so OpenAI models that only work with its Responses API can't be used. The provider code is in `server/src/services/llmProviders.ts`, the requests in `llmClient.ts`.

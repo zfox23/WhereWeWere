@@ -647,7 +647,7 @@ function mergeDraft(current, raw, fields, force, catalog = {}) {
 }
 /** A reply is asked for this often, with more room each time it was cut off. */
 const TRIES = 3;
-/** The most room for one reply, thinking included. Only what's used costs time. */
+/** The most room for one reply, thinking included, when the app doesn't say what the model can take (`BandLlm.most`). */
 const MOST_TOKENS = 60_000;
 /**
  * Room for the universe. The model thinks about it for longer than it writes
@@ -660,14 +660,18 @@ async function askForJson(llm, system, user, tokens = 3500, want = { what: 'a re
     const room = typeof tokens === 'number' ? { tokens } : tokens;
     let repaired = false;
     let wrong = '';
+    let cuts = 0;
+    /** What was asked for last: as much as the model can give, if that's known. */
+    let given = room.tokens;
     for (let i = 1; i <= TRIES; i++) {
         if (i > 1)
             await want.again?.(i, TRIES);
         let cut = false;
         const ask = async (sys, text) => {
             cut = false;
+            given = Math.max(room.tokens, llm.most?.(sys, text) ?? 0);
             try {
-                return await llm.ask(sys, text, room.tokens, () => {
+                return await llm.ask(sys, text, given, () => {
                     cut = true;
                 });
             }
@@ -680,7 +684,7 @@ async function askForJson(llm, system, user, tokens = 3500, want = { what: 'a re
         };
         const check = (reply) => {
             const found = cut ? null : (0, json_1.extractJson)(reply);
-            wrong = cut ? `cut off at ${room.tokens} tokens` : found ? want.lacks(found) : 'not whole JSON';
+            wrong = cut ? `cut off at ${given} tokens` : found ? want.lacks(found) : 'not whole JSON';
             // What was wrong, for whoever runs this; never what it said.
             if (wrong)
                 console.warn(`Band Class: ${want.what} couldn’t be used (try ${i} of ${TRIES}): ${wrong}; ${reply.length} characters.`);
@@ -690,8 +694,12 @@ async function askForJson(llm, system, user, tokens = 3500, want = { what: 'a re
         const found = check(reply);
         if (found)
             return found;
-        if (cut)
+        if (cut) {
+            // With all the room there is, once more may do; more often than that, it's going round in circles.
+            if (++cuts > 1 && given > room.tokens)
+                break;
             room.tokens = Math.min(MOST_TOKENS, room.tokens * 2);
+        }
         else if (!repaired && !(0, json_1.extractJson)(reply)) {
             repaired = true;
             const mended = check(await ask(REPAIR_SYSTEM, reply.slice(0, 80_000)));
@@ -738,6 +746,7 @@ async function askVeiled(llm, veil, system, user, tokens, want, seen = (raw) => 
 function counted(llm, sizes) {
     return (step) => ({
         room: llm.room,
+        most: llm.most,
         ask: async (system, user, maxTokens, onCut) => {
             const s = (sizes[step] ??= { calls: 0, chars_in: 0, chars_out: 0, tokens_in: 0, tokens_out: 0 });
             s.calls++;

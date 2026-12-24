@@ -53,6 +53,12 @@ export interface BandLlm {
         input: number;
         output: number;
     }) => void) => Promise<string>;
+    /**
+     * The most tokens a reply to this may take, thinking included, by how the
+     * model is set up. Only what's used costs time, and a reply that's cut off
+     * is thrown away, so that's what is asked for when it's known.
+     */
+    most?: (system: string, user: string) => number | null;
     /** How many characters of input fit, keeping `reserveTokens` back. */
     room: (reserveTokens: number) => number;
 }

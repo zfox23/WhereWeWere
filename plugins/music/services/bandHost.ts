@@ -42,6 +42,13 @@ const activeJob = async (personId: string, type: string): Promise<string | null>
 const llmFrom = (settings: LlmSettings): BandLlm => ({
   ask: (system, user, maxTokens, onCut, onUsage) => callLlm(settings, system, user, Math.min(maxTokens, Math.floor(settings.context_window / 2)), { stream: true, onCut, onUsage }),
   room: (reserve) => finalCharBudget(settings, reserve),
+  // Half the context window, or what the prompt leaves of it; the model's longest reply, if that's less. A cloud model
+  // whose longest reply isn't known may refuse to be asked for so much, so there Band Class goes by its own guesses.
+  most: (system, user) => {
+    if (providerInfo(settings.provider)?.cloud && !settings.max_output_tokens) return null;
+    const left = settings.context_window - Math.ceil((system.length + user.length) / 3) - 1000;
+    return Math.min(Math.floor(settings.context_window / 2), left, settings.max_output_tokens ?? Infinity);
+  },
 });
 
 const hostOf = (url: string): string => {
