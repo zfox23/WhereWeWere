@@ -9,6 +9,7 @@
  *   <base>/people                who may visit, whom one may, and the open link
  *   <base>/visit/:person[/:id]   somebody else's class
  *   <base>/sky                   the Search Constellation: only one's own, never in an exported copy
+ *   <base>/debug[/:kit]          every room, and one by itself to try out; never in an exported copy
  *   <base>/camp                  the camps one is at
  *   <base>/camp/:campId          Band Camp
  *

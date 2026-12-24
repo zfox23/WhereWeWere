@@ -47,8 +47,8 @@ ctx.onmessage = ({ data: e }) => {
     if (e.do === 'shoot') {
         if (!scene)
             return;
-        const { px, touch } = scene.shoot(e.shot);
-        ctx.postMessage({ did: 'shoot', n: e.n, w: px.w, h: px.h, data: px.data, touch }, [px.data.buffer]);
+        const { px, touch, secrets } = scene.shoot(e.shot);
+        ctx.postMessage({ did: 'shoot', n: e.n, w: px.w, h: px.h, data: px.data, touch, secrets }, [px.data.buffer]);
         return;
     }
     if (e.do === 'probe') {
@@ -66,9 +66,9 @@ ctx.onmessage = ({ data: e }) => {
             return;
         try {
             const from = performance.now();
-            const { sets, touch } = scene.layers(e.shot, e);
+            const { sets, touch, secrets } = scene.layers(e.shot, e);
             const out = sets.map((s) => ({ time: s.time, still: s.still, slots: s.slots, rays: s.rays, sheets: s.pieces.map((q) => sheet(q, e.bitmaps)) }));
-            ctx.postMessage({ did: 'layers', n: e.n, of: latest, sets: out, touch, ms: performance.now() - from }, given(out.flatMap((s) => s.sheets)));
+            ctx.postMessage({ did: 'layers', n: e.n, of: latest, sets: out, touch, secrets, ms: performance.now() - from }, given(out.flatMap((s) => s.sheets)));
         }
         catch (err) {
             console.error('Band Class: a frame couldn’t be made in layers:', err);

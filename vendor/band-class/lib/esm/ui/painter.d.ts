@@ -19,6 +19,7 @@ export interface LayerFrame {
     turn: number;
     sets: Sheets[];
     touch: Touchable[];
+    secrets?: (readonly string[])[];
     ms: number;
 }
 /** How much of a frame is wanted (graphics.ts says). */

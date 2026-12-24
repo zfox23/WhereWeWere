@@ -56,6 +56,7 @@ export type FromRoom = {
     h: number;
     data: Uint8ClampedArray<ArrayBuffer>;
     touch: Touchable[];
+    secrets?: (readonly string[])[];
 } | {
     did: 'rays';
     n: number;
@@ -81,5 +82,6 @@ export type FromRoom = {
     of: number;
     sets: Sheets[];
     touch: Touchable[];
+    secrets?: (readonly string[])[];
     ms: number;
 };

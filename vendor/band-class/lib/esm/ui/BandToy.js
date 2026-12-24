@@ -10,6 +10,7 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
  *   <base>/people                who may visit, whom one may, and the open link
  *   <base>/visit/:person[/:id]   somebody else's class
  *   <base>/sky                   the Search Constellation: only one's own, never in an exported copy
+ *   <base>/debug[/:kit]          every room, and one by itself to try out; never in an exported copy
  *   <base>/camp                  the camps one is at
  *   <base>/camp/:campId          Band Camp
  *
@@ -26,6 +27,7 @@ import { BandContext, useBandState } from './useBand';
 import CampPage from './CampPage';
 import CampsPage from './CampsPage';
 import ClassroomPage from './ClassroomPage';
+import { DebugRoom, DebugRooms } from './DebugPage';
 import { bandHost, isExported } from './host';
 import PeoplePage from './PeoplePage';
 import { GraphicsMeter } from './Picture';
@@ -56,7 +58,7 @@ function Camp() {
     return _jsx(CampPage, {}, campId);
 }
 export function BandClass() {
-    return (_jsx(Frame, { children: _jsxs(Routes, { children: [_jsx(Route, { path: "people", element: _jsx(PeoplePage, {}) }), _jsx(Route, { path: "camp", element: _jsx(CampsPage, {}) }), _jsx(Route, { path: "camp/:campId", element: _jsx(Camp, {}) }), !isExported() && _jsx(Route, { path: "sky", element: _jsx(Sky, {}) }), _jsx(Route, { path: "visit/:person/*", element: _jsx(Visit, {}) }), _jsx(Route, { path: "*", element: _jsx(Class, { source: MINE }) })] }) }));
+    return (_jsx(Frame, { children: _jsxs(Routes, { children: [_jsx(Route, { path: "people", element: _jsx(PeoplePage, {}) }), _jsx(Route, { path: "camp", element: _jsx(CampsPage, {}) }), _jsx(Route, { path: "camp/:campId", element: _jsx(Camp, {}) }), !isExported() && _jsx(Route, { path: "sky", element: _jsx(Sky, {}) }), !isExported() && _jsx(Route, { path: "debug", element: _jsx(DebugRooms, {}) }), !isExported() && _jsx(Route, { path: "debug/:kit", element: _jsx(DebugRoom, {}) }), _jsx(Route, { path: "visit/:person/*", element: _jsx(Visit, {}) }), _jsx(Route, { path: "*", element: _jsx(Class, { source: MINE }) })] }) }));
 }
 /** For a route ending in `:token/*`, outside whatever asks people to sign in. */
 export function OpenClass() {

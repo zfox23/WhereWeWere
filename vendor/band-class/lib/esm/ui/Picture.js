@@ -37,7 +37,7 @@ function Whole({ scenes, width, height, ...rest }) {
             if (!f)
                 return null;
             graphics.paint(performance.now() - from);
-            scenes.touch(f.touch);
+            scenes.touch(f.touch, f.secrets);
             return f.px;
         };
         return got instanceof Promise ? got.then(keep) : keep(got);
@@ -105,7 +105,7 @@ function Layered({ scenes, width: _w, height: _h, label, style, ...rest }) {
                     stack.live(key, s.sheets, s.slots, s.rays);
                     ready.add(key);
                 }
-                now.current.touch(f.touch);
+                now.current.touch(f.touch, f.secrets);
             });
         };
         const light = (t) => {

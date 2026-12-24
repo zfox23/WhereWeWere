@@ -24,8 +24,8 @@ export interface Scenes {
     look: (still: boolean, t: number) => Moment | null;
     /** What to paint next, as things are now. */
     shot: (still: boolean) => Shot | null;
-    /** What can be touched, as last painted. */
-    touch: (z: Touchable[]) => void;
+    /** What can be touched, as last painted; and what's hidden in a room. */
+    touch: (z: Touchable[], secrets?: (readonly string[])[]) => void;
 }
 interface Props {
     /** The whole picture's size, in art px. */

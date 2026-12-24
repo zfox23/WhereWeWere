@@ -89,6 +89,8 @@ export interface Frameful {
     px: Px;
     /** What can be touched, each where it is in the picture's own coordinates, looking from there. */
     touch: Touchable[];
+    /** What's hidden in a room: things to touch one after another (`secret` in stage.ts). */
+    secrets?: (readonly string[])[];
 }
 /** Some of a picture's layers. `slots`: all of those that come and go, there now. */
 export interface LayerSet {
@@ -103,6 +105,7 @@ export interface LayerSet {
 export interface Layerful {
     sets: LayerSet[];
     touch: Touchable[];
+    secrets?: (readonly string[])[];
 }
 /** The times of day a frame at `hour` is made of: two while one fades into the next. */
 export declare const timesAt: (hour: number) => Time[];

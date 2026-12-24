@@ -53,7 +53,7 @@ class Hand {
     }
     async shoot(shot) {
         const r = await this.ask({ do: 'shoot', n: ++this.n, shot });
-        return r?.did === 'shoot' ? { px: Px.of(r.w, r.h, r.data), touch: r.touch } : null;
+        return r?.did === 'shoot' ? { px: Px.of(r.w, r.h, r.data), touch: r.touch, secrets: r.secrets } : null;
     }
     async rays(shot) {
         const r = await this.ask({ do: 'rays', n: ++this.n, shot, bitmaps: (await bitmaps) ?? false });
@@ -84,7 +84,7 @@ class Hand {
         for (const n of this.turns.keys())
             if (n < r.of)
                 this.turns.delete(n);
-        return { turn, sets: r.sets, touch: r.touch, ms: r.ms };
+        return { turn, sets: r.sets, touch: r.touch, secrets: r.secrets, ms: r.ms };
     }
     forget() {
         this.worker.postMessage({ do: 'forget' });

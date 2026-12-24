@@ -46,6 +46,8 @@ The rooms, the classroom and Band Camp aim for 60 frames a second or more, and p
 
 In all but basic, looking around runs at the screen's own rate.
 
+To try the rooms out, open **Settings › Debug › All the rooms** (`/toys/band/debug`). It lists every room, and each opens by itself with sliders for the bass, mids, highs, energy, tempo and hour, up to four people, outlines of what can be clicked, and a button that shows what's hidden. Nothing done there is saved.
+
 ## What stays in WhereWeWere
 
 Band Class asks its host app for whatever it can't know. A standalone app would have its own version of these:

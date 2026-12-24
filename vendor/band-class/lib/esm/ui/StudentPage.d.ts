@@ -13,4 +13,7 @@
  * The room is wider than the picture: the cursor, a dragging finger or a
  * tilted phone looks around it (look.ts).
  */
+import { type Character } from '../core/state';
+/** A room that's nobody's home, just as it is. */
+export declare const publicRoom: (kit: string) => Character;
 export default function StudentPage(): import("react").JSX.Element;
