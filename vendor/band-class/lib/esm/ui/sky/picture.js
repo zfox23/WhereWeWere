@@ -2,7 +2,8 @@
  * Band Class — the Search Constellation drawn with WebGL: tens of thousands
  * of stars, and the clouds they're in, sixty times a second.
  */
-import { BACK_FS, CLOUD_FS, CLOUD_VS, FLAT_VS, GRAIN_FS, LINE_FS, LINE_VS, NIGHT_FS, PAINTED, STAR_FS, STAR_VS } from './shaders';
+import { rng } from '../pixel';
+import { BACK_FS, CLOUD_FS, CLOUD_VS, FLAT_VS, GRAIN_FS, LINE_FS, LINE_VS, NIGHT_FS, PAINTED, STAR_FS, STAR_VS, TABLE } from './shaders';
 export const PER_STAR = 8;
 const DAY = 86_400_000;
 const GRAIN = 512;
@@ -18,6 +19,7 @@ export class SkyPicture {
     starData;
     foundData;
     lineData;
+    table;
     nightTex;
     grainTex;
     most;
@@ -49,7 +51,9 @@ export class SkyPicture {
         this.foundData = gl.createBuffer();
         this.lineData = gl.createBuffer();
         this.most = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)?.[1] ?? 64;
-        // The night and the grain: painted once.
+        // The night and the grain: painted once, from a table of random numbers.
+        const r = rng(20);
+        this.table = this.texture(gl.REPEAT, gl.NEAREST, TABLE, TABLE, Uint8Array.from({ length: TABLE * TABLE * 4 }, () => Math.floor(r() * 256)));
         const big = Math.min(2048, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048);
         this.nightTex = this.painted(this.night, big, Math.round((big * PAINTED[3]) / PAINTED[2]), gl.CLAMP_TO_EDGE);
         this.grainTex = this.painted(this.grain, GRAIN, GRAIN, gl.REPEAT);
@@ -79,21 +83,29 @@ export class SkyPicture {
             },
         };
     }
-    painted(p, w, h, wrap) {
+    texture(wrap, filter, w, h, data) {
         const { gl } = this;
         const tex = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
         for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
             gl.texParameteri(gl.TEXTURE_2D, side, wrap);
         for (const way of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
-            gl.texParameteri(gl.TEXTURE_2D, way, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, way, filter);
+        return tex;
+    }
+    painted(p, w, h, wrap) {
+        const { gl } = this;
+        const tex = this.texture(wrap, gl.LINEAR, w, h, null);
         const frame = gl.createFramebuffer();
         gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
         gl.viewport(0, 0, w, h);
         gl.disable(gl.BLEND);
         gl.useProgram(p.is);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.table);
+        gl.uniform1i(p.at('u_table'), 0);
         gl.uniform4f(p.at('u_part'), ...PAINTED);
         this.square();
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);

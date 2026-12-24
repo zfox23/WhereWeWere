@@ -2,7 +2,7 @@
  * Band Class — the Search Constellation drawn with WebGL: tens of thousands
  * of stars, and the clouds they're in, sixty times a second.
  */
-import type { RGB } from '../pixel';
+import { type RGB } from '../pixel';
 import type { Box, Cam } from './view';
 /** What the stars are drawn from; one of each for every star. */
 export interface StarField {
@@ -57,6 +57,7 @@ export declare class SkyPicture {
     private readonly starData;
     private readonly foundData;
     private readonly lineData;
+    private readonly table;
     private readonly nightTex;
     private readonly grainTex;
     private readonly most;
@@ -66,6 +67,7 @@ export declare class SkyPicture {
     static on(canvas: HTMLCanvasElement): SkyPicture | null;
     constructor(gl: WebGLRenderingContext);
     private program;
+    private texture;
     private painted;
     /** Point the program's attributes at a buffer: [how many numbers, from which]. */
     private feed;
