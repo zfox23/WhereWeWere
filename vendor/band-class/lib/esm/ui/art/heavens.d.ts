@@ -13,7 +13,7 @@
  * wherever we look: each thing's shadow falls as if we stood in front of it.
  * Pure (no DOM).
  */
-import { Px } from '../pixel';
+import { Px, type RGB } from '../pixel';
 /** Where the sun and moon go, in core coordinates. */
 export interface Arc {
     x0: number;
@@ -29,6 +29,13 @@ export interface Heaven {
     copper?: boolean;
     /** The moon goes over the sun in the middle of the day: all of it, at noon. */
     eclipse?: boolean;
+    /** Another world's sun: the colour of its glow, and of its face. */
+    own?: {
+        glow: RGB;
+        face: RGB;
+    };
+    /** No moon (what lights the night is painted): its shadows still turn. */
+    moonless?: boolean;
     /** The bare sky, and the sky with its clouds, as they were painted (0: no sky there). */
     bare: Uint32Array;
     clouded: Uint32Array;

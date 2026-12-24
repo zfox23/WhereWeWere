@@ -742,7 +742,7 @@ export function rayPieces(room, hours, v, m) {
         return room.rays.pieces;
     const pan = Math.round(v.pan / RAY_PAN) * RAY_PAN;
     const now = nowAt(Math.round(mod(hours, 4) / RAY_HOUR) * RAY_HOUR, heaven.arc, heaven.r);
-    const light = raysOf(now, heaven.copper);
+    const light = raysOf(now, heaven.copper, heaven.own?.glow, heaven.moonless);
     if (heaven.eclipse)
         light.a *= 1 - eclipsed(now).dark;
     const slides = layers.map((l) => slid(c, l.rate, pan, true));

@@ -82,12 +82,14 @@ export function drawBody(p, h, n, world) {
     const [dx, dy] = [world.ox - p.ox, world.oy - p.oy];
     const openAt = (x, y) => (x + dx >= 0 && x + dx < world.w && y + dy >= 0 && y + dy < world.h ? h.open[(y + dy) * world.w + x + dx] : 0);
     const sun = n.kind === 'sun';
+    if (!sun && h.moonless)
+        return;
     const cx = Math.round(n.x + p.ox);
     const cy = Math.round(n.y + p.oy);
     const d = p.data;
     const up = clamp(n.high / 0.6);
     const copper = h.copper && !sun;
-    const col = sun ? mix([255, 150, 84], [255, 246, 208], up) : copper ? [200, 90, 60] : [120, 130, 220];
+    const col = sun ? h.own?.glow ?? mix([255, 150, 84], [255, 246, 208], up) : copper ? [200, 90, 60] : [120, 130, 220];
     const rx = Math.round(h.r * (sun ? 9 - 4 * up : copper ? 3 : 4));
     const ry = Math.round(h.r * (sun ? 6 - up : copper ? 3 : 4));
     const over = h.eclipse && sun ? eclipsed(n) : null;
@@ -110,7 +112,7 @@ export function drawBody(p, h, n, world) {
                     d[i * 4 + k] += (255 - d[i * 4 + k]) * (col[k] / 255) * f;
         }
     const R = sun ? Math.round(h.r * (over ? 1 : 1.25 - 0.4 * up)) : h.r;
-    const face = sun ? mix([255, 226, 164], [255, 250, 224], up) : [0, 0, 0];
+    const face = sun ? h.own?.face ?? mix([255, 226, 164], [255, 250, 224], up) : [0, 0, 0];
     const pale = ramp('#efe8d2');
     for (let b = -R; b <= R; b++)
         for (let a = -R; a <= R; a++) {

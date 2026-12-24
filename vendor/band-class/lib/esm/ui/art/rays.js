@@ -200,12 +200,14 @@ function arcs(w, h, cx, cy) {
     return { sides, near };
 }
 /** The colour of the light just now, and how strongly it shows on the haze. */
-export function raysOf(n, copper = false) {
+export function raysOf(n, copper = false, own, moonless = false) {
+    if (n.kind === 'moon' && moonless)
+        return { col: [168, 184, 255], a: 0 };
     if (n.kind === 'moon')
         return { col: copper ? [214, 120, 86] : [168, 184, 255], a: 0.34 * n.a };
     const up = Math.min(1, n.high / 0.6);
     // (Low, it comes through more air, and all but level.)
-    return { col: mix([255, 206, 138], [255, 250, 226], up), a: n.a * (1 - 0.45 * up) };
+    return { col: own ?? mix([255, 206, 138], [255, 250, 226], up), a: n.a * (1 - 0.45 * up) };
 }
 /** Brightness goes in steps of this much, dithered. */
 const STEP = 0.045;

@@ -84,7 +84,7 @@ export interface Lit {
 /** Work out where the light gets to. */
 export declare function lightAir(o: Air): Lit;
 /** The colour of the light just now, and how strongly it shows on the haze. */
-export declare function raysOf(n: Now, copper?: boolean): {
+export declare function raysOf(n: Now, copper?: boolean, own?: RGB, moonless?: boolean): {
     col: RGB;
     a: number;
 };

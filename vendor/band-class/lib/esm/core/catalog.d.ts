@@ -42,6 +42,9 @@ export declare const KIT_CATEGORIES: readonly [{
 }, {
     readonly id: 'travel';
     readonly label: 'On the move';
+}, {
+    readonly id: 'scifi';
+    readonly label: 'Science Fiction';
 }];
 export type KitCategory = (typeof KIT_CATEGORIES)[number]['id'];
 export interface KitItem extends CatalogItem {
