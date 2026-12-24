@@ -111,6 +111,42 @@ services:
               count: all
               capabilities: [gpu]
 
+  # Optional embeddings model (llama.cpp behind an OpenAI-compatible API), for Notes analysis and Band
+  # Class's Search Constellation. Not started by default; enable with:
+  #   docker compose --profile embeddings up -d embeddings
+  # On the first start it downloads Qwen3-Embedding-0.6B (about 640 MB). Then in the app:
+  # Data -> Connections -> Note embeddings, URL http://embeddings:8080/v1, model qwen3-embedding-0.6b.
+  # It takes about 1.8 GB of GPU memory. No port is published: only the server container uses it.
+  # Requires an NVIDIA GPU and the NVIDIA Container Toolkit.
+  embeddings:
+    profiles: ["embeddings"]
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    restart: unless-stopped
+    # Four requests at once, 2,048 tokens each: the app sends texts of at most 2,000 characters. The model's
+    # vector is its last token's (--pooling last), and a text has to fit in one batch (-ub).
+    command: >-
+      -hf Qwen/Qwen3-Embedding-0.6B-GGUF:Q8_0 --alias qwen3-embedding-0.6b
+      --embeddings --pooling last -c 8192 -np 4 -b 2048 -ub 2048 -ngl 99 --host 0.0.0.0 --port 8080
+    environment:
+      LLAMA_CACHE: /models
+      HF_HOME: /models
+    volumes:
+      - embedding_models:/models
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8080/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      # The first start downloads the model.
+      start_period: 600s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
   client:
     build:
       context: .
@@ -132,3 +168,4 @@ volumes:
   postgres_data:
   whisper_cpp_models:
   diarization_models:
+  embedding_models:

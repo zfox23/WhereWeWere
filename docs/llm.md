@@ -12,6 +12,14 @@ WhereWeWere's AI features use language models you set up yourself: your own Open
 
 Audio transcription uses its own endpoint; see [Audio notes](audio-notes.md). Embeddings (Notes analysis, and the Search Constellation, which sends every distinct search) are set in **Data → Connections → Note embeddings**: pick one of your LLM configurations to use its server and key, or enter another address. Anthropic has no embeddings. Changing the default LLM never changes the embeddings server.
 
+Docker Compose ships an optional embeddings service ([llama.cpp](https://github.com/ggml-org/llama.cpp) with Qwen3-Embedding-0.6B; about 1.8 GB of memory on an NVIDIA GPU):
+
+```bash
+docker compose --profile embeddings up -d embeddings
+```
+
+Then in **Data → Connections → Note embeddings** choose **Its own address**, URL `http://embeddings:8080/v1`, model `qwen3-embedding-0.6b`, no key. The first start downloads the model (about 640 MB). After changing the model, run Notes analysis again, and redraw the Search Constellation if you have one: vectors of different models can't be compared.
+
 ## Several configurations
 
 Add as many as you like; one is the **default**. **Who writes what** lists the features: each uses the default unless you send it to another configuration. Removing a configuration returns its features to the default, and the default can only be removed last, so data never moves to another service without you choosing it.
