@@ -452,14 +452,13 @@ const POSTCARD_MAX_TOKENS = 16384;
 const POSTCARD_QUERY_MAX_TOKENS = 256;
 
 /**
- * Strip the `id = ANY($1::uuid[])` predicate (and a dangling AND/WHERE) that
- * each plugin's resolveTimestamps branch carries, so we can full-scan the
- * user's entire check-in history instead of resolving a given id list.
+ * Drop the `id = ANY($1::uuid[])` predicate that each plugin's
+ * resolveTimestamps branch carries, so we can full-scan the user's entire
+ * check-in history instead of resolving a given id list. It becomes TRUE, so
+ * whatever other conditions a branch has, before or after it, still hold.
  */
 function stripIdFilter(sql: string): string {
-  return sql
-    .replace(/\s+AND\s+id\s*=\s*ANY\(\$1::uuid\[\]\)/gi, '')
-    .replace(/\s+WHERE\s+id\s*=\s*ANY\(\$1::uuid\[\]\)/gi, '');
+  return sql.replace(/(?<![\w.])id\s*=\s*ANY\(\s*\$1::uuid\[\]\s*\)/gi, 'TRUE');
 }
 
 /**
