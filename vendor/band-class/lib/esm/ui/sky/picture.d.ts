@@ -28,6 +28,8 @@ export interface Shot {
     /** How close one looks, against the whole sky (1). */
     close: number;
     sunk: number;
+    /** The land's foot in the sky's units, and how much sky is over it when all of it's in view. */
+    land: [number, number];
     /** ms. */
     from: number;
     to: number;

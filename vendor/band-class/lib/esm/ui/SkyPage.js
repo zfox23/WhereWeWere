@@ -12,6 +12,7 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { ArrowLeft, Home, List, Loader2, Minus, Plus, Search, X } from 'lucide-react';
+import { SKY } from '../core';
 import { fallbackPalette } from './palette';
 import { GAZE_Y } from './art/figure';
 import { Gazer, HEAD_UP, paintHill } from './art/hilltop';
@@ -29,7 +30,7 @@ import { FirstTime, GroupsPanel, StarPanel } from './sky/Panels';
 import { SkyPicture } from './sky/picture';
 import { HillSound } from './sky/sound';
 import { TimeStrip, dayName } from './sky/TimeStrip';
-import { between, fitSpan, held, homeCam, sunk, toScreen, zoomed } from './sky/view';
+import { BEYOND, between, fitSpan, held, homeCam, sunk, toScreen, zoomed } from './sky/view';
 /** How strongly the clouds glow, at most. */
 const GLOW = 0.42;
 const NAMES = 24;
@@ -240,15 +241,18 @@ function Hill() {
     useEffect(() => picture?.setFound(hits?.found ?? null), [picture, field, hits]);
     const land = useRef(null);
     const [stripRef, strip] = useBoxSize();
-    /** The hill for a picture of this size: `s` CSS px to one of its own. */
+    /** The land, all along under the sky, for a picture of this size: `s` CSS px to one of its own with all the sky in view. */
     const ground = useMemo(() => {
         if (!box || !box.w || !box.h)
             return null;
         // Small under all that sky. The rock only just clears the strip along the bottom, once that's there.
         const s = Math.max(1, Math.round(box.h / 840));
         const up = Math.round((strip?.h ? strip.h + 16 * s : Math.max(56, box.h * 0.08)) / s);
-        const [w, h] = [Math.ceil(box.w / s), up + GAZE_Y + 6];
-        return { s, w, h, hill: paintHill(w, h, { x: w * (box.w < 700 ? 0.36 : 0.31), up }) };
+        const base = homeCam(box).z;
+        const [w, h] = [Math.ceil(((SKY.w + BEYOND * 2) * base) / s), up + GAZE_Y + 6];
+        // Whoever's here is a little left of the middle of what one sees first.
+        const x = SKY.w / 2 + ((box.w < 700 ? 0.36 : 0.31) - 0.5) * (box.w / base);
+        return { s, w, h, base, foot: box.h / base, hill: paintHill(w, h, { x: ((x + BEYOND) * base) / s, up }) };
     }, [box, strip?.h]);
     // --- what they say ------------------------------------------------------------------------
     const [remark, setRemark] = useState(null);
@@ -402,7 +406,11 @@ function Hill() {
             cam.current = c;
             const down = sunk(c, box);
             const { hill, s } = ground;
-            const seat = [hill.seat[0] * s, box.h - (ground.h - hill.seat[1]) * s + down * ground.h * s];
+            // It's a part of the scene: it goes by and comes closer with the sky, and sinks away besides.
+            const k = c.z / ground.base;
+            const [left, foot] = toScreen(c, box, -BEYOND, ground.foot);
+            const top = foot - ground.h * s * k * (1 - down);
+            const seat = [left + hill.seat[0] * s * k, top + hill.seat[1] * s * k];
             // The sky.
             const speaks = n.remark?.group ?? -1;
             const ease = 1 - Math.exp(-dt * 5);
@@ -413,13 +421,13 @@ function Hill() {
             });
             const clock = still ? 0 : (t - began) / 1000;
             picture?.draw({
-                cam: c, box, close: c.z / base, sunk: down, from: n.when.from, to: n.when.to, clock, asked: !!n.hits, lit: n.hits ? 400 : n.lit, glow: shines, lines: inks,
+                cam: c, box, close: c.z / base, sunk: down, land: [ground.foot, box.h / ground.base], from: n.when.from, to: n.when.to, clock, asked: !!n.hits, lit: n.hits ? 400 : n.lit, glow: shines, lines: inks,
             });
             // The hill, when anything on it has moved.
             if (g2 && land.current) {
                 const about = n.hovered >= 0 ? n.hovered : speaks;
                 const at = about >= 0 && groups?.[about] ? toScreen(c, box, groups[about].x, groups[about].y) : null;
-                const from = [seat[0], seat[1] - HEAD_UP * s * 0.6];
+                const from = [seat[0], seat[1] - HEAD_UP * s * k * 0.6];
                 // They look about by themselves, too: now one way, now the other.
                 const idle = [0, 1, 0, 0, -1, 1, 0, 1][Math.floor(clock / 7) % 8];
                 const turn = at ? (at[0] < from[0] - 30 ? -1 : at[0] > from[0] + 30 ? 1 : 0) : idle;
@@ -432,7 +440,7 @@ function Hill() {
                     const px = gazer ? gazer.on(hill, { breath: still ? 0 : breath, turn, point }) : hill.px;
                     g2.putImageData(new ImageData(px.data, px.w, px.h), 0, 0);
                 }
-                land.current.style.transform = `translateY(${(down * 100).toFixed(2)}%)`;
+                land.current.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px) scale(${k.toFixed(4)})`;
                 land.current.style.visibility = down >= 1 ? 'hidden' : 'visible';
             }
             // What's written over it.
@@ -482,7 +490,7 @@ function Hill() {
                 place(tip.current, Math.min(tx + 14, box.w - (tip.current?.offsetWidth ?? 0) - 8), Math.max(8, ty - 40), n.over >= 0 ? 1 : 0);
             }
             const wide = bubble.current?.offsetWidth ?? 0;
-            place(bubble.current, Math.max(8, Math.min(box.w - wide - 8, seat[0] - wide * 0.35)), seat[1] - HEAD_UP * s - (bubble.current?.offsetHeight ?? 0) - 14, n.remark ? 1 - down * 2 : 0);
+            place(bubble.current, Math.max(8, Math.min(box.w - wide - 8, seat[0] - wide * 0.35)), seat[1] - HEAD_UP * s * k - (bubble.current?.offsetHeight ?? 0) - 14, n.remark ? 1 - down * 2 : 0);
         };
         frame = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(frame);
@@ -634,7 +642,7 @@ function Hill() {
     const busy = !!job;
     const lead = companion ? firstName(companion.character.name) || 'Somebody' : null;
     const finds = inTime.length ? [...inTime].reverse().slice(0, 8) : [];
-    return (_jsxs("div", { ref: boxRef, className: "relative overflow-hidden text-stone-200", style: { height: 'calc(100dvh - var(--toy-top))', background: '#080a12' }, onKeyDown: onKey, children: [_jsx("canvas", { ref: setCanvas, "aria-hidden": true, className: "absolute inset-0 h-full w-full" }), ground && (_jsx("canvas", { ref: land, width: ground.w, height: ground.h, "aria-hidden": true, className: "absolute bottom-0 left-0", style: { width: ground.w * ground.s, height: ground.h * ground.s, imageRendering: 'pixelated', willChange: 'transform' } }, `${ground.w}x${ground.h}`)), _jsx("div", { ref: layer, role: "application", "aria-label": `The night sky${lead ? `, with ${lead} beside you` : ''}. Arrow keys look about, plus and minus look closer or further, 0 shows all of it. Use Find to get to a star.`, tabIndex: 0, className: `absolute inset-0 touch-none select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-300/40 ${over >= 0 ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'}`, onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp, onPointerLeave: (e) => {
+    return (_jsxs("div", { ref: boxRef, className: "relative overflow-hidden text-stone-200", style: { height: 'calc(100dvh - var(--toy-top))', background: '#080a12' }, onKeyDown: onKey, children: [_jsx("canvas", { ref: setCanvas, "aria-hidden": true, className: "absolute inset-0 h-full w-full" }), ground && (_jsx("canvas", { ref: land, width: ground.w, height: ground.h, "aria-hidden": true, className: "absolute left-0 top-0 max-w-none origin-top-left", style: { width: ground.w * ground.s, height: ground.h * ground.s, visibility: 'hidden', imageRendering: 'pixelated', willChange: 'transform' } }, `${ground.w}x${ground.h}`)), _jsx("div", { ref: layer, role: "application", "aria-label": `The night sky${lead ? `, with ${lead} beside you` : ''}. Arrow keys look about, plus and minus look closer or further, 0 shows all of it. Use Find to get to a star.`, tabIndex: 0, className: `absolute inset-0 touch-none select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-300/40 ${over >= 0 ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'}`, onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp, onPointerLeave: (e) => {
                     if (e.pointerType !== 'mouse' || downs.current.size)
                         return;
                     setOver(-1);

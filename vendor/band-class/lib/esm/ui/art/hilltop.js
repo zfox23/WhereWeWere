@@ -17,15 +17,16 @@ export function paintHill(w, h, seat) {
     const sx = Math.round(seat.x);
     const sy = h - Math.round(seat.up);
     const top = new Int16Array(w).fill(h);
-    // The far ridge, with its trees: high on the left, gone soon after the rock.
+    // The far ridge, with its trees.
     const r = rng(77);
-    const far = (x) => sy + 17 - Math.max(0, (sx - x) * 0.05) + noise(x / 26, 3, 5) * 9 + Math.max(0, x - sx) * 0.75;
+    // (It goes on to either end: one can look all the way along it.)
+    const far = (x) => sy + 17 - Math.min(9, Math.max(0, (sx - x) * 0.05)) + noise(x / 26, 3, 5) * 9 + noise(x / 90, 8, 5) * 8 + Math.min(7, Math.max(0, x - sx) * 0.1);
     for (let x = 0; x < w; x++)
         for (let y = Math.max(0, Math.round(far(x))); y < h; y++)
             px.set(x, y, FAR);
-    for (let x = -3; x < sx + 30; x += 4 + Math.floor(r() * r() * 22)) {
+    for (let x = -3; x < w + 3; x += 4 + Math.floor(r() * r() * 22)) {
         // Round crowns, mostly; a fir here and there.
-        const foot = far(Math.max(0, x)) + 2;
+        const foot = far(Math.min(w - 1, Math.max(0, x))) + 2;
         const tall = 4 + r() * r() * 12;
         if (r() < 0.25)
             for (let j = 0; j < tall + 5; j++)

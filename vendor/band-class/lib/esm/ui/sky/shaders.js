@@ -88,15 +88,17 @@ uniform vec4 u_part;
 uniform vec3 u_cam;
 uniform vec2 u_box;
 uniform float u_sunk;
+/** Where the land is: how far down, and how much sky there was over it to begin with. */
+uniform vec2 u_land;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 void main() {
   vec2 px = vec2(v_uv.x, 1.0 - v_uv.y) * u_box;
   vec2 w = u_cam.xy + (px - u_box * 0.5) / u_cam.z;
   vec4 night = texture2D(u_night, (w - u_part.xy) / u_part.zw);
   vec3 col = night.rgb + vec3(0.80, 0.85, 1.0) * night.a * 0.30 * (1.0 - u_sunk);
-  float up = (u_box.y - px.y) / u_box.y + u_sunk * 0.55;
-  float side = px.x / u_box.x;
-  float low = exp(-pow(up / 0.30, 2.0));
+  float up = max(0.0, (u_land.x - w.y) / u_land.y);
+  float side = clamp(w.x / 1600.0, 0.0, 1.0);
+  float low = exp(-pow(up / 0.30, 2.0)) * (1.0 - 0.6 * u_sunk);
   vec3 last = mix(vec3(0.40, 0.33, 0.20), vec3(0.17, 0.22, 0.11), smoothstep(0.0, 0.55, side));
   col = mix(col, last, low * (0.62 - 0.40 * smoothstep(0.3, 1.0, side)));
   col += vec3(0.02, 0.055, 0.045) * exp(-pow(up / 0.62, 2.0)) * (1.0 - 0.6 * side);

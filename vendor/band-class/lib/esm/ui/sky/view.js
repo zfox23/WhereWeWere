@@ -11,12 +11,15 @@ export function homeCam(box, x = SKY.w / 2) {
     return held({ x, y: box.h / z / 2, z }, box);
 }
 const clamp = (v, a, b) => (a > b ? (a + b) / 2 : Math.max(a, Math.min(b, v)));
-/** Not past the ends of the sky. (Below there's room to bring what the hill hides out from behind it.) */
+/** How far past the sky's ends one can look (in its units): the land goes on that far, too. */
+export const BEYOND = 90;
+/** Not past the ends of the sky, nor under the land; with that out of the way, down to what it hid. */
 export function held(c, box) {
     const least = Math.max(box.w / SKY.w, box.h / SKY.h);
     const z = clamp(c.z, least, least * CLOSEST);
     const [hw, hh] = [box.w / z / 2, box.h / z / 2];
-    return { z, x: clamp(c.x, hw - 90, SKY.w + 90 - hw), y: clamp(c.y, hh - 90, SKY.h + hh * 0.45 - hh) };
+    const lowest = hh + Math.max(0, SKY.h + hh * 0.45 - hh * 2) * sunk({ ...c, z }, box);
+    return { z, x: clamp(c.x, hw - BEYOND, SKY.w + BEYOND - hw), y: clamp(c.y, hh - BEYOND, lowest) };
 }
 export const toSky = (c, box, px, py) => [c.x + (px - box.w / 2) / c.z, c.y + (py - box.h / 2) / c.z];
 export const toScreen = (c, box, x, y) => [(x - c.x) * c.z + box.w / 2, (y - c.y) * c.z + box.h / 2];

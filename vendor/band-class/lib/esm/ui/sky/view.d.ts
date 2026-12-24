@@ -16,7 +16,9 @@ export interface Box {
 export declare const CLOSEST = 48;
 /** The whole sky, or as much as covers the picture: the top of it at the top. */
 export declare function homeCam(box: Box, x?: number): Cam;
-/** Not past the ends of the sky. (Below there's room to bring what the hill hides out from behind it.) */
+/** How far past the sky's ends one can look (in its units): the land goes on that far, too. */
+export declare const BEYOND = 90;
+/** Not past the ends of the sky, nor under the land; with that out of the way, down to what it hid. */
 export declare function held(c: Cam, box: Box): Cam;
 export declare const toSky: (c: Cam, box: Box, px: number, py: number) => [number, number];
 export declare const toScreen: (c: Cam, box: Box, x: number, y: number) => [number, number];
