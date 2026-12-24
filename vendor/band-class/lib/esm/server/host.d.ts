@@ -18,6 +18,19 @@ export interface StatsRange {
     songs?: string[];
     artists?: string[];
 }
+/** A span's music, further down than its statistics go: what the universe is made from. */
+export interface Sound {
+    /** First artists, the most played first (15 or so). */
+    artists: {
+        name: string;
+        plays: number;
+    }[];
+    /** The most played first (8 or so: they overlap, and further down they say little). */
+    genres: {
+        name: string;
+        plays: number;
+    }[];
+}
 export interface Queryable {
     query: (sql: string, values?: unknown[]) => Promise<{
         rows: any[];
@@ -79,6 +92,8 @@ export interface BandHost {
         months: (personId: string) => Promise<MonthFeatures[]>;
         /** (With up to 50 top songs each, the most played first: a playlist is made from them.) */
         stats: (personId: string, ranges: StatsRange[]) => Promise<Map<string, BandStats>>;
+        /** More of each span's artists and genres, for the universe. Without it, the statistics' own do. */
+        sound?: (personId: string, ranges: StatsRange[]) => Promise<Map<string, Sound>>;
         pick: (personId: string, from: string, to: string, q: string) => Promise<PickCandidates>;
         /** Songs by title and artist, as they'd be in the statistics (null for one it can't place), in the same order. */
         find?: (personId: string, songs: {

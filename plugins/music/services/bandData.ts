@@ -4,6 +4,7 @@
  *
  *   monthlyFeatures   what each month sounded like, for era detection
  *   rangeStats        plays, top songs/artists/albums, genres... per span
+ *   rangeSound        more of a span's artists and genres, for inventing the universe
  *   pickCandidates    songs and artists to make a guest from
  *   musicInCommon     what two people both played, each within a span
  *
@@ -11,7 +12,7 @@
  */
 
 import type { BandStats, MonthFeatures, MusicInCommon, PickCandidates } from 'band-class/core';
-import type { StatsRange } from 'band-class/server';
+import type { Sound, StatsRange } from 'band-class/server';
 import { query } from '../../../server/src/db';
 import { fullestArtistsSql, latestTitleSql } from './identity';
 import { playGenres } from './genreSql';
@@ -234,6 +235,39 @@ export async function rangeStats(userId: string, ranges: StatsRange[]): Promise<
   for (const r of debuts.rows) out.get(r.rid)?.new_artists.push({ name: r.name, plays: r.plays });
   cache.set(key, { at: Date.now(), value: out });
   if (cache.size > 50) cache.delete(cache.keys().next().value!);
+  return out;
+}
+
+/** How far down to go for the universe. Genres overlap (electronic, edm, house): further down they say little. */
+const SOUND = { artists: 15, genres: 8 };
+
+/** More of each span's artists and genres than its statistics have. */
+export async function rangeSound(userId: string, ranges: StatsRange[]): Promise<Map<string, Sound>> {
+  const out = new Map<string, Sound>(ranges.map((r) => [r.id, { artists: [], genres: [] }]));
+  if (ranges.length === 0) return out;
+  const v = [userId, JSON.stringify(ranges.map((r) => ({ id: r.id, s: r.from, e: r.to, songs: r.songs ?? [], artists: r.artists ?? [] })))];
+  const pg = playGenres('p');
+  const [artists, genres] = await Promise.all([
+    query(
+      `WITH ${RANGES_CTE}
+       SELECT rid, name, plays FROM (
+         SELECT rid, (ARRAY_AGG(artists[1] ORDER BY played_at DESC))[1] AS name, COUNT(*)::int AS plays,
+                ROW_NUMBER() OVER (PARTITION BY rid ORDER BY COUNT(*) DESC, lower(btrim(artists[1]))) AS rn
+           FROM p WHERE btrim(COALESCE(artists[1], '')) <> '' GROUP BY rid, lower(btrim(artists[1]))) x
+        WHERE rn <= ${SOUND.artists} ORDER BY rid, rn`,
+      v,
+    ),
+    query(
+      `WITH ${RANGES_CTE}
+       SELECT rid, g AS name, plays FROM (
+         SELECT p.rid, g, COUNT(*)::int AS plays, ROW_NUMBER() OVER (PARTITION BY p.rid ORDER BY COUNT(*) DESC, g) AS rn
+           FROM p ${pg.join}, unnest(${pg.genres}) g GROUP BY p.rid, g) x
+        WHERE rn <= ${SOUND.genres} ORDER BY rid, rn`,
+      v,
+    ),
+  ]);
+  for (const r of artists.rows) out.get(r.rid)?.artists.push({ name: r.name, plays: r.plays });
+  for (const r of genres.rows) out.get(r.rid)?.genres.push({ name: r.name, plays: r.plays });
   return out;
 }
 

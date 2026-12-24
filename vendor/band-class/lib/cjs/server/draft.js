@@ -38,6 +38,7 @@ exports.systemPrompt = systemPrompt;
 exports.userMessage = userMessage;
 exports.readerMessage = readerMessage;
 exports.readingFrom = readingFrom;
+exports.soundText = soundText;
 exports.loreMessage = loreMessage;
 exports.loreFromReply = loreFromReply;
 exports.loreWithout = loreWithout;
@@ -328,21 +329,70 @@ function notAgain(lines) {
     const said = lines.filter(Boolean);
     return said.length ? `\nTHROWN AWAY (invent something else: not these names, this work, or anything like them)\n${said.map((l) => `- ${l}`).join('\n')}` : '';
 }
+/** Roughly how much of the listening, in words. */
+function shareText(share) {
+    if (share >= 0.6)
+        return 'most of all plays';
+    if (share >= 0.45)
+        return 'about half of all plays';
+    if (share >= 0.29)
+        return 'about a third of all plays';
+    if (share >= 0.225)
+        return 'about a quarter of all plays';
+    return 'about a fifth of all plays';
+}
+const DOMINANT = 0.18;
+const OFTEN = 0.05;
+/**
+ * An era's music for whoever invents the universe: who filled it, who was
+ * only there, and what set it apart from the era before. (A plain list would
+ * make a lifelong favourite look the same in every era.)
+ */
+function soundText({ span, stats, sound, before }) {
+    if (!sound?.artists.length || !stats.plays)
+        return stats.top_artists.length ? `Sound: ${stats.top_artists.map((a) => a.name).join(', ')}${stats.genres.length ? ` (${stats.genres.map((g) => g.name).join(', ')})` : ''}.` : '';
+    const key = (n) => n.trim().toLowerCase();
+    const share = (a) => a.plays / stats.plays;
+    const names = (list) => list.map((a) => a.name).join(', ');
+    const line = (label, text) => (text ? `${label}: ${text}.` : '');
+    // A guest is a choice of songs, not a time: nothing came before it.
+    const past = before && before.stats.plays > 0 && (span.kind === 'era' || span.kind === 'interlude') ? before : null;
+    const fresh = past ? stats.new_artists : [];
+    const isNew = new Set(fresh.map((a) => key(a.name)));
+    const was = new Map((past?.sound.artists ?? []).map((a) => [key(a.name), a.plays / past.stats.plays]));
+    // One who isn't on the list of the era before had, at most, what the last on it had.
+    const atMost = Math.min(...was.values());
+    const more = past && was.size ? sound.artists.filter((a) => !isNew.has(key(a.name)) && share(a) >= OFTEN && share(a) >= 2 * (was.get(key(a.name)) ?? atMost)) : [];
+    return [
+        line('Dominant', sound.artists.filter((a) => share(a) >= DOMINANT).map((a) => `${a.name} (${shareText(share(a))})`).join(', ')),
+        line('Often', names(sound.artists.filter((a) => share(a) < DOMINANT && share(a) >= OFTEN))),
+        line('Also', names(sound.artists.filter((a) => share(a) < OFTEN))),
+        line('First heard in this era', names(fresh)),
+        line('Much more than in the era before', names(more)),
+        line('Most played songs', stats.top_songs.slice(0, 3).map((t) => `"${t.title}" by ${t.artists[0] ?? 'someone'}`).join(', ')),
+        line('Genres', names(sound.genres)),
+    ]
+        .filter(Boolean)
+        .join('\n');
+}
 /** What the universe is made from: what each era was like, the landmarks, and the music. (Not the universe it replaces, if there is one: the user may have liked it.) */
 function loreMessage(sources) {
     const kinds = { era: '', interlude: ' (an INTERLUDE: a passing figure)', guest: ' (a GUEST PERFORMER)', junior: ' (a JUNIOR: a small child)' };
     const shared = (0, facts_1.sharedArtists)(sources);
     return [
         'THE CLASS, IN ORDER',
-        ...sources.map(({ span, stats, essence, landmarks, character, keepName }, i) => [
-            `\n${i + 1}.${kinds[span.kind]}${keepName && character.name ? ` Name (keep it): ${character.name}.` : ''}`,
-            stats.top_artists.length ? `Sound: ${stats.top_artists.map((a) => a.name).join(', ')}${stats.genres.length ? ` (${stats.genres.map((g) => g.name).join(', ')})` : ''}.` : '',
-            character.edited.includes('scene') ? `Their room (keep it): ${character.scene.kit}.` : '',
-            essence,
-            landmarks.length ? `Landmarks:\n${landmarks.map((l) => `- ${l.real}: ${l.about}`).join('\n')}` : '',
-        ]
-            .filter(Boolean)
-            .join('\n')),
+        ...sources.map((source, i) => {
+            const { span, essence, landmarks, character, keepName } = source;
+            return [
+                `\n${i + 1}.${kinds[span.kind]}${keepName && character.name ? ` Name (keep it): ${character.name}.` : ''}`,
+                soundText(source),
+                character.edited.includes('scene') ? `Their room (keep it): ${character.scene.kit}.` : '',
+                essence,
+                landmarks.length ? `Landmarks:\n${landmarks.map((l) => `- ${l.real}: ${l.about}`).join('\n')}` : '',
+            ]
+                .filter(Boolean)
+                .join('\n');
+        }),
         shared.length ? `\nARTISTS WHO STAY\n${shared.map((c) => `- ${c}`).join('\n')}` : '',
     ]
         .filter(Boolean)
@@ -733,6 +783,8 @@ async function runDraft(host, userId, ctx) {
         if (ctx.isCancelled())
             throw new Error('cancelled');
     };
+    /** More of everyone's music, once there's a universe to make from it. */
+    let sounds = new Map();
     /** What eras were like, when there's no universe to keep it in. */
     const essences = new Map();
     const recordRoom = Math.max(6000, Math.min(MOST_RECORD, model.room(12_000)));
@@ -741,6 +793,11 @@ async function runDraft(host, userId, ctx) {
     const statsBefore = (span) => {
         const before = eraBefore(span);
         return before ? stats.get(before.id) : null;
+    };
+    const soundBefore = (span) => {
+        const before = eraBefore(span);
+        const sound = before && sounds.get(before.id);
+        return sound ? { stats: stats.get(before.id), sound } : null;
     };
     const lives = new Map();
     const lifeOf = async (span) => {
@@ -757,7 +814,7 @@ async function runDraft(host, userId, ctx) {
         const own = world ? [world.premise, ...world.threads, ...world.places.map((p) => p.guise), ...Object.values(world.members).map((m) => m.name)] : [];
         const knows = `${lives.size}|${reals.size}|${own.join('|')}`;
         if (veil?.knows !== knows)
-            veil = { knows, is: (0, veil_1.makeVeil)({ lives: [...lives.values()], notes: spans.map((s) => (0, core_1.characterOf)(state, s.id).note), reals: [...reals], music: [...stats.values()], own }) };
+            veil = { knows, is: (0, veil_1.makeVeil)({ lives: [...lives.values()], notes: spans.map((s) => (0, core_1.characterOf)(state, s.id).note), reals: [...reals], music: [...stats.values(), ...[...sounds.values()].map((x) => ({ ...(0, class_1.noStats)(), top_artists: x.artists }))], own }) };
         return veil.is;
     };
     const read = async (span) => {
@@ -840,6 +897,7 @@ async function runDraft(host, userId, ctx) {
     if (telling && wanted.length > 0 && (everyone || !lore)) {
         const redone = new Set(fields.includes('name') ? wanted.map((s) => s.id) : []);
         const sources = [];
+        sounds = (await host.music.sound?.(userId, spans.flatMap((s) => s.ranges))) ?? sounds;
         for (const [i, span] of spans.entries()) {
             stop();
             await ctx.updateProgress({ phase: 'writing', message: `Getting a feel for ${fmtMonth(span.from)} – ${fmtMonth(span.to)} (${i + 1} of ${spans.length})`, done: 0, total: wanted.length });
@@ -855,6 +913,8 @@ async function runDraft(host, userId, ctx) {
             sources.push({
                 span,
                 stats: stats.get(span.id),
+                sound: sounds.get(span.id),
+                before: soundBefore(span),
                 essence: reading.essence,
                 landmarks: reading.landmarks,
                 character,

@@ -268,6 +268,23 @@ describe('music: band class', () => {
     expect(members[1].character.scene.modifiers).toContain('rain');
   });
 
+  it('tells the universe more of the music than the page shows: fifteen artists, and what changed', async () => {
+    await plays('2020-07', '2020-07', 'Folk Duo', 'River Song', 5);
+    for (let i = 1; i <= 16; i++) await plays('2020-08', '2020-08', `Extra ${String(i).padStart(2, '0')}`, 'Song', 1);
+    llm.replies = [loreReply('One', 'Two'), studentReply('One'), studentReply('Two')];
+    const { body } = await request(app).post('/api/v1/music/band/draft').send({});
+    expect((await waitForJob(body.job.id)).status).toBe('completed');
+    const [first, second] = llm.prompts[0].split('\n2.');
+    expect(first).toContain('Dominant: Folk Duo (most of all plays).');
+    expect(first).not.toContain('First heard');
+    expect(second).toContain('Dominant: Synth Club (most of all plays).');
+    expect(second).toMatch(/Often: Folk Duo\.\nAlso: Extra 01, .*Extra 13\./);
+    expect(second).not.toContain('Extra 14');
+    expect(second).toMatch(/First heard in this era: Synth Club, /);
+    const view = (await request(app).get('/api/v1/music/band')).body;
+    expect(view.members[1].stats.top_artists).toHaveLength(5);
+  });
+
   it('invents the universe once, and again only when the whole class is rewritten', async () => {
     const draft = async (body: object) => waitForJob((await request(app).post('/api/v1/music/band/draft').send(body)).body.job.id);
     llm.replies = [loreReply('One', 'Two'), studentReply('One')];

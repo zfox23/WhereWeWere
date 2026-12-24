@@ -32,7 +32,7 @@
 import { type BandLore, type LoreEntry, type Rounds, type BandState, type BandStats, type CatalogOverrides, type Character, type CharacterField } from '../core';
 import { type MemberSpan } from './class';
 import { type Fact } from './facts';
-import type { BandHost, BandLlm, JobContext } from './host';
+import type { BandHost, BandLlm, JobContext, Sound } from './host';
 import { type Veil } from './veil';
 export interface DraftParams {
     /** Members to draft; all students (and interludes, guests) when absent. */
@@ -86,12 +86,24 @@ export declare const LORE_SYSTEM = "You are inventing the universe of \"Band Cla
 export interface LoreSource {
     span: MemberSpan;
     stats: BandStats;
+    /** More of their music than the statistics have, and the same of the era before. */
+    sound?: Sound;
+    before?: {
+        stats: BandStats;
+        sound: Sound;
+    } | null;
     essence: string;
     landmarks: Landmark[];
     character: Character;
     /** Their name is settled (the user's, or already written and not being redone). */
     keepName: boolean;
 }
+/**
+ * An era's music for whoever invents the universe: who filled it, who was
+ * only there, and what set it apart from the era before. (A plain list would
+ * make a lifelong favourite look the same in every era.)
+ */
+export declare function soundText({ span, stats, sound, before }: Pick<LoreSource, 'span' | 'stats' | 'sound' | 'before'>): string;
 /** What the universe is made from: what each era was like, the landmarks, and the music. (Not the universe it replaces, if there is one: the user may have liked it.) */
 export declare function loreMessage(sources: LoreSource[]): string;
 /** The model's universe, with its numbered students put back to member ids, and what their eras were like. */
