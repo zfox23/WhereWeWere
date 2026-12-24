@@ -679,6 +679,24 @@ export function cylinder(c) {
     }
     c.liveBg.push((p, m) => {
         ripples(p, 176, 172, 212, 230, m, mix(ground.water[3], [255, 255, 255], 0.4), null, lake);
+        // The whole drum hums with the bass: it shows as rings on the lake. The highs are the light on it.
+        if (m.on)
+            for (let k = 0; k < 3; k++) {
+                const u = mod(m.roll / 4 + k / 3, 1);
+                const v = m.bass * (1 - u) * 0.95;
+                if (v > 0.05)
+                    for (let i = 0; i < 90; i++) {
+                        const [x, y] = [262 + cos(i * 0.07) * u * 86, 220 + sin(i * 0.07) * u * 7.6];
+                        if (lake(x, y))
+                            p.rect(x, y, 2, 1, mix(ground.water[4] ?? ground.water[3], [255, 255, 255], 0.55), v);
+                    }
+            }
+        for (let k = 0; k < 40; k++) {
+            const [x, y] = [round(182 + speck(k, 1, 448) * 160), round(213 + speck(k, 2, 448) * 14)];
+            const v = m.on ? m.highs * (mod(k + m.near, 3) === 0 ? 0.45 + 0.55 * m.dip : 0.3) : max(0, sin(m.clock * 1.3 + k * 2)) ** 6 * 0.4;
+            if (v > 0.06 && lake(x, y))
+                p.rect(x - 1, y, 3, 1, [255, 255, 255], v);
+        }
         if (lampsOn)
             for (const x of [118, 164, 374, 396, -20, 530])
                 glowAt(p, x, roll(x) + 6, 18, 11, [255, 200, 110], (dark ? 0.35 : 0.15) + 0.4 * (m.on ? m.bass : 0.2));
@@ -785,7 +803,7 @@ export function cylinder(c) {
         for (let k = 0; k < 58; k++)
             p.set(px + 54 + k, 196 + sin((k / 58) * PI) * 6, t(INK), 0.7);
         for (const [k, dx, col] of [[0, 10, pal.accent], [1, 24, hex('#fbf6ea')], [2, 38, pal.primary]]) {
-            const sway = m.on ? cos((PI * (m.t + k)) / 2) * 2 * m.energy : sin(m.clock + k);
+            const sway = m.on ? cos((PI * (m.t + k)) / 2) * 3 * m.mids : sin(m.clock + k);
             paint(p, poly([[px + 54 + dx, 201], [px + 64 + dx, 201], [px + 64 + dx + sway, 217], [px + 54 + dx + sway, 217]]), ramp(t(col)), { sh: 2, hi: 1 });
         }
     });

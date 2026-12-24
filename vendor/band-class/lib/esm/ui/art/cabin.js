@@ -4,6 +4,7 @@ import { bayer } from './canvas';
 import { swing } from './dance';
 import { curtain } from './lights';
 import { distance, within, leaning, INK, blob, boards, box, ell, flat, glowAt, limb, mod, motes, moved, paint, plant, poly, ramp, shadow, sunbeam } from './stage';
+import { glints } from './homes';
 import { hang } from './prints';
 import { HOURS, curtains, dog, sky, steam, window_ } from './scenery';
 const LOOK = {
@@ -235,7 +236,16 @@ export function cabin(c) {
         paint(fg, ell(150, 148, 7), ramp('#bcd8ea'), { sh: 3, hi: 2 });
         fg.rect(147, 148, 6, 4, hex('#4f8a5a'));
         paint(fg, box(144, 153, 13, 4), ramp('#5a3a30'), { sh: 1 });
-        c.live.push((p, m) => steam(p, 86, 144, m, time === 'night' ? 0.25 : 0.45));
+        // Frost on the panes, the snow globe and the needles outside glint with the highs.
+        const ice = [];
+        for (const cx of [WX, WX + 50, WX + 97])
+            for (const cy of [WY, WY + 54])
+                ice.push([cx + 3, cy + 4], [cx + 38, cy + 9], [cx + 8, cy + 42], [cx + 34, cy + 44], [cx + 21, cy + 3]);
+        ice.push([147, 144], [152, 149], [84, 148]);
+        c.live.push((p, m) => {
+            steam(p, 86, 144, m, time === 'night' ? 0.25 : 0.45);
+            glints(p, m, ice, [220, 240, 255]);
+        });
     });
     // --- between: skis, pictures; and a shelf, along past the fire ---
     for (const [a, b, col] of [[212, 236, pal.accent], [236, 212, pal.secondary]]) {
@@ -278,6 +288,8 @@ export function cabin(c) {
             p.set(219 - Math.cos(a) * 9, 136 - Math.sin(a) * 2, [150, 146, 170]);
             p.rect(217, 136, 4, 1, pal.accent);
             p.line(234, 131, 226, 135, hex('#c9c2ce'));
+            // It's playing this: a small warm light in its lid, with the middle of the song.
+            glowAt(p, 224, 126, 30, 20, [255, 206, 140], 0.6 * m.mids);
         });
         plant(fg, 276, 147, 22, hex('#e0d3bd'), hex('#4f8f5a'), 4);
     });
@@ -342,7 +354,10 @@ export function cabin(c) {
             // Candles.
             if (k.lamp)
                 for (const [x, y] of [[324, 95], [333, 100], [432, 97]])
-                    flame(p, x, y, m.clock + x, 4);
+                    flame(p, x, y, m.clock + x, 4 + Math.round(2 * m.mids));
+            // Brass and glass along the mantel.
+            glowAt(p, 380, 102, 46, 26, [255, 200, 130], (k.lamp ? 0.4 : 0.3) * m.mids);
+            glints(p, m, [[376, 97], [385, 104], [404, 98], [417, 109], [323, 111], [332, 111], [432, 111], [326, 203], [337, 207]], [255, 226, 170]);
         });
     });
     // --- floor and furniture ---
@@ -399,7 +414,7 @@ export function cabin(c) {
         if (c.is('table-lamp', k.lamp > 0)) {
             c.lights.push({ x: 130, y: 205, rx: 110, ry: 84, col: [255, 190, 104], a: 1.1 });
             c.emit.push((p) => flat(p, poly([[122, 207], [138, 207], [134, 193], [126, 193]]), hex('#ffe9ae')));
-            c.live.push((p) => glowAt(p, 130, 202, 34, 30, [255, 190, 110], 0.35));
+            c.live.push((p, m) => glowAt(p, 130, 202, 34, 30, [255, 190, 110], 0.26 + 0.34 * m.mids));
         }
     });
     moved(c, BY_FIRE, () => {
@@ -444,7 +459,9 @@ export function cabin(c) {
             const light = sunbeam(c, () => ({ x: WX + 1, w: WW - 2, y: WY + 4, foot: [WX - 4 + leaning(c, 102), WX + WW + 4 + leaning(c, 102)], end: 292, fade: 0.45 }), k.win, { curtain: 'curtains' });
             c.live.push((p, m) => {
                 light(p, time === 'day' ? 0.3 : 0.24);
-                motes(p, 110, 90, 170, 170, 26, m.clock, [255, 246, 214], 0.75, 2 + 6 * m.energy);
+                motes(p, 110, 90, 170, 170, 26, m.clock, [255, 246, 214], 0.6 + 0.3 * m.highs, 4);
+                if (m.highs > 0.05)
+                    motes(p, 90, 80, 200, 190, 44, m.clock * 0.8 + 40, [255, 252, 236], Math.min(1, 1.3 * m.highs), 5);
             });
         });
     // A lantern on a hook, by the beam.
@@ -454,14 +471,14 @@ export function cabin(c) {
     if (lantern)
         c.lights.push({ x: lx, y: 66, rx: 80, ry: 70, col: [255, 190, 100], a: 0.7 });
     c.live.push((p, m) => {
-        const s = Math.round((m.on ? swing(m.t, 2) : Math.sin(m.clock)) * (1 + 3 * m.energy));
+        const s = Math.round((m.on ? swing(m.t, 2) : Math.sin(m.clock)) * (1 + 5 * m.bass));
         p.line(lx, 30, lx + s, 52, INK);
         paint(p, box(lx - 6 + s, 54, 13, 16), ramp(mix(hex('#4c4058'), k.amb, 0.2)), { sh: 1 });
         p.rect(lx - 4 + s, 56, 9, 12, lantern ? hex('#ffd98a') : hex('#8fa0b4'));
         paint(p, poly([[lx - 7 + s, 55], [lx + s, 49], [lx + 7 + s, 55]]), ramp('#4c4058'), { sh: 1 });
         if (lantern) {
             flame(p, lx + s, 66, m.clock, 5);
-            glowAt(p, lx + s, 62, 38, 34, [255, 190, 100], 0.5);
+            glowAt(p, lx + s, 62, 38, 34, [255, 190, 100], 0.36 + 0.34 * m.mids);
         }
     });
     // --- the dog, by the fire ---
@@ -507,11 +524,12 @@ export function cabin(c) {
         const s = m.since('pans');
         for (const [q, r] of [8, 6, 5].entries()) {
             const x = -128 + q * 16;
-            const a = (s < 3 ? Math.sin(s * 11 - q * 0.9) * 0.5 * (1 - s / 3) : 0) + (m.on ? swing(m.t + q) * 0.07 * m.energy : 0);
+            const a = (s < 3 ? Math.sin(s * 11 - q * 0.9) * 0.5 * (1 - s / 3) : 0) + (m.on ? swing(m.t + q) * 0.12 * m.mids : 0);
             const [ex, ey] = [x + Math.sin(a) * (17 + r), 79 + Math.cos(a) * (17 + r)];
             paint(p, limb([[x, 79], [x + Math.sin(a) * 18, 79 + Math.cos(a) * 18]], [1.2, 1.2]), ramp(tint(hex('#5a4a44'))), { sh: 0, hi: 0 });
             paint(p, ell(Math.round(ex), Math.round(ey), r), ramp(tint(hex('#d87a4a'))), { sh: 3, hi: 2 });
             p.rect(ex - r * 0.4, ey - r * 0.5, 2, 2, [255, 226, 190], 0.8);
+            glowAt(p, ex, ey, r + 7, r + 7, [255, 170, 110], 0.5 * m.mids);
         }
     });
     // --- further right: snowshoes, and the door: touch it and the weather gets in ---
@@ -609,7 +627,7 @@ function embers(p, m) {
         p.set(bx - 22 + ((q * 17) % 44), by - 2 + (q % 4), [200, 80, 40], 0.4 + 0.4 * Math.sin(m.clock * 1.5 + q));
     steam(p, bx, by - 8, m, 0.25);
 }
-/** The fire: heat rising through a small grid, taller and wilder with the song. */
+/** The fire: heat rising through a small grid. Its body is the bass's, taller the more there is; its sparks are the highs'. */
 function fire(p, m, size) {
     const bx = FX + FW / 2;
     const by = FY + FH - 6;
@@ -617,7 +635,7 @@ function fire(p, m, size) {
     const lg = ramp('#6a3b2c');
     paint(p, limb([[bx - 24, by], [bx + 22, by - 4]], [4.5, 4.5]), lg, { sh: 2 });
     paint(p, limb([[bx - 20, by - 5], [bx + 25, by]], [4.5, 4.5]), lg, { sh: 2 });
-    const heat = size * (0.55 + (m.on ? 0.35 * m.energy + 0.35 * m.pulse * m.bass : 0.15));
+    const heat = size * (0.55 + (m.on ? 0.12 * m.energy + 0.42 * m.bass + 0.16 * m.pulse * m.bass : 0.15));
     const step = Math.floor(m.clock * 12);
     const cols = [[150, 34, 30], [226, 74, 30], [255, 140, 40], [255, 206, 84], [255, 246, 190]];
     for (let i = -27; i <= 27; i++) {
@@ -633,11 +651,14 @@ function fire(p, m, size) {
     }
     for (let q = 0; q < 14; q++)
         p.set(bx - 24 + ((q * 17) % 48), by - 3 + (q % 5), (q + step) % 3 ? [255, 120, 40] : [255, 220, 120]);
-    // Sparks go up with the beat.
-    for (let q = 0; q < 10; q++) {
-        const a = mod(m.clock * 0.7 + q * 0.37, 1);
-        if (q < 3 + 8 * m.energy)
-            p.set(bx - 18 + ((q * 13) % 37) + Math.sin(a * 7 + q) * 4, by - 20 - a * 44, [255, 200, 100], 1 - a);
+    // (They fade in and out, as many as the highs are strong.)
+    for (let q = 0; q < 34; q++) {
+        const a = mod(m.clock * (0.5 + (q % 5) * 0.07) + q * 0.37, 1);
+        const v = Math.min(1, Math.max(0, 3 + 32 * m.highs - q));
+        if (v)
+            p.rect(bx - 22 + ((q * 13) % 45) + Math.sin(a * 7 + q) * 5, by - 14 - a * 48, q % 4 ? 1 : 2, 1, a < 0.4 ? [255, 236, 170] : [255, 180, 90], v * (1 - a));
     }
-    glowAt(p, bx, by - 14, 92 + 14 * m.pulse, 62 + 8 * m.pulse, [255, 120, 40], 0.42 * heat + 0.08);
+    glowAt(p, bx, by - 14, 98, 66, [255, 120, 40], 0.42 * heat + 0.08 + 0.05 * m.pulse);
+    // And its light comes and goes on the boards before it.
+    glowAt(p, bx, by + 18, 110, 22, [255, 140, 60], 0.12 + 0.4 * m.bass);
 }

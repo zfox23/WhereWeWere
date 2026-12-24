@@ -5,7 +5,7 @@
  */
 import { hex, mix, rng } from '../pixel';
 import { bayer, noise, rough, speck, tone, vivid } from './canvas';
-import { CITY, DECK, low, showLights } from './city';
+import { CITY, DECK, cloth, glints, glitter, hears, low, note, showLights } from './city';
 import { swing } from './dance';
 import { bar, facade } from './lights';
 import { along, bridgeLights, block, clouds, dye, folk, leafy, range, sea, skyline, suspension, tinter, tones } from './land';
@@ -112,7 +112,10 @@ export function lisbon(c) {
     bg.rect(97, 111, 2, 8, cristo);
     bg.rect(93, 113, 10, 1, cristo);
     sea(bg, c, { y0: HZ, y1: 166, far: mix(hex('#8ab4c8'), hz, 0.6), near: night ? hex('#24386a') : mix(hex('#5a90b0'), hz, 0.35) });
-    c.liveBg.push((p, m) => ripples(p, L, 330 - L, HZ, 160, m, mix(hz, [255, 255, 255], 0.4), glint(c, h.sun)));
+    within(c, (p, m) => {
+        ripples(p, L, 330 - L, HZ, 160, m, mix(hz, [255, 255, 255], 0.4), glint(c, h.sun));
+        glitter(p, m, c, { y0: HZ + 1, y1: 162, x1: 340, n: 180, col: dark ? [255, 236, 190] : [255, 255, 255], seed: 402, a: night ? 0.5 : 0.9 });
+    });
     const abril = { x0: -190, x1: 96, deck: () => 138, towers: [{ x: -108, top: 108, foot: 150, w: 5 }, { x: 14, top: 108, foot: 150, w: 5 }], cols: at(tones('#6a201c', '#a83428', '#d84e38', '#f07c58'), 0.2), every: 4 };
     suspension(bg, abril);
     if (dark)
@@ -139,11 +142,10 @@ export function lisbon(c) {
     rampart(364, 116, 126);
     for (const [x, w, y] of [[368, 11, 116], [392, 9, 119], [414, 14, 110], [440, 10, 117], [466, 12, 114]])
         rampart(x, w, y);
-    c.liveBg.push((p, m) => {
-        const wave = m.on ? swing(m.t) : sin(m.clock);
-        p.rect(421, 98, 1, 12, t(INK));
-        for (let i = 0; i < 9; i++)
-            p.rect(422 + i, 98 + sin(i * 0.8 - m.clock * 4) * 0.8 + wave * i * 0.08, 1, 5, t(i < 4 ? hex('#2c7a44') : hex('#d0342c')));
+    within(c, (p, m) => {
+        // The flag on the keep: the bass flies it.
+        p.rect(421, 92, 1, 18, t(INK));
+        cloth(p, m, { x: 422, y: 92, len: 17, hh: 8, v: hears(m, 'bass', 0.3), light: t, col: (u, v) => (hypot((u - 0.4) * 2, v - 0.5) < 0.22 ? hex('#f0c83c') : u < 0.4 ? hex('#2c7a44') : hex('#d0342c')) });
         if (dark && floodlit)
             glowAt(p, 422, 128, 80, 34, [255, 200, 110], 0.3 + 0.25 * m.pulse);
         if (dark)
@@ -177,11 +179,15 @@ export function lisbon(c) {
             for (let k = 0; k < 7; k++) {
                 const u = (k + 0.5) / 7;
                 const [x, y] = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u + 5 * 4 * u * (1 - u) * 0.6];
-                const s = round(sin(m.clock * 1.3 + k) + (m.on ? swing(m.t + k) * 1.4 * m.energy : 0));
+                // (Sheets want the bass; the small things, the middle.)
+                const v = m.on ? (k % 4 === 0 ? m.bass : m.mids) : 0;
+                const s = round(sin(m.clock * 1.3 + k) + swing(m.t + k, 2) * 3.4 * v);
+                const long = k % 4 === 0 ? 5 : 3;
                 if (k === 0)
                     p.line(a[0], a[1], b[0], b[1] + 2, INK, 0.5);
                 p.rect(x - 2, y, 6, 4, t([hex('#f4f0e6'), pal.accent, hex('#e8c860'), pal.primary][k % 4]));
-                p.rect(x - 2 + s, y + 4, 6, 4, t([hex('#e0dcd0'), pal.accent, hex('#d8b850'), pal.primary][k % 4]));
+                p.rect(x - 2 + s * 0.5, y + 4, 6, 2, t([hex('#e0dcd0'), pal.accent, hex('#d8b850'), pal.primary][k % 4]));
+                p.rect(x - 2 + s, y + 6 - abs(s) * 0.4, 6, long, t([hex('#e0dcd0'), pal.accent, hex('#d8b850'), pal.primary][k % 4]));
             }
         if (dark)
             homes.forEach(([x, y], k) => {
@@ -264,7 +270,27 @@ export function lisbon(c) {
         if (m.on || s === 1)
             for (let k = 0; k < 3; k++) {
                 const a = mod(m.roll * 0.25 + k / 3, 1);
-                p.text(-14 + k * 7 + sin(a * 6 + k) * 4, 226 - a * 34, k % 2 ? '♪' : 'J', vivid(k % 2 ? pal.accent : pal.primary, 0.7), (1 - a) * 0.9);
+                note(p, -14 + k * 7 + sin(a * 6 + k) * 4, 226 - a * 34, k, vivid(k % 2 ? pal.accent : pal.primary, 0.66), (1 - a) * (s === 1 ? 0.95 : 0.15 + 0.8 * m.mids));
+            }
+    });
+    // The tiles along the wall take the light, one here, one there, with the highs.
+    const tiles = Array.from({ length: 120 }, (_, k) => [floor(L / 12) * 12 + 5 + floor(speck(k, 1, 453) * ((R - L) / 12)) * 12, speck(k, 2, 453) < 0.5 ? 226 : 230]);
+    c.live.push((p, m) => {
+        glints(p, m, c, tiles, dark ? 0.6 : 1);
+        if (dark)
+            return;
+        // Paper flags on the wires, left from a saint's day.
+        const v = hears(m, 'mids', 0.2);
+        for (const [a, b, sag] of [[[142, 126], [330, 118], 16], [[330, 118], [KX - 40, 152], 14]])
+            for (let x = a[0] + 9; x < b[0] - 4; x += 13) {
+                if (x < c.from - 6 || x > c.to + 6)
+                    continue;
+                const u = (x - a[0]) / (b[0] - a[0]);
+                const y = a[1] + (b[1] - a[1]) * u + sag * 4 * u * (1 - u);
+                const s = (0.4 + 4 * v) * sin(m.clock * 3.2 + x * 0.21);
+                const col = t([pal.accent, hex('#f4ecd8'), hex('#3a8a5a'), hex('#f0c040'), hex('#d04a3c')][mod(round(x / 13), 5)]);
+                for (let j = 0; j < 7; j++)
+                    p.rect(x - 3 + j * 0.45 + (s * j) / 7, y + 1 + j, 7 - j * 0.9, 1, j === 6 ? mix(col, INK, 0.2) : col);
             }
     });
     // To the right: a green kiosk with a dome, two at a table.
@@ -575,6 +601,26 @@ export function london(c) {
         for (const [k, x] of [60, 87, 114].entries())
             within(c, (p, m) => facade(p, m, { x: x + 6, w: 19, base: 176, top: 82, cols: showLights(pal)[1], seed: k * 2 }));
     }
+    // Three flags out over the grand shop's roof: the first hears the bass, the next the middle, the last the highs.
+    const POLES = [16, 60, 104];
+    for (const x of POLES)
+        bg.rect(x, 12, 1, 29, at(tones('#c8c4bc'))[0]);
+    within(c, (p, m) => {
+        for (const [k, x] of POLES.entries())
+            cloth(p, m, { x: x + 1, y: 12, len: 25 - k * 3, hh: 13 - k * 2, k, v: hears(m, ['bass', 'mids', 'highs'][k], 0.3), light: t, col: (u, v) => {
+                    if (k === 1)
+                        return abs(v - 0.5) < 0.18 ? hex('#f4c040') : pal.primary;
+                    if (k === 2)
+                        return abs(v - 0.5) < 0.16 || abs(u - 0.36) < 0.09 ? hex('#cc2c34') : hex('#f4f2ec');
+                    const [a, b] = [abs(u - 0.5), abs(v - 0.5)];
+                    return b < 0.11 || a < 0.06 ? hex('#cc2c34') : b < 0.2 || a < 0.1 || abs(a - b) < 0.09 ? hex('#f4f2ec') : hex('#24408c');
+                } });
+    });
+    const panes = Array.from({ length: 150 }, (_, k) => (k % 2
+        ? [pub + 5 + floor(speck(k, 1, 486) * ((R - pub) / 19)) * 19 + 4 + (k % 4), 100 + floor(speck(k, 2, 486) * 56)]
+        : [floor((L + speck(k, 3, 486) * (128 - L)) / 27) * 27 + 10 + (k % 11), 60 + floor(speck(k, 4, 486) * 104)]));
+    if (!dark)
+        within(c, (p, m) => glints(p, m, c, panes, 1, h.sun));
     // The road, and what's on it, from one end of the room to the other.
     const [A, Z] = [max(L, -260), min(R, 860)];
     const tar = at(tones('#3e3e4a', '#50505c', '#62626e', '#767680'));
@@ -628,6 +674,15 @@ export function london(c) {
     const chips = c.is('chips');
     c.emit.push((p) => bigText(p, -146, 69, 'FISH & CHIPS', chips ? hex('#ffd070') : hex('#8a6a40'), 2));
     c.touch.push({ id: 'chips', kind: 'flip', x: -160, y: 62, w: 114, h: 130 });
+    // (Its awning's edge lifts with the bass.)
+    c.live.push((p, m) => {
+        const v = hears(m, 'bass', 0.2);
+        for (let x = max(L, c.from - 1); x < SHOP + 4; x++) {
+            const dy = 3 + (0.6 + 4 * v) * sin(x * 0.16 - m.clock * 2.6);
+            const col = t(floor((x - L) / 16) % 2 ? hex('#e4dccc') : hex('#b8322c'));
+            p.rect(x, 100, 1, max(1, 2 + dy), mod(x - L, 16) === 0 ? mix(col, INK, 0.25) : col);
+        }
+    });
     for (let x = L, k = 0; x < SHOP + 4; x += 16, k++)
         paint(fg, box(x, 88, min(16, SHOP + 4 - x), 12), ramp(k % 2 ? '#f0e8d8' : '#c83a34'), { sh: 1, hi: 1, line: false });
     for (const [x, w] of [[-146, 88], [-250, 90]]) {
@@ -658,7 +713,7 @@ export function london(c) {
         p.rect(-146, 171, 88, 2, [240, 244, 250]);
         steam(p, -88, 168, m, 0.5);
         p.rect(-58, 110, 3, 82, [232, 228, 218]);
-        glowAt(p, -102, 156, 74, 66, [255, 220, 150], dark ? 0.45 + 0.16 * m.pulse : 0.14);
+        glowAt(p, -102, 156, 74, 66, [255, 220, 150], dark ? 0.4 + 0.24 * hears(m, 'mids') : 0.14);
     });
     if (chips)
         c.lights.push({ x: -96, y: 220, rx: 150, ry: 80, col: [255, 214, 140], a: dark ? 1.1 : 0.2 });
@@ -720,7 +775,7 @@ export function london(c) {
         for (const [k, [x, y]] of bloom.entries()) {
             if (k % 3)
                 continue;
-            const v = s < 2 ? 1 - s / 2 : m.on ? (mod(k / 3 + m.near, 4) === 0 ? 0.3 + 0.7 * m.dip : 0.25) : 0.3 + 0.2 * sin(m.clock * 2 + k);
+            const v = s < 2 ? 1 - s / 2 : m.on ? (mod(k / 3 + m.near, 4) === 0 ? 0.2 + 0.8 * m.dip * (0.3 + 0.7 * m.highs) : 0.12 + 0.3 * m.highs) : 0.3 + 0.2 * sin(m.clock * 2 + k);
             const col = k % 2 ? [220, 120, 255] : [255, 130, 220];
             p.rect(x, y, 2, 2, mix(col, [255, 255, 255], 0.5 * v));
             if (dark || v > 0.5)
@@ -752,6 +807,34 @@ export function london(c) {
             fg.rect(x - 2, y - 1, 5, 3, col[2]);
             fg.rect(x - 1, y - 2, 3, 5, col[k % 3 ? 3 : 2]);
             fg.set(x, y, col[4]);
+        }
+    });
+    // The top ones nod, each a little after the last, with the middle of the song; and bees.
+    const nod = Array.from({ length: floor((r1 - r0) / 7) }, (_, k) => [r0 + 3 + k * 7 + speck(k, 1, 487) * 4, 206 + speck(k, 2, 487) * 4, hex(['#e8309a', '#f470b4', '#fbe4ee', '#c8208a'][k % 4])]);
+    c.live.push((p, m) => {
+        const v = hears(m, 'mids', 0.15);
+        for (const [k, [x0, y, col]] of nod.entries()) {
+            if (x0 < c.from - 8 || x0 > c.to + 8)
+                continue;
+            const s = sin(m.clock * 2.1 - k * 0.5) * (0.6 + 4 * v);
+            const x = x0 + s;
+            const top = y - 6 + abs(s) * 0.4;
+            p.line(x0, y + 5, x, top, t(hex('#3a6a2c')));
+            const [a, b] = [t(col), t(mix(col, [255, 255, 255], 0.35))];
+            p.rect(x - 2, top - 1, 5, 3, a);
+            p.rect(x - 1, top - 2, 3, 5, a);
+            p.rect(x - 1, top - 1, 2, 1, b);
+            p.set(x, top, t([255, 240, 170]));
+        }
+        if (dark)
+            return;
+        const buzz = hears(m, 'highs', 0.25);
+        for (let k = 0; k < 7; k++) {
+            const x = r0 + 14 + k * 16 + 11 * sin(m.clock * (0.8 + k * 0.1) + k) + 5 * buzz * sin(m.clock * 9 + k * 3);
+            const y = 192 + (k % 3) * 4 + 5 * sin(m.clock * 1.3 + k * 2) + 4 * buzz * Math.cos(m.clock * 8 + k);
+            p.rect(x, y, 3, 2, t(hex('#e8b02c')));
+            p.rect(x + 1, y, 1, 2, t(INK));
+            p.set(x + 1, y - 1, [255, 255, 255], 0.7);
         }
     });
     // A lamp post.
@@ -810,6 +893,13 @@ export function montreal(c) {
             const cut = top === 'slant' ? 12 : top === 'step' ? 24 : 0;
             within(c, (p, m) => facade(p, m, { x, w, base: HZ, top: HZ - hh + cut, cols: showLights(pal)[k % 3], seed: k }));
         }
+    if (!dark) {
+        const panes = [...lit, ...Array.from({ length: 110 }, (_, k) => {
+                const [x, w, hh] = TOWERS[k % TOWERS.length];
+                return [x + 1 + floor(speck(k, 1, 519) * (w - 2)), HZ - 12 - floor(speck(k, 2, 519) * (hh - 26))];
+            })];
+        within(c, (p, m) => glints(p, m, c, panes, 0.95, h.sun));
+    }
     const GX = 450;
     const dome = c.is('dome', dark);
     c.touch.push({ id: 'dome', kind: 'flip', x: GX - 40, y: 118, w: 80, h: 48, far: true });
@@ -950,6 +1040,21 @@ export function montreal(c) {
     paint(bg, ell(TX, 88, 10), ramp(dark ? '#f8eccc' : chalk[3]), { sh: 0, hi: 0 });
     for (let k = 0; k < 12; k++)
         bg.rect(TX + sin(k * 0.5236) * 8, 88 - cos(k * 0.5236) * 8, 1, 1, INK);
+    // Flags at the end of the pier, for whoever's coming in: the bass has the one with the lilies, the middle the city's.
+    const FLAGS = [TX - 26, TX + 60];
+    for (const x of FLAGS)
+        bg.rect(x, 158, 1, 37, chalk[1]);
+    const spray = (x, y) => (x < TX - 34 || x > TX + 74 || y > 209);
+    within(c, (p, m) => {
+        for (const [k, x] of FLAGS.entries())
+            cloth(p, m, { x: x + 1, y: 158, len: 21 - k * 3, hh: 12, k, v: hears(m, k ? 'mids' : 'bass', 0.3), light: t, col: (u, v) => {
+                    const cross = abs(v - 0.5) < 0.13 || abs(u - 0.42) < 0.09;
+                    if (k)
+                        return cross ? hex('#d0342c') : hex('#f6f4ee');
+                    return cross ? hex('#f6f4ee') : hypot((abs(u - 0.42) - 0.27) * 1.6, abs(v - 0.5) - 0.3) < 0.13 ? hex('#f6f4ee') : hex('#2a58b0');
+                } });
+        glitter(p, m, c, { y0: QUAY + 3, y1: 244, n: 300, col: dark ? [255, 230, 180] : [255, 255, 255], seed: 551, a: dark ? 0.55 : 1, at: spray });
+    });
     c.liveBg.push((p, m) => {
         const a = m.roll * (PI / 30);
         for (const [len, turn] of [[7, a], [4, a / 12 + 1]])
@@ -967,7 +1072,7 @@ export function montreal(c) {
     // Boats in their berths.
     const boats = [[-120, 226, 1.1, '#f6f6f2'], [-66, 220, 0.9, '#f0f0ec'], [-8, 228, 1.2, '#fafaf6'], [58, 221, 0.9, '#e8ecee'], [112, 229, 1.1, '#f6f6f2'], [318, 222, 1, '#f0f0ec'], [520, 226, 1.2, '#fafaf6'], [586, 220, 1, '#e8ecee'], [660, 228, 1.2, '#f6f6f2'], [760, 224, 1, '#f0f0ec']];
     c.liveBg.push((p, m) => boats.forEach(([x, y0, s, col], k) => {
-        const y = y0 + round(sin(m.clock * 0.9 + k * 1.7) * 0.8 + (m.on ? m.dip * (k % 2) : 0));
+        const y = y0 + round(sin(m.clock * 0.9 + k * 1.7) * 0.8 + 2.4 * (m.on ? m.bass : 0) * sin((PI * m.t) / 2 + k * 1.1));
         const w = 24 * s;
         const hull = ramp(t(hex(col)));
         p.rect(x - w, y + 1, w * 2, 2, [10, 24, 40], 0.4);
@@ -1019,6 +1124,19 @@ export function montreal(c) {
     parasol(556, 260, 1, azure);
     muskoka(538, 268, 1, pal.primary);
     parasol(780, 262, 1, azure);
+    // The parasols' edges flutter.
+    c.live.push((p, m) => {
+        const v = hears(m, 'mids', 0.2);
+        for (const [x0, y0] of [[-74, 262], [556, 260], [780, 262]]) {
+            if (x0 < c.from - 44 || x0 > c.to + 44)
+                continue;
+            for (let i = -37; i <= 37; i++) {
+                const y = y0 - 72 - 3 * (1 - (i / 37) ** 2);
+                const d = 3 + (0.5 + 3.4 * v) * sin(i * 0.42 - m.clock * 3.4);
+                p.rect(x0 + i, y, 1, max(1, 1 + d), t(mod(floor((i + 37) / 5), 2) ? hex('#2f8abc') : hex('#7ac8ea')));
+            }
+        }
+    });
     c.live.push((p, m) => {
         extra(p, -92, 262, { top: '#e0b04a', bottom: '#4a5a7a', skin: '#5e3a26', hair: '#2b2333', hairStyle: 'bun', arms: 'glass', shade: shadeOf(c) }, m.t, 0.3 * m.energy, m.pace);
     });
@@ -1027,7 +1145,8 @@ export function montreal(c) {
     for (const [x, y, hh] of [[34, 246, 150], [2, 248, 168]]) {
         fg.rect(x - 1, y - 16, 4, 16, hex('#5a4636'));
         for (let j = 0; j < hh; j++) {
-            const w = 13 * sin(min(1, (j + 8) / hh) * PI * 0.86) ** 0.7 + 1;
+            // (To a point.)
+            const w = 13 * sin(((j + 8) / (hh + 8)) ** 0.9 * PI) ** 0.62 + 0.6;
             for (let i = -16; i <= 16; i++) {
                 const n = rough((x + i) / 3.4, (y - j) / 7, 560 + x, 3);
                 if (abs(i) > w * (0.7 + n * 0.6))

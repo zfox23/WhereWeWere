@@ -3,11 +3,12 @@
  * Band Class, with permission: a skate park where it's always summer, a
  * saloon on the frontier, a nursery, and a nest high in the pines.
  */
-import { hex, mix, rng } from '../pixel';
+import { Px, hex, mix, rng } from '../pixel';
 import { beam, rough, speck, tone, vivid } from './canvas';
-import { fireflies } from './lights';
+import { drink, glints } from './homes';
+import { bar, fireflies } from './lights';
 import { dip, swing } from './dance';
-import { distance, moved, laid, leaning, INK, blob, boards, box, ell, extra, flat, glowAt, limb, mod, motes, paint, passing, plant, poly, ramp, shadow, sunbeam, wire } from './stage';
+import { distance, moved, within, laid, leaning, INK, blob, boards, box, ell, extra, flat, glowAt, limb, mod, motes, paint, passing, plant, poly, ramp, shadow, sunbeam, wire } from './stage';
 import { BOOKS, HOURS, bigText, birds, curtains, daylight, hills, indoorLight, isDark, lamp, pine, sky, snooze, window_ } from './scenery';
 import { tinter, tones } from './land';
 const { round, abs, sin, cos, sqrt, max, min, floor } = Math;
@@ -42,6 +43,9 @@ export function skatepark(c) {
         paint(bg, poly([[x, y], [x, y - 13 * k], [x + 9 * k, y - 1]]), ramp(mix(lit(hex('#fff6ea')), far, 0.15)), { sh: 1, hi: 0, line: false });
         bg.rect(x - 4 * k, y, 14 * k, 2, mix(lit(hex('#b8443a')), far, 0.2));
     }
+    const glitter = Array.from({ length: 120 }, (_, k) => [L + speck(k, 1, 211) * (R - L), 133 + speck(k, 2, 211) ** 1.4 * 24]);
+    // The sea glitters with the highs.
+    within(c, (p, m) => glints(p, m, glitter.filter(([x]) => x > c.from && x < c.to), time === 'night' ? [190, 210, 255] : h.sun));
     distance(c, 0.04);
     // Palms along the front, one row past another.
     const palms = (trunks, base, haze, still = false) => {
@@ -49,21 +53,37 @@ export function skatepark(c) {
         const frond = ramp(mix(lit(hex('#3a8a5c')), far, haze));
         for (const [x, s, k] of trunks)
             paint(bg, limb([[x, base], [x + (k % 2 ? 4 : -4), base - s * 0.55], [x + (k % 2 ? 9 : -9), base - s]], [s * 0.029, s * 0.023, s * 0.018]), bark, { sh: 1, hi: 1 });
-        const heads = (p, sway) => {
-            for (const [x, s, k] of trunks) {
-                const [px, py] = [x + (k % 2 ? 9 : -9), base - s];
-                const w = sway(k);
-                for (let q = 0; q < 7; q++) {
-                    const a = -0.3 - (q / 6) * 2.54;
-                    const len = s * 0.3;
-                    paint(p, limb([[px, py], [px + cos(a) * len * 0.6 + w * 0.4, py + sin(a) * len * 0.5 - 2], [px + cos(a) * len + w, py + sin(a) * len * 0.42 + len * 0.34]], [1.8, 2.2, 0.8]), frond, { sh: 1, hi: 1, line: false });
-                }
+        const head = (p, px, py, s, w) => {
+            for (let q = 0; q < 7; q++) {
+                const a = -0.3 - (q / 6) * 2.54;
+                const len = s * 0.3;
+                paint(p, limb([[px, py], [px + cos(a) * len * 0.6 + w * 0.4, py + sin(a) * len * 0.5 - 2], [px + cos(a) * len + w, py + sin(a) * len * 0.42 + len * 0.34]], [1.8, 2.2, 0.8]), frond, { sh: 1, hi: 1, line: false });
             }
         };
+        const heads = (p, sway) => {
+            for (const [x, s, k] of trunks)
+                head(p, x + (k % 2 ? 9 : -9), base - s, s, sway(k));
+        };
         if (still)
-            heads(bg, () => 0);
-        else
-            c.liveBg.push((p, m) => heads(p, (k) => sin(m.clock * 0.8 + k) * 1.6 + (m.on ? swing(m.t) * 1.8 * m.energy : 0)));
+            return heads(bg, () => 0);
+        // Each lean of a palm's head is painted once, and kept.
+        const kept = new Map();
+        c.liveBg.push((p, m) => {
+            for (const [x, s, k] of trunks) {
+                if (x < c.from - s * 0.5 || x > c.to + s * 0.5)
+                    continue;
+                const w = round((sin(m.clock * 0.8 + k) * 1.6 + (m.on ? swing(m.t) * 1.8 * m.energy : 0)) * 2) / 2;
+                const key = `${s}|${w}`;
+                let q = kept.get(key);
+                if (!q) {
+                    q = new Px(floor(s * 0.8) + 16, floor(s * 0.5) + 16);
+                    [q.ox, q.oy] = [q.w >> 1, floor(s * 0.3) + 8];
+                    head(q, 0, 0, s, w);
+                    kept.set(key, q);
+                }
+                p.blit(q, x + (k % 2 ? 9 : -9) - q.ox, base - s - q.oy);
+            }
+        });
     };
     const row = (step, from, short) => {
         const out = [];
@@ -131,6 +151,32 @@ export function skatepark(c) {
     for (const [x, y, word, k] of [[34, 181, 'SUN', 1], [302, 183, 'YEAH', 4], [438, 175, 'OLLIE', 5], [516, 184, 'WHOA', 3]])
         tag(x, y, word, cans[k], 3);
     tag(160, 174, 'STAY LOUD', hex('#fff6e0'), 3);
+    // The paint glows by the letter: the long one is the whole song, end to end; of the others, one has the bass, one the middle, one the highs.
+    const glowing = (x, y, word, col, v) => [...word].forEach((ch, k) => {
+        if (ch === ' ')
+            return;
+        const px = new Px(3, 5);
+        px.text(0, 0, ch, [1, 1, 1]);
+        const at = [];
+        for (let j = 0; j < 5; j++)
+            for (let i = 0; i < 3; i++)
+                if (px.data[(j * 3 + i) * 4 + 3])
+                    at.push([x + k * 12 + i * 3, y + j * 3]);
+        c.live.push((p, m) => {
+            const a = m.on ? v(m, k) : 0;
+            if (a < 0.1)
+                return;
+            for (const [i, j] of at)
+                p.rect(i, j, 3, 3, mix(vivid(col, 0.62), [255, 255, 255], 0.35 * a), Math.min(1, a * 1.1));
+            if (a > 0.3)
+                glowAt(p, x + k * 12 + 4, y + 7, 13, 14, vivid(col, 0.62), (a - 0.3) * (dark ? 0.8 : 0.4));
+        });
+    });
+    glowing(160, 174, 'STAY LOUD', pal.accent, (m, k) => bar(m, k, 9));
+    glowing(34, 181, 'SUN', cans[1], (m) => m.bass);
+    glowing(302, 183, 'YEAH', cans[4], (m) => m.mids);
+    glowing(438, 175, 'OLLIE', cans[5], (m) => m.mids);
+    glowing(516, 184, 'WHOA', cans[3], (m) => m.highs);
     // --- the concrete: a bowl, its coping, the ground out to us ---
     const con = tones('#5a5868', '#7c7a8a', '#9c98a6', '#bab6c0', '#dad6dc');
     for (let x = L; x < R; x++) {
@@ -183,6 +229,15 @@ export function skatepark(c) {
             p.rect(BX + 18 + k * 2, BY + 10 - round(5 * v), 1, 1 + round(5 * v), [110, 255, 190]);
         }
         glowAt(p, BX + 23, BY + 8, 26, 18, [110, 255, 190], 0.12 + 0.2 * m.mids);
+        // Each thump jumps the dust off the concrete round it.
+        if (m.bass > 0.1)
+            for (let k = 0; k < 26; k++) {
+                const e = k % 2 ? 1 : -1;
+                const x = BX + 23 + e * (26 + speck(k, 1, 212) * 34);
+                p.rect(x, BY + 25 - Math.round((2 + 9 * speck(k, 2, 212)) * m.bass * (0.35 + 0.65 * m.dip)), 1 + (k % 3 === 0 ? 1 : 0), 1, lit(hex('#f0ecf2')), 0.8 * m.bass);
+            }
+        for (const q of [9, 37])
+            glowAt(p, BX + q, BY + 13, 20, 18, cans[0], 0.55 * m.bass);
     });
     // The floodlights over it all: one on the flat, one up on the deck, and the same switch for both.
     const flood = c.is('flood', dark);
@@ -197,8 +252,8 @@ export function skatepark(c) {
                 p.rect(x - 17 + k * 9, 34, 7, 3, flood ? [255, 250, 226] : lit(hex('#8a94a8')));
             if (!flood)
                 return;
-            glowAt(p, x, 36, 50, 26, [255, 240, 190], 0.6 + 0.2 * m.pulse);
-            beam(p, [[x - 18, 38], [x + 18, 38], [to, 292], [from, 292]], [255, 240, 200], dark ? 0.16 : 0.07, 0.6);
+            glowAt(p, x, 36, 50, 26, [255, 240, 190], 0.5 + 0.3 * m.mids);
+            beam(p, [[x - 18, 38], [x + 18, 38], [to, 292], [from, 292]], [255, 240, 200], (dark ? 0.13 : 0.06) + 0.06 * m.mids, 0.6);
         });
     }
     // --- to the left: a mural down the side of the deck, a sun that won't go down; two sat up on the edge ---
@@ -359,18 +414,10 @@ export function saloon(c) {
     c.rate = 0.3;
     flats(-14, 78);
     flats(480, 104);
-    const cactus = (x, y, s) => {
-        const g = ramp(mix(hex('#4a7a4a'), hex(h.far), time === 'day' ? 0.05 : 0.45));
-        paint(bg, limb([[x, y], [x, y - s]], [s * 0.1, s * 0.09]), g, { sh: 1, hi: 1 });
-        paint(bg, limb([[x, y - s * 0.4], [x - s * 0.26, y - s * 0.44], [x - s * 0.26, y - s * 0.74]], [s * 0.06, s * 0.07, s * 0.06]), g, { sh: 1, hi: 1 });
-        paint(bg, limb([[x, y - s * 0.55], [x + s * 0.24, y - s * 0.58], [x + s * 0.24, y - s * 0.86]], [s * 0.06, s * 0.06, s * 0.05]), g, { sh: 1, hi: 1 });
-    };
-    for (const [x, y, s] of [[-52, 178, 32], [48, 182, 40], [92, 176, 28], [444, 184, 38], [504, 176, 30], [566, 190, 46], [622, 180, 34], [-146, 186, 42], [-104, 176, 30], [140, 184, 36], [186, 178, 30], [352, 180, 34], [398, 176, 28], [676, 186, 42], [716, 177, 30]])
-        cactus(x, y, s);
     // The train: now and then by itself, or for whoever touches the window.
     moved(c, 130, () => {
         c.touch.push({ id: 'train', kind: 'poke', x: 350, y: 90, w: 104, h: 80 });
-        c.liveBg.push((p, m) => {
+        within(c, (p, m) => {
             const s = passing(m, 'train', 26, 11, 6);
             if (!Number.isFinite(s))
                 return;
@@ -393,6 +440,16 @@ export function saloon(c) {
                 flat(p, ell(round(x + 16 - k * 7), round(136 - k * 3 - sin(m.clock * 3 + k)), 2 + k * 0.7), mix(hex(h.cloud), [255, 255, 255], 0.3), 0.7 - k * 0.1);
         });
     });
+    // (The cactuses are this side of the line.)
+    distance(c, 0.3);
+    const cactus = (x, y, s) => {
+        const g = ramp(mix(hex('#4a7a4a'), hex(h.far), time === 'day' ? 0.05 : 0.45));
+        paint(bg, limb([[x, y], [x, y - s]], [s * 0.1, s * 0.09]), g, { sh: 1, hi: 1 });
+        paint(bg, limb([[x, y - s * 0.4], [x - s * 0.26, y - s * 0.44], [x - s * 0.26, y - s * 0.74]], [s * 0.06, s * 0.07, s * 0.06]), g, { sh: 1, hi: 1 });
+        paint(bg, limb([[x, y - s * 0.55], [x + s * 0.24, y - s * 0.58], [x + s * 0.24, y - s * 0.86]], [s * 0.06, s * 0.06, s * 0.05]), g, { sh: 1, hi: 1 });
+    };
+    for (const [x, y, s] of [[-52, 178, 32], [48, 182, 40], [92, 176, 28], [444, 184, 38], [504, 176, 30], [566, 190, 46], [622, 180, 34], [-146, 186, 42], [-104, 176, 30], [140, 184, 36], [186, 178, 30], [352, 180, 34], [398, 176, 28], [676, 186, 42], [716, 177, 30]])
+        cactus(x, y, s);
     // --- the room: planks, a rail, faded paper above ---
     const wood = tones('#2c1810', '#4c2c1c', '#74482c', '#9c6a40', '#c8945c');
     const paper = tones('#3c1c24', '#5a2a32', '#7c3e40', '#9c5850', '#bc7a66');
@@ -464,6 +521,20 @@ export function saloon(c) {
             }
         }
     bigText(fg, 198, 62, 'THE LAST LOOP', hex('#f0c86a'), 1);
+    // The mirror has the room's light in it, the middle of the song; the bottles and the gilt have the highs.
+    const shine = [142, 290].flatMap((x0) => [98, 122, 146].flatMap((y) => [0, 1, 2, 3, 4, 5].map((k) => [x0 + 1 + k * 6, y - 6 - ((k * 5) % 4)])));
+    shine.push([183, 76], [284, 76], [183, 140], [284, 120], [234, 75], [200, 64], [250, 64]);
+    c.live.push((p, m) => {
+        const at = mod(m.clock * 5, 190) - 40;
+        for (let y = 78; y < 150; y++)
+            for (let i = 0; i < 26; i++) {
+                const x = 186 + at + i - (y - 78) * 0.4;
+                if (x >= 186 && x < 282)
+                    p.set(x, y, [255, 236, 200], (0.05 + 0.34 * m.mids) * (1 - abs(i - 13) / 13));
+            }
+        glowAt(p, 234, 112, 62, 44, [255, 206, 140], 0.42 * m.mids);
+        glints(p, m, shine, [255, 236, 190]);
+    });
     c.live.push((p, m) => {
         // Round and round, whatever happens. Louder, a nod with it.
         const loop = mod(m.on ? m.t / 2 : m.clock * 0.6, 1);
@@ -484,11 +555,25 @@ export function saloon(c) {
         }
         p.rect(124, 217, 218, 2, lit(hex('#e3ab3a')));
         for (const [x, w] of [[150, 0], [166, 1], [306, 2]]) {
-            const slide = w === 1 ? round(6 * m.pulse * m.energy) : 0;
+            // (The bass walks one of them along the bar, and back.)
+            const slide = w === 1 ? round(3 * m.bass * (1 + swing(m.t, 2))) : 0;
             paint(p, box(x + slide, 178, 6, 8), ramp(lit(hex('#e8c078'))), { sh: 1, hi: 1 });
             p.rect(x + slide, 177, 6, 2, lit(hex('#fffaf0')));
+            drink(p, m, x + slide, 179, 6, lit(hex('#d8902c')));
         }
         glowAt(p, 306, 180, 12, 10, [255, 220, 150], 0.2);
+    });
+    // Old boards: the bass knocks the dust up out of the gaps between them.
+    c.live.push((p, m) => {
+        if (!m.on || m.bass < 0.08)
+            return;
+        for (let k = 0; k < 70; k++) {
+            const x = -110 + speck(k, 1, 213) * 700;
+            const y = 226 + speck(k, 2, 213) * 62;
+            const up = (3 + 10 * speck(k, 3, 213)) * m.bass * (0.45 + 0.55 * m.dip);
+            p.rect(x, y - up, k % 4 ? 1 : 2, 1, lit(hex('#f4d8a8')), Math.min(1, 1.1 * m.bass) * (0.5 + 0.4 * speck(k, 4, 213)));
+        }
+        glowAt(p, 240, 258, 170, 26, [255, 196, 124], 0.16 * m.bass);
     });
     // Lamps on a wagon wheel.
     const wheel = c.is('wheel', time !== 'day');
@@ -496,7 +581,7 @@ export function saloon(c) {
     if (wheel)
         c.lights.push({ x: 240, y: 90, rx: 210, ry: 150, col: [255, 190, 108], a: 1.15 }, { x: 240, y: 264, rx: 180, ry: 60, col: [255, 186, 110], a: 0.7 });
     c.live.push((p, m) => {
-        const s = (m.on ? swing(m.t, 2) * 1.8 : sin(m.clock * 0.6)) + (m.since('wheel') < 2 ? sin(m.since('wheel') * 8) * (2 - m.since('wheel')) * 2 : 0);
+        const s = (m.on ? swing(m.t, 2) * (0.6 + 4 * m.bass) : sin(m.clock * 0.6)) + (m.since('wheel') < 2 ? sin(m.since('wheel') * 8) * (2 - m.since('wheel')) * 2 : 0);
         const y = 27;
         const iron = lit(hex('#3a2a28'));
         for (const e of [-1, 1])
@@ -513,7 +598,7 @@ export function saloon(c) {
             if (!wheel)
                 continue;
             p.rect(x, yy - 10 - (m.pulse > 0.5 ? 1 : 0), 1, 3, [255, 214, 120]);
-            glowAt(p, x, yy - 8, 16, 14, [255, 190, 100], 0.55 + 0.2 * m.pulse);
+            glowAt(p, x, yy - 8, 16, 14, [255, 190, 100], 0.44 + 0.4 * m.mids);
         }
     });
     // --- the piano that plays without anybody, under the window ---
@@ -539,7 +624,7 @@ export function saloon(c) {
             for (let k = 0; k < 24; k++) {
                 const down = going && speck(k, floor(run * 0.7), 3) > 0.8;
                 if (down)
-                    p.rect(PX - 1 + k * 3, 197, 3, 4, lit(hex('#d8c8a8')));
+                    p.rect(PX - 1 + k * 3, 197, 3, 4, mix(lit(hex('#d8c8a8')), pal.accent, 0.8 * m.mids));
                 if (k % 7 !== 2 && k % 7 !== 6)
                     p.rect(PX + 1 + k * 3, 196 + (down ? 1 : 0), 1, 3, INK);
             }
@@ -578,7 +663,8 @@ export function saloon(c) {
             }
         for (const q of [-3, 2])
             p.rect(SX + q, 187, 1, 12, lit(hex('#2a2630')));
-        glowAt(p, SX, 194, 46, 36, [255, 140, 60], 0.3 + 0.3 * min(1, heat));
+        glowAt(p, SX, 194, 46, 36, [255, 140, 60], 0.24 + 0.3 * min(1, heat) + 0.2 * m.bass);
+        glowAt(p, SX, 236, 80, 14, [255, 150, 80], 0.5 * m.bass);
         if (s < 1.6)
             for (let k = 0; k < 9; k++) {
                 const v = s * (0.7 + (k % 3) * 0.3);
@@ -683,6 +769,7 @@ export function nursery(c) {
     const lit = tinter(c);
     c.floor = [[132, 290], [360, 290], [-16, 294], [434, 292]];
     c.wall = [[168, 46], [358, 60], [-66, 58], [648, 60]];
+    const stars = [];
     // The window: hills a long way down, and clouds going by; more of them than shows, to slide past as we look round.
     c.beyond = 150;
     c.rate = 0.06;
@@ -706,10 +793,12 @@ export function nursery(c) {
             if (mod(x / 17 + j, 5) < 1) {
                 flat(fg, ell(round(x + 8), y + 8, 4), hex('#f4e8c0'), 0.75);
                 flat(fg, ell(round(x + 10), y + 7, 3), wr[2]);
+                continue;
             }
-            else
-                for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]])
-                    fg.set(x + 8 + a, y + 8 + b, mix(wr[4], [255, 246, 214], 0.5), abs(a) + abs(b) > 1 ? 0.6 : 1);
+            if (x > -120 && x < 600)
+                stars.push([x + 8, y + 8]);
+            for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]])
+                fg.set(x + 8 + a, y + 8 + b, mix(wr[4], [255, 246, 214], 0.5), abs(a) + abs(b) > 1 ? 0.6 : 1);
         }
     fg.rect(L, 160, R - L, 56, mix(wr[1], wr[2], 0.4));
     for (let x = floor(L / 14) * 14; x < R; x += 14)
@@ -727,6 +816,22 @@ export function nursery(c) {
             motes(p, 60, 60, 150, 220, 18, m.clock, h.sun, 0.6, 2.5);
         });
     });
+    /** Where something hangs or stands in front of the paper. */
+    const hides = (x, y) => (x > -4 && x < 140 && y > 20) || (x > 194 && x < 306 && y > 62 && y < 122) || (y > 138 && x > 330) || (x > 470 && x < 560 && y < 80) || (x > -224 && x < -124 && y > 90) || (x > 606 && y > 118);
+    // The stars on the paper come out one by one with the highs, and go in again: very softly.
+    c.live.push((p, m) => {
+        if (m.highs > 0.05)
+            for (const [k, [x, y]] of stars.entries()) {
+                if (hides(x, y))
+                    continue;
+                const v = min(1, 1.3 * m.highs) * max(0, sin(m.clock * 0.7 + k * 2.4)) ** 2;
+                if (v < 0.12)
+                    continue;
+                for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]])
+                    p.set(x + a, y + b, [255, 248, 214], v * (abs(a) + abs(b) > 1 ? 0.5 : 0.95));
+                glowAt(p, x, y, 8, 8, [255, 236, 180], 0.4 * v);
+            }
+    });
     // A shelf of friends.
     moved(c, 16, () => {
         paint(fg, box(182, 104, 104, 5), ramp('#f4ece4'), { sh: 1, hi: 1 });
@@ -742,7 +847,9 @@ export function nursery(c) {
         // They sit up when it's loud, and one of them waves if you touch it.
         c.touch.push({ id: 'bears', kind: 'poke', x: 216, y: 74, w: 68, h: 34 });
         c.live.push((p, m) => {
-            for (const [k, [x, col, ear]] of [[226, '#5a8ac8', 1], [248, '#c89a6a', 0], [270, '#f0e6da', 2]].entries()) {
+            for (const [k, [x0, col, ear]] of [[226, '#5a8ac8', 1], [248, '#c89a6a', 0], [270, '#f0e6da', 2]].entries()) {
+                // (The bass rocks them from side to side, all together.)
+                const x = x0 + (m.on ? round(swing(m.t, 2) * 2.4 * m.bass) : 0);
                 const s = m.since('bears') - k * 0.15;
                 const hop = s > 0 && s < 0.5 ? round(6 * sin((s / 0.5) * Math.PI)) : m.on ? round(1.4 * (1 - dip(m.t))) : 0;
                 const f = ramp(lit(hex(col)));
@@ -835,14 +942,14 @@ export function nursery(c) {
         if (moon)
             c.lights.push({ x: 276, y: 160, rx: 150, ry: 120, col: [255, 208, 132], a: 1.1 }, { x: 250, y: 270, rx: 140, ry: 50, col: [255, 200, 130], a: 0.6 });
         c.live.push((p, m) => {
-            const col = moon ? mix([255, 214, 132], [255, 250, 220], 0.4 + 0.4 * m.pulse) : lit(hex('#f0e4c8'));
+            const col = moon ? mix([255, 214, 132], [255, 250, 220], 0.3 + 0.5 * m.mids) : lit(hex('#f0e4c8'));
             paint(p, ell(276, 157, 11).and((x, y) => (x - 281) ** 2 + (y - 154) ** 2 > 70), ramp(col), { sh: moon ? 0 : 2, hi: 1, line: !moon });
             p.rect(270, 168, 12, 2, lit(hex('#a07c58')));
-            if (moon)
-                glowAt(p, 274, 157, 44, 38, [255, 206, 120], 0.5 + 0.14 * m.pulse);
+            glowAt(p, 274, 157, 44, 38, [255, 206, 120], moon ? 0.42 + 0.26 * m.mids : 0.2 * m.mids);
             paint(p, box(292, 160, 14, 10), ramp(lit(hex('#e8eef4'))), { sh: 2, hi: 1 });
             for (let k = 0; k < 5; k++)
                 p.rect(294 + k * 2, 165 - round((1.5 + 2 * (m.on ? m.mids : 0.4)) * (0.5 + 0.5 * sin(k * 1.3 + m.clock * 3))), 1, 2, hex('#6ab4e8'));
+            glowAt(p, 299, 164, 26, 18, [130, 200, 255], 0.12 + 0.3 * m.mids);
         });
     });
     // Somewhere to rock: it does, by itself, a very little.
@@ -851,7 +958,7 @@ export function nursery(c) {
         shadow(fg, 84, 262, 38, 0.2);
         c.live.push((p, m) => {
             const s = m.since('chair');
-            const a = (m.on ? swing(m.t, 2) * 3 * (0.3 + 0.7 * m.energy) : sin(m.clock * 0.9) * 1.2) + (s < 4 ? sin(s * 4) * (4 - s) * 1.6 : 0);
+            const a = (m.on ? swing(m.t, 2) * (0.8 + 2.6 * m.bass) : sin(m.clock * 0.9) * 1.2) + (s < 4 ? sin(s * 4) * (4 - s) * 1.6 : 0);
             const w = ramp(lit(hex('#b98552')));
             const cu = ramp(lit(mix(pal.accent, hex('#f0dce8'), 0.4)));
             paint(p, limb([[52, 256 + a * 0.6], [70, 261], [98, 261], [116, 256 - a * 0.6]], [2, 2.2, 2.2, 2]), w, { sh: 1, hi: 1 });
@@ -920,13 +1027,13 @@ export function nursery(c) {
             for (const e of [-1, 1])
                 paint(p, poly([[0, 219], [e * 11, 216], [e * 11, 225], [0, 228]]), ramp(on ? [250, 240, 220] : lit([240, 230, 214])), { sh: 1, hi: 0 });
             if (on)
-                glowAt(p, 0, 204, 40, 40, [255, 200, 120], 0.24 + 0.14 * m.pulse);
-            // Little lights up its seams.
+                glowAt(p, 0, 204, 40, 40, [255, 200, 120], 0.2 + 0.24 * m.mids);
+            // Little lights up its seams: the highs.
             for (let k = 0; k < 14; k++) {
                 const v = (k >> 1) / 7;
                 const x = (k % 2 ? 1 : -1) * (9 + v * 31);
                 const col = [hex('#ffd884'), hex('#ffb8d0'), hex('#a8e0f0')][k % 3];
-                const bright = on ? (m.on ? (mod(k + floor(m.t), 3) ? 0.6 : 1) : 0.8) : 0.2;
+                const bright = on ? (m.on ? 0.45 + 0.15 * (mod(k + floor(m.t), 3) ? 0 : 1) + 0.4 * m.highs : 0.8) : 0.2;
                 p.rect(x - 1, 124 + v * 100, 2, 2, mix(lit(hex('#8a8296')), col, bright));
                 if (on)
                     glowAt(p, x, 125 + v * 100, 7, 7, col, 0.45 * bright);
@@ -1071,10 +1178,11 @@ export function pinenest(c) {
             const x = L - 90 + mod(m.clock * (3 + k) + k * 143, R - L + 180);
             const y = 158 + k * 15;
             for (let i = -60; i <= 60; i++)
-                for (let j = -4; j <= 4; j++) {
-                    const v = 1 - (i / 60) ** 2 - (j / 5) ** 2;
+                for (let j = -7; j <= 7; j++) {
+                    const v = 1 - (i / 60) ** 2 - (j / 8) ** 2;
+                    // (Thicker the more bass there is.)
                     if (v > 0)
-                        p.set(x + i, y + j, mist, 0.3 * v);
+                        p.set(x + i, y + j, mist, (0.18 + 0.2 * m.bass) * v);
                 }
         }
     });
@@ -1140,13 +1248,15 @@ export function pinenest(c) {
             for (const [x, col] of [[NX - 28, '#a8d0d8'], [NX + 30, '#e8d4b0']])
                 paint(p, ell(x, NY - 7, 6, 7), ramp(lit(hex(col))), { sh: 2, hi: 1 });
             const f = ramp(lit(hex('#a07850')));
-            const bob = m.on ? round(2.2 * m.pulse * m.energy) : 0;
+            // (A big low hoot of a bird: the bass fills its chest.)
+            const bob = m.on ? round(2.2 * m.dip * m.energy) : 0;
             const y = round(NY - hop + bob);
             const flap = s < 1.4 ? abs(sin(s * 14)) * 12 : m.energy > 0.75 && m.on ? 5 * m.pulse : 0;
             for (const e of [-1, 1])
                 paint(p, blob([[NX + e * 12, y - 32], [NX + e * (21 + flap), y - 22 - flap], [NX + e * (19 + flap * 0.8), y - 4 - flap * 0.4], [NX + e * 11, y]]), ramp(f[1]), { sh: 2, hi: 1 });
             paint(p, blob([[NX - 17, y], [NX - 18, y - 24], [NX - 14, y - 42], [NX, y - 47], [NX + 14, y - 42], [NX + 18, y - 24], [NX + 17, y]]), f, { sh: 4, hi: 1 });
-            const chest = blob([[NX - 10, y], [NX - 11, y - 18], [NX, y - 24], [NX + 11, y - 18], [NX + 10, y]]);
+            const deep = 3.4 * m.bass;
+            const chest = blob([[NX - 10, y], [NX - 11 - deep, y - 16], [NX, y - 24 - deep * 0.5], [NX + 11 + deep, y - 16], [NX + 10, y]]);
             paint(p, chest, ramp(lit(hex('#ecdcc0'))), { sh: 2, hi: 0, line: false });
             for (let j = 0; j < 4; j++)
                 for (let i = -2; i <= 2; i++)
@@ -1209,15 +1319,19 @@ export function pinenest(c) {
             c.lights.push({ x, y: y + 20, rx: 90, ry: 110, col: [255, 196, 110], a: 0.62 });
     c.live.push((p, m) => {
         hung.forEach(([x, y], k) => {
-            const s = (m.on ? swing(m.t + k) * 2 * m.energy : sin(m.clock * 0.8 + k) * 0.9);
+            // (The bass swings them; the middle of the song is their light, end to end.)
+            const s = (m.on ? swing(m.t + k) * (0.4 + 3 * m.bass) : sin(m.clock * 0.8 + k) * 0.9);
+            const v = m.on ? 0.25 + 0.75 * bar(m, 2 + (k % 6), 11) : 0.4;
             const col = [pal.accent, hex('#ffd27a'), pal.primary, hex('#f4ecd8')][k % 4];
             p.line(x, y, x + s, y + 4, INK);
             const sh = ell(round(x + s), round(y + 10), 6, 7);
-            paint(p, sh, ramp(on ? mix(vivid(col, 0.7), [255, 236, 180], 0.4 + 0.3 * m.pulse) : lit(col)), { sh: on ? 1 : 2, hi: 1, line: !on });
+            paint(p, sh, ramp(on ? mix(vivid(col, 0.7), [255, 236, 180], 0.25 + 0.5 * v) : mix(lit(col), [255, 244, 214], m.on ? 0.25 * m.mids : 0)), { sh: on ? 1 : 2, hi: 1, line: !on });
             p.rect(x + s - 2, y + 3, 5, 1, INK);
             p.rect(x + s - 2, y + 17, 5, 1, INK);
             if (on)
-                glowAt(p, x + s, y + 10, 26, 24, [255, 200, 120], 0.45 + 0.2 * m.pulse);
+                glowAt(p, x + s, y + 10, 26, 24, [255, 200, 120], 0.24 + 0.44 * v);
+            else if (m.mids > 0.1)
+                glowAt(p, x + s, y + 10, 17, 16, vivid(col, 0.72), 0.45 * m.mids);
         });
     });
     // Ferns and mushrooms on the bough; the mushrooms have their own light after dark.
@@ -1232,10 +1346,17 @@ export function pinenest(c) {
             const an = -0.5 - a * 0.42;
             paint(fg, limb([[x, top(x) + 6], [x + cos(an) * 9, top(x) - 4 + sin(an) * 4], [x + cos(an) * 17, top(x) + 1 + sin(an) * 2]], [1.2, 1.8, 0.7]), ramp(mix(hex('#5a9a4c'), hex('#8ac06a'), (k + a) % 3 / 3)), { sh: 1, hi: 1, line: false });
         }
+    const dew = Array.from({ length: 46 }, (_, k) => {
+        const x = -110 + speck(k, 1, 214) * 700;
+        return [x, top(x) + 1 + speck(k, 2, 214) * 10];
+    });
+    dew.push([52, 36], [76, 34], [92, 40], [48, 101], [66, 104], [470, 27], [448, 24], [428, 30], [474, 40], [-34, 62]);
     c.live.push((p, m) => {
         if (isDark(time))
             for (const [x, y, s] of caps)
-                glowAt(p, x, y - s * 1.4, 14, 11, [130, 255, 220], 0.3 + 0.4 * m.bass * m.pulse);
+                glowAt(p, x, y - s * 1.4, 14 + 6 * m.bass, 11 + 4 * m.bass, [130, 255, 220], 0.26 + 0.6 * m.bass);
+        // Wet moss and needles, glinting with the highs.
+        glints(p, m, dew, time === 'night' ? [190, 230, 255] : [255, 250, 220]);
         // Needles coming down in the light.
         for (let k = 0; k < 16; k++) {
             const v = mod(m.clock * (0.05 + (k % 4) * 0.012) + k * 0.137, 1);
@@ -1248,7 +1369,7 @@ export function pinenest(c) {
     c.touch.push({ id: 'hammock', kind: 'poke', x: -170, y: 176, w: 150, h: 62 });
     c.live.push((p, m) => {
         const s = m.since('hammock');
-        const w = (m.on ? swing(m.t, 2) * 2.4 * (0.3 + 0.7 * m.energy) : sin(m.clock * 0.9) * 1.4) + (s < 5 ? sin(s * 3) * (5 - s) * 1.5 : 0);
+        const w = (m.on ? swing(m.t, 2) * (0.7 + 3 * m.bass) : sin(m.clock * 0.9) * 1.4) + (s < 5 ? sin(s * 3) * (5 - s) * 1.5 : 0);
         const x = -94 + w;
         const rope = lit(hex('#d8c09a'));
         const cloth = ramp(lit(mix(pal.primary, hex('#c8605a'), 0.35)));
@@ -1281,7 +1402,7 @@ export function pinenest(c) {
     c.touch.push({ id: 'chimes', kind: 'poke', x: 590, y: 38, w: 44, h: 66 });
     c.live.push((p, m) => {
         const s = m.since('chimes');
-        const w = (m.on ? swing(m.t) * 2.4 * m.energy : sin(m.clock * 0.9) * 1.2) + (s < 3 ? sin(s * 10) * (3 - s) * 1.6 : 0);
+        const w = (m.on ? swing(m.t) * 3 * m.highs : sin(m.clock * 0.9) * 1.2) + (s < 3 ? sin(s * 10) * (3 - s) * 1.6 : 0);
         p.line(612, 40, 612 + w * 0.4, 56, INK);
         paint(p, ell(round(612 + w * 0.4), 57, 12, 3), ramp(lit(hex('#a9744a'))), { sh: 1, hi: 1 });
         [22, 30, 36, 28, 20].forEach((len, k) => {

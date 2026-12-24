@@ -712,6 +712,7 @@ export function elevator(c) {
     const seaC = tones('#0c2a5c', '#14407c', '#1e5a9c', '#3880b8', '#6cb0d0');
     const land = tones('#1e4a2c', '#357038', '#5c9448', '#98ac58', '#d8c488');
     const lights = [];
+    const glints = [];
     const len = hypot(...now.sun);
     const [sx, sy, sz] = now.sun.map((v) => v / len);
     const limb0 = (x) => E.y - sqrt(max(0, E.r ** 2 - (x - E.x) ** 2));
@@ -739,6 +740,8 @@ export function elevator(c) {
                 lights.push([x, y, noise(u, v, 31)]);
                 col = [255, 206, 124];
             }
+            if (!isLand && cover < 0.3 && k > 0.5 && y < 262 && speck(x, y, 37) < 0.006)
+                glints.push([x, y]);
             const d = E.r - hypot(x - E.x, y - E.y);
             col = mix(col, mix([110, 180, 255], [255, 170, 120], low * 0.6), max(0, 1 - d / 26) ** 1.6 * (0.22 + 0.68 * min(1, lit * 1.5)));
             bg.set(x, y, col);
@@ -780,6 +783,12 @@ export function elevator(c) {
             const v = m.on ? (mod(floor(m.t / 2), 6) === k ? max(0, 1 - mod(m.t, 2) / 1.5) ** 2 * m.bass : 0) : max(0, sin(m.clock * 0.8 + k * 1.7)) ** 16;
             if (v > 0.04)
                 glowAt(p, x, y, 20, 8, [214, 226, 255], v * (time === 'day' ? 0.4 : 0.9));
+        }
+        // By day the sea has the highs: the sun on it, here and there and gone.
+        for (const [k, [x, y]] of glints.entries()) {
+            const v = m.on ? m.highs * (mod(k + m.near, 4) === 0 ? 0.4 + 0.6 * m.dip : 0.22) : max(0, sin(m.clock + k * 1.9)) ** 8 * 0.5;
+            if (v > 0.06)
+                p.rect(x - 1, y, 3, 1, [255, 255, 255], v);
         }
         for (const [k, [x, y, q]] of lights.entries()) {
             if (x < c.from || x > c.to)
@@ -1106,7 +1115,15 @@ export function shipyard(c) {
         }
         for (let k = 0; k < 9; k++)
             p.rect(112 + k * 8, 64, 5, 3, mix([60, 80, 120], [170, 236, 255], 0.4 + 0.6 * m.mids));
-        // Engines being run up: they burn with the bass.
+        // Along her keel, lamps that thump with it; and
+        // engines being run up: they burn with the bass.
+        for (let k = 0; k < 22; k++) {
+            const x = -40 + k * 14;
+            const y = MID + half(x) - 3;
+            const v = m.on ? m.bass * (mod(k + m.near, 2) === 0 ? 0.55 + 0.45 * m.dip : 0.45) : 0.2;
+            p.rect(x, y, 3, 2, mix([120, 60, 40], [255, 176, 90], v), 0.9);
+            glowAt(p, x + 1, y, 10, 8, [255, 150, 70], 0.75 * v);
+        }
         const s = m.since('engines');
         const v = s < 4 ? sin((s / 4) * PI) : m.on ? m.bass * 0.8 : 0.15;
         for (const [y, r] of [[-30, 11], [0, 15], [30, 11]]) {

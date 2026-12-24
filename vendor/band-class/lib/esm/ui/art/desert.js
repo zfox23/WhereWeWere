@@ -7,9 +7,11 @@
 import { hex, mix, rng } from '../pixel';
 import { bayer, noise, rough, speck, tone, vivid } from './canvas';
 import { sway, swing } from './dance';
-import { distance, laid, moved, stands, INK, blob, box, ell, extra, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow } from './stage';
+import { distance, laid, moved, stands, within, INK, blob, box, ell, extra, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow } from './stage';
 import { along, clouds, dye, inside, milkyWay, onlooker, walker } from './land';
 import { daylight, isDark, sky } from './scenery';
+import { bar } from './lights';
+import { blades, glitter, grit, known, passingOver } from './wild';
 /** Where the plain meets the mountains. */
 const HORIZON = 180;
 /** Where the ground we're on begins: the camp is out beyond it, on flats of its own. */
@@ -42,6 +44,9 @@ export function desert(c) {
     const high = time === 'day' || time === 'night';
     clouds(c, { cols: k.cloud, cover: k.cover, to: HORIZON - 8, low: !high, hole: { x: k.sun[0], y: k.sun[1], r: k.r * (high ? 1 : 1.35) + 1 } });
     mountains(c, k, h);
+    // Cloud shadow, along the foot of the walls: the lower the song, the deeper.
+    const walls = known(L, R, WALLS);
+    within(c, (p, m) => passingOver(p, m, { y0: 100, y1: HORIZON - 2, from: c.from, to: c.to, seed: 71, col: hex(k.lo), v: m.on ? m.bass : 0.12, a: 0.5, size: 1.2, at: (x, y) => y > walls(x) + 3 }));
     distance(c, 0.07);
     c.rate = 0.25;
     farCamp(c, dark, k);
@@ -97,10 +102,17 @@ export function desert(c) {
             const near = 1 - Math.abs(y - HORIZON - 4) / 20;
             for (let x = c.from; x < c.to; x++) {
                 const v = 0.5 + 0.3 * Math.sin(x * 0.017 - m.clock * 0.22 + y * 0.05) + 0.2 * Math.sin(x * 0.043 - m.clock * 0.35 - y * 0.11);
-                if (v * near * (0.55 + 0.35 * m.energy) > bayer(x, y))
+                if (v * near * (m.on ? 0.42 + 0.55 * m.bass : 0.55) > bayer(x, y))
                     p.set(x, y, k.dust, time === 'night' ? 0.12 : 0.24);
             }
         }
+    });
+    c.live.push((p, m) => {
+        // Dry grass in the wind; the ground jumping with a drum; and, a long way off, windscreens and mirrors in the sun.
+        blades(p, m, { on: c, x0: L, x1: R, foot: () => 262, deep: 38, n: 130, tall: 18, cols: ['#c8a860', '#e0c884', '#a88848'].map((v) => tint(hex(v))), seed: 72, from: c.from, to: c.to, not: (x) => Math.abs(x - 240) < 72 });
+        grit(p, m, { on: c, x0: L, x1: R, y0: 226, y1: 300, n: 130, seed: 73, from: c.from, to: c.to, col: tint(hex('#ecd8b0')) });
+        glitter(p, m, { x0: L, x1: R, y0: HORIZON - 3, y1: HORIZON + 5, n: 90, seed: 74, from: c.from, to: c.to, col: [255, 252, 232] });
+        glitter(p, m, { x0: L, x1: R, y0: 206, y1: 290, n: 150, seed: 75, from: c.from, to: c.to, col: tint([255, 250, 226]), a: 0.8 });
     });
     c.front.push((p, m) => {
         const s = passing(m, 'gust', 53, 7, 12);
@@ -489,7 +501,7 @@ function pyramids(c, dark) {
     c.live.push((p, m) => {
         const s = m.since('pyramids');
         for (const a of all) {
-            const wave = s < 2 ? Math.max(0, 1 - Math.abs(a.k + a.r - s * 8) / 1.5) : m.on && mod(a.k + a.r - Math.floor(m.t * 2), 6) === 0 ? 0.5 * (0.4 + 0.6 * m.energy) : 0;
+            const wave = s < 2 ? Math.max(0, 1 - Math.abs(a.k + a.r - s * 8) / 1.5) : m.on ? 0.62 * Math.max(0, Math.cos(((a.k + a.r) / 6) * Math.PI * 2 - m.roll * 1.05)) ** 2 * m.mids : 0;
             if (wave <= 0.05 && !dark)
                 continue;
             const v = Math.max(wave, dark ? 0.12 : 0);
@@ -744,7 +756,8 @@ function farCamp(c, dark, k) {
         for (let i = 0; i < 11; i++) {
             const a = ((i - 5) / 5) * open;
             const len = 210 - Math.abs(i - 5) * 6;
-            const bright = 0.16 + 0.3 * m.energy + (m.on && mod(i + Math.floor(m.t), 4) === 0 ? 0.4 * m.pulse : 0);
+            // (Each has a note of its own, low to the left.)
+            const bright = 0.12 + (m.on ? 0.5 * bar(m, i, 11) : 0.05) + (m.on && mod(i + Math.floor(m.t), 4) === 0 ? 0.25 * m.pulse : 0);
             for (let d = 0; d < len; d++)
                 screen(p, 128 + Math.sin(a) * d, HORIZON - 3 - Math.cos(a) * d, [120, 190, 255], bright * (1 - d / len));
         }
@@ -824,8 +837,8 @@ function thorns(c, side, dark, tint) {
         all.forEach(([x, y, tall, w], n) => {
             const tip = Math.round(at(x, tall, 0.95));
             // The steel catches the light, each in turn.
-            if (m.on && mod(Math.floor(m.t), all.length) === n)
-                glowAt(p, tip, y - tall * 0.95, 9, 9, [255, 246, 226], 0.8 * m.pulse);
+            if (m.on)
+                glowAt(p, tip, y - tall * 0.95, 9, 9, [255, 246, 226], Math.min(1, 0.9 * m.highs * (0.5 + 0.5 * Math.sin(m.clock * 1.7 + n * 2)) + (mod(Math.floor(m.t), all.length) === n ? 0.4 * m.pulse : 0)));
             if (!on)
                 return;
             // Lit from within: a glow that climbs, course by course.
@@ -1139,7 +1152,8 @@ function lattice(c, tint, dark) {
 }
 /** Fire going up through and round it: `front` 0 is the great body of it behind, 1 the licks in front. */
 function blaze(p, x, y, m, front) {
-    const heat = 0.7 + 0.24 * m.energy + 0.16 * m.pulse * m.bass;
+    // (Its body is the bass; its sparks, the highs.)
+    const heat = 0.66 + (m.on ? 0.3 * m.bass : 0.08) + 0.12 * m.pulse * m.bass;
     const tall = (front ? 46 : 142) * heat;
     const cols = [[150, 36, 26], [214, 70, 30], [250, 128, 38], [255, 186, 66], [255, 232, 140], [255, 250, 214]];
     for (let i = -50; i <= 54; i++) {
@@ -1161,7 +1175,7 @@ function blaze(p, x, y, m, front) {
         return;
     for (let k = 0; k < 54; k++) {
         const a = mod(m.clock * (0.15 + (k % 4) * 0.03) + k * 0.37, 1);
-        p.set(x - 26 + ((k * 13) % 52) + Math.sin(a * 6 + k) * 9 + a * 44, y - 64 - a * 146, k % 3 ? [255, 176, 80] : [255, 236, 160], 1 - a);
+        p.set(x - 26 + ((k * 13) % 52) + Math.sin(a * 6 + k) * 9 + a * 44, y - 64 - a * 146, k % 3 ? [255, 176, 80] : [255, 236, 160], (1 - a) * (m.on ? 0.3 + 0.7 * Math.min(1, m.highs * 1.4) : 0.7));
     }
     glowAt(p, x, y - 40, 150, 104, [255, 126, 46], 0.3 + 0.16 * m.pulse * m.bass + 0.1 * m.energy);
 }

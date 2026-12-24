@@ -298,7 +298,15 @@ export function titan(c) {
         { way: [[-60, 176], [200, 214], [680, 150]], n: 9, speed: 0.014, size: [2, 6], seed: 91 },
         { way: [[700, 196], [300, 222], [-240, 184]], n: 8, speed: 0.012, size: [2.4, 5], seed: 92 },
     ];
-    c.liveBg.push((p, m) => traffic(p, c, m, LANES, t, dark));
+    c.liveBg.push((p, m) => {
+        // The sea of cloud heaves with the bass: its crests catch the light, one heap after another.
+        for (let k = 0; k < 13; k++) {
+            const x = L + ((k + speck(k, 1, 95)) / 13) * (R - L);
+            const v = m.on ? m.bass * (0.5 + 0.5 * cos((PI * (m.t - k * 2)) / 4)) : 0.12 + 0.1 * sin(m.clock * 0.4 + k);
+            glowAt(p, x, 212 + speck(k, 2, 95) * 18 - 4 * v, 40, 13, CLOUD[time][5], 0.75 * v);
+        }
+        traffic(p, c, m, LANES, t, dark);
+    });
     // In air this thick, with next to no weight, people can fly: arms in a pair of wings.
     c.touch.push({ id: 'wings', kind: 'poke', x: 60, y: 176, w: 150, h: 44, far: true });
     c.liveBg.push((p, m) => {
@@ -427,6 +435,17 @@ export function titan(c) {
     for (const x of [110, 370])
         mast(c, x, 246, 62, hex('#ece6e2'), [255, 226, 160], lampOn);
     c.live.push(edgeLight(c, D, mix([255, 190, 100], vivid(pal.accent, 0.66), 0.35), dark ? 1 : 0.6));
+    c.live.push((p, m) => {
+        // Blossom comes down off the trees with the highs.
+        for (const [k, x, y] of [[0, 78, 222], [1, 402, 222], [2, 470, 228], [3, 78, 218], [4, 470, 222]])
+            for (let i = 0; i < 9; i++) {
+                const a = mod(m.clock * 0.16 + speck(i, k, 96), 1);
+                const v = m.on ? min(1, m.highs * 1.6 - i * 0.1) : i < 2 ? 0.7 : 0;
+                if (v < 0.05)
+                    continue;
+                p.rect(x - 18 + speck(i, k, 97) * 36 + a * 16 + sin(a * 9 + i) * 4, y + a * 40, 2, 1, t(hex(k === 1 ? '#c0e088' : k % 3 ? '#fcd0e0' : '#f4a8c8')), v * (1 - a * 0.6));
+            }
+    });
     // A windsock, and two people out in their coats: it's cold, but there's air enough to lean on.
     fg.rect(48, 196, 2, 66, hex('#d8d0d0'));
     c.live.push((p, m) => {

@@ -2,11 +2,68 @@
 import { hex, mix, rng } from '../pixel';
 import { speck, stroke, vivid } from './canvas';
 import { swing } from './dance';
-import { bar } from './lights';
+import { bar, heard } from './lights';
 import { distance, INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, leaning, limb, mod, motes, moved, paint, plant, poly, ramp, screen, shadow, sunbeam } from './stage';
 import { hang } from './prints';
 import { BOOKS, HOURS, bigText, cat, curtains, hills, indoorLight, isDark, lamp, shelves, sky, snooze, steam, table, tree, window_ } from './scenery';
 const INDOOR = { dawn: [184, 162, 186], day: [242, 232, 220], dusk: [150, 114, 134], night: [84, 76, 122] };
+/** The highs as light: small glints at these places, each coming and going in its own time, as bright as the highs are strong. None at all when there are none. */
+export function glints(p, m, at, col = [255, 246, 222], k = 1) {
+    if (m.highs < 0.04)
+        return;
+    const most = Math.min(1, 1.5 * k * m.highs);
+    at.forEach(([x, y], i) => {
+        const v = most * Math.max(0, Math.sin(m.clock * 1.4 + i * 2.4)) ** 2;
+        if (v < 0.12)
+            return;
+        p.set(x, y, mix(col, [255, 255, 255], 0.6), v);
+        for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1]])
+            p.set(x + a, y + b, col, 0.55 * v);
+        if (v > 0.35)
+            glowAt(p, x, y, 6, 6, col, 0.55 * v);
+    });
+}
+/** What's in a glass or a cup, `w` wide with its top at (x, y): the bass sets it trembling. */
+export function drink(p, m, x, y, w, col) {
+    p.rect(x, y, w, 1, col);
+    const by = Math.min(1, 1.6 * m.bass);
+    if (by < 0.12)
+        return;
+    const at = ((w - 1) / 2) * (1 + Math.sin(m.clock * 9 + x) * by);
+    p.set(x + at, y, mix(col, [255, 255, 255], 0.75), by);
+    p.set(x + w - 1 - at, y, mix(col, [255, 255, 255], 0.75), 0.7 * by);
+}
+/** A lamp on a long cord, that the bass sets swinging (`lamp` hangs one that keeps still). `sway`: how far, at most; `turn`: beats apart from the next one. */
+export function pendant(c, id, x, y, shade, o) {
+    const on = c.is(id, o.on);
+    c.touch.push({ id, kind: 'flip', x: x - 13, y: y - 7, w: 27, h: 18 });
+    if (on)
+        c.lights.push({ x, y: y + 18, rx: o.rx, ry: o.ry, col: [255, 198, 116], a: o.a });
+    const body = on ? ramp(mix(shade, [255, 238, 184], 0.45)) : ramp(shade.map((v, i) => (v * Math.min(255, c.figure.ambient[i])) / 255));
+    c.live.push((p, m) => {
+        const by = m.on ? swing(m.t + (o.turn ?? 0), 2) * (o.sway ?? 7) * Math.min(1, 1.2 * m.bass) : 0;
+        const at = x + Math.round(by + Math.sin(m.clock * 0.7 + x) * 0.6);
+        const lean = Math.round(by * 0.3);
+        p.line(x, c.T, at, y - 5, INK);
+        paint(p, poly([[at - 11 + lean, y + 5], [at - 4, y - 5], [at + 4, y - 5], [at + 11 + lean, y + 5]]), body, { sh: 3, hi: 1 });
+        if (!on)
+            return;
+        p.rect(at - 8 + lean, y + 4, 17, 2, [255, 246, 208]);
+        glowAt(p, at + lean, y + 6, 34, 30, [255, 198, 120], 0.34 + 0.2 * m.mids + 0.08 * m.pulse);
+    });
+}
+/** What's in front of something drawn live, put back over it: this much of the finished foreground (`dx`: how far along it was `moved`). */
+function back(p, c, x, y, w, h, dx) {
+    const { fg } = c;
+    for (let j = 0; j < h; j++)
+        for (let i = 0; i < w; i++) {
+            const [u, v] = [x + i + dx + fg.ox, y + j + fg.oy];
+            if (u < 0 || v < 0 || u >= fg.w || v >= fg.h)
+                continue;
+            const k = (v * fg.w + u) * 4;
+            p.set(x + i, y + j, [fg.data[k], fg.data[k + 1], fg.data[k + 2]]);
+        }
+}
 /** Sun (or moon) through a window onto the floor, crossing it as the day goes: `lean`, how far to either side. */
 function shaft(c, x, y, w, lean, a = 0.26, curtain) {
     const h = HOURS[c.time];
@@ -18,8 +75,12 @@ function shaft(c, x, y, w, lean, a = 0.26, curtain) {
     }, h.sun, { curtain });
     c.live.push((p, m) => {
         light(p, a);
-        if (c.time !== 'night')
-            motes(p, x, y + 30, w + Math.abs(lean), 190, 16, m.clock, h.sun, 0.7, 2 + 5 * m.energy);
+        if (c.time !== 'night') {
+            // Dust, and more of it lit the more the highs there are.
+            motes(p, x, y + 30, w + Math.abs(lean), 190, 16, m.clock, h.sun, 0.5 + 0.4 * m.highs, 4);
+            if (m.highs > 0.05)
+                motes(p, x - 14, y + 20, w + Math.abs(lean) + 28, 196, 46, m.clock * 0.8 + 40, mix(h.sun, [255, 255, 255], 0.4), Math.min(1, 1.3 * m.highs), 5);
+        }
     });
 }
 /** Close to us at the picture's edge (`side` 1: the left one, -1: the right): broad leaves, from a pot we can't see. */
@@ -86,11 +147,19 @@ export function bedroom(c) {
         if (!c.is('leds'))
             return;
         const col = leds[mod(Math.floor(m.t / 2), 3)];
-        p.rect(L, 5, R - L, 2, mix(col, [255, 255, 255], 0.3 + 0.5 * m.pulse));
-        for (let y = 7; y < 34; y++)
-            for (let x = c.from; x < c.to; x++)
-                if ((1 - (y - 7) / 27) * (0.28 + 0.4 * m.pulse + 0.2 * m.highs) * (time === 'day' ? 0.4 : 1) > mod(x * 7 + y * 13, 17) / 17)
+        p.rect(L, 5, R - L, 2, mix(col, [255, 255, 255], 0.3 + 0.4 * m.pulse));
+        // It washes down the wall as an equalizer, from the lows over the bed to the highs over the desk.
+        const n = 12;
+        const bars = Array.from({ length: n + 1 }, (_, k) => 0.2 + 0.62 * bar(m, Math.min(k, n - 1), n));
+        for (let x = c.from; x < c.to; x++) {
+            const u = Math.max(0, Math.min(n - 0.001, ((x + 110) / 700) * n));
+            const k = Math.floor(u);
+            const f = (u - k) ** 2 * (3 - 2 * (u - k));
+            const v = (bars[k] * (1 - f) + bars[k + 1] * f) * (time === 'day' ? 0.55 : 1);
+            for (let y = 7; y < 38; y++)
+                if ((1 - (y - 7) / 31) * v > mod(x * 7 + y * 13, 17) / 17)
                     screen(p, x, y, col, 0.35);
+        }
     });
     // Places they've been, pinned up.
     ['fuji', 'bridge', 'gate', 'stars', 'kirkjufell', 'balloon', 'cove', 'lanterns', 'titmouse'].forEach((id, k) => {
@@ -105,6 +174,13 @@ export function bedroom(c) {
         paint(fg, blob([[298, 92], [306, 91], [305, 99], [310, 108], [305, 118], [292, 118], [287, 108], [292, 99], [290, 91]]), ramp(pal.accent), { sh: 3, hi: 1 });
         fg.rect(295, 104, 7, 1, INK);
         fg.line(298, 62, 298, 112, [240, 236, 246]);
+        c.live.push((p, m) => {
+            // Its strings hum along with the middle of the song.
+            if (m.mids > 0.1)
+                for (let y = 64; y < 111; y++)
+                    p.set(298 + Math.round(1.5 * m.mids * Math.sin(m.clock * 24) * Math.sin(((y - 62) / 50) * Math.PI)), y, [255, 252, 240], 0.8);
+            glowAt(p, 298, 105, 20, 20, pal.accent, 0.3 * m.mids);
+        });
         // Desk: a computer making something, monitors, a lamp, mugs.
         table(fg, 316, 216, 152, 52, hex('#b98552'));
         paint(fg, box(424, 178, 40, 38), ramp('#a87546'), { sh: 3 });
@@ -126,19 +202,21 @@ export function bedroom(c) {
                 const h = 1 + Math.round(10 * v * (0.6 + 0.4 * Math.sin(k * 2.1 + m.t * 3)));
                 p.rect(357 + k * 3, 154 - h, 2, h, mix(leds[0], hex('#6ff2d4'), k / 18));
             }
-            glowAt(p, 383, 138, 70, 46, hex('#7fb4ff'), 0.24 + (m.since('computer') < 1 ? 0.4 * (1 - m.since('computer')) : 0));
+            glowAt(p, 383, 138, 70, 46, hex('#7fb4ff'), 0.18 + 0.2 * m.mids + (m.since('computer') < 1 ? 0.4 * (1 - m.since('computer')) : 0));
         });
         for (const x of [332, 420]) {
             paint(fg, box(x, 132, 17, 32), ramp('#4a4258'), { sh: 2, hi: 1 });
             paint(fg, ell(x + 8, 139, 3), ramp('#2a2438'), { sh: 0 });
             c.live.push((p, m) => {
                 paint(p, ell(x + 8, 152, 6), ramp('#2f2840'), { sh: 1, hi: 0 });
-                flat(p, ell(x + 8, 152, 2 + Math.round(2.4 * m.bass * (0.4 + 0.6 * m.pulse))), mix(pal.accent, [60, 50, 80], 0.4));
+                flat(p, ell(x + 8, 152, 2 + Math.round(2.6 * m.bass * (0.6 + 0.4 * m.pulse))), mix(pal.accent, [60, 50, 80], 0.4 - 0.3 * m.bass));
+                glowAt(p, x + 8, 152, 18, 18, pal.accent, 0.4 * m.bass);
             });
         }
         lamp(c, 'desk-lamp', 456, 164, 'table', pal.accent, { rx: 90, ry: 70 });
         paint(fg, box(360, 160, 44, 4), ramp('#e8e2ee'), { sh: 1, hi: 0 });
         paint(fg, box(342, 157, 7, 8), ramp(pal.secondary), { sh: 1 });
+        c.live.push((p, m) => drink(p, m, 343, 158, 5, [96, 58, 40]));
         // Desk chair, pushed back.
         paint(fg, blob([[366, 186], [368, 168], [396, 168], [398, 186]]), ramp(pal.primary), { sh: 3, hi: 1 });
         paint(fg, blob([[362, 206], [364, 196], [400, 196], [402, 206]]), ramp(pal.primary), { sh: 2, hi: 1 });
@@ -198,7 +276,7 @@ export function bedroom(c) {
                 return;
             for (let k = 0; k < 4; k++)
                 p.rect(165 + (k % 2) * 3, 165 + mod(k * 7 - m.clock * 3 - m.ran.bass * 3, 18), 2 + (k % 2), 3, [255, 226, 140]);
-            glowAt(p, 167, 173, 26, 30, [255, 130, 170], 0.45);
+            glowAt(p, 167, 173, 26, 30, [255, 130, 170], 0.32 + 0.4 * m.bass);
         });
     });
     // --- further left: polaroids on a string, over a chest of drawers with a fish tank on it ---
@@ -254,7 +332,8 @@ export function bedroom(c) {
                 p.rect(-176 + k * 4, 134 + Math.min(12, fed * (3 + (k % 3))), 1, 1, hex('#e8703c'));
         for (let j = 0; j < 26; j++)
             p.rect(-186 + j * 0.3, 135 + j, 3, 1, [255, 255, 255], 0.14);
-        glowAt(p, -162, 148, 54, 36, [120, 220, 255], (isDark(time) ? 0.3 : 0.14) + 0.12 * m.pulse);
+        glowAt(p, -162, 148, 54, 36, [120, 220, 255], (isDark(time) ? 0.24 : 0.1) + 0.24 * m.mids);
+        glints(p, m, [[-184, 137], [-171, 135], [-155, 138], [-141, 136], [-163, 146], [-148, 150]], [200, 244, 255]);
     });
     // --- further right: a synth on its stand, and the door, with a hoop over it ---
     for (const s of [-1, 1])
@@ -395,6 +474,12 @@ export function cafe(c) {
             bg.rect(x, 135, 2, 6, dim(hex('#a02024')));
         bg.rect(-138, 140, 472, 20, mix(hex('#8d8796'), far, 0.25));
         c.liveBg.push((p, m) => {
+            // The shop's lamps warm up with the middle of the song.
+            for (const x of [70, 90, 104])
+                glowAt(p, x, 97, 24, 26, [255, 226, 150], 0.55 * (m.on ? m.mids : 0.15));
+            glowAt(p, 134, 106, 16, 24, [255, 214, 130], 0.4 * (m.on ? m.mids : 0.15));
+        });
+        c.liveBg.push((p, m) => {
             for (let k = 0; k < 4; k++) {
                 const d = k % 2 ? 1 : -1;
                 const x = -156 + mod(d * m.clock * (7 + k * 2) + k * 126 + 70, 508);
@@ -462,6 +547,8 @@ export function cafe(c) {
                     }
         });
         const counter = ramp(lit(pr[2]));
+        const shine = [66, 92].flatMap((y) => Array.from({ length: 14 }, (_, k) => [324 + k * 10, y - (k % 4 === 3 ? 13 : 6)]));
+        shine.push([322, 154], [370, 156], [394, 144], [434, 146], [348, 153]);
         c.live.push((p, m) => {
             paint(p, box(306, 178, 206, 48), counter, { sh: 5, hi: 1 });
             for (let x = 314; x < 500; x += 24)
@@ -472,10 +559,13 @@ export function cafe(c) {
             paint(p, box(392, 146, 40, 26), st, { sh: 4, hi: 2 });
             paint(p, box(388, 142, 48, 6), st, { sh: 1, hi: 1 });
             p.rect(396, 152, 32, 5, lit(pal.accent));
+            p.rect(397, 153, 30 * (m.on ? 0.15 + 0.85 * heard(m, 0.5) : 0.3), 3, mix(pal.accent, [255, 250, 230], 0.55));
             for (const x of [402, 420])
                 p.rect(x, 162, 4, 5, INK);
-            for (const x of [401, 419])
+            for (const x of [401, 419]) {
                 p.rect(x, 168, 6, 4, [250, 246, 240]);
+                drink(p, m, x + 1, 168, 4, [110, 66, 44]);
+            }
             steam(p, 432, 146, m, 0.35 + 0.4 * m.pulse);
             if (m.since('machine') < 3)
                 steam(p, 398, 142, m, 0.8);
@@ -486,10 +576,12 @@ export function cafe(c) {
                 p.rect(323 + k * 13, 160, 9, 3, lit(hex(b)));
             });
             p.rect(320, 153, 52, 1, [255, 255, 255], 0.6);
+            // Cups, bottles and the glass over the cakes chime with the highs.
+            glints(p, m, shine);
         });
         c.touch.push({ id: 'machine', kind: 'poke', x: 388, y: 140, w: 50, h: 34 });
         for (const [k, x] of [332, 384, 436].entries())
-            lamp(c, `pendant-${k}`, x, 44, 'hang', pal.accent, { on: time !== 'day', rx: 86, ry: 110, a: 0.8 });
+            pendant(c, `pendant-${k}`, x, 44, pal.accent, { on: time !== 'day', rx: 86, ry: 110, a: 0.8, turn: k });
     });
     floor3d(c, fg, 216, 130, (u, v) => ((Math.floor(u / 20) + Math.floor(v / 8)) % 2 ? hex('#e9dfd0') : hex('#5a5264')));
     fg.rect(L, 214, R - L, 3, INK, 0.4);
@@ -515,6 +607,7 @@ export function cafe(c) {
                     paint(p, poly([[x - 12, 220], [x - 1, 222], [x + 10, 220], [x + 10, 215], [x - 1, 217], [x - 12, 215]]), ramp(lit(hex('#f4efe2'))), { sh: 0, hi: 0 });
                 }
                 p.rect(x + 13, 215, 6, 6, [250, 246, 240]);
+                drink(p, m, x + 14, 215, 4, [110, 66, 44]);
                 steam(p, x + 15, 213, m, 0.3);
             }
         });
@@ -583,10 +676,13 @@ export function cafe(c) {
         for (let k = 0; k < 24; k++) {
             p.rect(613 + k * 4, 183, 1, 6, lit(hex('#8a8088')));
             if (down.includes(k))
-                p.rect(610 + k * 4, 184, 3, 5, lit(pal.accent));
+                p.rect(610 + k * 4, 184, 3, 5, mix(lit(pal.accent), [255, 255, 255], 0.4 * m.mids));
             if ([0, 1, 3, 4, 5].includes(k % 7))
                 p.rect(612 + k * 4, 183, 3, 3, INK);
         }
+        if (on)
+            glowAt(p, 656, 186, 56, 16, [255, 214, 140], 0.4 * m.mids);
+        glints(p, m, [[684, 134], [688, 139], [627, 130], [622, 163], [688, 163], [652, 223]]);
         if (on)
             for (const [k, n] of down.entries())
                 if (n >= 0) {
@@ -665,8 +761,9 @@ export function library(c) {
     panels(100, 2, 44);
     panels(292, 2, 44);
     panels(554, 4, 42);
-    hang(fg, 129, 26, 'cove', hex('#c9a04a'));
-    hang(fg, 321, 26, 'castle', hex('#c9a04a'));
+    // (Each in a panel of its own, and the lamps in the ones by the window.)
+    hang(fg, 107, 32, 'cove', hex('#c9a04a'));
+    hang(fg, 343, 32, 'castle', hex('#c9a04a'));
     // The windows' arches.
     const arched = (x, y, h, dx) => {
         paint(fg, box(x - 10 - dx, T, 108 + dx * 2, 216 - T), panel, { sh: 3, hi: 1 });
@@ -767,7 +864,7 @@ export function library(c) {
                 paint(p, blob([[x - 10, 215], [x - 8, 208], [x + 8, 208], [x + 10, 215]]), ramp(on ? '#3fa06a' : '#2f6a4c'), { sh: 1, hi: 1 });
                 if (on) {
                     p.rect(x - 8, 215, 17, 1, [255, 246, 200]);
-                    glowAt(p, x, 220, 40, 24, [255, 226, 140], 0.45 + 0.2 * m.pulse);
+                    glowAt(p, x, 220, 40, 24, [255, 226, 140], (isDark(time) ? 0.4 : 0.26) + 0.36 * m.mids);
                 }
             }
             for (const [x, q] of [[372, pal.primary], [386, pal.accent]]) {
@@ -794,6 +891,13 @@ export function library(c) {
         fg.rect(-113 + (q % 2) * 2, 172 - q * 5, 2, 3, [240, 234, 220]);
     }
     c.live.push((p, m) => {
+        // The bass shakes a little dust down from the top shelves.
+        if (m.on && m.bass > 0.12)
+            for (let q = 0; q < 26; q++) {
+                const a = mod(m.clock * (0.1 + (q % 4) * 0.02) + q * 0.29, 1);
+                const x = [14, 98, 382, 466, -72][q % 5] + speck(q, 1, 193) * 60 - 20;
+                p.rect(x + Math.sin(a * 9 + q) * 3, 30 + a * 178, q % 3 ? 1 : 2, 1, [255, 232, 190], Math.min(1, 1.2 * m.bass) * 0.75 * (1 - a) * Math.min(1, a * 8));
+            }
         extra(p, -178, 192, { top: '#e0b04a', bottom: '#4a5a7a', skin: '#8d5636', hair: '#3a2630', hairStyle: 'bun', arms: 'glass', shade: { ambient: c.figure.ambient, rim: c.figure.rim.col, a: 0.45, side: 1 } }, m.t, 0.2 * m.energy, m.pace);
         const b = 173 + (m.dip > 0.4 ? 1 : 0);
         paint(p, poly([[-188, b], [-177, b + 2], [-166, b], [-166, b + 9], [-177, b + 11], [-188, b + 9]]), ramp(tint(hex('#a8483f'))), { sh: 1, hi: 1 });
@@ -862,8 +966,14 @@ export function library(c) {
             p.rect(x + 1, y + 1, 2, 1, [200, 90, 80]);
         }
     });
-    for (const x of [148, 332])
-        lamp(c, `sconce-${x}`, x, 66, 'hang', hex('#c9a04a'), { on: time !== 'day', rx: 110, ry: 120, a: 0.8 });
+    for (const [k, x] of [166, 314].entries())
+        pendant(c, `sconce-${k}`, x, 66, hex('#c9a04a'), { on: time !== 'day', rx: 110, ry: 120, a: 0.8, sway: 4, turn: k * 2 });
+    // What's gilt catches the light with the highs: a spine here and there, the brass of the rail.
+    const gilt = [14, -72, 382, 468].flatMap((x, n) => [28, 54, 80, 150, 177].map((y, r) => [x + 9 + Math.floor(speck(n, r, 191) * 66), y + Math.floor(speck(r, n, 192) * 5)]));
+    for (let x = -70; x < 600; x += 45)
+        if (x < 190 || x > 290)
+            gilt.push([x, 96]);
+    c.live.push((p, m) => glints(p, m, gilt, [255, 224, 150], 0.8));
     // Close to us: books piled at one edge, a chair's back at the other.
     // (Only where there's room to look around: in a small picture they'd be in the way.)
     if (!c.reach)
@@ -955,7 +1065,7 @@ export function studio(c) {
                 p.rect(x, 53, 6, 70, bw[lit ? 3 : 1], 0.35);
             p.rect(31, 123, 146, 22, bw[1]);
             if (lit)
-                glowAt(p, 104, 66, 86, 60, [255, 206, 140], 0.5 + 0.15 * m.pulse);
+                glowAt(p, 104, 66, 86, 60, [255, 206, 140], 0.4 + 0.4 * m.mids);
             // The mic, its pop shield, and headphones on a hook.
             p.line(122, 145, 122, 86, INK);
             p.line(122, 86, 108, 80, INK);
@@ -977,7 +1087,7 @@ export function studio(c) {
     c.touch.push({ id: 'on-air', kind: 'flip', x: 202, y: 58, w: 76, h: 22 });
     c.live.push((p, m) => {
         const on = c.is('on-air', m.on || time !== 'dawn');
-        const a = on ? 0.65 + 0.35 * m.pulse : 0;
+        const a = on ? 0.6 + 0.2 * m.pulse + 0.2 * m.mids : 0;
         p.rect(205, 61, 70, 16, mix(hex('#3a1420'), hex('#e8303a'), a));
         bigText(p, 217, 64, 'ON AIR', mix(hex('#6a3a40'), [255, 240, 230], a), 2);
         if (on)
@@ -989,6 +1099,7 @@ export function studio(c) {
         paint(fg, ell(x + 1, 156, 11), ramp(col), { sh: 3, hi: 2 });
         flat(fg, ell(x + 1, 156, 3), pal.primary);
         fg.rect(x - 5, 170, 12, 2, hex('#e9d9a8'));
+        c.live.push((p, m) => glints(p, m, [[x - 5, 150], [x + 7, 153], [x + 3, 164], [x - 3, 160], [x + 8, 161], [x + 1, 147]], hex(col)));
     }
     moved(c, 68, () => {
         // A wall of cables, racks of gear with meters.
@@ -1022,7 +1133,11 @@ export function studio(c) {
             c.live.push((p, m) => {
                 paint(p, ell(x + 1, 111, 5), ramp('#2a2438'), { sh: 1, hi: 0 });
                 paint(p, ell(x + 1, 130, 9), ramp('#2a2438'), { sh: 2, hi: 1 });
-                flat(p, ell(x + 1, 130, 3 + Math.round(4 * m.bass * (0.4 + 0.6 * m.pulse))), mix(hex('#e8c25a'), [90, 70, 60], 0.35));
+                flat(p, ell(x + 1, 130, 3 + Math.round(4 * m.bass * (0.6 + 0.4 * m.pulse))), mix(hex('#e8c25a'), [90, 70, 60], 0.35 - 0.3 * m.bass));
+                // The big cone is the bass's, the small one the highs'.
+                glowAt(p, x + 1, 130, 30, 28, [255, 214, 120], 0.5 * m.bass);
+                flat(p, ell(x + 1, 111, 1 + Math.round(1.6 * m.highs)), mix(hex('#8a86a0'), [236, 244, 255], m.highs));
+                glowAt(p, x + 1, 111, 12, 11, [190, 220, 255], 0.45 * m.highs);
             });
         }
     });
@@ -1176,7 +1291,7 @@ export function studio(c) {
         const s = m.since('drums');
         const beat = mod(Math.floor(m.t), 4);
         const hit = (k) => (s < 1.1 ? Math.max(0, 1 - Math.abs(s - k * 0.2) / 0.12) : m.on ? m.pulse * (beat === k ? 1 : 0) : 0);
-        const kick = m.on ? m.pulse * (0.4 + 0.6 * m.bass) : 0;
+        const kick = m.on ? 0.5 * m.bass + 0.5 * m.pulse * (0.4 + 0.6 * m.bass) : 0;
         for (const [x, w, k] of [[618, 15, 1], [656, 17, 2]]) {
             p.rect(x + (x < 640 ? 8 : -8), 186, 2, 10, tint(hex('#aab0c0')));
             drum(p, x, 170, w, 19, Math.round(hit(k) * 2));
@@ -1297,8 +1412,15 @@ export function diner(c) {
             c.lights.push({ x: 344, y: 70, rx: 170, ry: 110, col: [255, 90, 150], a: isDark(time) ? 0.8 : 0.2 });
         c.live.push((p, m) => {
             const on = c.is('neon');
-            const a = !on ? 0.1 : m.on ? 0.72 + 0.28 * m.pulse : mod(m.clock, 6) < 0.12 ? 0.3 : 0.95;
-            'DINER'.split('').forEach((ch, k) => bigText(p, 250 + k * 34, 38, ch, mix(hex('#8a5a70'), k % 2 ? hex('#5fe9ff') : hex('#ff5fa2'), a), 7));
+            const a = !on ? 0.1 : m.on ? 0.62 + 0.12 * m.pulse + 0.26 * m.mids : mod(m.clock, 6) < 0.12 ? 0.3 : 0.95;
+            // Five letters, five parts of the song: the D has the bass, the R the highs.
+            'DINER'.split('').forEach((ch, k) => {
+                const v = !on ? 0.1 : m.on ? 0.5 + 0.5 * bar(m, k, 5) : a;
+                const col = k % 2 ? hex('#5fe9ff') : hex('#ff5fa2');
+                bigText(p, 250 + k * 34, 38, ch, v > 0.75 ? mix(col, [255, 255, 255], (v - 0.75) * 1.6) : mix(hex('#8a5a70'), col, v / 0.75), 7);
+                if (on && m.on)
+                    glowAt(p, 260 + k * 34, 55, 25, 30, col, 0.45 * Math.max(0, v - 0.55) * 2);
+            });
             for (let k = 0; k < 26; k++) {
                 const lit = on && mod(k - Math.floor(m.t * 2), 4) < 2;
                 p.rect(248 + k * 7, 77, 4, 3, lit ? [255, 232, 140] : [170, 130, 110]);
@@ -1315,10 +1437,12 @@ export function diner(c) {
             p.rect(241, 103, 118, 32, mix(hex('#6a5a5c'), hex('#ffd9a0'), 0.35));
             for (let k = 0; k < 6; k++)
                 p.rect(246 + k * 19, 104, 12, 3, [255, 240, 200]);
-            extra(p, 268, 158, { top: '#f4f0ea', skin: '#d9a07a', hair: '#f4f0ea', hairStyle: 'cap', arms: m.energy > 0.5 ? 'one' : 'glass', shade: { ambient: f, rim: [255, 220, 160], a: 0.4, side: 1 } }, m.t, 0.4 * m.energy, m.pace);
+            extra(p, 268, 150, { top: '#f4f0ea', skin: '#d9a07a', hair: '#f4f0ea', hairStyle: 'cap', arms: m.energy > 0.5 ? 'one' : 'glass', shade: { ambient: f, rim: [255, 220, 160], a: 0.4, side: 1 } }, m.t, 0.4 * m.energy, m.pace);
             // Orders on the rail, a bell.
+            // (He's a step lower than the hatch: the wall goes over the rest of him.)
+            back(p, c, 246, 137, 46, 17, 88);
             for (let k = 0; k < 7; k++)
-                p.rect(296 + k * 8, 108 + (m.on && mod(m.near + k, 2) ? 1 : 0), 6, 9, [250, 246, 232]);
+                p.rect(296 + k * 8 + Math.round(Math.sin(m.clock * 9 + k * 2) * 1.6 * m.highs), 108 + (m.on && mod(m.near + k, 2) ? 1 : 0), 6, 9, [250, 246, 232]);
             p.rect(241, 134, 118, 3, [236, 240, 246]);
             paint(p, blob([[344, 134], [345, 129], [351, 129], [352, 134]]), ramp('#e3ab3a'), { sh: 1 });
             if (m.since('bell') < 0.6)
@@ -1329,6 +1453,7 @@ export function diner(c) {
     // Checked floor.
     floor3d(c, fg, 216, 132, (u, v) => ((Math.floor(u / 17) + Math.floor(v / 6.5)) % 2 ? hex('#d8404a') : hex('#f6f0ea')));
     fg.rect(L, 212, R - L, 4, hex('#7f8a90'));
+    const chrome = [[224, 175], [254, 168], [288, 163], [308, 166], [315, 166], [340, 175], [376, 176], [246, 201], [282, 201], [318, 201], [354, 201], [240, 99], [361, 101], [348, 130], [246, 212], [282, 218], [318, 212], [354, 219]];
     moved(c, 88, () => {
         c.live.push((p, m) => {
             const f = c.figure.ambient;
@@ -1344,7 +1469,10 @@ export function diner(c) {
             paint(p, blob([[244, 174], [246, 167], [262, 167], [264, 174]]), ramp(t(hex('#d99a4e'))), { sh: 1, hi: 1 });
             p.rect(248, 165, 12, 2, [250, 240, 230]);
             paint(p, poly([[286, 160], [295, 160], [293, 174], [288, 174]]), ramp(t(hex('#f2a7c3'))), { sh: 1, hi: 1 });
-            p.line(291, 160, 295, 152, hex('#d8344e'));
+            p.line(291, 160, 295 + Math.round(1.4 * m.bass * swing(m.t)), 152, hex('#d8344e'));
+            drink(p, m, 287, 160, 8, t(hex('#fff0f4')));
+            // Chrome, glass and the sauce bottles glint with the highs.
+            glints(p, m, chrome);
             paint(p, box(306, 164, 5, 10), ramp(t(hex('#d8344e'))), { sh: 1 });
             paint(p, box(313, 164, 5, 10), ramp(t(hex('#f0c653'))), { sh: 1 });
             for (const x of [246, 282, 318, 354]) {
@@ -1383,12 +1511,14 @@ export function diner(c) {
                 for (const a of [-91, -75])
                     p.rect(a, 203 + k * 3 - up, k ? 12 : 9, 1, t(hex('#8a8490')));
             p.rect(-48, 197, 7, 9, [250, 246, 240]);
+            drink(p, m, -47, 197, 5, [96, 58, 40]);
             steam(p, -45, 195, m, 0.35);
             for (const [x, col] of [[-33, '#d8344e'], [-27, '#f0c653']])
                 paint(p, box(x, 197, 4, 9), ramp(t(hex(col))), { sh: 1 });
             paint(p, blob([[54, 206], [55, 200], [68, 200], [69, 206]]), ramp(t(hex('#c98a4a'))), { sh: 1 });
             p.rect(55, 203, 14, 1, t(hex('#6fae5a')));
             p.rect(92, 197, 7, 9, [250, 246, 240]);
+            drink(p, m, 93, 197, 5, [96, 58, 40]);
             steam(p, 95, 195, m, 0.35);
         });
     });
@@ -1417,9 +1547,14 @@ export function diner(c) {
             for (let r = 0; r < 3; r++)
                 for (let q = 0; q < 2; q++)
                     p.rect(413 + q * 16, 186 + r * 4, 13, 2, [170, 90, 90]);
-            for (let y = 204; y < 232; y += 4)
-                p.rect(412, y, 31, 2, hex('#e3ab3a'));
-            glowAt(p, 427, 186, 60, 66, cols[mod(beat, 4)], (isDark(time) ? 0.32 : 0.12) + 0.2 * m.pulse);
+            // Behind its grille, a big old speaker for the bass: the bars bow out in the middle, and the floor's lit by it.
+            for (let y = 204, k = 0; y < 232; y += 4, k++) {
+                const bow = 1.4 * m.bass * Math.sin(((k + 0.5) / 7) * Math.PI);
+                p.rect(412, y - bow * 0.4, 31, 2, mix(hex('#e3ab3a'), [255, 246, 200], 0.6 * m.bass));
+            }
+            glowAt(p, 427, 218, 38, 30, [255, 190, 90], 0.6 * m.bass);
+            glowAt(p, 427, 244, 74, 14, [255, 170, 100], 0.5 * m.bass);
+            glowAt(p, 427, 186, 60, 66, cols[mod(beat, 4)], (isDark(time) ? 0.32 : 0.12) + 0.14 * m.pulse);
         });
     });
     if (time === 'night')
@@ -1471,7 +1606,7 @@ export function diner(c) {
         const flip = m.pulse > 0.4 || wild ? -2 : 2;
         for (const d of [-1, 1])
             paint(p, limb([[662 + d * 14, 187], [662 + d * 4, 189 + flip]], [2, 1.2]), ramp('#e8303a'), { sh: 0, hi: 1 });
-        glowAt(p, 662, 140, 50, 50, neon[mod(Math.floor(m.t), 3)], (isDark(time) ? 0.3 : 0.1) + 0.14 * m.pulse + (wild ? 0.2 : 0));
+        glowAt(p, 662, 140, 50, 50, neon[mod(Math.floor(m.t), 3)], (isDark(time) ? 0.26 : 0.08) + 0.26 * m.mids + (wild ? 0.2 : 0));
     });
     // Gumballs: touch it, and one comes out.
     shadow(fg, 606, 236, 11, 0.24);
@@ -1490,6 +1625,7 @@ export function diner(c) {
     paint(fg, box(599, 156, 15, 5), ramp('#d8404a'), { sh: 1, hi: 1 });
     c.touch.push({ id: 'gumballs', kind: 'poke', x: 592, y: 154, w: 28, h: 82 });
     c.live.push((p, m) => {
+        glints(p, m, [[600, 166], [610, 170], [604, 177], [613, 164], [601, 172], [606, 158]]);
         const s = m.since('gumballs');
         if (s > 3)
             return;

@@ -154,7 +154,8 @@ export function marscity(c) {
             const row = at(y);
             const e = min(1, (y - 164) / 14);
             for (let i = 0; i < row.length; i++) {
-                const v = row[i] - 0.98 + e * (time === 'dawn' ? 0.72 : 0.52);
+                // (The bass stirs it up off the floor.)
+                const v = row[i] - 0.98 + e * ((time === 'dawn' ? 0.72 : 0.52) + 0.14 * m.bass);
                 if (v > 0.03)
                     p.set(x0 + i, y, MIST, min(0.7, v * 2.4));
             }

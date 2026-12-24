@@ -5,7 +5,7 @@
  * colored vinyl.
  */
 import { hex, mix, rng } from '../pixel';
-import { bayer, beam, noise, rough, speck, tone, vivid } from './canvas';
+import { bayer, beam, noise, rough, screen, speck, tone, vivid } from './canvas';
 import { CITY } from './city';
 import { swing } from './dance';
 import { bar } from './lights';
@@ -220,6 +220,21 @@ export function cave(c) {
             p.rect(x - 4, y + 7, 9, 2, [255, 252, 236]);
         });
     });
+    // Crystal in the rock: it glints with the highs, a long way up and all along.
+    c.live.push((p, m) => {
+        for (let k = 0; k < 90; k++) {
+            const x = L + speck(k, 1, 1055) * (R - L);
+            if (x < c.from || x > c.to)
+                continue;
+            const v = (m.on ? m.highs : 0.25) * max(0, sin(m.clock * 1.5 + k * 2.4)) ** 2;
+            const y = 14 + speck(k, 2, 1055) * 178;
+            if (v < 0.08 || abs(x - mx) < 60 || (abs(x - 300) < 80 && y > 120))
+                continue;
+            p.set(x, y, [236, 246, 255], min(1, v * 1.6));
+            for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]])
+                p.set(x + i, y + j, [200, 226, 255], 0.6 * v);
+        }
+    });
     // Where they boiled earth for gunpowder: log vats, a wooden pipe, a lantern left burning.
     const VX = 34;
     const timber = ramp('#8a6438');
@@ -418,7 +433,7 @@ export function grandcentral(c) {
     c.live.push((p, m) => {
         for (let j = 0; j < 58; j++)
             for (let i = 0; i < 34; i++) {
-                const w = round(sin(j * 0.09 + m.clock * 0.9) * 1.4);
+                const w = round(sin(j * 0.09 + m.clock * 0.9) * (m.on ? 0.7 + 2.2 * m.bass : 1.4));
                 p.set(500 + i + w, 60 + j, t(i < 15 && j < 26 ? ((i + (j % 6 < 3 ? 0 : 2)) % 5 === 2 && j % 3 === 1 ? [250, 250, 250] : hex('#2a3a72')) : mod(floor(i / 2.7), 2) ? [246, 242, 236] : hex('#b8242c')));
             }
         p.rect(498, 58, 39, 2, GOLD[2]);
@@ -532,7 +547,8 @@ export function grandcentral(c) {
             p.line(KX, 168, KX + sin(turn) * len, 168 - cos(turn) * len, INK);
         paint(p, ell(KX, 153, 3, 4), ramp(s(brass[3])), { sh: 1, hi: 1 });
         glowAt(p, KX, 168, 40, 36, [255, 232, 170], 0.36 + 0.3 * m.pulse);
-        glowAt(p, KX, 208, 54, 30, [255, 214, 140], 0.26);
+        // (The booth's own light is the bass's; the clock's is the beat's.)
+        glowAt(p, KX, 208, 60, 34, [255, 214, 140], m.on ? 0.14 + 0.42 * m.bass : 0.26);
         if (rung < 2.4)
             for (let r = 0; r < 3; r++)
                 for (let e = 0; e < 50; e++) {
@@ -1300,6 +1316,13 @@ export function records(c) {
         if (v > 0.3)
             glowAt(p, q.x, q.y, 27, 27, vivid(VINYL[q.k % 8], 0.6), (v - 0.2) * (dark ? 0.9 : 0.5));
         disc(p, q.x, q.y, q.r, t(VINYL[q.k % 8]), t(COVERS[(q.k * 5 + 9) % COVERS.length]), a);
+        // The light in its grooves shimmers with the highs.
+        const g = m.on ? m.highs * (0.6 + 0.4 * sin(m.clock * 2 + n * 1.7)) : 0;
+        if (g > 0.08)
+            for (const e of [0, PI])
+                for (const r of [8, 11, 13])
+                    for (let k = -3; k <= 3; k++)
+                        screen(p, q.x + cos(-0.8 + e + k * 0.07) * r, q.y + sin(-0.8 + e + k * 0.07) * r, [255, 255, 250], g * (1 - abs(k) / 4));
     }));
     // Neon, over it all.
     const neon = c.is('neon');
@@ -1397,7 +1420,7 @@ export function records(c) {
             c.live.push((p, m) => {
                 if (a < c.from || a > c.to)
                     return;
-                const v = m.on ? (mod(k + floor(m.t), 3) === 0 ? 0.4 + 0.6 * m.pulse : 0.3) : 0.4;
+                const v = m.on ? (mod(k + floor(m.t), 3) === 0 ? 0.35 + 0.35 * m.pulse + 0.3 * m.highs : 0.2 + 0.5 * m.highs) : 0.4;
                 p.rect(a - 1, b, 2, 3, mix([255, 206, 120], [255, 252, 230], v));
                 glowAt(p, a, b + 1, 11, 10, VINYL[k % 8], v * (dark ? 0.9 : 0.4));
             });

@@ -1,11 +1,12 @@
 /** Band Class art — places for a crowd: the concert stage, the arcade, the festival, the fairground, and a station in space. */
-import { Px, hex, mix, rng } from '../pixel';
-import { beam, bayer, vivid } from './canvas';
+import { hex, mix, rng } from '../pixel';
+import { beam, bayer, noise, rough, speck, tone, vivid } from './canvas';
 import { dip, leap, sway, swing } from './dance';
-import { bar, flare, laser, way } from './lights';
-import { laid, distance, growing, moved, over, stands, INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, limb, mod, motes, paint, poly, ramp, screen, shadow } from './stage';
+import { bar, flare, heard, laser, way } from './lights';
+import { laid, distance, growing, moved, stands, INK, blob, boards, box, ell, extra, flat, floor3d, glowAt, limb, mod, motes, paint, poly, ramp, screen, shadow, within } from './stage';
 import { HOURS, bigText, daylight, hills, isDark, sky } from './scenery';
-import { balloon, clouds, dye, leafy, tones } from './land';
+import { deep, globe, twinkle } from './future';
+import { balloon, clouds, dye, inside, leafy, tones } from './land';
 const tintOf = (c) => (v) => v.map((q, i) => (q * Math.min(255, c.figure.ambient[i])) / 255);
 const DECK = {
     dawn: ['#8a80aa', '#d09ab0', '#ffd8bc'], day: ['#a8b8cc', '#dfe6ec', '#ffffff'], dusk: ['#7a4478', '#d0607c', '#ffb87a'], night: ['#12153a', '#20244e', '#363a70'],
@@ -111,9 +112,27 @@ export function stage(c) {
         for (let x = PL, k = 0; x < PR; x += 12, k++) {
             const on = showOn && (m.on ? mod(k - Math.floor(m.t * 2), 3) === 0 : mod(k - Math.floor(m.clock * 2), 4) === 0);
             p.rect(x + 5, 33, 3, 3, on ? [255, 248, 214] : [170, 130, 80]);
+            // (Bulbs are small and bright: they hear the highs.)
             if (on)
-                glowAt(p, x + 6, 34, 9, 9, [255, 220, 140], 0.7);
+                glowAt(p, x + 6, 34, 9, 9, [255, 220, 140], m.on ? 0.3 + 0.7 * m.highs : 0.6);
+            else if (showOn && m.on)
+                p.rect(x + 5, 33, 3, 3, [255, 226, 160], 0.7 * m.highs);
         }
+    });
+    c.live.push((p, m) => {
+        // Lamps round the painted sun: the lows at its left foot, up and over to the highs.
+        for (let k = 0; k < 19; k++) {
+            const a = Math.PI * (1 - (k + 0.5) / 19);
+            const [x, y] = [240 + Math.cos(a) * 66, 176 - Math.sin(a) * 66];
+            const v = showOn ? (m.on ? bar(m, k, 19) : 0.25) : m.on ? 0.35 * bar(m, k, 19) : 0;
+            p.rect(x - 1, y - 1, 3, 3, mix(lit(hex('#6a5470')), mix(neon[k % 3], [255, 250, 226], 0.45), v));
+            if (showOn && v > 0.25)
+                glowAt(p, x, y, 10, 10, neon[k % 3], 0.65 * v);
+        }
+        // The cloth hangs from its top: the batten along its foot stirs with the middle of the song.
+        const stir = m.on ? m.mids * 2.4 : 0.5;
+        for (let x = 112; x < 368; x++)
+            p.rect(x, 173 + Math.round(stir * Math.sin(x * 0.045 + m.clock * 1.7)), 1, 3, lit(hex((x >> 1) % 9 ? '#4a3658' : '#6a5476')));
     });
     boards(c, 214, 142, hex('#8a5f48'), 14);
     // Its two columns, fluted.
@@ -142,18 +161,28 @@ export function stage(c) {
         const d = ramp(t(pal.accent));
         paint(p, ell(240, 180, 12), d, { sh: 2, hi: 1 });
         paint(p, ell(240, 180, 9), ramp(t(hex('#f0e6d6'))), { sh: 1, hi: 0 });
-        if (m.pulse > 0.5)
-            flat(p, ell(240, 180, 6), [255, 250, 236]);
+        // The skin of the bass drum jumps with the bass; the brass rings with the highs.
+        if (m.on)
+            flat(p, ell(240, 180, 3 + Math.round(4 * m.bass)), [255, 250, 236], 0.35 + 0.5 * m.bass);
         for (const [x, r] of [[222, 8], [259, 9]])
             paint(p, box(x - r, 170, r * 2, 14), d, { sh: 2, hi: 1 });
         for (const [x, k] of [[214, 1], [268, -1]]) {
             p.line(x, 156, x, 188, t(hex('#b9bfd0')));
-            paint(p, poly([[x - 10, 156 - k * 3 * m.pulse], [x, 154], [x + 10, 156 + k * 3 * m.pulse], [x, 158]]), ramp(t(hex('#e3ab3a'))), { sh: 0, hi: 1 });
+            const tip = Math.round(k * 3 * m.highs * Math.sin(m.clock * 17 + x));
+            paint(p, poly([[x - 10, 156 - tip], [x, 154], [x + 10, 156 + tip], [x, 158]]), ramp(t(hex('#e3ab3a'))), { sh: 0, hi: 1 });
+            if (m.highs > 0.15)
+                for (const e of [-8, 0, 8])
+                    screen(p, x + e, 155 - (e / 8) * tip, [255, 252, 226], m.highs);
         }
         paint(p, box(156, 172, 44, 8), ramp(t(hex('#4a4460'))), { sh: 1, hi: 1 });
         p.rect(158, 173, 40, 3, t([246, 242, 232]));
         for (let k = 0; k < 13; k++)
             p.rect(160 + k * 3, 173, 1, 2, INK);
+        // (The keys go down where the middle of the song is.)
+        if (m.on)
+            for (let k = 0; k < 13; k++)
+                if (bar(m, 4 + (k % 5), 13) > 0.45)
+                    p.rect(158 + k * 3, 174, 2, 3, mix(t([246, 242, 232]), pal.accent, 0.75));
         for (const x of [162, 192])
             p.line(x, 180, x + 2, 191, INK);
         paint(p, limb([[290, 176], [316, 166]], [2, 1.5]), ramp(t(hex('#6a4030'))), { sh: 0 });
@@ -172,28 +201,36 @@ export function stage(c) {
                 }
             });
         }
-    // The rig: a truss with moving heads, washes, and a followspot on the student.
+    // The rig: a truss with moving heads, washes, and a followspot on the student. Each pair hears its own part: the outmost, wide and slow, the bass; the next the middle; the inmost, thin as pins, the highs.
     c.touch.push({ id: 'stage-lights', kind: 'flip', x: 48, y: 40, w: 384, h: 24 });
     fg.rect(42, 48, 396, 2, hex('#a9a4c0'));
     fg.rect(42, 56, 396, 2, hex('#7d7896'));
     for (let x = 42; x < 434; x += 9)
         fg.line(x, 50, x + 9, 56, hex('#8f8aa8'));
     c.live.push((p, m) => {
-        const s = showOn ? (m.on ? 0.35 + 0.65 * m.energy : 0.3) : 0;
+        const s = showOn ? (m.on ? 0.2 + 0.8 * m.energy : 0.3) : 0;
         [62, 114, 166, 314, 366, 418].forEach((x, q) => {
-            const aim = swing(m.t + q, 2) * (0.3 + 0.3 * m.energy) + (240 - x) / 380;
-            const col = neon[mod(q + Math.floor(m.t), 4)];
-            if (s) {
+            const rank = q < 3 ? q : 5 - q;
+            const own = m.on ? [m.bass, m.mids, m.highs][rank] : 0.4;
+            const every = rank === 0 ? 4 : 2;
+            const aim = swing(m.t + q, every) * (0.2 + 0.1 * rank + 0.3 * m.energy) + (240 - x) / 380;
+            const col = neon[mod(q + Math.floor(m.t / 4), 4)];
+            const a = showOn ? 0.05 + 0.1 * s + 0.42 * own : 0;
+            if (a) {
                 const ex = x + Math.sin(aim) * 260;
-                const w = 22 + 10 * m.bass;
-                beam(p, [[x - 2, 66], [x + 2, 66], [ex + w, 292], [ex - w, 292]], col, (0.22 + 0.26 * m.pulse) * s, 0.7);
+                const w = [36, 22, 8][rank] * (0.8 + 0.4 * own);
+                beam(p, [[x - 2, 66], [x + 2, 66], [ex + w, 292], [ex - w, 292]], col, rank === 2 ? a * 1.3 : a, 0.7);
             }
             paint(p, blob([[x - 5, 59], [x + 5, 59], [x + 5 + aim * 6, 69], [x - 5 + aim * 6, 69]]), ramp(t(hex('#4a4460'))), { sh: 2, hi: 1 });
-            if (s) {
-                flat(p, ell(Math.round(x + aim * 6), 69, 3, 2), mix(col, [255, 255, 255], 0.6));
-                glowAt(p, x + aim * 6, 70, 17, 14, col, 0.8 * s);
+            if (a) {
+                flat(p, ell(Math.round(x + aim * 6), 69, 3, 2), mix(col, [255, 255, 255], 0.35 + 0.5 * own));
+                glowAt(p, x + aim * 6, 70, 17, 14, col, 0.25 + 0.7 * own);
             }
         });
+        // Smoke along the boards, lit from under: it swells with the bass.
+        if (showOn)
+            for (const [k, x] of [20, 130, 350, 460].entries())
+                glowAt(p, x + 12 * Math.sin(m.clock * 0.3 + k), 222, 96, 20 + 12 * m.bass, neon[k % 3], (m.on ? 0.08 + 0.5 * m.bass : 0.14));
         // Backlight fans on the loud parts, pyro at the very top.
         if (s && m.energy > 0.6)
             for (let q = 0; q < 14; q++) {
@@ -218,11 +255,13 @@ export function stage(c) {
                 for (let j = -9; j <= 9; j++)
                     if ((i / 52) ** 2 + (j / 9) ** 2 < 1 && bayer(i + 80, j + 80) < 0.5)
                         screen(p, 240 + i, 280 + j, [255, 244, 220], 0.3);
-            motes(p, 190, 40, 100, 220, 26, m.clock, [255, 244, 220], 0.8, 3);
+            motes(p, 190, 40, 100, 220, 26, m.clock, [255, 244, 220], m.on ? 0.35 + 0.65 * m.highs : 0.7, 3);
         });
     }
     else {
         c.lights.push({ x: 240, y: 150, rx: 300, ry: 190, col: [255, 240, 214], a: 0.4 });
+        // Dust in the work lights: the highs stir it up.
+        c.live.push((p, m) => motes(p, 60, 50, 360, 160, 60, m.clock, [255, 246, 224], m.on ? 0.15 + 0.75 * m.highs : 0.3, 2));
         // A ghost light at dawn; a ladder, cases and a stagehand by day.
         c.live.push((p, m) => {
             if (time === 'dawn') {
@@ -404,13 +443,14 @@ export function arcade(c) {
     // ARCADE, letter by letter.
     c.touch.push({ id: 'arcade-sign', kind: 'flip', x: 156, y: 12, w: 170, h: 38 });
     const signed = c.is('arcade-sign');
+    const lit = tintOf(c);
     c.live.push((p, m) => {
         'ARCADE'.split('').forEach((ch, k) => {
             const on = signed && (!m.on || mod(Math.floor(m.t) - k, 6) !== 0);
             const col = neon[k % 4];
             bigText(p, 162 + k * 27, 18, ch, on ? mix(col, [255, 255, 255], 0.25 + 0.4 * m.pulse) : mix(wall[1], col, 0.3), 6);
             if (on)
-                glowAt(p, 171 + k * 27, 33, 28, 28, col, 0.4 + 0.25 * m.pulse);
+                glowAt(p, 171 + k * 27, 33, 28, 28, col, m.on ? 0.25 + 0.55 * bar(m, k, 6) : 0.4);
         });
     });
     if (signed)
@@ -441,9 +481,18 @@ export function arcade(c) {
             fg.rect(x + 3 + s * 2, 200 - s * 14, 3, 12, neon[(s + k) % 4], 0.8);
         c.touch.push({ id: `game-${k}`, kind: 'poke', x, y: 86, w: 48, h: 130 });
         c.lights.push({ x: x + 24, y: 200, rx: 60, ry: 60, col: neon[k % 4], a: 0.45 });
+        const part = Math.max(0, Math.min(5, Math.floor((x + 60) / 90)));
         c.live.push((p, m) => {
             const win = m.since(`game-${k}`) < 2.4;
-            p.rect(x + 5, 91, 38, 13, mix(neon[k % 4], [255, 255, 255], 0.15 + 0.4 * m.pulse));
+            // Each machine hears its own part of the song, the lows to the left of the row: it shows on its marquee, and up the lights on its side.
+            const own = m.on ? bar(m, part, 6) : 0.3;
+            p.rect(x + 5, 91, 38, 13, mix(mix(neon[k % 4], [30, 24, 56], 0.32), mix(neon[k % 4], [255, 255, 255], 0.4), own));
+            for (let s = 0; s < 4; s++) {
+                const v = Math.max(0, Math.min(1, own * 4.6 - s));
+                p.rect(x + 3 + s * 2, 200 - s * 14, 3, 12, mix(lit(neon[(s + k) % 4]), mix(neon[(s + k) % 4], [255, 255, 255], 0.5), v));
+                if (v > 0.4)
+                    glowAt(p, x + 4 + s * 2, 206 - s * 14, 9, 11, neon[(s + k) % 4], 0.45 * v);
+            }
             const nm = NAMES[mod(k, 6)];
             p.text(x + 24 - nm.length * 2, 95, nm, [40, 24, 56]);
             const sx = x + 7;
@@ -523,7 +572,7 @@ export function arcade(c) {
                         }
                         at(8 + ((n >> 3) * 7) % 20, 6 + ((n >> 3) * 5) % 18, 2, 2, [255, 80, 90]);
                 }
-            glowAt(p, x + 24, 126, 38, 34, neon[k % 4], 0.22 + 0.1 * m.highs);
+            glowAt(p, x + 24, 126, 38, 34, neon[k % 4], 0.12 + 0.3 * own);
         });
     });
     // A claw machine in the middle.
@@ -571,7 +620,9 @@ export function arcade(c) {
         for (let k = 0; k < 20; k++) {
             const on = mod(k - Math.floor(m.t * 2), 4) === 0;
             const [x, y] = k < 10 ? [197, 76 + k * 9] : [282, 76 + (k - 10) * 9];
-            p.rect(x, y, 2, 3, on ? [255, 250, 200] : [170, 110, 120]);
+            p.rect(x, y, 2, 3, on ? [255, 250, 200] : mix([170, 110, 120], [255, 214, 170], m.highs));
+            if (on)
+                glowAt(p, x + 1, y + 1, 8, 8, [255, 226, 150], 0.7 * m.highs);
         }
     });
     paint(fg, box(198, 168, 84, 18), ramp('#3a3350'), { sh: 1, hi: 1 });
@@ -586,7 +637,9 @@ export function arcade(c) {
         for (const [x, y, k] of bits) {
             const s = (y - 190) / 60;
             const col = neon[k % 4];
-            const a = (time === 'day' ? 0.5 : 0.75) + (m.on && k % 2 === Math.floor(m.t) % 2 ? 0.25 * m.pulse : 0);
+            // (Crosses with the highs, squiggles with the middle, and dashes on the beat.)
+            const own = !m.on ? 0 : k % 5 === 1 ? m.highs : k % 5 === 0 ? m.mids : k % 2 === Math.floor(m.t) % 2 ? m.pulse : 0;
+            const a = (time === 'day' ? 0.42 : 0.6) + 0.4 * own;
             if (k % 5 === 0)
                 for (let i = 0; i < 9 * s; i++)
                     p.set(x + i, y + Math.sin(i * 0.9) * 1.6, col, a);
@@ -617,8 +670,8 @@ export function arcade(c) {
     airHockey(c, neon);
     for (let x = Math.floor(L / 80) * 80 + 40; x < R; x += 80)
         c.live.push((p, m) => {
-            p.rect(x - 24, 4, 48, 3, mix(hex('#8a5aff'), [255, 255, 255], 0.2 + 0.3 * m.pulse));
-            glowAt(p, x, 7, 52, 26, hex('#8a5aff'), 0.4);
+            p.rect(x - 24, 4, 48, 3, mix(hex('#8a5aff'), [255, 255, 255], 0.15 + 0.45 * m.mids));
+            glowAt(p, x, 7, 52, 26, hex('#8a5aff'), m.on ? 0.24 + 0.36 * m.mids : 0.35);
         });
     // Close to: the controls of the machine we're at, and a drink left on a table.
     const [l, r] = [c.edge.l, c.edge.r];
@@ -683,6 +736,10 @@ function stepMachine(c, neon) {
             p.text(-77, 126, 'PERFECT', [40, 24, 56]);
         }
         glowAt(p, -62, 128, 52, 48, neon[mod(n, 3)], 0.25 + 0.15 * m.pulse);
+        // Its speakers: big ones at the foot for the bass, small ones at the top for the highs.
+        for (const x of [-99, -25])
+            for (const [y, v] of [[112, m.highs], [140, m.mids], [168, m.bass]])
+                flat(p, ell(x, y, 3 + Math.round(3 * v)), mix([23, 19, 31], neon[0], 0.5 * v));
         for (let k = 0; k < 4; k++) {
             const x = -102 + k * 21;
             const x1 = -113 + k * 27;
@@ -864,7 +921,7 @@ export function festival(c) {
             if (showing && mod(k - n * 2, 3) === 0) {
                 p.rect(240 + Math.cos(a) * 122 - 1, 118 + Math.sin(a) * 84, 3, 3, [255, 246, 204]);
                 if (dark)
-                    glowAt(p, 240 + Math.cos(a) * 122, 119 + Math.sin(a) * 84, 10, 10, neon[k % 4], 0.8);
+                    glowAt(p, 240 + Math.cos(a) * 122, 119 + Math.sin(a) * 84, 10, 10, neon[k % 4], m.on ? 0.3 + 0.7 * m.highs : 0.6);
             }
         }
         // The screen: shapes folding outward on the beat, a face-off of colours.
@@ -874,7 +931,8 @@ export function festival(c) {
                 const y = 62 + j * 6;
                 const d = Math.abs(i - 13) * 0.9 + Math.abs(j - 8);
                 const r = Math.cos((d - mod(m.t, 1) * 5) * 1.1 + n);
-                const v = m.on ? Math.max(0, r) * (0.35 + 0.65 * m.energy) : 0.3 + 0.2 * Math.sin(d - m.clock);
+                // (From the middle out: the bass, the mids, the highs.)
+                const v = m.on ? Math.max(0, r) * (0.2 + 0.3 * m.energy + 0.5 * heard(m, Math.min(1, d / 13))) : 0.3 + 0.2 * Math.sin(d - m.clock);
                 let col = mix([34, 28, 56], neon[mod(n + (d > 7 ? 1 : 0), 3)], v);
                 if (m.on && mod(Math.floor(m.t / 8), 2)) {
                     // Every other eight beats it's an equalizer, both ways from the middle.
@@ -889,7 +947,11 @@ export function festival(c) {
                 p.rect(x, y, 5, 5, col);
             }
         if (dark)
-            glowAt(p, 240, 112, 170, 110, neon[mod(n, 3)], 0.16 + 0.22 * m.pulse);
+            glowAt(p, 240, 112, 170, 110, neon[mod(n, 3)], 0.12 + 0.3 * m.mids);
+        // Smoke rolls off the front of the stage, lit by the bass.
+        if (showing && m.on)
+            for (const e of [-1, 0, 1])
+                glowAt(p, 240 + e * 92 + 8 * Math.sin(m.clock * 0.4 + e), 206, 92, 18 + 16 * m.bass, mix(neon[mod(n >> 2, 3)], [255, 255, 255], 0.2), LIT * 0.6 * m.bass);
         // Fires at the sides when it drops.
         if (m.energy > 0.7)
             for (const x of [142, 338])
@@ -928,7 +990,7 @@ export function festival(c) {
                 return;
             some.forEach((x, k) => {
                 const n = TRACKERS.indexOf(x);
-                const s = LIT * (m.on ? Math.min(1, Math.max(0, 2.6 + 9 * m.energy - n)) * (0.32 + 0.4 * m.energy + 0.2 * m.pulse) : n < 3 ? 0.16 : 0);
+                const s = LIT * (m.on ? Math.min(1, Math.max(0, 2.6 + 9 * m.energy - n)) * (0.16 + 0.24 * m.energy + 0.5 * m.bass) : n < 3 ? 0.16 : 0);
                 if (s < 0.02)
                     return;
                 const y = n < 5 ? 60 : 176;
@@ -956,7 +1018,7 @@ export function festival(c) {
             const u = (q - 4) / 4;
             const [x, y] = [240 + u * 96, 58 + u * u * 22];
             const col = neon[mod(q + Math.floor(m.t / 4), 4)];
-            const s = LIT * (m.on ? Math.min(1, Math.max(0, 2 + 11 * m.energy - Math.abs(q - 4) * 2)) * (0.2 + 0.45 * m.energy + 0.25 * m.pulse) : 0.12);
+            const s = LIT * (m.on ? Math.min(1, Math.max(0, 2 + 11 * m.energy - Math.abs(q - 4) * 2)) * (0.1 + 0.25 * m.energy + 0.55 * m.mids) : 0.12);
             const a = way(m, u, 2) * 0.75 + u * 0.12;
             const [tx, ty] = [x + Math.sin(a) * 190, y + Math.cos(a) * 178];
             beam(p, [[x - 1, y], [x + 2, y], [tx + 15, ty], [tx - 15, ty]], col, s * 0.62, 0.75);
@@ -1026,7 +1088,7 @@ export function festival(c) {
             const col = ramp(t([pal.accent, pal.primary, pal.secondary, hex('#f0c653')][k % 4]));
             const y = 74 + (k % 2) * 16;
             for (let i = 0; i < 30; i++) {
-                const w = Math.sin(i * 0.32 - m.clock * 5 + k) * (1 + i * 0.09) + (m.on ? m.pulse * 2 : 0);
+                const w = Math.sin(i * 0.32 - m.clock * 5 + k) * (1 + i * 0.09) + (m.on ? m.bass * (1 + i * 0.09) * 1.6 * Math.sin(i * 0.2 - m.clock * 3) : 0);
                 const hh = 40 - i * 0.7;
                 p.rect(x + 2 + i, y + w, 1, hh, Math.cos(i * 0.32 - m.clock * 5 + k) > 0.3 ? col[3] : Math.cos(i * 0.32 - m.clock * 5 + k) < -0.4 ? col[1] : col[2]);
                 if (i > 9 && i < 19)
@@ -1058,6 +1120,13 @@ export function festival(c) {
                 if (m.energy > 0.45 && (k * 5 + r) % 3 === 0)
                     for (const e of [-1, 1])
                         p.line(x + e * s, y - j, x + e * (s + 2), y - 12 - j - 2 * m.energy, skin);
+                // Sunglasses and sequins catch the light with the highs.
+                if (!dark && m.on && (k * 3 + r) % 4 === 0) {
+                    const v = m.highs * Math.max(0, Math.sin(m.clock * 2.6 + k * 2.4 + r));
+                    if (v > 0.1)
+                        for (const [i, jj, q] of [[0, 0, 1], [1, 0, 0.7], [-1, 0, 0.7], [0, 1, 0.7], [0, -1, 0.7]])
+                            p.set(x + 1 + i, y - 5 - j + jj, [255, 255, 250], Math.min(1, v * 1.5) * q);
+                }
                 if (dark && m.energy < 0.4 && (k * 5 + r) % 6 === 0)
                     p.rect(x + 3, y - 14, 2, 3, [214, 232, 255]);
                 // Everybody has a band on their wrist that lights: waves of them, out from the stage.
@@ -1074,7 +1143,8 @@ export function festival(c) {
     c.live.push((p, m) => {
         if (!showing || !m.on)
             return;
-        const s = LIT * (0.3 + 0.55 * m.energy + 0.25 * m.pulse);
+        // (Thin and sharp: it's the highs that burn in these.)
+        const s = LIT * (0.12 + 0.28 * m.energy + 0.7 * m.highs);
         const many = 3 + 17 * m.energy;
         for (let q = 0; q < 18; q++) {
             const u = ((q % 2 ? 1 : -1) * Math.ceil(q / 2)) / 9;
@@ -1084,8 +1154,9 @@ export function festival(c) {
     c.live.push((p, m) => {
         if (!showing || !m.on)
             return;
-        const s = LIT * (0.25 + 0.6 * m.energy + 0.25 * m.pulse);
         for (const [n, x] of TOWERS.entries()) {
+            // The left tower plays the middle of the song, the right one the highs.
+            const s = LIT * (0.12 + 0.28 * m.energy + 0.65 * (n ? m.highs : m.mids));
             const d = n ? -1 : 1;
             const col = LASERS[mod(Math.floor(m.t / 8) + 1 + n, 4)];
             for (let q = 0; q < 9; q++) {
@@ -1099,15 +1170,17 @@ export function festival(c) {
         const rise = Math.max(0, m.energy - 0.45) * 1.8;
         if (rise > 0.02)
             for (let q = 0; q < 12; q++)
-                laser(p, 126 + q * 20.7, 180, way(m, (q - 5.5) / 5.5, 3) * 0.7, 210, LASERS[mod(q + Math.floor(m.t / 8), 2) + 2], LIT * rise * (0.45 + 0.4 * m.pulse));
+                laser(p, 126 + q * 20.7, 180, way(m, (q - 5.5) / 5.5, 3) * 0.7, 210, LASERS[mod(q + Math.floor(m.t / 8), 2) + 2], LIT * rise * (0.2 + 0.7 * m.bass));
     });
     // Paper let go over everyone at the very loudest.
     c.live.push((p, m) => {
         const k = Math.min(1, Math.max(0, m.energy - 0.72) * 6);
         if (m.on && showing)
-            for (let q = 0; q < 90 * k; q++) {
+            for (let q = 0; q < 130 * k; q++) {
                 const y = mod(q * 37.7 + m.clock * (26 + (q % 5) * 5), 250) - 10;
-                const x = c.from + mod(q * 71.3 + Math.sin(m.clock * 1.4 + q) * 9, c.to - c.from);
+                const x = L + mod(q * 71.3, R - L) + Math.sin(m.clock * 1.4 + q) * 9;
+                if (x < c.from || x > c.to)
+                    continue;
                 const turn = Math.sin(m.clock * 5 + q * 2);
                 p.rect(x, y, Math.abs(turn) > 0.4 ? 3 : 1, 2, mix(neon[q % 4], [255, 255, 255], turn > 0 ? 0.35 : 0), dark ? 0.85 : 1);
             }
@@ -1385,7 +1458,7 @@ export function carnival(c) {
     // (Undergrowth, so that there's no sky between their feet.)
     const under = dye(tones('#1c3018', '#2c4824', '#3f6430'), h.amb, far, time === 'day' ? 0.2 : 0.34);
     for (let x = L; x < R; x++)
-        for (let y = Math.round(190 + 5 * Math.sin(x * 0.21) + 3 * Math.sin(x * 0.083)); y < 212; y++)
+        for (let y = Math.round(180 + 4 * Math.sin(x * 0.21) + 3 * Math.sin(x * 0.083)); y < 212; y++)
             bg.set(x, y, under[(x * 7 + y * 5) % 11 < 4 ? 2 : (x + y * 3) % 5 < 2 ? 0 : 1]);
     for (let x = L; x < R; x += 15)
         leafy(bg, x, 206, 38 + (Math.abs(x * 7) % 19), dye(tones('#26401f', '#3c6030', '#5c8a44', '#8ab45c', '#c0dc88'), h.amb, far, time === 'day' ? 0.16 : 0.3), h.side, 40 + x, { full: 0.5 });
@@ -1424,8 +1497,10 @@ export function carnival(c) {
             const own = m.on ? Math.max(0, 1 - mod(m.t - k * 1.4, 4) / 1.5) : Math.max(0, Math.sin(m.clock * 0.7 + k * 2) - 0.6) * 2.4;
             const fire = Math.max(own * (dark ? 1 : 0.5), dark ? 0.4 : 0, s < 2.5 ? 1 - s / 2.5 : 0);
             const sway = Math.round(Math.sin(m.clock * 0.4 + k * 2) * 2);
-            p.line(x + sway, y + r * 1.6, x, 210, t(INK), 0.5);
-            balloon(p, x + sway, y, r, envelopes[k], fire, t, h.side, k !== 2);
+            // (The bass lifts them on their ropes.)
+            const up = m.on ? Math.round(3 * m.bass) : 0;
+            p.line(x + sway, y - up + r * 1.6, x, 210, t(INK), 0.5);
+            balloon(p, x + sway, y - up, r, envelopes[k], fire, t, h.side, k !== 2);
         }
     });
     distance(c, 0.35);
@@ -1456,12 +1531,12 @@ export function carnival(c) {
                     p.rect(cx + dx * d - 1, cy + dy * d - 1, 2, 2, on ? col : mix(col, [40, 36, 70], 0.6));
                 }
         }
-        // Going round with its lights on, it draws itself in rings.
+        // Going round with its lights on, it draws itself in rings: the bass at the hub, the highs at the rim.
         if (lights && dark)
             for (let d = 13; d < RR + 9; d++) {
                 const ring = Math.floor(d / 3.2);
                 const col = [hex('#ffe08a'), hex('#ff9a3c'), hex('#ff5a3c'), hex('#ffc23c'), hex('#b8e05a'), hex('#ff7a4c')][ring % 6];
-                const v = (d > RR - 3 ? 0.62 : 0.5) * (0.45 + 0.4 * m.energy + 0.3 * m.pulse) * (d % 3.2 < 2 ? 1 : 0.3);
+                const v = (d > RR - 3 ? 0.62 : 0.5) * (0.3 + 0.25 * m.energy + (m.on ? 0.65 * heard(m, Math.min(1, d / RR)) : 0.15)) * (d % 3.2 < 2 ? 1 : 0.3);
                 const n = Math.round(d * 6.3);
                 for (let k = 0; k < n; k++) {
                     const a = (k / n) * Math.PI * 2;
@@ -1472,7 +1547,16 @@ export function carnival(c) {
                 }
             }
         if (lights)
-            glowAt(p, cx, cy, 118, 118, bulbs[mod(Math.floor(m.t / 4), 4)], (dark ? 0.26 : 0.1) + 0.14 * m.pulse);
+            glowAt(p, cx, cy, 118, 118, bulbs[mod(Math.floor(m.t / 4), 4)], (dark ? 0.2 : 0.08) + 0.22 * m.mids);
+        // By day the sun runs round its rim with the highs.
+        if (!dark && m.on)
+            for (let k = 0; k < 16; k++) {
+                const v = m.highs * Math.max(0, Math.sin(k * 2.4 + m.clock * 1.8));
+                const [x, y] = [cx + Math.cos(turn + k * 0.3927) * (RR - 3), cy + Math.sin(turn + k * 0.3927) * (RR - 3)];
+                if (v > 0.1)
+                    for (const [i, j, q] of [[0, 0, 1], [1, 0, 0.7], [-1, 0, 0.7], [0, 1, 0.7], [0, -1, 0.7], [2, 0, 0.3], [-2, 0, 0.3]])
+                        p.set(x + i, y + j, [255, 255, 246], Math.min(1, v * 1.4) * q);
+            }
         paint(p, ell(cx, cy, 9), ramp(t(pal.accent)), { sh: 2, hi: 2 });
         for (let k = 0; k < 16; k += 2) {
             const a = turn + (k / 16) * Math.PI * 2;
@@ -1518,7 +1602,16 @@ export function carnival(c) {
             if (lights)
                 for (let i = -w / 2; i <= w / 2; i += 9) {
                     const on = mod(Math.floor(i / 9) + Math.floor(m.t * 2), 3) === 0;
-                    p.rect(x + i, wall - 2, 2, 2, on ? [255, 250, 214] : [230, 150, 90]);
+                    p.rect(x + i, wall - 2, 2, 2, on ? [255, 250, 214] : mix([230, 150, 90], [255, 240, 200], 0.8 * m.highs));
+                }
+            // The canvas breathes with the bass.
+            if (m.on)
+                for (let i = -Math.round(w / 2) + 6; i < w / 2 - 6; i++) {
+                    const v = m.bass * Math.max(0, Math.sin(i * 0.16 + m.clock * 1.1 + k));
+                    if (v > 0.12 && Math.abs(i) > 15)
+                        for (let y = 176; y < 222; y++)
+                            if ((x + i + y) % 2)
+                                p.set(x + i, y, t([255, 250, 236]), 0.2 * v);
                 }
         });
         if (lights)
@@ -1568,7 +1661,7 @@ export function carnival(c) {
             }
             p.rect(px - 17, 186, 34, 26, mix(t(hex('#d8ecf2')), [255, 226, 160], lights ? 0.6 : 0.1));
             for (let k = 0; k < 40; k++) {
-                const jump = k % 4 === 0 ? (m.on ? 12 * m.pulse * (0.4 + 0.6 * m.highs) : 3 * Math.abs(Math.sin(m.clock * 2 + k))) + (m.since('popcorn') < 2 ? 9 * Math.abs(Math.sin(m.clock * 9 + k)) : 0) : 0;
+                const jump = k % 4 === 0 ? (m.on ? 14 * m.highs * Math.abs(Math.sin(m.clock * 7 + k * 1.3)) + 4 * m.pulse : 3 * Math.abs(Math.sin(m.clock * 2 + k))) + (m.since('popcorn') < 2 ? 9 * Math.abs(Math.sin(m.clock * 9 + k)) : 0) : 0;
                 p.rect(px - 16 + ((k * 11) % 31), 210 - (k % 5) * 2 - Math.min(18, jump), 2, 2, k % 3 ? [255, 246, 214] : [250, 214, 130]);
             }
             for (const x of [px - 18, px + 17])
@@ -1615,12 +1708,12 @@ export function carnival(c) {
                 if (i % 14 === 7) {
                     const k = Math.floor(i / 14);
                     if (k % 2)
-                        paint(p, poly([[x - 4, yy + 1], [x + 4, yy + 1], [x, yy + 9 + m.dip]]), ramp(t([pal.primary, pal.accent, pal.secondary][k % 3])), { sh: 1, hi: 0 });
+                        paint(p, poly([[x - 4, yy + 1], [x + 4, yy + 1], [x + (m.on ? 4 * m.mids * swing(m.t + (k >> 1), 2) : 0), yy + 9 + m.dip]]), ramp(t([pal.primary, pal.accent, pal.secondary][k % 3])), { sh: 1, hi: 0 });
                     else {
                         const on = lights && (!m.on || mod(k / 2 + Math.floor(m.t), 2) === 0);
                         p.rect(x - 1, yy + 1, 3, 3, on ? [255, 250, 220] : lights ? [220, 150, 90] : [170, 150, 150]);
                         if (on)
-                            glowAt(p, x, yy + 2, 12, 12, bulbs[k % 3], 0.7);
+                            glowAt(p, x, yy + 2, 12, 12, bulbs[k % 3], m.on ? 0.35 + 0.6 * m.highs : 0.7);
                     }
                 }
             }
@@ -1835,137 +1928,179 @@ export function space(c) {
     c.figure = { ambient: time === 'night' ? [184, 190, 230] : [240, 236, 246], rim: { col: time === 'dawn' ? [255, 210, 160] : time === 'dusk' ? [255, 150, 120] : [130, 210, 255], a: 0.65, side: -1 } };
     c.floor = [[156, 284], [368, 290], [22, 290], [462, 288]];
     c.wall = [[446, 52], [34, 52]];
-    bg.rect(L, T, R - L, 232 - T, hex('#05060f'));
-    const q = rng(c.seed + 50);
-    // What's outside goes by at its own rates: the near stars with the background, and `k` of the way to standing still, these.
+    // Nothing falls out here.
+    c.dark = true;
     c.beyond = 400;
-    c.rate = 0.1;
-    const drift = (k) => Math.round(c.past * k);
-    // Nebula and stars, all but still; a few nearer ones in front.
-    const deep = new Px(bg.w, bg.h);
-    [deep.ox, deep.oy] = [bg.ox, bg.oy];
-    for (let y = 14; y < 210; y++)
-        for (let x = L; x < R; x++) {
-            const n = Math.sin(x * 0.021 + y * 0.034) + Math.sin(x * 0.043 - y * 0.027 + 2) * 0.6 + Math.sin(y * 0.06 + x * 0.008) * 0.4;
-            if (n > 0.5 && bayer(x, y) < (n - 0.5) * 0.55)
-                deep.set(x, y, mix(hex('#05060f'), mix(vivid(pal.accent, 0.5), vivid(pal.primary, 0.5), y / 200), 0.4));
-        }
-    const many = (R - L) / 320;
-    for (let k = 0; k < 330 * many; k++)
-        deep.set(L + q() * (R - L), 24 + q() * 180, mix(hex('#05060f'), k % 7 ? [226, 230, 255] : [255, 220, 170], 0.3 + q() * 0.6));
-    for (let k = 0; k < 90 * many; k++)
-        bg.set(L + q() * (R - L), 24 + q() * 180, k % 7 ? [226, 230, 255] : [255, 220, 170], 0.6 + q() * 0.4);
-    const lit = { dawn: 0.3, day: 0.95, dusk: 0.42, night: 0.05 }[time];
-    const land = ramp(mix(hex('#6fae7a'), pal.primary, 0.35));
-    const seaC = ramp(mix(hex('#3f86c0'), pal.secondary, 0.2));
     c.touch.push({ id: 'sky', kind: 'sky', x: 120, y: 120, w: 240, h: 80 });
-    /** Draw what's `k` of the way to standing still. */
-    const still = (p, k, draw) => {
-        const d = drift(k);
-        p.ox += d;
-        draw();
-        p.ox -= d;
-    };
-    c.liveBg.push((p) => still(p, 0.75, () => over(p, deep)));
-    c.liveBg.push((p, m) => still(p, 0.3, () => {
-        // Its curve fills the bottom of the window: seas, lands, cloud, and city lights after dark.
-        const RR = 260;
-        const cy = 124 + RR;
-        const spin = m.clock * 2.2;
-        for (let x = -18; x < 499; x += 1) {
-            const dx = x - 240;
-            const top = cy - Math.sqrt(RR * RR - dx * dx);
-            for (let y = Math.floor(top); y < 214; y += 1) {
-                const d = y - top;
-                const u = dx * (1 + d * 0.004) + spin;
-                const v = d * 1.5;
-                const n = Math.sin(u * 0.045 + v * 0.02) + Math.sin(u * 0.021 - v * 0.05 + 1) + 0.5 * Math.sin(u * 0.11 + v * 0.09);
-                const day = lit > 0.9 ? 1 : Math.max(0, Math.min(1, lit * 2.4 - (dx + 150) / 260 + 0.12));
-                const cl = Math.sin(u * 0.06 + v * 0.13 + 3) + Math.sin(u * 0.031 - v * 0.08) > 1.1;
-                const l = day > bayer(x, y) * 0.9 + 0.06;
-                const s = n > 0.55 ? land : seaC;
-                let col = cl ? (l ? [246, 250, 255] : [52, 58, 100]) : l ? s[n > 1.1 ? 3 : 2] : mix(s[0], [10, 12, 34], 0.55);
-                if (!l && n > 0.75 && !cl && (Math.floor(u) * 7 + Math.floor(v) * 13) % 23 === 0)
-                    col = [255, 214, 130];
-                if (d < 2)
-                    col = mix(col, [150, 214, 255], lit * 0.8);
-                p.set(x, y, col);
-            }
-            for (let g = 1; g < 7; g++)
-                screen(p, x, top - g, [120, 190, 255], (0.5 - g * 0.07) * (0.35 + 0.65 * lit));
-        }
-        if (time === 'dawn' || time === 'dusk') {
-            const sx = time === 'dawn' ? 128 : 134;
-            const sy = 124 + RR - Math.sqrt(RR * RR - (sx - 240) ** 2) - 3;
-            glowAt(p, sx, sy, 130, 70, time === 'dawn' ? [255, 226, 180] : [255, 150, 100], 0.9);
-            flat(p, ell(Math.round(sx), Math.round(sy), 7), [255, 252, 236]);
-        }
-    }));
-    c.liveBg.push((p, m) => {
-        // A ringed moon; ships; stars that streak when the song opens up.
-        still(p, 0.55, () => {
-            const rc = ramp(mix(pal.accent, hex('#e8c89a'), 0.4));
-            paint(p, ell(316, 70, 17), rc, { sh: 6, hi: 2, line: false });
-            for (let k = 0; k < 90; k++) {
-                const a = (k / 90) * Math.PI * 2;
-                if (Math.sin(a) < -0.1 && Math.abs(Math.cos(a) * 32) < 17)
+    deep(c, { base: [5, 6, 16], gas: [mix(vivid(pal.primary, 0.3), [16, 14, 52], 0.6), mix(vivid(pal.accent, 0.42), [44, 40, 110], 0.45)], a: 0.6, stars: 6, seed: 50, band: { y: (x) => 66 - (x - 240) * 0.16, wide: 40 }, to: 232 });
+    // Which side of the world the sun's on.
+    const sun = { dawn: [-0.92, -0.34, 0.16], day: [-0.12, -0.62, 0.78], dusk: [0.92, -0.34, 0.14], night: [0.5, 0.4, -0.9] }[time];
+    // A ringed moon, and its rings go round behind it.
+    const tan = tones('#6a4a3a', '#9a7050', '#c89a6c', '#ecc898', '#fbe8c4').map((v) => mix(v, pal.accent, 0.24));
+    const [MX, MY, MR] = [318, 66, 19];
+    const rings = (front) => {
+        for (let y = MY - 20; y < MY + 20; y++)
+            for (let x = MX - 46; x < MX + 46; x++) {
+                const [u, w] = [(x - MX) * 0.98 + (y - MY) * 0.18, ((y - MY) * 0.98 - (x - MX) * 0.18) / 0.26];
+                const d = Math.hypot(u, w) / MR;
+                if (w > 0 !== front || d < 1.32 || d > 2.2 || (d > 1.78 && d < 1.88))
                     continue;
-                for (const r of [28, 31, 33])
-                    p.set(316 + Math.cos(a) * r, 70 + Math.sin(a) * r * 0.24 - Math.cos(a) * 5, r === 31 ? rc[4] : rc[2]);
+                bg.set(x, y, tan[d > 1.88 ? 2 : (Math.floor(d * 24) & 1) + 3], d > 1.88 ? 0.75 : 1);
             }
-        });
-        const go = m.on ? m.energy : 0;
-        for (let k = 0; k < 44; k++) {
-            const a = k * 2.39;
-            const d = mod(k * 31 + m.clock * 6 + m.ran.energy * 90, 170);
-            const x = 240 + Math.cos(a) * d;
-            const y = 92 + Math.sin(a) * d * 0.55;
-            const len = 1 + 12 * go * (d / 170) * (0.5 + 0.5 * m.pulse);
-            const top = 384 - Math.sqrt(Math.max(0, 260 ** 2 - (x - 240 - drift(0.3)) ** 2));
-            if (y < top - 2 && x > 60 && x < 420)
-                for (let j = 0; j < len; j++)
-                    p.set(x + Math.cos(a) * j, y + Math.sin(a) * j * 0.55, [240, 246, 255], (d / 170) * (1 - j / (len + 1)));
+    };
+    rings(false);
+    globe(bg, c, { x: MX, y: MY, r: MR, sun: time === 'night' ? [0.6, -0.3, 0.7] : sun, dark: [14, 9, 24], face: (u, v, x, y) => tone(tan, 0.35 + noise(u * 2 + 3, v * 7, 52) * 0.6, x, y) });
+    rings(true);
+    // And a small blue world further out, to be seen from the porthole on the right.
+    globe(bg, c, { x: 494, y: 92, r: 12, sun: [-0.7, -0.4, 0.5], dark: [8, 10, 26], air: [130, 200, 255], halo: 3, face: (u, v, x, y) => tone(tones('#1c4a7a', '#3a7ab0', '#7ab8d8', '#e8f4fa'), 0.4 + (noise(u * 4, v * 9, 53) - 0.4) * 1.4, x, y) });
+    // --- the world we go round: seas, lands, cloud, and after dark its cities ---
+    const W = { x: 240, y: 124 + 300, r: 300 };
+    const seaC = tones('#0e2f60', '#184c88', '#2a70ae', '#58a0cc', '#9cd0e4').map((v) => mix(v, pal.secondary, 0.1));
+    const land = tones('#234a34', '#3c7046', '#6a9856', '#a8ae68', '#dcc890').map((v) => mix(v, pal.primary, 0.14));
+    const cities = [];
+    const [sx, sy, sz] = sun.map((v) => v / Math.hypot(...sun));
+    const rim0 = (x) => W.y - Math.sqrt(Math.max(0, W.r ** 2 - (x - W.x) ** 2));
+    for (let x = Math.max(L, -56); x < Math.min(R, 537); x++) {
+        const y0 = Math.floor(rim0(x));
+        for (let y = y0; y < 232; y++) {
+            const [i, j] = [(x - W.x) / W.r, (y - W.y) / W.r];
+            const z = Math.sqrt(Math.max(0, 1 - i * i - j * j));
+            const [u, v] = [i * 5, z * 6.4];
+            const n = rough(u * 0.6 + 1.3, v * 0.6 + 4.2, 54, 6);
+            const cl = rough(u * 1.1 + 2 * noise(u, v, 56), v * 1.7 + 3, 55, 6);
+            const isLand = n > 0.53;
+            let col = isLand ? tone(land, 0.45 + (n - 0.57) * 4.4 + (noise(u * 6, v * 9, 57) - 0.5) * 0.6, x, y) : tone(seaC, 0.55 - (0.53 - n) * 2.6 + (noise(u * 3, v * 8, 58) - 0.5) * 0.3, x, y);
+            const cover = Math.max(0, Math.min(1, (cl - 0.52) * 7));
+            if (cover > bayer(x, y) * 0.9)
+                col = mix(col, tone(tones('#a8bcd4', '#d4e0ec', '#f4f8fc'), 0.35 + cover * 0.6, x, y), 0.5 + cover * 0.5);
+            const lit = Math.max(0, Math.min(1, (i * sx + j * sy + z * sz) * 2.4 + (time === 'night' ? 0 : 0.14)));
+            const low = Math.max(0, 1 - Math.abs(lit - 0.16) / 0.16);
+            const q8 = Math.floor(lit * 9 + bayer(x, y)) / 9;
+            col = mix(mix(mix([6, 9, 28], col, 0.14), col, Math.min(1, q8)), [255, 130, 84], low * 0.32);
+            if (q8 < 0.3 && isLand && noise(u * 3.4, v * 4.2, 59) > 0.5 && speck(x, y, 60) < 0.12 && cover < 0.6) {
+                cities.push([x, y, noise(u, v, 61)]);
+                col = [255, 206, 124];
+            }
+            const d = W.r - Math.hypot(x - W.x, y - W.y);
+            bg.set(x, y, mix(col, mix([110, 180, 255], [255, 170, 120], low * 0.6), Math.max(0, 1 - d / 18) ** 1.6 * (0.2 + 0.7 * Math.min(1, lit * 1.5))));
         }
-        const ship = Math.round(mod(m.clock * 15, 1100) - 310);
-        const sy = Math.round(50 + ship * 0.05);
-        paint(p, poly([[ship, sy], [ship + 13, sy + 3], [ship, sy + 7], [ship + 3, sy + 3.5]]), ramp('#c9d0e0'), { sh: 1, hi: 1 });
-        for (let j = 0; j < 14; j++)
-            p.set(ship - j, sy + 4, [120, 220, 255], 1 - j / 14);
+        const lit = Math.max(0, Math.min(1, (((x - W.x) / W.r) * sx - 0.9 * sy) * 2 + 0.3));
+        for (let g = 1; g < 15; g++)
+            screen(bg, x, y0 - g, [100, 176, 255], (1 - g / 15) ** 2.2 * (0.14 + 0.7 * lit));
+    }
+    // (All of it's so far off that it goes by as one; so nothing in the sky may be drawn over the world or its moon.)
+    const clearSky = (x, y) => y < rim0(x) - 5 && Math.hypot(x - MX, (y - MY) * 1.4) > MR * 2.2;
+    within(c, (p, m) => {
+        // The highs are in the stars; when the song opens up, they stream.
+        twinkle(p, m, { from: c.from, to: c.to, y0: 22, y1: 128, n: 90, seed: 51, span: [L, R], at: clearSky });
+        const go = m.on ? m.energy : 0;
+        for (let q = 0; q < 44; q++) {
+            const a = q * 2.39;
+            const d = mod(q * 31 + m.clock * 6 + m.ran.energy * 90, 170);
+            const [x, y] = [240 + Math.cos(a) * d, 92 + Math.sin(a) * d * 0.55];
+            if (!clearSky(x, y))
+                continue;
+            const len = 1 + 12 * go * (d / 170) * (0.5 + 0.5 * m.pulse);
+            for (let g = 0; g < len; g++)
+                p.set(x + Math.cos(a) * g, y + Math.sin(a) * g * 0.55, [240, 246, 255], (d / 170) * (1 - g / (len + 1)));
+        }
     });
-    c.liveBg.push((p, m) => {
-        // Out of the left porthole, one of the station's own wings; out of the right, a small blue world.
-        const cell = ramp('#3a5ab8');
-        p.rect(-96, 97, 84, 3, [150, 158, 184]);
-        for (const y of [79, 103])
-            for (let k = 0; k < 6; k++) {
-                paint(p, box(-94 + k * 14, y, 13, 15), cell, { sh: 2, hi: 1 });
-                p.rect(-88 + k * 14, y + 1, 1, 13, cell[1]);
-                p.rect(-93 + k * 14, y + 7, 11, 1, cell[1]);
+    within(c, (p, m) => {
+        if (time === 'dawn' || time === 'dusk') {
+            const x = time === 'dawn' ? 128 : 352;
+            const y = rim0(x) - 3;
+            glowAt(p, x, y, 120, 62, time === 'dawn' ? [255, 216, 160] : [255, 150, 100], 0.85);
+            glowAt(p, x, y, 30, 26, [255, 250, 232], 0.95);
+            flat(p, ell(x, Math.round(y), 5), [255, 254, 244]);
+        }
+        // Lights at the pole, with the middle of the song; storms, with the bass.
+        if (time !== 'day')
+            for (let x = 120; x < 366; x++) {
+                const n = (x - 120) / 41;
+                const f = n - Math.floor(n);
+                const v = m.on ? bar(m, 2 + (Math.floor(n) % 5), 8) * (1 - f) + bar(m, 2 + ((Math.floor(n) + 1) % 5), 8) * f : 0.25;
+                const tall = 4 + 13 * v;
+                const fade = Math.min(1, (x - 120) / 50, (366 - x) / 50) * (time === 'night' ? 1 : 0.5);
+                const y = rim0(x) - 3;
+                for (let j = 0; j < tall; j++)
+                    screen(p, x, y - j, j < tall * 0.6 ? [90, 255, 170] : [170, 110, 255], fade * (0.2 + 0.6 * v) * (0.7 + 0.3 * Math.sin(x * 0.5 + 2 * Math.sin(x * 0.06 + m.clock * 0.4))) * (1 - j / tall));
             }
-        if (mod(m.clock, 2) < 0.3)
-            glowAt(p, -53, 98, 12, 12, [255, 90, 80], 0.9);
-        const w = ell(533, 102, 13);
-        const blue = ramp(mix(hex('#4f9ad8'), pal.primary, 0.25));
-        paint(p, w, blue, { sh: 5, hi: 2, line: false });
-        for (let j = -12; j < 13; j++)
-            for (let i = -12; i < 13; i++)
-                if (w.has(533 + i, 102 + j) && Math.sin(j * 0.9 + Math.sin(i * 0.3 + m.clock * 0.1) * 0.8) > 0.75)
-                    p.set(533 + i, 102 + j, i > 5 ? blue[2] : blue[4]);
-        const a = m.clock * 0.25;
-        if (Math.sin(a) > -0.3 || Math.abs(Math.cos(a)) > 0.72)
-            flat(p, ell(Math.round(533 + Math.cos(a) * 19), Math.round(102 + Math.sin(a) * 6), 2), [226, 224, 232]);
+        for (const [n, x, y] of [[0, 132, 178], [1, 214, 158], [2, 300, 176], [3, 366, 196]]) {
+            const v = m.on ? (mod(Math.floor(m.t / 2), 4) === n ? Math.max(0, 1 - mod(m.t, 2) / 1.6) ** 1.6 * m.bass : 0.2 * m.bass) : Math.max(0, Math.sin(m.clock * 0.8 + n * 1.7)) ** 16;
+            if (v > 0.04)
+                glowAt(p, x, y, 24, 9, [220, 230, 255], v * (time === 'day' ? 0.6 : 0.95));
+        }
+        for (const [n, [x, y, q]] of cities.entries()) {
+            const v = m.on ? Math.max(0, 1 - mod(m.t - q * 5, 4) / 1.4) * m.mids : 0;
+            if (v > 0.1)
+                p.set(x, y, [255, 248, 220], v);
+            if (n % 15 === 0)
+                glowAt(p, x, y, 6, 4, [255, 190, 100], 0.2 + 0.7 * v);
+        }
     });
-    // The hull round a wide window; ribs, panels, pipes, lockers.
-    const hull = ramp(mix(hex('#b9c0d4'), pal.secondary, 0.12));
+    distance(c, 0.03);
+    // Traffic, and one of the station's own wings, turned to the sun: out of the left porthole, and along the top of the window.
+    const cell = ramp(mix(hex('#3a5ab8'), [20, 24, 60], isDark(time) ? 0.4 : 0));
+    const strut = isDark(time) ? hex('#5a6486') : hex('#aab4cc');
+    bg.rect(-60, 98, 110, 3, strut);
+    for (const y of [79, 103])
+        for (let n = 0; n < 7; n++) {
+            paint(bg, box(-58 + n * 14, y, 13, 17), cell, { sh: 3, hi: 1 });
+            bg.rect(-52 + n * 14, y + 1, 1, 15, cell[1]);
+            bg.rect(-57 + n * 14, y + 8, 11, 1, cell[1]);
+        }
+    c.rate = 0.14;
+    c.liveBg.push((p, m) => {
+        // The cells drink the light: a gleam goes along them with the middle of the song.
+        if (m.on)
+            for (const y of [79, 103])
+                for (let n = 0; n < 7; n++)
+                    p.rect(-57 + n * 14, y + 1, 11, 6, [160, 200, 255], 0.5 * bar(m, 3 + n % 4, 9));
+        if (mod(m.clock, 2) < 0.3)
+            glowAt(p, -8, 98, 12, 12, [255, 90, 80], 0.9);
+        // A ship coming in: its engines burn with the bass.
+        const ship = Math.round(mod(m.clock * 15, R - L + 200) + L - 100);
+        const y = Math.round(48 + (ship - 240) * 0.05);
+        const burn = m.on ? m.bass : 0.35;
+        for (let g = 0; g < 10 + 26 * burn; g++)
+            for (const e of [-2, 2])
+                p.set(ship - 16 - g, y + e, mix([220, 246, 255], [90, 140, 255], g / 30), 1 - g / (10 + 26 * burn));
+        glowAt(p, ship - 18, y, 14 + 12 * burn, 8, [120, 200, 255], 0.3 + 0.6 * burn);
+        const hullC = ramp(isDark(time) ? '#8a94b4' : '#d4dae6');
+        paint(p, blob([[ship - 16, y - 4], [ship + 4, y - 5], [ship + 18, y], [ship + 4, y + 5], [ship - 16, y + 4]]), hullC, { sh: 2, hi: 1 });
+        paint(p, poly([[ship - 14, y - 4], [ship - 20, y - 11], [ship - 8, y - 4]]), ramp(pal.accent), { sh: 1, hi: 1 });
+        p.rect(ship + 4, y - 3, 6, 2, [150, 226, 255]);
+        for (let n = 0; n < 4; n++)
+            p.set(ship - 11 + n * 4, y, [255, 226, 150]);
+    });
+    // The hull round a wide window; ribs, panels, vents, pipes, lockers.
+    const hull = ramp(mix(hex('#b9c0d4'), pal.secondary, 0.1));
     for (let y = T; y < 232; y++)
         for (let x = L; x < R; x++)
             fg.set(x, y, hull[2]);
     for (let x = Math.floor(L / 46) * 46; x < R; x += 46)
         for (let y = Math.floor(T / 38) * 38; y < 232; y += 38) {
-            paint(fg, box(x, y, 45, 37), hull, { sh: 2, hi: 1, line: false });
+            const id = speck(x, y, 62);
+            paint(fg, box(x, y, 45, 37), id < 0.24 ? ramp(mix(hull[2], hull[1], 0.35)) : hull, { sh: 2, hi: 1, line: false });
             for (const [a, b] of [[3, 3], [40, 3], [3, 32], [40, 32]])
                 fg.rect(x + a, y + b, 2, 2, hull[1]);
+            if (id > 0.8)
+                for (let n = 0; n < 5; n++) {
+                    fg.rect(x + 11, y + 11 + n * 4, 23, 2, hull[0]);
+                    fg.rect(x + 11, y + 13 + n * 4, 23, 1, hull[4]);
+                }
+            else if (id > 0.62) {
+                fg.rect(x + 8, y + 9, 29, 19, hull[1]);
+                paint(fg, box(x + 9, y + 10, 27, 17), hull, { sh: 1, hi: 1, line: false });
+                fg.text(x + 12, y + 13, ['A-12', 'O2', 'B-07', 'H2O'][Math.floor(id * 90) % 4], hull[0]);
+                for (let n = 0; n < 8; n++)
+                    fg.rect(x + 12 + n * 3, y + 21, 2, 3, n % 2 ? hex('#e8b040') : hull[0]);
+            }
         }
+    // A dado: a dark band where hands and boots go, and a rail along it.
+    paint(fg, box(L - 2, 206, R - L + 4, 25), ramp(mix(hull[1], hex('#5a6480'), 0.5)), { sh: 3, hi: 1 });
+    for (let x = Math.floor(L / 23) * 23; x < R; x += 23)
+        fg.rect(x, 208, 1, 22, hull[0]);
     const win = blob([[112, 206], [92, 176], [88, 108], [104, 48], [148, 26], [240, 20], [332, 26], [376, 48], [392, 108], [388, 176], [368, 206]], 7);
     const rim = blob([[104, 214], [82, 180], [78, 106], [96, 40], [144, 16], [240, 10], [336, 16], [384, 40], [402, 106], [398, 180], [376, 214]], 7);
     paint(fg, rim, ramp('#7d86a0'), { sh: 4, hi: 3 });
@@ -1976,25 +2111,23 @@ export function space(c) {
         if (rim.has(x, y) && !win.has(x, y))
             paint(fg, ell(x, y, 2), ramp('#c9d0e0'), { sh: 1, hi: 0 });
     }
-    for (let j = 0; j < win.h; j++)
-        for (let i = 0; i < win.w; i++)
-            if (win.bits[j * win.w + i]) {
-                const k = (Math.round(win.y + j + fg.oy) * fg.w + Math.round(win.x + i + fg.ox)) * 4;
-                fg.data[k + 3] = 0;
-            }
-    // A porthole down the corridor, either way.
-    for (const x of [-196, 676]) {
-        paint(fg, ell(x, 100, 34), ramp('#7d86a0'), { sh: 4, hi: 3 });
+    /** Take the glass out. (Only what's in the picture: past its edge, a row's end is the next one's beginning.) */
+    const cut = (g) => {
+        for (const [x, y] of inside(g)) {
+            const [i, j] = [Math.round(x + fg.ox), Math.round(y + fg.oy)];
+            if (i >= 0 && j >= 0 && i < fg.w && j < fg.h)
+                fg.data[(j * fg.w + i) * 4 + 3] = 0;
+        }
+    };
+    cut(win);
+    // A porthole to either side of it.
+    for (const x of [-8, 490]) {
+        paint(fg, ell(x, 96, 26), ramp('#7d86a0'), { sh: 4, hi: 3 });
         for (let k = 0; k < 8; k++)
-            paint(fg, ell(Math.round(x + Math.cos(k * 0.785 + 0.39) * 30), Math.round(100 + Math.sin(k * 0.785 + 0.39) * 30), 2), ramp('#c9d0e0'), { sh: 1, hi: 0 });
-        paint(fg, ell(x, 100, 26), ramp('#4a5268'), { sh: 0, hi: 0 });
-        for (let j = -25; j <= 25; j++)
-            for (let i = -25; i <= 25; i++)
-                if (i * i + j * j < 600)
-                    fg.data[((100 + j + fg.oy) * fg.w + x + i + fg.ox) * 4 + 3] = 0;
+            paint(fg, ell(Math.round(x + Math.cos(k * 0.785 + 0.39) * 23), Math.round(96 + Math.sin(k * 0.785 + 0.39) * 23), 1), ramp('#c9d0e0'), { sh: 0, hi: 0 });
+        paint(fg, ell(x, 96, 20), ramp('#4a5268'), { sh: 0, hi: 0 });
+        cut(ell(x, 96, 18));
     }
-    for (const [a, b] of [[176, 14], [300, 14]])
-        paint(fg, limb([[a, b], [a + (a < 240 ? -8 : 8), 212]], [3, 3]), ramp('#7d86a0'), { sh: 2, hi: 1 });
     for (const x of [22, 34, 446, 458])
         paint(fg, limb([[x, T], [x, 230]], [4, 4]), ramp(x % 4 ? '#8f98b0' : mix(pal.accent, hex('#8f98b0'), 0.5)), { sh: 3, hi: 1 });
     for (const y of [70, 150])
@@ -2004,7 +2137,7 @@ export function space(c) {
     const strips = [60, 416, -92, 606];
     const stripsOn = c.is('strips');
     for (const x of strips)
-        c.touch.push({ id: 'strips', kind: 'flip', x: x - 5, y: 20, w: 14, h: 206 });
+        c.touch.push({ id: 'strips', kind: 'flip', x: x - 5, y: 20, w: 14, h: 184 });
     // Hydroponics on the left, a hatch on the right.
     moved(c, -118, () => {
         paint(fg, box(44, 100, 36, 90), ramp('#dfe5f0'), { sh: 3, hi: 1 });
@@ -2070,10 +2203,13 @@ export function space(c) {
         for (let r = 0; r < 3; r++)
             for (let k = 0; k < 46; k++) {
                 const x = 98 + k * 6.2 - r * 3;
-                if (Math.abs(x - 240) < 34 || Math.abs(x - 148) < 0)
+                if (Math.abs(x - 240) < 34)
                     continue;
-                const on = mod(k * 7 + r * 13 + Math.floor(m.t) * 5, 5) < 2;
-                p.rect(x, 218 + r * 6, 3, 2, on ? mix(cols[(k + r) % 4], [255, 255, 255], 0.4 * m.pulse) : mix(cols[(k + r) % 4], [40, 44, 66], 0.75));
+                // Three rows of lights: the top one's the highs, the next the middle, the last the bass, each filling from the middle of the desk.
+                const own = m.on ? [m.highs, m.mids, m.bass][r] : 0.3;
+                const on = Math.max(0, Math.min(1, own * 8 - Math.floor(Math.abs(x - 240) / 18) + 1.4 + (speck(k, r, 63) - 0.5)));
+                const col = cols[(r * 2 + (k % 7 === 0 ? 1 : 0)) % 4];
+                p.rect(x, 218 + r * 6, 3, 2, mix(mix(col, [40, 44, 66], 0.78), mix(col, [255, 255, 255], 0.3), on));
             }
         // Radar sweeps once a bar.
         flat(p, ell(240, 225, 26, 9), [20, 44, 50]);
@@ -2087,6 +2223,10 @@ export function space(c) {
         for (const [x, y] of [[250, 222], [230, 229], [246, 230]])
             p.rect(x, y, 2, 1, [255, 240, 150]);
         glowAt(p, 240, 224, 70, 26, [100, 240, 200], 0.25 + 0.15 * m.pulse);
+        // Under the desk, the hum of the engines.
+        p.rect(84, 250, 312, 2, mix([40, 60, 96], [120, 226, 255], m.on ? 0.2 + 0.8 * m.bass : 0.35));
+        for (const x of [130, 240, 350])
+            glowAt(p, x, 252, 74, 15, [110, 210, 255], m.on ? 0.08 + 0.45 * m.bass : 0.15);
     });
     spacesuit(c);
     helper(c);
@@ -2094,8 +2234,13 @@ export function space(c) {
     c.touch.push({ id: 'beacon', kind: 'poke', x: 226, y: T, w: 28, h: 18 - T });
     for (const x of strips)
         c.live.push((p, m) => {
-            for (let y = 20; y < 226; y += 12)
-                p.rect(x, y, 4, 8, stripsOn && mod(Math.floor(y / 12) - Math.floor(m.t * 2), 5) === 0 ? vivid(pal.accent, 0.7) : [96, 104, 130]);
+            for (let y = 20; y < 202; y += 12) {
+                // (They fill from the floor, the middle of the song in them, and one light runs up with the beat.)
+                const v = !stripsOn ? 0 : Math.max(mod(Math.floor(y / 12) + Math.floor(m.t * 2), 5) === 0 ? 1 : 0, m.on ? 0.7 * Math.max(0, Math.min(1, m.mids * 15 - (190 - y) / 12)) : 0);
+                p.rect(x, y, 4, 8, mix([96, 104, 130], vivid(pal.accent, 0.7), v));
+                if (v > 0.6)
+                    glowAt(p, x + 2, y + 4, 9, 9, vivid(pal.accent, 0.6), 0.3 * v);
+            }
         });
     c.live.push((p, m) => {
         const s = m.since('beacon');

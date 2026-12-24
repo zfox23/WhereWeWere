@@ -9,9 +9,11 @@ import { bayer, noise, patch, rough, screen, speck, tone, vivid } from './canvas
 import { CITY, DECK, low, painted, reflect } from './city';
 import { overhang, shadeOf } from './abroad';
 import { eclipsed } from './heavens';
-import { bar, fireflies, heard, starlight } from './lights';
+import { bar, fireflies, starlight } from './lights';
 import { along, block, boulder, campfire, clouds, dye, fir, folk, leafy, milkyWay, onlooker, range, sea, skyline, soil, tinter, tones, tuft } from './land';
 import { rippleOut, sprawl } from './places';
+import { swing } from './dance';
+import { blades, chaff, glitter, grit, known, passingOver, swells } from './wild';
 import { birds, daylight, isDark, ripples, sky } from './scenery';
 import { INK, blob, box, distance, ell, extra, glint, glowAt, growing, laid, limb, mod, paint, passing, poly, ramp, shadow, within } from './stage';
 const { abs, atan2, cos, floor, hypot, max, min, round, sin, PI } = Math;
@@ -19,6 +21,7 @@ const { abs, atan2, cos, floor, hypot, max, min, round, sin, PI } = Math;
 function vapour(c, o) {
     const [y0, y1] = [40, 264];
     const size = o.size ?? 1;
+    const shades = Array.from({ length: 25 }, (_, k) => mix(o.dim, o.col, k / 24));
     return (p, m) => {
         const [x0, x1] = [max(c.from, o.from ?? c.L), min(c.to, o.till ?? c.R)];
         if (x1 <= x0)
@@ -27,8 +30,9 @@ function vapour(c, o) {
         const tops = new Float32Array(x1 - x0);
         const feet = new Float32Array(x1 - x0);
         let [a, b] = [y1, y0];
+        const up = (o.lift ?? 0) * (m.on ? m.bass : 0.15);
         for (let x = x0; x < x1; x++) {
-            a = min(a, (tops[x - x0] = o.top(x)));
+            a = min(a, (tops[x - x0] = o.top(x) - up * (0.6 + 0.4 * sin(x / 53 + m.clock * 0.3))));
             b = max(b, (feet[x - x0] = o.foot(x)));
         }
         for (let y = max(y0, floor(a)); y < min(y1, b); y++) {
@@ -44,7 +48,7 @@ function vapour(c, o) {
                 const n = row[i] - 1 + edge * (0.5 + o.thick);
                 if (n <= 0.02)
                     continue;
-                p.set(x0 + i, y, mix(o.dim, o.col, min(1, row[i] * 1.5 - 0.2 + (1 - v) * 0.3)), min(0.96, n * 3));
+                p.set(x0 + i, y, shades[max(0, min(24, round((row[i] * 1.5 - 0.2 + (1 - v) * 0.3) * 24)))], n > 0.32 ? 1 : n * 3);
             }
         }
     };
@@ -121,6 +125,7 @@ export function oahu(c) {
     if (dark)
         within(c, (p, m) => rippleOut(p, m, lit, 260, 150, [look.on, [255, 240, 200], vivid(pal.accent, 0.66), vivid(pal.primary, 0.64)]));
     distance(c, 0.055);
+    within(c, (p, m) => glitter(p, m, { x0: L, x1: R, y0: 119, y1: 134, n: 260, seed: 781, from: c.from, to: c.to, col: night ? [200, 214, 255] : [255, 255, 250], at: (x, y) => (x < 60 || x > 226) && y < 126 + 7 * noise(x / 9, 2, 782) - (x > 196 && x < 420 ? 9 : 0) }));
     // Ridge behind ridge, either side of the valley.
     flutes(bg, c, { top: along([[-400, 74], [-160, 70], [-60, 84], [20, 104], [90, 128], [150, 152], [196, 176], [230, 200], [300, 226]]), to: 262, till: 300, cols: at(PALI, 0.3), side: h.side, seed: 720, each: 34 });
     flutes(bg, c, { top: along([[270, 232], [330, 206], [372, 176], [430, 146], [500, 112], [560, 86], [640, 76], [760, 92], [1000, 84]]), to: 262, from: 270, cols: at(PALI, 0.26), side: h.side, seed: 724, each: 36 });
@@ -130,6 +135,10 @@ export function oahu(c) {
     distance(c, 0.12);
     flutes(bg, c, { top: along([[-400, 116], [-190, 120], [-110, 110], [-40, 134], [40, 172], [110, 204], [170, 226], [230, 244]]), to: 262, till: 230, cols: at(PALI, 0.12), side: h.side, seed: 740, each: 44 });
     flutes(bg, c, { top: along([[250, 250], [300, 238], [360, 208], [430, 186], [520, 150], [590, 132], [680, 138], [1000, 118]]), to: 262, from: 250, cols: at(PALI, 0.1), side: h.side, seed: 744, each: 46 });
+    // Cloud shadow slides over the flutes, darker with the bass.
+    const [lee, wind] = [along([[-400, 116], [-190, 120], [-110, 110], [-40, 134], [40, 172], [110, 204], [170, 226], [230, 244]]), along([[250, 250], [300, 238], [360, 208], [430, 186], [520, 150], [590, 132], [680, 138], [1000, 118]])].map((f) => known(L, R, f));
+    const umber = mix(at(PALI, 0.1)[0], [10, 24, 50], 0.35);
+    within(c, (p, m) => passingOver(p, m, { y0: 112, y1: 216, from: c.from, to: c.to, seed: 783, col: umber, v: m.on ? m.bass : 0.14, a: 0.5, at: (x, y) => (x < 230 ? y > lee(x) + 3 : x > 252 && y > wind(x) + 3) }));
     // A thread of a waterfall, far down one of them.
     c.liveBg.push((p, m) => {
         for (let j = 0; j < 52; j++)
@@ -230,7 +239,7 @@ export function oahu(c) {
     c.live.push((p, m) => {
         for (let k = 0; k < 3; k++) {
             const [a, b] = [stakes[k], stakes[k + 1]];
-            const sag = 9 + (m.on ? 3 * m.dip : sin(m.clock + k)) * (k === 1 ? 1.4 : 1);
+            const sag = 9 + (m.on ? 2 * m.dip + 5 * m.bass * (0.5 + 0.5 * swing(m.t + k, 2)) : sin(m.clock + k)) * (k === 1 ? 1.4 : 1);
             for (let i = 0; i <= b[0] - a[0]; i++) {
                 const u = i / (b[0] - a[0]);
                 const y = a[1] - 23 + (b[1] - a[1]) * u + sag * 4 * u * (1 - u);
@@ -238,6 +247,13 @@ export function oahu(c) {
                 p.set(a[0] + i, y + 1, t(hex('#8a6a40')));
             }
         }
+    });
+    c.live.push((p, m) => {
+        blades(p, m, { on: c, x0: L, x1: R, foot: () => 256, deep: 44, n: 170, tall: 24, cols: ['#4a8a34', '#6cac44', '#96c858'].map((v) => t(hex(v))), seed: 784, from: c.from, to: c.to, not: (x) => abs(x - 240) < 104 });
+        if (!night)
+            chaff(p, m, { x0: L, x1: R, y0: 196, y1: 270, n: 80, seed: 785, from: c.from, to: c.to, col: [255, 255, 236] });
+        else
+            fireflies(p, { ...m, dip: m.on ? 0.4 * m.dip + 0.6 * m.highs : 0 }, { x0: L, x1: R, y0: 206, y1: 266, n: 26, seed: 786, from: c.from, to: c.to });
     });
     // The sign nobody listens to.
     c.touch.push({ id: 'sign', kind: 'poke', x: 24, y: 206, w: 50, h: 54 });
@@ -362,19 +378,19 @@ export function silenci(c) {
     const WOOD = [tones('#1c2a1c', '#2e4224', '#48602e', '#6c843e'), tones('#4a3018', '#744a20', '#a06c2c', '#cc9640'), tones('#5a2418', '#8c3a20', '#bc5a2c', '#e08a48')];
     const white = night ? [150, 162, 214] : mix(hz, [255, 255, 255], time === 'day' ? 0.86 : 0.5);
     const under = night ? [44, 52, 104] : mix(white, time === 'dusk' ? [190, 100, 130] : [140, 150, 184], 0.55);
-    within(c, vapour(c, { top: (x) => 156 + 4 * sin(x / 60), foot: () => 206, sea: true, col: white, dim: under, thick: 0.62, seed: 808, drift: 1.6, size: 1.2 }));
+    within(c, vapour(c, { top: (x) => 156 + 4 * sin(x / 60), foot: () => 206, sea: true, col: white, dim: under, thick: 0.62, seed: 808, drift: 1.6, size: 1.2, lift: 7 }));
     distance(c, 0.045);
     // The long table across the valley.
     mesa(bg, c, { top: along([[-400, 126], [-180, 122], [60, 108], [230, 102], [318, 98], [330, 104], [350, 124], [384, 152], [420, 176], [460, 200]]), cliff: along([[-400, 6], [-60, 9], [60, 14], [300, 21], [330, 16], [350, 0], [1000, 0]]), to: 262, till: 460, seed: 811, side: h.side, stone: at(STONE, 0.2), wood: WOOD.map((v) => at(v, 0.22)), second: 34 });
     mesa(bg, c, { top: along([[520, 200], [560, 168], [600, 148], [640, 140], [820, 134], [1000, 130]]), cliff: along([[520, 0], [590, 0], [620, 14], [1000, 18]]), to: 262, from: 520, seed: 813, side: h.side, stone: at(STONE, 0.3), wood: WOOD.map((v) => at(v, 0.34)) });
     within(c, (p, m) => {
         // Light along the cliff, moving with the song: the last of the sun, or somebody's lamps.
-        if (!m.on || time === 'day')
+        if (!m.on)
             return;
         for (let k = 0; k < 11; k++)
-            glowAt(p, 40 + k * 27, 118 - k * 0.8, 20, 13, night ? vivid(k % 2 ? pal.accent : pal.primary, 0.62) : [255, 190, 110], 0.5 * bar(m, k, 11));
+            glowAt(p, 40 + k * 27, 118 - k * 0.8, 20, 13, night ? vivid(k % 2 ? pal.accent : pal.primary, 0.62) : time === 'day' ? [255, 244, 206] : [255, 190, 110], (time === 'day' ? 0.34 : 0.5) * bar(m, k, 11));
     });
-    within(c, vapour(c, { top: (x) => 178 + 7 * sin(x / 47) + 4 * sin(x / 19), foot: () => 242, sea: true, col: white, dim: under, thick: 0.8, seed: 815, drift: 3.2 }));
+    within(c, vapour(c, { top: (x) => 178 + 7 * sin(x / 47) + 4 * sin(x / 19), foot: () => 242, sea: true, col: white, dim: under, thick: 0.8, seed: 815, drift: 3.2, lift: 13 }));
     distance(c, 0.09);
     // Nearer, a promontory; a road, and a chapel with a bell on it.
     mesa(bg, c, { top: along([[-400, 150], [-150, 156], [-70, 166], [-10, 176], [30, 186], [58, 200], [96, 226], [130, 250]]), cliff: along([[-400, 14], [-60, 20], [30, 24], [62, 0], [1000, 0]]), to: 262, till: 130, seed: 821, side: h.side, stone: at(STONE, 0.07), wood: WOOD.map((v) => at(v, 0.08)) });
@@ -403,7 +419,7 @@ export function silenci(c) {
                     bg.set(x + i, 198 - j, tone(at(tones('#12241a', '#1f3a24', '#335832', '#52783e'), 0.03), 0.5 + (i / 5) * h.side * 0.3 + (speck(x + i, j, 831) - 0.5) * 0.6, x + i, j));
     c.liveBg.push((p, m) => {
         // Its bell keeps time.
-        const s = m.on ? sin(m.t * PI) * 2 * m.energy : sin(m.clock * 0.7) * 0.4;
+        const s = m.on ? sin((m.t + 0.5) * PI) * 2.4 * m.mids : sin(m.clock * 0.7) * 0.4;
         p.rect(CX - 18 + s, 155, 3, 4, t(hex('#d8a83c')));
         if (chapel) {
             p.rect(CX + 2, 185, 5, 12, [255, 210, 130]);
@@ -411,7 +427,7 @@ export function silenci(c) {
                 glowAt(p, CX, 181, 54, 40, [255, 200, 120], 0.4 + 0.2 * m.pulse);
         }
     });
-    c.liveBg.push(vapour(c, { top: (x) => 214 + 5 * sin(x / 41) + 4 * sin(x / 17 + 1), foot: () => 262, col: white, dim: under, sea: true, thick: 0.7, seed: 835, drift: 6, from: 40, till: 400 }));
+    c.liveBg.push(vapour(c, { top: (x) => 214 + 5 * sin(x / 41) + 4 * sin(x / 17 + 1), foot: () => 262, col: white, dim: under, sea: true, thick: 0.7, seed: 835, drift: 6, from: 40, till: 400, lift: 10 }));
     // Vultures, round and round on the last of the warm air.
     c.touch.push({ id: 'vultures', kind: 'poke', x: 180, y: 50, w: 160, h: 60, far: true });
     c.liveBg.push((p, m) => {
@@ -502,6 +518,13 @@ export function silenci(c) {
                     fg.set(PX + a + i, b + j, tone(needles, 0.55 - (j / ry) * 0.36 + (0.5 - n) * 0.9 + (i / rx) * h.side * 0.12, PX + a + i, b + j));
             }
     // Sheep, who got here first.
+    c.live.push((p, m) => {
+        // Dry stems between the stones, midges in the sun, and grit that hops on the bare rock.
+        blades(p, m, { on: c, x0: L, x1: R, foot: () => 258, deep: 42, n: 130, tall: 15, cols: ['#a06c2c', '#cc9640', '#bc5a2c'].map((v) => t(hex(v))), seed: 836, from: c.from, to: c.to });
+        grit(p, m, { on: c, x0: L, x1: R, y0: 250, y1: 300, n: 70, seed: 837, from: c.from, to: c.to, col: t(hex('#f4e8cc')) });
+        if (!night)
+            chaff(p, m, { x0: L, x1: R, y0: 196, y1: 278, n: 130, seed: 838, from: c.from, to: c.to, col: [255, 252, 230] });
+    });
     c.touch.push({ id: 'sheep', kind: 'poke', x: -110, y: 240, w: 90, h: 36 });
     c.live.push((p, m) => {
         for (const [k, [x0, y, d]] of [[-90, 262, 1], [-52, 270, -1], [-26, 260, 1]].entries()) {
@@ -628,6 +651,18 @@ export function lakegeorge(c) {
     // Hill behind hill of it.
     const FAR = TURNED.map((v) => at(v, 0.36));
     woods(bg, c, { top: (x) => 146 - 18 * noise(x / 80, 2, 884) - 5 * sin(x / 60), to: HZ, cols: FAR, seed: 885, side: h.side, small: 2.4, big: 3.4, pines: 0.34 });
+    // The wind turns whole hillsides of leaves to the light and back.
+    within(c, (p, m) => {
+        const v = m.on ? m.mids : 0.12;
+        for (let k = 0; k < 520; k++) {
+            const x = L + speck(k, 1, 909) * (R - L);
+            if (x < c.from || x > c.to)
+                continue;
+            const g = sin(m.clock * 1.2 + x * 0.04 + speck(k, 3, 909) * 2);
+            if (g > 0.1)
+                p.rect(x, 146 + speck(k, 2, 909) * 26, 2, 1, FAR[k % 3][4], min(0.9, v * g * 1.2));
+        }
+    });
     distance(c, 0.055);
     const MID = TURNED.map((v) => at(v, 0.17));
     woods(bg, c, { top: along([[-400, 128], [-200, 122], [-90, 134], [10, 152], [90, 162], [200, 166], [320, 160], [430, 146], [540, 130], [660, 126], [1000, 134]]), to: HZ + 2, cols: MID, seed: 887, side: h.side, small: 4, big: 5.6, pines: 0.42 });
@@ -676,6 +711,9 @@ export function lakegeorge(c) {
     reflect(c, was, { y0: HZ + 5, y1: 236, tint: deep, a: 0.26, squash: 1.05, wob: 4 });
     // (The island again over its own reflection.)
     c.liveBg.push((p, m) => {
+        const open = (x, y) => y > HZ + 6 && !(y < 197 && x > 36 && x < 240) && !(y < 184 && x > 300 && x < 424);
+        swells(p, m, { x0: L, x1: R, y0: HZ + 8, y1: 252, rows: 7, from: c.from, to: c.to, crest: mix(hz, [255, 255, 255], 0.3), trough: mix(deep, INK, 0.3), seed: 907, at: open });
+        glitter(p, m, { x0: L, x1: R, y0: HZ + 7, y1: 250, n: 300, seed: 908, from: c.from, to: c.to, col: night ? [206, 218, 255] : [255, 255, 246], at: open });
         ripples(p, L, R - L, HZ + 6, 244, m, mix(hz, [255, 255, 255], 0.35), glint(c, h.sun), (x, y) => !(y < 196 && x > 36 && x < 240));
         if (dark)
             for (const i of [5, 12, 19, 30])
@@ -805,9 +843,10 @@ export function lakegeorge(c) {
             glowAt(p, CX - 1, 238, 38, 32, [255, 196, 110], 0.55 + 0.25 * m.pulse);
         });
     }
-    // A birch on the right with a blue jay in it, its leaves coming down.
+    // A birch on the right with a blue jay in it, its leaves coming down: they shake with the middle of the song.
     const BX = 530;
     const birch = ramp('#e8e2d8');
+    const shaking = [];
     paint(fg, limb([[BX, 262], [BX + 4, 180], [BX - 4, 92], [BX + 6, T]], [8, 6.6, 5, 4]), birch, { sh: 4, hi: 1 });
     for (let k = 0; k < 40; k++)
         fg.rect(BX - 5 + ((k * 7) % 9), T + 6 + k * 6.4, 3 + (k % 4), 1 + (k % 3 === 0 ? 1 : 0), hex('#3a3238'));
@@ -817,7 +856,16 @@ export function lakegeorge(c) {
         if (rough(a / 20, b / 14, 917, 2) < 0.45)
             continue;
         fg.rect(a, b, 3, 2, hex(['#f4c844', '#d4a02c', '#ffe67c', '#e8a030'][k % 4]));
+        if (k % 2)
+            shaking.push([round(a), round(b), k]);
     }
+    c.live.push((p, m) => {
+        const v = m.on ? m.mids : 0.1;
+        for (const [a, b, k] of shaking) {
+            const g = sin(m.clock * (3 + (k % 5) * 0.4) + k);
+            p.rect(a + round(g * 3 * v), b + (g > 0.3 ? 1 : 0), g > 0 ? 3 : 2, g > 0 ? 1 : 2, t(hex(g > 0.2 ? '#fff0a0' : '#c8902a')), 0.35 + 0.65 * v);
+        }
+    });
     c.touch.push({ id: 'jay', kind: 'poke', x: BX - 62, y: 92, w: 32, h: 28 });
     c.live.push((p, m) => {
         const s = m.since('jay');
@@ -928,8 +976,8 @@ export function eclipse(c) {
         if (total > 0.02) {
             // It breathes with the song: the streamers reach with the bass and the middle, the ring with the beat.
             const near = total * (0.88 + 0.12 * m.pulse);
-            const far = total * (0.5 + 0.6 * (m.on ? heard(m, 0.3) : 0.35 + 0.1 * sin(m.clock * 0.6)));
-            glowAt(p, cx, cy, 130, 104, [255, 150, 90], 0.34 * total + 0.16 * total * m.pulse);
+            const far = total * (0.42 + 0.95 * (m.on ? 0.65 * m.bass + 0.35 * m.mids : 0.35 + 0.1 * sin(m.clock * 0.6)));
+            glowAt(p, cx, cy, 130, 104, [255, 150, 90], total * (0.3 + 0.24 * m.mids + 0.12 * m.pulse));
             // The moon, blacker than anything.
             p.circle(cx, cy, SUN - 1, [7, 6, 14], total);
             const { x, y, v } = crown;
@@ -962,8 +1010,8 @@ export function eclipse(c) {
                 for (let d = 3; d < long * (0.5 + 0.5 * v); d++)
                     screen(p, dx + e * d * cos(lean), dy + e * d * sin(lean), [255, 210, 140], v * k * (1 - d / long) ** 1.6);
     });
-    if (night)
-        within(c, (p, m) => starlight(p, m, { x0: L, x1: R, top: T, below: () => 140, n: 80, seed: 921, from: c.from, to: c.to }));
+    if (night || noon)
+        within(c, (p, m) => starlight(p, m, { x0: L, x1: R, top: T, below: () => (night ? 140 : 96), n: 90, seed: 921, from: c.from, to: c.to }));
     const hz = noon ? hex('#c87a48') : mix(hex(h.sky[h.sky.length - 1]), hex(h.far), 0.5);
     const at = (v, far = 0) => dye(v, h.amb, hz, far);
     // A volcano, white to its shoulders.
@@ -996,7 +1044,10 @@ export function eclipse(c) {
     stand(SHORE, 74, 26, 0.12, 940, (x) => max(0, abs(x - 236) - 60) * 0.11 + 4 * noise(x / 40, 1, 941), 1);
     reflect(c, was, { y0: SHORE, y1: 250, tint: deep, a: 0.34, squash: 1.1, wob: 4 });
     c.touch.push({ id: 'lake', kind: 'poke', x: 130, y: 192, w: 220, h: 40, far: true });
-    c.liveBg.push((p, m) => {
+    // (Behind the firs to either side: they're nearer.)
+    within(c, (p, m) => {
+        swells(p, m, { x0: L, x1: R, y0: SHORE + 3, y1: 250, rows: 7, from: c.from, to: c.to, crest: mix(bright, [255, 255, 255], 0.25), trough: mix(deep, INK, 0.4), seed: 991 });
+        glitter(p, m, { x0: L, x1: R, y0: SHORE + 2, y1: 246, n: 280, seed: 992, from: c.from, to: c.to, col: night ? [206, 218, 255] : [255, 232, 190] });
         ripples(p, L, R - L, SHORE + 1, 246, m, mix(bright, [255, 255, 255], 0.25), glint(c, h.sun));
         // The ring of light again, long and broken, in the water.
         const { total } = eclipsed(c.now);
@@ -1017,7 +1068,7 @@ export function eclipse(c) {
                     for (let g = 0; g < 70; g++)
                         p.set(240 + cos(g * 0.09) * (s - e) * 40, 212 + sin(g * 0.09) * (s - e) * 9, [255, 236, 206], 0.6 * (1 - s / 3));
     });
-    c.liveBg.push(vapour(c, { top: () => 180, foot: () => 200, col: fog, dim: mix(fog, h.amb, 0.4), thick: 0.0, seed: 945, drift: 4 }));
+    within(c, vapour(c, { top: () => 180, foot: () => 200, col: fog, dim: mix(fog, h.amb, 0.4), thick: 0.0, seed: 945, drift: 4 }));
     distance(c, 0.11);
     // Taller ones, nearer, to either side of the view.
     {
@@ -1047,6 +1098,7 @@ export function eclipse(c) {
             tuft(fg, x, y, 0.45 + (y - 226) / 78, FERN[k % 2], q, 11);
         }
     });
+    c.live.push((p, m) => blades(p, m, { on: c, x0: L, x1: R, foot: (x) => brow(x) + 4, deep: 56, n: 170, tall: 20, cols: ['#3e7038', '#66984c', '#92a850'].map((v) => t(hex(v))), seed: 993, from: c.from, to: c.to, not: (x, y) => abs(x - 240) < 76 || (x > 370 && x < 560 && y < 272) }));
     // Reeds along the water, dark against it.
     growing(c, () => {
         for (let k = 0; k < (R - L) / 7; k++) {

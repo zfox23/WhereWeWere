@@ -52,12 +52,98 @@ export function reflect(c, was, o) {
         }
     }
 }
+// --- what a city does by day, each thing with its own part of the song ------------------------------
+/** How strong one part of the song is; with nothing playing, about as much as a breath of wind. */
+export const hears = (m, part, idle = 0.2) => (m.on ? m[part] : idle + 0.08 * Math.sin(m.clock * 0.6));
+/** Cloth on a pole at (x, y), `len` long and `hh` deep. It hangs when `v` is low, and streams out in deep waves when it's strong. */
+export function cloth(p, m, o) {
+    const v = Math.max(0, Math.min(1, o.v));
+    for (let i = 0; i < o.len; i++) {
+        const u = i / o.len;
+        const turn = u * 5.2 - m.clock * 2.6 + (o.k ?? 0) * 1.7;
+        const dy = u * (0.6 + o.hh * 0.34 * v) * (o.wave ?? 1) * Math.sin(turn) + u * u * o.hh * 0.75 * (1 - v);
+        const lit = Math.cos(turn) * (0.35 + 0.65 * v);
+        const wide = o.shape?.(u) ?? 1;
+        for (let j = 0; j < o.hh; j++) {
+            if (Math.abs((j + 0.5) / o.hh - 0.5) > wide / 2)
+                continue;
+            const c = o.col(u, j / o.hh);
+            p.set(o.x + (o.d ?? 1) * (i * (0.72 + 0.28 * v)), o.y + dy + j, o.light(lit > 0.3 ? mix(c, [255, 255, 255], 0.16) : lit < -0.4 ? mix(c, INK, 0.2) : c));
+        }
+    }
+}
+/** Glass that catches the sun: each of `spots` comes and goes in its own time, more of them and brighter with the highs. */
+export function glints(p, m, c, spots, a = 1, col = [255, 255, 250]) {
+    const h = hears(m, 'highs', 0.14) * a;
+    if (h < 0.04)
+        return;
+    for (let k = 0; k < spots.length; k++) {
+        const [x, y] = spots[k];
+        if (x < c.from || x > c.to)
+            continue;
+        const s = Math.sin(m.clock * (1 + speck(k, 1, 71) * 0.7) + k * 2.4);
+        if (s < 0.3)
+            continue;
+        const v = h * s ** 3;
+        if (v < 0.07)
+            continue;
+        p.set(x, y, col, Math.min(1, v * 1.6));
+        if (v > 0.34)
+            for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]])
+                p.set(x + i, y + j, col, v * 0.6);
+    }
+}
+/** Sun (or the lights of the town) broken up on water, from `y0` to `y1`: it glitters with the highs. */
+export function glitter(p, m, c, o) {
+    const h = hears(m, 'highs', 0.12) * (o.a ?? 1);
+    if (h < 0.04)
+        return;
+    const [x0, x1] = [o.x0 ?? c.L, o.x1 ?? c.R];
+    for (let k = 0; k < o.n; k++) {
+        const s = Math.sin(m.clock * (1.2 + speck(k, 3, o.seed)) + k * 1.9);
+        if (s < 0.1)
+            continue;
+        const x = Math.round(x0 + speck(k, 1, o.seed) * (x1 - x0));
+        if (x < c.from || x > c.to)
+            continue;
+        const u = speck(k, 2, o.seed) ** 1.3;
+        const y = Math.round(o.y0 + u * (o.y1 - o.y0));
+        if (o.at && !o.at(x, y))
+            continue;
+        p.rect(x, y, 2 + Math.round(u * 3), 1, o.col, Math.min(1, h * s * 1.3));
+    }
+}
+/** A note of music, drifting: `k` picks a crotchet or a pair of quavers. */
+export function note(p, x, y, k, col, a) {
+    [x, y] = [Math.round(x), Math.round(y)];
+    p.rect(x, y + 4, 2, 2, col, a);
+    p.rect(x + 2, y, 1, 6, col, a);
+    if (k % 2) {
+        p.rect(x + 3, y, 3, 1, col, a);
+        p.rect(x + 4, y + 3, 2, 2, col, a);
+        p.rect(x + 6, y, 1, 5, col, a);
+    }
+    else
+        p.rect(x + 3, y + 1, 1, 2, col, a);
+}
 const WORDS = ['ENCORE', 'LOUD', 'ON AIR', 'HITS', 'PLAY', 'LIVE'];
 /** A billboard that never stops: `k` picks what it's showing. */
 export function billboard(p, x, y, w, h, k, m, cols, dim) {
     const kind = mod(k + Math.floor(m.t / 16), 6);
+    // (Each screen brightens with its own part of the song, and none of them all at once.)
+    const lift = 0.2 * [m.bass, m.mids, m.highs][mod(k, 3)] * (0.45 + 0.55 * m.pulse);
     const [a, b, d] = [cols[mod(k, cols.length)], cols[mod(k + 1, cols.length)], cols[mod(k + 2, cols.length)]];
-    const put = (i, j, c) => p.set(x + i, y + j, mix([18, 16, 34], c, dim));
+    // (There are thousands of these a frame: no colours made on the way.)
+    const up = kind === 4 ? 0 : lift;
+    const [k0, k1, k2, kc, kw] = [18 * (1 - dim), 16 * (1 - dim), 34 * (1 - dim), dim * (1 - up), 255 * up * dim];
+    const dot = [0, 0, 0];
+    const put = (i, j, c) => {
+        dot[0] = k0 + c[0] * kc + kw;
+        dot[1] = k1 + c[1] * kc + kw;
+        dot[2] = k2 + c[2] * kc + kw;
+        p.set(x + i, y + j, dot);
+    };
+    const [bDark, dDark, bPale] = [mix(b, INK, 0.35), mix(d, INK, 0.75), mix(b, [255, 255, 255], 0.3)];
     for (let j = 0; j < h; j++)
         for (let i = 0; i < w; i++) {
             const [u, v] = [i / w, j / h];
@@ -67,14 +153,14 @@ export function billboard(p, x, y, w, h, k, m, cols, dim) {
             else if (kind === 1) {
                 const n = Math.floor(u * 9);
                 const band = n < 3 ? m.bass : n < 6 ? m.mids : m.highs;
-                c = 1 - v < 0.12 + band * (0.5 + 0.4 * Math.sin(n * 2.3 + m.t * 2)) && (i % Math.max(3, Math.ceil(w / 9))) > 0 ? mix(a, [255, 255, 255], (1 - v) * 0.6) : mix(d, INK, 0.75);
+                c = 1 - v < 0.12 + band * (0.5 + 0.4 * Math.sin(n * 2.3 + m.t * 2)) && (i % Math.max(3, Math.ceil(w / 9))) > 0 ? mix(a, [255, 255, 255], (1 - v) * 0.6) : dDark;
             }
             else if (kind === 2) {
                 const r = Math.hypot((u - 0.5) * w, (v - 0.5) * h);
-                c = Math.cos(r * 0.55 - mod(m.t, 1) * 6.28) > 0.2 ? a : mix(b, INK, 0.35);
+                c = Math.cos(r * 0.55 - mod(m.t, 1) * 6.28) > 0.2 ? a : bDark;
             }
             else if (kind === 3)
-                c = mod(Math.floor(u * 6) + Math.floor(v * 5) + Math.floor(m.t), 3) === 0 ? a : mod(Math.floor(u * 6) + Math.floor(v * 5), 2) ? b : mix(b, [255, 255, 255], 0.3);
+                c = mod(Math.floor(u * 6) + Math.floor(v * 5) + Math.floor(m.t), 3) === 0 ? a : mod(Math.floor(u * 6) + Math.floor(v * 5), 2) ? b : bPale;
             else if (kind === 4) {
                 // Someone singing, very large.
                 const r = Math.hypot((u - 0.5) * 2.2, (v - 0.42) * 2.6);
@@ -83,7 +169,7 @@ export function billboard(p, x, y, w, h, k, m, cols, dim) {
             }
             else
                 c = mix(a, INK, 0.1 + 0.25 * Math.abs(Math.sin(v * 9 + m.roll * 0.5)));
-            put(i, j, m.pulse > 0.7 && kind !== 4 ? mix(c, [255, 255, 255], 0.16) : c);
+            put(i, j, c);
         }
     if (kind === 5 || kind === 0) {
         const s = WORDS[mod(k, WORDS.length)];
@@ -291,8 +377,8 @@ export function square(c) {
         }
         for (const [k, y] of [[0, 236], [1, 246]]) {
             const d = k ? 1 : -1;
-            const x = Math.round(L + mod(d * (m.clock * 30 + m.ran.energy * 14) + k * 230, R - L + 160) - 80);
-            const car = ramp(t(k === 0 ? hex('#f0b41e') : mod(Math.floor((m.clock * 30 + m.ran.energy * 14 + 230) / (R - L + 160)), 3) ? hex('#f0b41e') : hex('#3f9ad8')));
+            const x = Math.round(L + mod(d * m.clock * 34 + k * 230, R - L + 160) - 80);
+            const car = ramp(t(k === 0 ? hex('#f0b41e') : mod(Math.floor((m.clock * 34 + 230) / (R - L + 160)), 3) ? hex('#f0b41e') : hex('#3f9ad8')));
             shadow(p, x, y + 1, 30, 0.34);
             paint(p, blob([[x - 30, y - 2], [x - 30, y - 10], [x - 18, y - 12], [x - 11, y - 21], [x + 9, y - 21], [x + 17, y - 12], [x + 30, y - 9], [x + 30, y - 2]]), car, { sh: 4, hi: 2 });
             paint(p, poly([[x - 14, y - 12], [x - 9, y - 19], [x - 2, y - 19], [x - 2, y - 12]]), ramp(t(hex('#8fb0c4'))), { sh: 1, hi: 1 });
@@ -310,8 +396,12 @@ export function square(c) {
             }
         }
         // Steam out of the road.
-        steam(p, 74, 250, m, 0.5);
-        steam(p, 78, 246, m, 0.4);
+        // (The trains below push it up: more with the bass.)
+        const low = hears(m, 'bass', 0.3);
+        steam(p, 74, 250, m, 0.28 + 0.6 * low);
+        steam(p, 78, 246, m, 0.2 + 0.6 * low);
+        if (low > 0.45)
+            steam(p, 70, 240, m, low - 0.35);
         p.rect(66, 250, 17, 2, t(hex('#22202a')));
     });
     // Red steps to sit on, to the right.
@@ -406,7 +496,12 @@ export function square(c) {
             const sh = { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side };
             extra(p, 4, 256, { top: '#3f7a8a', skin: '#5e3a26', hair: '#2b2333', hairStyle: 'cap', arms: 'glass', shade: sh }, m.t, 0.5 * m.energy, m.pace);
             for (const [k, x, col] of [[0, -12, '#e8e4ea'], [1, 4, '#f0b41e'], [2, 20, '#e8e4ea']]) {
-                const down = m.pulse > 0.5 && k === mod(Math.floor(m.t), 3) ? 1 : 0;
+                // Three buckets: the big one's the bass, and so on up.
+                const v = m.on ? [m.bass, m.mids, m.highs][k] : 0;
+                const down = v * m.dip > 0.4 ? 1 : 0;
+                if (v > 0.25)
+                    for (const q of [-1, 0, 1])
+                        p.rect(x + q * 5, 244 - Math.round(v * 5) - Math.abs(q ? 0 : 1), 1, 2, [255, 246, 214], v * 0.8);
                 shadow(p, x, 262, 9, 0.24);
                 paint(p, poly([[x - 6, 248 + down], [x + 6, 248 + down], [x + 8, 262], [x - 8, 262]]), ramp(t(hex(col))), { sh: 2, hi: 1 });
                 p.rect(x - 6, 248 + down, 13, 1, t(hex('#8a8490')));
@@ -530,6 +625,23 @@ export function castle(c) {
     for (let j = 184; j < WATER; j++)
         for (let x = L; x < R; x++)
             bg.set(x, j, tone(stone, 0.5 + (speck(Math.floor(x / 6 + (j % 2) * 0.5), Math.floor(j / 3), 3) - 0.5) * 0.7 - (j % 3 === 0 ? 0.2 : 0), x, j));
+    // Carp on a pole by the water, as they fly them in spring: the black one's the bass, the red the middle, the small blue one the highs.
+    const POLE = 282;
+    bg.rect(POLE, 116, 2, 72, dye([hex('#c8b89a')], h.amb)[0]);
+    bg.rect(POLE - 1, 113, 4, 3, dye([hex('#e8bc4c')], h.amb)[0]);
+    within(c, (p, m) => {
+        const all = [['#34343e', '#f4f0e6', 42, 11, 'bass'], ['#d8402e', '#ffe0c8', 33, 9, 'mids'], ['#3a78c8', '#e0f0fc', 25, 7, 'highs']];
+        for (const [k, [col, pale, len, hh, part]] of all.entries()) {
+            const [a, b] = [hex(col), hex(pale)];
+            cloth(p, m, {
+                x: POLE + 2, y: 116 + [0, 18, 33][k], len, hh, v: 0.12 + 0.88 * hears(m, part, 0.3), k, wave: 0.55,
+                light: dark && flood ? (q) => q.map((s) => s * 0.86) : t,
+                // Round-mouthed, drawing in to the tail, and the tail spread.
+                shape: (u) => (u < 0.78 ? 1 - u * 0.62 : 0.52 + (u - 0.78) * 2.2),
+                col: (u, v) => (u < 0.06 ? b : u > 0.1 && u < 0.18 && Math.abs(v - 0.42) < 0.2 ? (u < 0.15 ? INK : [255, 255, 255]) : u > 0.8 ? (mod(Math.floor(v * hh), 2) ? a : mix(a, b, 0.4)) : v > 0.64 ? b : u > 0.22 && mod(Math.floor(u * len) + (Math.floor(v * hh) % 2) * 2, 4) === 0 ? mix(a, b, 0.55) : a),
+            });
+        }
+    });
     if (dark && flood)
         for (const x of [96, 166, 236, 394])
             glowAt(bg, x, 172, 54, 38, [190, 255, 130], 0.3);
@@ -612,7 +724,8 @@ export function castle(c) {
     const shut = (x, y) => x > 392 && y < EDGE + 2;
     c.liveBg.push((p, m) => {
         ripples(p, L, R - L, WATER, 268, m, mix(hex(h.sky[h.sky.length - 1]), [255, 255, 255], 0.35), null, (x, y) => !shut(x, y) && !(x < 70 && y > 234));
-        // Rings spread on the beat, here and there.
+        glitter(p, m, c, { y0: WATER + 3, y1: 262, n: 190, col: dark ? [255, 226, 170] : [255, 255, 255], seed: 98, a: dark ? 0.7 : 0.9, at: (x, y) => !shut(x, y) && !(x < 70 && y > 234) });
+        // Rings spread on the beat, here and there: something heavy in the water.
         for (let k = 0; k < 4; k++) {
             const n = Math.floor(m.roll / 2 + k * 0.25);
             const a = mod(m.roll / 2 + k * 0.25, 1);
@@ -621,7 +734,7 @@ export function castle(c) {
             if (shut(x - 24, yy - 8) || shut(x + 24, yy - 8))
                 continue;
             for (let g = 0; g < 40; g++)
-                p.set(x + Math.cos(g * 0.157) * a * 24, yy + Math.sin(g * 0.157) * a * 7, [230, 240, 255], 0.55 * (1 - a) * (0.4 + 0.6 * m.energy + (m.on ? 0 : 0.3)));
+                p.set(x + Math.cos(g * 0.157) * a * 24, yy + Math.sin(g * 0.157) * a * 7, [230, 240, 255], 0.6 * (1 - a) * (0.25 + 0.75 * hears(m, 'bass', 0.5)));
         }
         // Over the bridge, under paper umbrellas.
         for (let k = 0; k < 4; k++) {
@@ -646,7 +759,7 @@ export function castle(c) {
                 const yy = 232 + ((k * 29) % 24) + Math.sin(m.clock + k) * 0.8;
                 p.rect(x - 3, yy, 7, 2, [200, 120, 70]);
                 p.rect(x - 2, yy - 5, 5, 5, [255, 214, 140]);
-                glowAt(p, x, yy - 2, 14, 10, [255, 180, 90], 0.5 + 0.2 * m.pulse);
+                glowAt(p, x, yy - 2, 14, 10, [255, 180, 90], 0.35 + 0.5 * hears(m, 'mids', 0.4));
                 p.rect(x - 1, yy + 3, 3, 5, [255, 190, 100], 0.35);
             }
         const s = m.since('koi');
@@ -717,7 +830,7 @@ export function castle(c) {
         c.lights.push({ x: -84, y: 262, rx: 110, ry: 56, col: [255, 160, 130], a: dark ? 1 : 0.12 });
     c.live.push((p, m) => {
         for (const [k, [x, y]] of hangs.entries()) {
-            const sway = Math.round(m.on ? swing(m.t + k, 2) * 1.6 : Math.sin(m.clock + k));
+            const sway = Math.round(m.on ? swing(m.t + k, 2) * (0.5 + 2.6 * m.bass) : Math.sin(m.clock + k));
             p.line(x, y - 16, x + sway, y - 6, t(INK));
             const s = ell(x + sway, y + 1, 5, 7);
             paint(p, s, ramp(party ? (k === 1 ? [255, 236, 200] : [255, 150, 160]) : t(hex(k === 1 ? '#f0e8dc' : '#e08a9c'))), { sh: 2, hi: 1 });
@@ -791,8 +904,9 @@ export function castle(c) {
     });
     c.front.push((p, m) => {
         for (let k = 0; k < 34; k++) {
-            const yy = 130 + mod(k * 31.7 + m.clock * (9 + (k % 4) * 3) + m.ran.energy * 5, B - 130);
-            const x = L + mod(k * 57.3 + m.clock * 7, R - L) + Math.sin(m.clock * 1.4 + k) * 7;
+            const yy = 130 + mod(k * 31.7 + m.clock * (9 + (k % 4) * 3) + m.ran.mids * 5, B - 130);
+            // (The highs set them fluttering.)
+            const x = L + mod(k * 57.3 + m.clock * 7, R - L) + Math.sin(m.clock * 1.4 + k) * 7 + Math.sin(m.clock * 5 + k * 2) * 3 * hears(m, 'highs', 0);
             p.rect(x, yy, Math.floor(m.clock * 4 + k) % 2 ? 2 : 1, 1, t(k % 3 ? hex('#f8c4d2') : hex('#fff0f2')));
         }
     });

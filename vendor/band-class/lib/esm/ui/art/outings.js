@@ -105,6 +105,9 @@ export function fenway(c) {
     const crowdTop = (x) => (x < 250 ? 112 : 108 + 5 * sin((x - 250) / 70));
     stands(bg, max(L, 246), R, (x) => crowdTop(x), () => 148, 4, 1510, lawn, 0.1, hz);
     stands(bg, L, -62, () => 100, () => 150, 4, 1511, lawn, 0.08, hz);
+    const PENNANTS = [270, 338, 404, 498, 566, 660, 780].filter((x) => x < R - 4);
+    for (const x of PENNANTS)
+        bg.rect(x, crowdTop(x) - 23, 1, 25, steel[2]);
     // The wall: thirty-seven feet of green, seats on top, numbers in it.
     const GREEN = at(tones('#0e3a2c', '#17523e', '#206a50', '#2f8464'), 0.03, lawn);
     stands(bg, -62, 246, () => 103, () => 112, 4, 1512, lawn, 0.05, hz);
@@ -155,6 +158,28 @@ export function fenway(c) {
                     p.rect(x - 1, y - 4 - 2 * up, 3, 2, [255, 255, 255]);
             }
         }
+        // Up on the roof of the stand, pennants: the wind in them is the bass.
+        for (const [k, x] of PENNANTS.entries()) {
+            const wind = m.on ? 0.3 + 0.9 * m.bass : 0.5;
+            const top = crowdTop(x) - 22;
+            const col = t([hex('#c8202c'), hex('#1e2c54'), hex('#f0c850')][k % 3]);
+            for (let i = 0; i < 15; i++)
+                p.rect(x + 1 + i, top + (1 - min(1, wind)) * i * 0.8 + wind * 1.8 * (i / 15) * sin(i * 0.6 - m.clock * 5 + k), 1, max(1, 7 - i * 0.44), col);
+        }
+        // In the seats, the highs: sun on glasses by day, and phones after dark.
+        if (m.on)
+            for (let k = 0; k < 80; k++) {
+                const x = L + speck(k, 1, 1525) * (R - L);
+                if (x < c.from || x > c.to)
+                    continue;
+                const v = m.highs * max(0, sin(m.clock * 1.7 + k * 2.4)) ** 1.5;
+                if (v < 0.1)
+                    continue;
+                const y = x > -62 && x < 246 ? 104 + speck(k, 2, 1525) * 6 : crowdTop(x) + 3 + speck(k, 2, 1525) * 30;
+                p.rect(x, y, 2, 1, [255, 255, 250], min(1, v * 1.5));
+                for (const [i, j] of [[-1, 0], [2, 0], [0, -1], [0, 1]])
+                    p.set(x + i, y + j, [255, 252, 236], 0.6 * v);
+            }
         if (floods)
             for (const [k, [x, y]] of TOWERS.entries()) {
                 const v = m.on ? 0.6 + 0.4 * bar(m, k, TOWERS.length) : 0.75;
@@ -250,7 +275,7 @@ export function fenway(c) {
         if (hit < 6)
             for (let k = 0; k < 40; k++) {
                 const u = mod(hit * 0.3 + k * 0.137, 1);
-                p.rect(max(c.from, 0) + mod(k * 71, 480), 60 + u * 100, 2, 2, [vivid(pal.accent, 0.62), vivid(pal.primary, 0.6), [255, 255, 255]][k % 3], 1 - hit / 6);
+                p.rect(-60 + mod(k * 71, 600), 60 + u * 100, 2, 2, [vivid(pal.accent, 0.62), vivid(pal.primary, 0.6), [255, 255, 255]][k % 3], 1 - hit / 6);
             }
     });
     c.rate = 0.24;
@@ -483,8 +508,9 @@ export function airfield(c) {
         for (let i = -7; i <= 7; i++)
             if (y > 152 ? abs(i) < 6 : true)
                 bg.set(410 + i, y, y < 140 ? tower[2] : y < 150 ? (mod(i, 5) === 0 ? tower[1] : at(tones('#3a6474'))[0]) : tone(tower, 0.6 + (i / 7) * h.side * 0.3, 410 + i, y));
-    c.liveBg.push((p, m) => {
-        const wind = 0.4 + 0.5 * noise(m.clock * 0.3, 2, 3) + (m.on ? 0.3 * m.energy : 0);
+    // (Behind the hangar, all of this.)
+    within(c, (p, m) => {
+        const wind = 0.3 + 0.4 * noise(m.clock * 0.3, 2, 3) + (m.on ? 0.6 * m.bass : 0.1);
         for (let i = 0; i < 18; i++)
             p.rect(303 + i, 167 + (1 - wind) * i * 0.8 + sin(m.clock * 6 + i * 0.6) * i * 0.06, 1, 6 - i * 0.18, t(floor(i / 4) % 2 ? [250, 250, 246] : hex('#f07030')));
         // The beacon: white, then green, every fourth beat.
@@ -808,6 +834,13 @@ export function movienight(c) {
         if (!rolling)
             return;
         film(p, SX, SY, SW, SH, m, show);
+        // It's a sheet on a house: the bass gets behind it, and it breathes.
+        if (m.on)
+            for (let x = SX; x < SX + SW; x++) {
+                const v = m.bass * sin(x * 0.075 + m.clock * 1.3) * sin(((x - SX) / SW) * PI);
+                if (abs(v) > 0.06)
+                    p.rect(x, SY, 1, SH, v > 0 ? [255, 255, 255] : [20, 30, 60], 0.26 * abs(v));
+            }
         // Film grain, and the odd scratch.
         for (let k = 0; k < 9; k++)
             p.set(SX + speck(k, floor(m.clock * 12), 1) * SW, SY + speck(k, floor(m.clock * 12), 2) * SH, [255, 255, 255], 0.5 * show);
@@ -904,12 +937,12 @@ export function movienight(c) {
             p.rect(MX - 16 + speck(k, 1, 1771) * 31, 233 - speck(k, 2, 1771) * (7 + 4 * sin(speck(k, 1, 1771) * PI)), 2, 2, k % 3 ? [255, 246, 214] : [248, 214, 140]);
         if (!pop)
             return;
-        // It pops on the beat, more of it the busier the song.
+        // It pops on the beat, more of it the more there is up in the highs.
         const beat = m.on ? m.t : m.clock * 1.4;
         for (let k = 0; k < 14; k++) {
             const n = floor(beat) - (k % 2);
             const u = beat - n;
-            if (speck(k, n, 1772) > 0.35 + (m.on ? 0.65 * m.energy : 0) || u > 1.2)
+            if (speck(k, n, 1772) > 0.25 + (m.on ? 0.75 * m.highs : 0.1) || u > 1.2)
                 continue;
             const dx = (speck(k, n, 1773) - 0.5) * 26;
             p.rect(MX + dx * u, 200 - sin(min(1, u) * PI) * 7 + u * u * 26, 2, 2, [255, 252, 230]);
@@ -950,12 +983,24 @@ export function movienight(c) {
             continue;
         fg.rect(x, y, 3, 2, LEAF[floor(q() * 5)]);
     }
+    // Leaves turn over in the light, up there, with the highs.
+    c.live.push((p, m) => {
+        if (!m.on)
+            return;
+        for (let k = 0; k < 70; k++) {
+            const [x, y] = [124 + speck(k, 1, 1782) * 200, max(T, 0) + speck(k, 2, 1782) ** 1.3 * 70];
+            const v = m.highs * max(0, sin(m.clock * 2 + k * 2.4));
+            if (v < 0.12 || rough(x / 24, y / 17, 1781, 3) < 0.47)
+                continue;
+            p.rect(x, y, 3, 2, t(dark ? hex('#8ab488') : hex('#e4f0a0')), min(1, v * 1.4));
+        }
+    });
     const strung = [...wire(fg, [OX - 6, 84], [PX - 60, 116], 16, 12), ...wire(fg, [OX + 8, 86], [W0, 116], 10, 12), ...wire(fg, [PX - 60, 116], [MX - 90, 90], 14, 12)];
     paint(fg, limb([[PX - 60, 240], [PX - 60, 114]], [1.8, 1.5]), ramp('#5a4a3e'), { sh: 1, hi: 1 });
     c.live.push((p, m) => strung.forEach(([x, y], k) => {
         if (x < c.from || x > c.to)
             return;
-        const v = m.on ? (mod(k - floor(m.t), 4) === 0 ? 0.45 + 0.55 * m.pulse : 0.28) : 0.4;
+        const v = m.on ? (mod(k - floor(m.t), 4) === 0 ? 0.35 + 0.35 * m.pulse + 0.3 * m.highs : 0.18 + 0.5 * m.highs) : 0.4;
         p.rect(x - 1, y, 2, 3, mix([255, 200, 110], [255, 252, 230], v));
         if (dark || v > 0.6)
             glowAt(p, x, y + 1, 12, 11, k % 3 ? [255, 206, 120] : vivid(pal.accent, 0.68), v * (dark ? 1 : 0.4));

@@ -3,6 +3,8 @@ import { Px, hex, mix } from '../pixel';
 import { bayer, beam, noise, speck, tone, vivid } from './canvas';
 import { dye, folk, range, tones } from './land';
 import { dip, swing } from './dance';
+import { drink, glints } from './homes';
+import { bar } from './lights';
 import { INK, blob, boards, box, ell, extra, floor3d, glowAt, limb, mod, moved, paint, passing, poly, ramp, screen, shadow } from './stage';
 import { HOURS, bigText, indoorLight, isDark, lamp, sky, snooze, steam, window_ } from './scenery';
 const tintOf = (c) => (v) => v.map((q, i) => (q * Math.min(255, c.figure.ambient[i])) / 255);
@@ -173,6 +175,7 @@ export function train(c) {
         for (let u = 0; u < 124; u++)
             fg.set(x + u, 66, hex('#b9bfd0'));
         c.live.push((p) => {
+            // (The sky, back again off the glass.)
             for (const [a, w] of [[18, 10], [34, 4], [88, 14]])
                 for (let y = 50; y < 142; y++)
                     p.rect(x + a + (142 - y) * 0.3, y, w, 1, [255, 255, 255], 0.06);
@@ -251,19 +254,38 @@ export function train(c) {
             p.rect(194 + k * 12, 25, 5, 5, on ? [255, 214, 90] : t(hex('#7a7488')));
             p.rect(193 + k * 12 + (k % 2), 32, 7, 1, t(hex('#b0a9b8')));
             p.rect(193 + k * 12, 20, 8, 1, t(hex('#b0a9b8')));
+            // The map keeps its own time: each stop has a part of the song, the first the bass, the last the highs.
+            const v = m.on ? bar(m, k, 8) : 0;
+            if (v > 0.08) {
+                p.rect(195 + k * 12, 24 - Math.round(7 * v), 3, Math.round(7 * v), mix(pal.primary, pal.accent, k / 7), 0.9);
+                glowAt(p, 196 + k * 12, 27, 9, 9, [255, 220, 130], 0.55 * v);
+            }
         }
     });
     // Straps swing with the beat (give them a push).
     c.touch.push({ id: 'straps', kind: 'poke', x: L, y: 38, w: R - L, h: 26 });
     c.live.push((p, m) => {
         const push = m.since('straps') < 3 ? Math.sin(m.since('straps') * 9) * 7 * (1 - m.since('straps') / 3) : 0;
-        const s = (m.on ? 3.5 * swing(m.t) * (0.3 + 0.7 * m.energy) : Math.sin(m.clock * 1.3) * 1.2) + push;
+        const s = (m.on ? swing(m.t) * (0.8 + 4.4 * m.bass) : Math.sin(m.clock * 1.3) * 1.2) + push;
         p.rect(L, 41, R - L, 2, t(hex('#b9bfd0')));
         for (let x = Math.floor(L / 54) * 54 + 15; x < R; x += 54) {
             p.line(x, 43, x + s, 54, t(mix(pal.primary, INK, 0.2)));
             for (const [i, j] of [[-3, 0], [-3, 1], [-3, 2], [3, 0], [3, 1], [3, 2], [-2, 3], [-1, 4], [0, 4], [1, 4], [2, 3], [-2, -1], [2, -1], [0, -1], [-1, -1], [1, -1]])
                 p.set(x + s + i, 56 + j, [240, 238, 246]);
         }
+    });
+    // The heaters under the seats hum with the bass, and the chrome catches the highs.
+    const chrome = [];
+    for (const x of xs)
+        chrome.push([x - 3, 47], [x + 30, 146], [x + 96, 146], [x + 126, 60], [x + 62, 36]);
+    chrome.push([232, 152], [247, 160], [188, 46], [291, 90], [239, 60], [202, 134], [270, 134]);
+    for (const x of seats)
+        chrome.push([x + 10, 166], [x + 58, 167]);
+    c.live.push((p, m) => {
+        glints(p, m, chrome);
+        if (m.bass > 0.05)
+            for (const x of seats)
+                glowAt(p, x + 33, 243, 46, 12, [255, 186, 120], 0.5 * m.bass);
     });
     // Ceiling lights; a newspaper left behind.
     c.touch.push({ id: 'carriage-lights', kind: 'flip', x: L, y: 0, w: R - L, h: 12 });
@@ -273,7 +295,7 @@ export function train(c) {
         c.live.push((p, m) => {
             for (const x of xs) {
                 p.rect(x + 16, 5, 92, 3, [255, 252, 238]);
-                glowAt(p, x + 62, 8, 88, 22, [255, 248, 226], (isDark(time) ? 0.4 : 0.2) + 0.15 * m.pulse);
+                glowAt(p, x + 62, 8, 88, 22, [255, 248, 226], (isDark(time) ? 0.36 : 0.18) + 0.28 * m.mids);
             }
         });
     }
@@ -387,6 +409,7 @@ export function train(c) {
         c.front.push((p, m) => {
             const t = tintOf(c);
             steam(p, -44, 217, m, 0.22);
+            drink(p, m, -45, 220, 6, [110, 66, 44]);
             // One of them moves every eight beats (or when you lean on the table), there and back for ever.
             const s = m.since('chess');
             const n = m.roll / 8;
@@ -461,19 +484,28 @@ export function subway(c) {
                         fg.set(x, ribbon(x) - 7 + j * 3 + b, a === 3 || b === 2 ? hex('#1c2850') : hex('#2c4488'));
                     }
     c.touch.push({ id: 'mosaic', kind: 'poke', x: MX, y: MY, w: MW, h: MH });
+    // Its tiles, by where they are: under the ribbon, on it, or over it.
+    const tiles = [];
+    for (let y = MY; y < MY + MH; y++)
+        for (let x = MX; x < MX + MW; x++) {
+            const q = piece(x, y);
+            if (!q.gap)
+                tiles.push({ x, y, u: x - MX, band: q.d > 11 ? 0 : q.d < -12 ? 2 : 1, some: speck(q.i, q.row, 9), own: speck(q.i, q.row, 10), i: q.i, row: q.row });
+        }
     c.live.push((p, m) => {
-        // The noise runs along the ribbon, tile by tile.
+        // The noise runs along it, tile by tile; and it lights where the song is: the bass below the ribbon, the middle along it, the highs above.
         const s = m.since('mosaic');
-        for (let y = MY; y < MY + MH; y++)
-            for (let x = MX; x < MX + MW; x++) {
-                const q = piece(x, y);
-                if (q.gap)
-                    continue;
-                const u = x - MX;
-                const hit = s < 2 ? Math.max(0, 1 - Math.abs(Math.hypot(u - 100, y - MY - 36) - s * 80) / 12) : m.on ? Math.max(0, 1 - Math.abs(mod(m.t, 4) * 58 - 14 - u) / 14) * (0.25 + 0.75 * m.energy) * (speck(q.i, q.row, 9) > 0.35 ? 1 : 0.2) : speck(q.i, q.row, Math.floor(m.clock * 1.4)) > 0.993 ? 0.7 : 0;
-                if (hit > 0.06)
-                    p.set(x, y, [255, 244, 220], 0.62 * hit);
-            }
+        const level = [m.bass, m.mids, m.highs];
+        const wash = [[255, 150, 70], [190, 226, 255], [255, 224, 150]];
+        const step = Math.floor(m.clock * 1.4);
+        for (const q of tiles) {
+            const hit = s < 2 ? Math.max(0, 1 - Math.abs(Math.hypot(q.u - 100, q.y - MY - 36) - s * 80) / 12) : m.on ? Math.max(0, 1 - Math.abs(mod(m.t, 4) * 58 - 14 - q.u) / 14) * (0.25 + 0.5 * m.energy) * (q.some > 0.35 ? 1 : 0.2) : speck(q.i, q.row, step) > 0.993 ? 0.7 : 0;
+            if (hit > 0.06)
+                p.set(q.x, q.y, [255, 244, 220], 0.62 * hit);
+            const v = q.own < 0.62 && m.on ? level[q.band] * (0.35 + 0.65 * Math.max(0, Math.sin(m.clock * 0.9 + q.own * 40))) : 0;
+            if (v > 0.08)
+                p.set(q.x, q.y, wash[q.band], 0.55 * v);
+        }
     });
     c.touch.push({ id: 'board', kind: 'poke', x: 188, y: 14, w: 104, h: 28 });
     // Departure board.
@@ -488,7 +520,7 @@ export function subway(c) {
             p.text(194, 20 + r * 10, s, [255, 190, 80]);
             p.text(270, 20 + r * 10, `${r * 3 + 1 + (Math.floor(m.clock / 5) % 2)} M`, [255, 190, 80]);
         }
-        glowAt(p, 240, 28, 72, 26, [255, 180, 80], 0.2);
+        glowAt(p, 240, 28, 72, 26, [255, 180, 80], 0.16 + 0.24 * m.mids);
     });
     // Posters, some torn; tags in the corner.
     for (const [x, k] of [[16, 0], [410, 3], [-90, 1], [-296, 2], [780, 2], [842, 0], [-388, 3]]) {
@@ -525,7 +557,8 @@ export function subway(c) {
             p.rect(442, 188, 22, 9, hex('#2a2636'));
         });
         c.live.push((p, m) => {
-            glowAt(p, 453, 152, 40, 50, [255, 250, 226], 0.28 + 0.1 * m.highs);
+            glowAt(p, 453, 152, 40, 50, [255, 250, 226], 0.24 + 0.24 * m.highs);
+            glints(p, m, [[445, 128], [455, 139], [461, 150], [447, 161], [458, 172], [470, 137], [451, 191]]);
             const s = m.since('vending');
             if (s < 2)
                 p.rect(450, Math.min(190, 140 + s * 90), 5, 7, hex('#3f86d8'));
@@ -706,6 +739,8 @@ export function subway(c) {
             const which = mod(Math.floor(q), 2);
             shadow(p, 0, 246, 26, 0.28);
             extra(p, 0, 240, { top: '#e0b04a', bottom: '#3a3f5c', skin: '#5e3a26', hair: '#2b2333', hairStyle: 'cap', arms: 'fold', shade: { ambient: c.figure.ambient, rim: c.figure.rim.col, a: 0.4, side: 1 } }, m.t, 0.2 + 0.5 * m.energy, m.pace);
+            // (The red one's his bass drum: the floor round it knows.)
+            glowAt(p, -12, 248, 44, 12, [255, 190, 130], 0.5 * m.bass);
             for (const [k, x] of [-12, 12].entries()) {
                 const on = which === k ? hit : 0;
                 const tub = ramp(t(k ? [226, 224, 230] : hex('#e2574c')));
@@ -767,7 +802,7 @@ export function subway(c) {
             const a = !on || bad ? 0 : 1;
             p.rect(x - 38, 6, 76, 4, a ? [250, 254, 255] : [120, 118, 132]);
             if (a)
-                glowAt(p, x, 10, 80, 30, [226, 244, 255], 0.35 + 0.2 * m.pulse);
+                glowAt(p, x, 10, 80, 30, [226, 244, 255], 0.3 + 0.1 * m.pulse + 0.2 * m.mids);
         });
     }
     if (time === 'night' && B > 288)

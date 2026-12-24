@@ -320,6 +320,22 @@ export function themepark(c) {
     if (lights)
         within(c, (p, m) => chase(p, takabisha, m, [[190, 120, 255], [255, 110, 200]]));
     distance(c, 0.2);
+    if (!dark) {
+        // The sun on polished rail: it glitters with the highs, and what's on the crest of a hill is brightest.
+        const shiny = [colossusGreen, colossusBlue, takabisha, wildcat].flatMap((r, n) => Array.from({ length: 16 }, (_, k) => ({ r, s: floor(((k + 0.5) / 16) * r.track.length), k: n * 16 + k })));
+        c.liveBg.push((p, m) => {
+            if (!m.on)
+                return;
+            for (const { r, s, k } of shiny) {
+                const v = m.highs * max(0, Math.sin(m.clock * 1.6 + k * 2.4));
+                if (v < 0.12 || !seen(r, s))
+                    continue;
+                const [x, y] = [r.track.x[s], r.track.y[s] - 1];
+                for (const [i, j, q] of [[0, 0, 1], [1, 0, 0.7], [-1, 0, 0.7], [0, 1, 0.6], [0, -1, 0.7], [2, 0, 0.3], [-2, 0, 0.3]])
+                    p.set(x + i, y + j, [255, 255, 250], min(1, v * 1.5) * q);
+            }
+        });
+    }
     // --- Wildcat's Revenge ---
     woods(212, 22, 11, 0.18, 780);
     const tan = at(tones('#4c4438', '#7a6c56', '#a8967a', '#d0bf9e', '#e8dabc'), 0.06);
@@ -394,6 +410,23 @@ export function themepark(c) {
         if (dark && lights)
             c.lights.push({ x, y: 210, rx: w * 0.8, ry: 26, col: [255, 226, 170], a: 0.7 });
     }
+    // Pennants along it: the wind in them is the bass.
+    const MASTS = [20, 128, 232, 284, 412, 528, -124, -190];
+    for (const x of MASTS)
+        if (x > L && x < R)
+            fg.rect(x, 168, 1, 40, hex('#d8d4cc'));
+    c.live.push((p, m) => {
+        for (const [k, x] of MASTS.entries()) {
+            if (x < c.from - 30 || x > c.to + 6)
+                continue;
+            const wind = m.on ? 0.25 + m.bass : 0.45;
+            const col = ramp(mix(t([vivid(pal.primary, 0.5), hex('#f0c653'), vivid(pal.accent, 0.5)][k % 3]), [24, 24, 60], dark ? 0.4 : 0));
+            for (let i = 0; i < 18; i++) {
+                const y = 169 + (1 - min(1, wind)) * i * 0.75 + wind * 2.4 * (i / 18) * Math.sin(i * 0.5 - m.clock * 6 + k);
+                p.rect(x + 1 + i, y, 1, max(1, 9 - i * 0.48), col[Math.sin(i * 0.5 - m.clock * 6 + k) > 0.2 ? 3 : 2]);
+            }
+        }
+    });
     // The shed Mystic Timbers is said to be about.
     paint(fg, box(-112, 180, 50, 36), ramp('#6a4c34'), { sh: 3, hi: 1 });
     for (let x = -110; x < -64; x += 4)
@@ -423,7 +456,7 @@ export function themepark(c) {
         }
         c.live.push((p, m) => {
             for (let k = 0; k < 26; k++) {
-                const jump = k % 4 ? 0 : m.on ? 10 * m.pulse * (0.4 + 0.6 * m.highs) : 2 * abs(Math.sin(m.clock * 2 + k));
+                const jump = k % 4 ? 0 : m.on ? 12 * m.highs * abs(Math.sin(m.clock * 7 + k * 1.3)) + 3 * m.pulse : 2 * abs(Math.sin(m.clock * 2 + k));
                 p.rect(543 + mod(k * 11, 24), 203 - (k % 4) * 2 - jump, 2, 2, k % 3 ? [255, 246, 214] : [250, 214, 130]);
             }
         });

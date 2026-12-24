@@ -10,7 +10,8 @@ import { bar, fireflies } from './lights';
 import { clouds, dye, soil, tinter, tones, tuft } from './land';
 import { daylight, isDark, sky } from './scenery';
 import { shadeOf } from './abroad';
-import { INK, blob, box, distance, ell, extra, glowAt, growing, laid, limb, mod, motes, paint, poly, ramp, shadow, within } from './stage';
+import { blades, chaff, grit } from './wild';
+import { INK, blob, box, distance, ell, extra, glowAt, growing, laid, limb, mod, paint, poly, ramp, shadow, within } from './stage';
 const { abs, ceil, floor, max, min, round, sin } = Math;
 const VERMILION = tones('#6a1c10', '#a8300f', '#e2541a', '#fb7f2c', '#ffb45c');
 /** One gate, its feet at `y`, `s` px to its unit: 100 between the posts, 128 high. */
@@ -116,11 +117,29 @@ export function torii(c) {
     };
     stand(46, 172, 0.52, 2.6, 601);
     // Light comes down between them, or mist.
-    c.liveBg.push((p, m) => motes(p, L, 30, R - L, 130, 40, m.clock, night ? [150, 180, 255] : [255, 244, 190], 0.6, 2));
     distance(c, 0.08);
     stand(26, 188, 0.28, 4.2, 611);
     distance(c, 0.2);
     stand(13, 204, 0.1, 6.5, 621);
+    // Sprays of needles in the sun: the middle of the song sways them, and they catch it.
+    const sprays = [];
+    for (let k = 0; k < 5200 && sprays.length < 620; k++) {
+        const [x, y] = [round(L + speck(k, 1, 654) * (R - L)), round(max(T, 0) + speck(k, 2, 654) * 150)];
+        const v = bg.get(x + bg.ox, y + bg.oy);
+        if (v && v[1] > v[0] + 8 && v[1] > v[2] + 4)
+            sprays.push([x, y]);
+    }
+    const sunlit = dye([hex(night ? '#9ab8d8' : '#d8f08c')], h.amb)[0];
+    within(c, (p, m) => {
+        const v = m.on ? m.mids : 0.12;
+        for (const [k, [x, y]] of sprays.entries()) {
+            if (x < c.from || x > c.to)
+                continue;
+            const g = sin(m.clock * 1.1 + x * 0.035 + (k % 7) * 0.3);
+            if (g > 0)
+                p.rect(x + round(g * 2 * v), y, 3, 1, sunlit, min(0.8, v * g * 0.95));
+        }
+    });
     // --- the tunnel: the far end of it curving off to the right ---
     const X0 = 240;
     /** Where the path is, and how big things are on it, `z` gates off. */
@@ -193,6 +212,8 @@ export function torii(c) {
         p.rect(x - 14 * s - w / 2 + 1, y - 66 * s, w - 2, 7 * s, INK);
         p.line(x - 14 * s + w / 2, y - 50 * s, x - 2 * s + 5 * s * sin(m.clock * 2), y, t(hex('#c8a060')));
     });
+    // Light comes down between the trees, or mist: specks in it, that the highs catch.
+    c.liveBg.push((p, m) => chaff(p, m, { x0: L, x1: R, y0: 40, y1: 200, n: 150, seed: 651, from: c.from, to: c.to, col: night ? [150, 180, 255] : [255, 246, 200] }));
     c.rate = 0.7;
     // --- here ---
     const brow = (x) => 238 - min(10, max(0, abs(x - 240) - 110) * 0.06) + (rough(x / 11, 2, 640, 2) - 0.5) * 4;
@@ -223,6 +244,13 @@ export function torii(c) {
                 continue;
             tuft(fg, x, y, 0.45 + (y - 232) / 90, FERN[k % 2], q, 11);
         }
+    });
+    c.live.push((p, m) => {
+        const off = (x, y) => abs(x - 240) < 100 + (y - 238) * 1.3;
+        blades(p, m, { on: c, x0: L, x1: R, foot: (x) => brow(x) + 3, deep: 58, n: 150, tall: 18, cols: ['#4a8038', '#7cac50', '#9caa50'].map((v) => t(hex(v))), seed: 652, from: c.from, to: c.to, not: off });
+        // The gravel at the sides of the path feels the bass.
+        for (const e of [-1, 1])
+            grit(p, m, { on: c, x0: 240 + e * 72, x1: 240 + e * 128, y0: 246, y1: 300, n: 70, seed: 653 + e, from: c.from, to: c.to, col: t(hex('#d8d0c0')) });
     });
     // Two foxes, one either side; moss on everything.
     fox(fg, 72, 262, 1, 1);
@@ -272,7 +300,7 @@ export function torii(c) {
     c.live.push((p, m) => {
         // Red and white cord, a brass bell: it swings with the song.
         const s = m.since('bell');
-        const k = s < 3 ? sin(s * 9) * 5 * (1 - s / 3) : m.on ? sin(m.t * Math.PI) * 1.6 * m.energy : 0;
+        const k = s < 3 ? sin(s * 9) * 5 * (1 - s / 3) : m.on ? sin((m.t + 0.5) * Math.PI) * 4.5 * m.bass : 0;
         for (let y = 184; y < 226; y++)
             p.rect(SX - 1 + (k * (y - 184)) / 42, y, 3, 1, t(mod(floor((y + k) / 3), 2) ? hex('#c8281e') : [246, 242, 234]));
         paint(p, ell(round(SX + k * 0.3), 188, 6, 5), ramp(t(hex('#d8a83c'))), { sh: 2, hi: 1 });
@@ -298,7 +326,7 @@ export function torii(c) {
         p.rect(KX - 42, 225, 84, 5, t(hex('#7a4a34')));
         const near = m.since('charms') < 2.5 ? 1 - m.since('charms') / 2.5 : 0;
         for (let k = 0; k < 9; k++) {
-            const x = KX - 34 + k * 8 + sin(m.clock * (near ? 9 : 1.4) + k) * (0.5 + 2 * near) + (m.on ? sin((m.t + k) * Math.PI) * m.energy : 0);
+            const x = KX - 34 + k * 8 + sin(m.clock * (near ? 9 : 1.4) + k) * (0.5 + 2 * near) + (m.on ? sin((m.t + k + 0.5) * Math.PI) * 3 * m.highs : 0);
             p.line(KX - 34 + k * 8, 180, x, 187, t(INK));
             p.rect(x - 2, 187, 5, 8, t([pal.primary, hex('#e8c050'), pal.accent, hex('#5a9a6a')][k % 4]));
             p.rect(x - 1, 189, 3, 2, t([250, 244, 230]));

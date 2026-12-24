@@ -119,11 +119,17 @@ export function club(c) {
         if (time === 'day' && !running) {
             for (let y = 0; y < 30; y++)
                 p.rect(SX + 72, SY + 40 + y, 80, 1, hex('#1a1428'));
-            p.text(SX + 91, SY + 46, 'NO SIGNAL', [150, 200, 220]);
-            p.text(SX + 87, SY + 58, 'OPEN AT TEN', [120, 110, 160]);
+            // (Lower down, where the A stands wide enough to read it.)
+            p.text(SX + 95, SY + 88, 'NO SIGNAL', [150, 200, 220]);
+            p.text(SX + 91, SY + 99, 'OPEN AT TEN', [120, 110, 160]);
+            // Nobody's told it, but it's still listening: a line across it wavers with the middle of the song.
+            if (m.on)
+                for (const e of [-1, 1])
+                    for (let i = 0; i < 68; i++)
+                        p.rect(240 + e * (i + 42), SY + 40 + Math.round(9 * m.mids * Math.sin(i * 0.34 - m.clock * 7) * Math.sin((i / 68) * Math.PI)), 1, 2, [96, 150, 176], 0.8);
         }
         if (time !== 'day')
-            glowAt(p, 240, 116, 190, 110, neon[mod(n + 1, 4)], 0.1 + 0.18 * s * (0.4 + 0.6 * m.pulse));
+            glowAt(p, 240, 116, 190, 110, neon[mod(n + 1, 4)], 0.08 + 0.24 * s * (m.on ? 0.25 + m.mids : 0.4));
     });
     // The great neon A over the booth, tube within tube, thatched between.
     const straw = [hex('#5a4a34'), hex('#8a744c'), hex('#b89c68')];
@@ -139,8 +145,9 @@ export function club(c) {
                     if (speck(Math.round(x * 2), y, 5) > 0.2)
                         p.set(240 + e * x, y, mix(straw[Math.floor(speck(Math.round(x), y, 6) * 3)], on ? [70, 60, 220] : k.amb, 0.5));
             }
+        // (The outer tube hums with the bass, the inner one with the middle.)
         for (const [k0, col] of [[0, [96, 110, 255]], [1, PINK]]) {
-            const v = on ? 0.55 + 0.45 * (m.on ? m.pulse : 0.6) : 0.12;
+            const v = on ? 0.45 + 0.55 * (m.on ? (k0 ? m.mids : m.bass) : 0.6) : 0.12;
             for (const e of [-1, 1])
                 for (let y = 40 + k0 * 12; y < 212; y++) {
                     const x = 240 + e * side(k0, y);
@@ -169,11 +176,11 @@ export function club(c) {
     }
     c.live.push((p, m) => {
         for (const x of [80, 400]) {
-            const push = Math.round(3 * m.pulse * m.bass);
+            const push = Math.round(3 * m.bass * (0.45 + 0.55 * m.pulse));
             const cone = (cy, r, d) => {
                 paint(p, ell(x, cy, r), ramp(mix(hex('#5a5272'), k.amb, 0.3)), { sh: 3, hi: 1 });
                 flat(p, ell(x, cy, r - 3 + d), hex('#282138'));
-                paint(p, ell(x, cy, Math.max(2, Math.round((r - 5) * 0.55) + d)), ramp(mix(hex('#4a4262'), pal.accent, 0.25 + 0.3 * m.pulse * k.show)), { sh: 2, hi: 1 });
+                paint(p, ell(x, cy, Math.max(2, Math.round((r - 5) * 0.55) + d)), ramp(mix(hex('#4a4262'), pal.accent, 0.25 + 0.4 * m.bass * k.show)), { sh: 2, hi: 1 });
             };
             cone(181, 21, push);
             cone(128, 13, Math.round(push * 0.6));
@@ -231,7 +238,7 @@ export function club(c) {
                 paint(p, box(x, barTop + 25, 12, 34), bt, { sh: 2, hi: 1 });
             if (shelfLit) {
                 p.rect(-6, barTop + 62, 88, 2, a1);
-                glowAt(p, 38, barTop + 63, 66, 20, a1, 0.45 + 0.3 * m.pulse);
+                glowAt(p, 38, barTop + 63, 66, 20, a1, m.on ? 0.3 + 0.5 * m.mids : 0.45);
             }
             // Glasses on the bar.
             for (const [x, col] of [[8, a1], [18, PINK], [66, CYAN]])
@@ -286,7 +293,7 @@ export function club(c) {
     c.live.push((p, m) => {
         if (level < 0.4)
             return;
-        const a = m.on ? 0.25 + 0.75 * m.energy : 0.2;
+        const a = m.on ? 0.15 + 0.35 * m.energy + 0.5 * m.bass : 0.2;
         for (let q = 0; q < 14; q++) {
             const age = mod(m.clock * 0.3 + q / 14, 1);
             const r = 3 + age * 13;
@@ -327,7 +334,8 @@ export function club(c) {
                 const x0 = 240 + col * wide;
                 const h = mod(col * 7 + row * 13 + n * 5, 8);
                 const on = h < 2 ? 1 : h < 4 ? 0.45 : 0.1;
-                const a = on * (0.35 + 0.5 * m.pulse) * (0.35 + 0.65 * s) * near;
+                // (The floor belongs to the bass.)
+                const a = on * (m.on ? 0.16 + 0.55 * m.bass + 0.2 * m.pulse : 0.35) * (0.35 + 0.65 * s) * near;
                 const hue = neon[mod(col + row + n, 4)];
                 for (let x = Math.max(c.from, Math.ceil(x0 + 1.4)); x < Math.min(c.to, x0 + wide); x++) {
                     const lvl = Math.floor((a + (far || x < x0 + 3 ? 0.12 * s * near : 0)) * 5 + bayer(x, y) * 0.9 * near) / 5;
@@ -349,21 +357,24 @@ export function club(c) {
     c.live.push((p, m) => {
         const s = show(m);
         heads.forEach((x, q) => {
-            const aim = swing(m.t + q, 2) * (0.35 + 0.4 * m.energy) + (240 - x) / 420;
-            const col = neon[mod(q + Math.floor(m.t / 2), 4)];
+            // From the walls in: a wide wash for the bass, a beam for the middle, a pin for the highs.
+            const rank = q < 3 ? q : 5 - q;
+            const own = m.on ? [m.bass, m.mids, m.highs][rank] : 0.4;
+            const aim = swing(m.t + q, rank ? 2 : 4) * (0.35 + 0.4 * m.energy) + (240 - x) / 420;
+            const col = neon[mod(q + Math.floor(m.t / 4), 4)];
             if (s > 0.12) {
                 const len = 250;
                 const ex = x + Math.sin(aim) * len;
                 const ey = 34 + Math.cos(aim) * len;
-                const w = 20 + 10 * m.energy;
-                beam(p, [[x - 2, 36], [x + 2, 36], [ex + w, ey], [ex - w, ey]], col, (0.24 + 0.22 * m.pulse) * s, 0.8);
+                const w = [34, 21, 8][rank] * (0.8 + 0.4 * own);
+                beam(p, [[x - 2, 36], [x + 2, 36], [ex + w, ey], [ex - w, ey]], col, (0.07 + 0.42 * own) * (0.4 + 0.6 * s), 0.8);
             }
             const hd = ramp(mix(hex('#4a4460'), k.amb, 0.25));
             p.rect(x - 1, 26, 3, 5, INK);
             paint(p, blob([[x - 5, 30], [x + 5, 30], [x + 5 + aim * 5, 39], [x - 5 + aim * 5, 39]]), hd, { sh: 2, hi: 1 });
             if (s > 0.12) {
                 flat(p, ell(Math.round(x + aim * 5), 39, 3, 2), mix(col, [255, 255, 255], 0.6));
-                glowAt(p, x + aim * 5, 40, 16, 13, col, 0.7);
+                glowAt(p, x + aim * 5, 40, 16, 13, col, 0.3 + 0.6 * own);
             }
         });
         // The mirror ball turns; flecks cross the room.
@@ -388,7 +399,8 @@ export function club(c) {
                     col = mix(col, INK, 0.35);
                 p.set(240 + i, by + j, col);
             }
-        const f = Math.max(s, time === 'dawn' ? 0.45 : time === 'day' ? 0.3 : 0);
+        // The flecks of light glitter with the highs.
+        const f = Math.max(s, time === 'dawn' ? 0.45 : time === 'day' ? 0.4 : 0) * (m.on ? 0.3 + 1.1 * m.highs : 1);
         for (let q = 0; q < 70; q++) {
             const ang = q * 2.399 + m.clock * 0.35;
             const d = 60 + ((q * 53) % 210);
@@ -398,7 +410,7 @@ export function club(c) {
                 const w = y > FLOOR_Y ? 4 : 2;
                 for (let i = 0; i < w; i++)
                     for (let j = 0; j < 2; j++)
-                        screen(p, x + i, y + j, q % 3 ? [255, 255, 255] : neon[q % 4], (q % 2 ? 0.3 : 0.55) * f);
+                        screen(p, x + i, y + j, q % 3 ? [255, 255, 255] : neon[q % 4], Math.min(1, (q % 2 ? 0.3 : 0.55) * f));
             }
         }
         lasers(p, m, s);
@@ -428,29 +440,30 @@ export function club(c) {
             }
         };
         const n = Math.floor(m.t);
-        const beat = 0.35 + 0.65 * m.pulse;
-        // Two sprays of every colour, low either side, crossing overhead.
+        // (Each bank its own part of the song, over a little of its own light.)
+        const [low, mid, high] = [m.bass, m.mids, m.highs].map((v) => 0.12 + 0.88 * v);
+        // Two sprays of every colour, low either side, crossing overhead: the highs.
         const HUES = [[255, 60, 60], [255, 150, 40], [255, 236, 70], [90, 255, 110], [60, 230, 255], [90, 120, 255], [230, 80, 255]];
         for (const [x, d] of [[128, 1], [352, -1]]) {
             for (let q = 0; q < 15; q++) {
                 const g = -Math.PI / 2 + ((q - 7) / 7) * (1.15 + 0.2 * swing(m.t, 4)) + d * 0.12 * swing(m.t, 2);
-                ray(x, 178, g, 230, HUES[mod(q + (d > 0 ? n : -n), 7)], 0.72 * s * (0.4 + 0.6 * (mod(q + n, 3) === 0 ? m.pulse : 0.45)));
+                ray(x, 178, g, 230, HUES[mod(q + (d > 0 ? n : -n), 7)], 0.72 * s * high * (mod(q + (n >> 1), 3) === 0 ? 1 : 0.6));
             }
-            glowAt(p, x, 178, 15, 11, [255, 255, 255], 0.5 * s * beat);
+            glowAt(p, x, 178, 15, 11, [255, 255, 255], 0.5 * s * high);
         }
-        // From either end of the truss, fanning down and crossing over the floor.
+        // From either end of the truss, fanning down and crossing over the floor: the middle.
         // (More of them as it builds: the fan closes up and the newest fades in.)
         const fan = 5 + 4 * m.energy;
         for (const [x, d] of [[-8, 1], [488, -1]])
             for (let q = 0; q < fan; q++) {
                 const g = 0.32 + (q / fan) * 0.95 + 0.12 * swing(m.t, 2);
-                ray(x, 32, d > 0 ? g : Math.PI - g, 320, neon[mod(n, 4)], 0.68 * s * beat * Math.min(1, fan - q));
+                ray(x, 32, d > 0 ? g : Math.PI - g, 320, neon[mod(n >> 2, 4)], 0.68 * s * mid * Math.min(1, fan - q));
             }
-        // Up from the floor behind the dancers, swapping sides each beat.
-        const side = n & 1;
+        // Up from the floor behind the dancers, swapping sides every four beats: the bass.
+        const side = (n >> 2) & 1;
         for (let q = 0; q < 6; q++) {
             const x = side ? 366 + q * 5 : 114 - q * 5;
-            ray(x, 210, -Math.PI / 2 + (side ? -1 : 1) * (0.12 + q * 0.13), 210, neon[mod(n + 2, 4)], 0.75 * s * beat);
+            ray(x, 210, -Math.PI / 2 + (side ? -1 : 1) * (0.12 + q * 0.13), 210, neon[mod((n >> 2) + 2, 4)], 0.75 * s * low * Math.sin(Math.min(1, Math.max(0.05, mod(m.t, 4) / 4)) * Math.PI) ** 0.5);
         }
         // A cone out of the middle of the screen.
         if (m.energy > 0.7)
@@ -587,7 +600,7 @@ export function club(c) {
             for (const light of high)
                 light(p, time === 'day' ? 0.28 : 0.3);
             beam(p, [[517, 124], [546, 124], [518, 296], [436, 296]], sun, 0.22, 0.4);
-            motes(p, 260, 60, 330, 220, 44, m.clock, sun, 0.8, 2);
+            motes(p, 260, 60, 330, 220, 44, m.clock, sun, m.on ? 0.3 + 0.7 * m.mids : 0.7, 2);
         });
     }
     if (time === 'night' || time === 'dusk') {

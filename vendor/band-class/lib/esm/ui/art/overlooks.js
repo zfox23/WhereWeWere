@@ -5,7 +5,7 @@
  */
 import { hex, mix, rng } from '../pixel';
 import { noise, patch, rough, speck, tone, vivid } from './canvas';
-import { CITY, DECK, low, showLights } from './city';
+import { CITY, DECK, cloth, glints, glitter, hears, low, showLights } from './city';
 import { bar, facade, laser, way } from './lights';
 import { along, block, boulder, bridgeLights, clouds, dye, leafy, range, sea, soil, suspension, tinter, tones, tuft } from './land';
 import { rippleOut, sprawl } from './places';
@@ -66,9 +66,13 @@ export function seoul(c) {
             const [x, w, hh, top] = TOWERS[k];
             within(c, (p, m) => facade(p, m, { x, w, base: 198, top: 198 - round(hh * (top === 'step' ? 0.68 : 1)), cols: showLights(pal)[k % 3], seed: k }));
         }
+    const panes = [...lit, ...Array.from({ length: 110 }, (_, k) => {
+            const [x, w, hh] = TOWERS[k % TOWERS.length];
+            return [x + 1 + floor(speck(k, 1, 513) * (w - 2)), 194 - floor(speck(k, 2, 513) * (hh - 8))];
+        })];
     within(c, (p, m) => {
         if (!dark)
-            return;
+            return glints(p, m, c, panes, 0.9, h.sun);
         rippleOut(p, m, lit, 230, 186, [GOLD, [255, 240, 206], [150, 214, 255], vivid(pal.accent, 0.66)]);
         for (const [x, lean, len] of ROADS)
             for (let k = 0; k < 7; k++) {
@@ -101,6 +105,7 @@ export function seoul(c) {
     c.touch.push({ id: 'fountain', kind: 'flip', x: -100, y: 192, w: 320, h: 34, far: true });
     within(c, (p, m) => {
         ripples(p, L, 246 - L, RIVER + 6, 226, m, mix(hz, [255, 255, 255], 0.3), glint(c, h.sun), wet);
+        glitter(p, m, c, { y0: RIVER + 7, y1: 226, x1: 246, n: 110, col: dark ? [255, 226, 170] : [255, 255, 255], seed: 528, a: dark ? 0.5 : 0.9, at: wet });
         for (let x = Math.ceil(max(L, c.from) / 13) * 13; x < min(234, c.to); x += 13) {
             const y = deck(x) - 6;
             p.line(x, y, x, y + 6, conc[1]);
@@ -154,7 +159,7 @@ export function seoul(c) {
             return;
         // Its shaft's a meter; the pod turns blue on a clear night, or whatever the song makes it.
         const col = vivid([hex('#3a8cff'), pal.accent, pal.primary][mod(floor(m.t / 8), 3)], 0.62);
-        const v = m.on ? 0.2 + 0.8 * (0.5 * m.bass + 0.5 * m.energy) : 0.4;
+        const v = m.on ? 0.15 + 0.85 * m.bass : 0.4;
         for (let y = 104; y < 170; y += 2) {
             const on = max(0, min(1, v * 33 - (170 - y) / 2 + 1));
             p.rect(X - 3, y, 7, 1, mix(col, [255, 255, 255], (170 - y) / 200), 0.25 + 0.7 * on);
@@ -232,21 +237,46 @@ export function seoul(c) {
             for (let k = 0; k < 6; k++) {
                 const x = x0 + ((k + 0.5) / 6) * (x1 - x0);
                 const v = m.on ? bar(m, (n * 6 + k) % 12, 12) : 0.35;
-                const cx = round(x + (m.on ? sin(((m.t + k + 1) * PI) / 2 + PI / 2) * (0.5 + 1.3 * m.energy) : sin(m.clock + k)));
+                // (They swing with the bass, and their tassels shiver with the highs.)
+                const cx = round(x + (m.on ? sin(((m.t + k + 1) * PI) / 2 + PI / 2) * (0.4 + 3.2 * m.bass) : sin(m.clock + k)));
+                const shiver = 2.4 * hears(m, 'highs', 0.1);
                 const cy = round(hang(x) + 9);
                 const col = HUES[(n * 2 + k) % 5];
                 paint(p, ell(cx, cy, 6, 6), ramp(lamps ? mix(col, [255, 250, 220], 0.15 + 0.45 * v) : t(col)), { sh: 2, hi: 2 });
                 p.rect(cx - 2, cy - 6, 5, 1, t(hex('#6a3c34')));
                 for (let j = 0; j < 7; j++)
-                    p.set(cx + (j % 2), cy + 7 + j, t(mix(col, INK, 0.2)));
+                    p.set(cx + (j % 2) + (j / 6) * shiver * sin(m.clock * 6 + k * 2 - j * 0.5), cy + 7 + j, t(mix(col, INK, 0.2)));
                 if (lamps)
                     glowAt(p, cx, cy, 17, 16, col, 0.3 + 0.6 * v);
             }
         }
         // The padlocks catch the light in turn.
-        for (const [x, y, k] of shiny)
-            if (x > c.from && x < c.to && m.on && mod(k + m.near, 7) === 0)
-                p.set(x + 1, y + 1, [255, 255, 255], m.dip);
+        const h1 = hears(m, 'highs', 0);
+        if (h1 > 0.05)
+            for (const [x, y, k] of shiny) {
+                if (x < c.from || x > c.to)
+                    continue;
+                const v = h1 * max(0, sin(m.clock * 1.5 + k * 1.1)) ** 3;
+                if (v < 0.1)
+                    continue;
+                p.rect(x + 1, y, 2, 2, [255, 255, 255], v);
+                p.set(x, y + 1, [255, 255, 255], v * 0.6);
+                p.set(x + 3, y, [255, 255, 255], v * 0.6);
+            }
+    });
+    // Ribbons with wishes on them, tied along the rail: the middle of the song goes through them.
+    const wishes = Array.from({ length: 34 }, (_, k) => [L + 6 + ((k + speck(k, 1, 574) * 0.7) / 34) * (R - L), [hex('#e2574c'), hex('#f0c24c'), hex('#5a9ad8'), hex('#f4f0ea'), hex('#6ab87a')][k % 5]]);
+    c.live.push((p, m) => {
+        const v = hears(m, 'mids', 0.15);
+        for (const [k, [x, col]] of wishes.entries()) {
+            if (x < c.from - 12 || x > c.to)
+                continue;
+            for (let i = 0; i < 15; i++) {
+                const u = i / 15;
+                const turn = u * 4 - m.clock * 3 + k * 0.9;
+                p.rect(x + i * (0.18 + 0.72 * v), 223 + i * (1 - 0.8 * v) + sin(turn) * u * (0.6 + 3.4 * v), 1, 2, t(Math.cos(turn) > 0.2 ? mix(col, [255, 255, 255], 0.16) : col));
+            }
+        }
     });
     c.live.push((p, m) => {
         for (const [k, [x, y, s, col]] of [[74, 266, 1, [255, 120, 110]], [-70, 268, 1.15, [255, 190, 80]], [436, 264, 1, [255, 140, 170]], [556, 270, 1.15, [255, 220, 110]]].entries()) {
@@ -283,7 +313,8 @@ export function barcelona(c) {
     const at = (v, far) => dye(v, h.amb, hz, far);
     // The sea, to the edge of the sky.
     sea(bg, c, { y0: 146, y1: 170, far: mix(dark ? hex('#2c3e70') : hex('#4a86a8'), hz, 0.35), near: dark ? hex('#1c2c58') : hex('#3a7698') });
-    c.liveBg.push((p, m) => {
+    within(c, (p, m) => {
+        glitter(p, m, c, { y0: 147, y1: 158, n: 150, col: dark ? [214, 220, 255] : [255, 255, 255], seed: 602, a: dark ? 0.5 : 0.9 });
         ripples(p, L, R - L, 148, 160, m, mix(hz, [255, 255, 255], 0.35), glint(c, h.sun), (_x, y) => y < 160);
         for (const [k, y] of [[0, 150], [1, 154]]) {
             const x = L + mod(m.clock * (1.4 + k) + k * 190, R - L);
@@ -297,7 +328,8 @@ export function barcelona(c) {
     const walls = [tones('#8a6446', '#b88a62', '#dcb488', '#f6dcb4'), tones('#907060', '#b89480', '#dcbca4', '#f4e0cc'), tones('#8c8070', '#b4a894', '#d8ceba', '#f4eedc')].map((v) => at(v, 0.08));
     const trees = at(tones('#24381e', '#3a5428', '#587438', '#88984e'), 0.06);
     const roofs = at([hex('#b86244'), hex('#cc7e58'), hex('#a85238'), hex('#d8b894'), hex('#c49a78')], 0.06);
-    const mont = (x) => 178 - 30 * Math.exp(-(((x - 462) / 58) ** 2));
+    // (Down to the streets at either end.)
+    const mont = (x) => 178 - 30 * Math.exp(-(((x - 462) / 58) ** 2)) + 34 * min(1, max(0, 418 - x, x - 518) / 34) ** 2;
     const lit = sprawl(bg, { y0: 158, y1: 212, x0: L, x1: R, walls, roofs, trees, green: (x, y) => 0.05 + 0.22 * max(0, noise(x / 30, y / 9, 601) - 0.4), high: () => 1.35, look, side: h.side, seed: 600 });
     // Along the beach: the two tall ones; a chimney or three.
     for (const [k, [x, w, hh]] of [[74, 9, 38], [90, 10, 40], [-40, 8, 24]].entries())
@@ -351,6 +383,9 @@ export function barcelona(c) {
             for (let i = -round(Math.sqrt(max(0, 1 - (j / (w * 1.1)) ** 2)) * w); i <= Math.sqrt(max(0, 1 - (j / (w * 1.1)) ** 2)) * w; i++)
                 bg.set(PX + x + i, PY - hh - j, stone[i * h.side > 0 ? 3 : 1]);
     }
+    // The four bars over the palace: the bass flies them.
+    bg.rect(PX, PY - 46, 1, 17, stone[1]);
+    within(c, (p, m) => cloth(p, m, { x: PX + 1, y: PY - 46, len: 17, hh: 9, v: hears(m, 'bass', 0.3), light: t, col: (_u, v) => (mod(floor(v * 9), 2) ? hex('#d8382c') : hex('#f4c83c')) }));
     for (let k = 0; k < 14; k++)
         leafy(bg, PX - 52 + k * 8, PY + 14 + (k % 3) * 5, 12, trees, h.side, 630 + k, { full: 0.8 });
     // The Sagrada Família, still going up, with its crane.
@@ -464,10 +499,12 @@ export function barcelona(c) {
         paint(fg, ell(x, y - 98, 2, 2), ramp('#3a5a48'), { sh: 0, hi: 1 });
         c.live.push((p, m) => {
             // A bell in each: they swing in turn.
-            const a = (m.on ? sin(((m.t + (x > 0 ? 1 : 0)) * PI) / 1 + PI / 2) * (0.3 + 0.7 * m.energy) : 0.2 * sin(m.clock)) * 3;
+            // (The one on the left's a deep one; its sister answers the middle of the song.)
+            const v = x > 0 ? m.mids : m.bass;
+            const a = (m.on ? sin(((m.t + (x > 0 ? 1 : 0)) * PI) / 2 + PI / 2) * (0.15 + 1.5 * v) : 0.2 * sin(m.clock)) * 3;
             paint(p, blob([[x - 3 + a, y - 60], [x - 2 + a * 0.5, y - 67], [x + 2 + a * 0.5, y - 67], [x + 3 + a, y - 60]]), ramp(t(hex('#b8862a'))), { sh: 1, hi: 1 });
             if (dark)
-                glowAt(p, x, y - 62, 18, 16, GOLD, 0.35 + 0.35 * m.pulse);
+                glowAt(p, x, y - 62, 18, 16, GOLD, 0.3 + 0.5 * (m.on ? v : 0.3));
         });
     }
     // The dragon, come up from the steps to sun himself.
@@ -477,7 +514,7 @@ export function barcelona(c) {
         const x = 432;
         const y = 266;
         shadow(p, x, y + 1, 34, 0.3);
-        const tail = m.on ? sin((m.t * PI) / 2 + PI / 2) * (1 + 3 * m.energy) : sin(m.clock) * 1.5;
+        const tail = m.on ? sin((m.t * PI) / 2 + PI / 2) * (1 + 5 * m.mids) : sin(m.clock) * 1.5;
         const skin = ramp(t(hex('#3a8ac0')));
         paint(p, limb([[x + 14, y - 6], [x + 28, y - 5], [x + 38, y - 10 + tail], [x + 42, y - 18 + tail]], [5, 3.6, 2.2, 1]), ramp(t(hex('#4aa884'))), { sh: 2, hi: 1 });
         for (const [a, b] of [[-14, -20], [10, 14]])
@@ -500,12 +537,16 @@ export function barcelona(c) {
         const shade = { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side };
         extra(p, 58, 256, { top: '#d84a3a', bottom: '#f4e8d0', skin: '#d9a07a', hair: '#3a2630', hairStyle: 'long', arms: m.energy > 0.5 ? 'up' : 'glass', shade }, m.t, 0.5 * m.energy, m.pace);
         extra(p, 82, 258, { top: '#f0f0e4', bottom: '#5a6a8a', skin: '#8d5636', hair: '#2b2333', arms: 'one', shade }, m.t + 1, 0.5 * m.energy, m.pace);
-        // Tiles flash as the light catches them, a few to a beat.
+        // Tiles gleam as the light catches them, with the highs.
+        const gleam = hears(m, 'highs', 0.1);
         for (const [k, [a, b]] of shards.entries())
-            if (a > c.from && a < c.to && m.on && mod(k + m.near, 4) === 0) {
-                p.rect(a, b, 2, 2, [255, 255, 255], 0.9 * m.pulse);
+            if (a > c.from && a < c.to) {
+                const v = gleam * max(0, sin(m.clock * 1.4 + k * 2.1)) ** 3 + (m.on && mod(k + m.near, 4) === 0 ? 0.5 * m.highs * m.pulse : 0);
+                if (v < 0.1)
+                    continue;
+                p.rect(a, b, 2, 2, [255, 255, 255], min(1, v * 1.2));
                 if (k % 3 === 0)
-                    glowAt(p, a, b, 5, 5, TILES[k % 10], 0.7 * m.pulse);
+                    glowAt(p, a, b, 5, 5, TILES[k % 10], 0.7 * v);
             }
     });
     // Parakeets, loud and green.
@@ -516,7 +557,7 @@ export function barcelona(c) {
         if (s >= 9)
             return;
         for (let k = 0; k < 5; k++) {
-            const x = c.to + 20 - (s / 9) * (c.to - c.from + 80) + k * 11;
+            const x = R + 20 - (s / 9) * (R - L + 80) + k * 11;
             const y = 120 + (k % 3) * 7 + 5 * sin(s * 2 + k);
             p.rect(x, y, 5, 2, t(hex('#6ac83c')));
             p.rect(x + 5, y, 4, 1, t(hex('#3a9a5a')));
@@ -582,6 +623,7 @@ export function sanfrancisco(c) {
     c.touch.push({ id: 'gate', kind: 'flip', x: -40, y: 90, w: 190, h: 80, far: true });
     within(c, (p, m) => {
         ripples(p, L, R - L, 170, 200, m, mix(hz, [255, 255, 255], 0.35), glint(c, h.sun), (x, y) => abs(x - 228) > 24 || y > 177);
+        glitter(p, m, c, { y0: 171, y1: 202, n: 230, col: dark ? [255, 226, 170] : [255, 255, 255], seed: 706, a: dark ? 0.5 : 0.95, at: (x, y) => abs(x - 228) > 24 || y > 177 });
         const s = mod(m.clock * 2.2, R - L + 60);
         for (const [k, off] of [[0, 0], [1, 170]]) {
             const x = L - 20 + mod(s + off, R - L + 60);
@@ -603,12 +645,14 @@ export function sanfrancisco(c) {
         const [x0, x1] = [max(c.from, L), min(c.to, 196)];
         if (x1 <= x0)
             return;
+        // (It breathes: the bass brings it in.)
+        const thick = 0.55 + 0.2 * hears(m, 'bass', 0.4);
         const bank = patch((x, y) => noise((x - m.clock * 4) / 30, y / 9, 710) * 0.62 + noise((x - m.clock * 7) / 11, y / 5, 711) * 0.38, x0, x1, 4, 2);
         for (let y = 134; y < 180; y++) {
             const row = bank(y);
             for (let x = x0; x < x1; x++) {
                 const here = min(1, (196 - x) / 130) * (1 - abs(y - 162 - 5 * sin(x * 0.02)) / 24);
-                const a = (row[x - x0] - 0.78 + here * 0.62) * 2.2;
+                const a = (row[x - x0] - 0.8 + here * thick) * 2.2;
                 if (a > 0.05)
                     p.set(x, y, white, min(0.92, a));
             }
@@ -667,8 +711,14 @@ export function sanfrancisco(c) {
     const bay = { x0: 470, x1: min(R, 700), deck: (x) => 184 - (x - 470) * 0.02, towers: [{ x: 506, top: 140, foot: 196, w: 6 }, { x: 572, top: 142, foot: 194, w: 6 }, { x: 640, top: 146, foot: 192, w: 5 }].filter((q) => q.x < R), cols: at(tones('#5a6470', '#848e9a', '#b0b8c0', '#dce0e4'), 0.16), every: 4 };
     if (bay.x1 > 600)
         suspension(bg, bay);
+    const panes = [...lit, ...Array.from({ length: 110 }, (_, k) => {
+            const [x, w, hh] = DOWN[k % DOWN.length];
+            return [x + 1 + floor(speck(k, 1, 743) * (w - 2)), 194 - floor(speck(k, 2, 743) * (hh - 12))];
+        }), ...Array.from({ length: 26 }, (_, k) => [FX + floor(speck(k, 3, 743) * 11) - 5, 192 - floor(speck(k, 4, 743) * 84)])];
     within(c, (p, m) => {
         const s = m.since('pyramid');
+        if (!dark)
+            glints(p, m, c, panes, 0.9, h.sun);
         if (dark) {
             if (bay.x1 > 600)
                 bridgeLights(p, m, bay, [[230, 240, 255], [160, 200, 255]], 3);
@@ -755,7 +805,7 @@ export function sanfrancisco(c) {
     c.live.push((p, m) => {
         const s = passing(m, 'cablecar', 34, 20, 26);
         if (s < 20) {
-            const x = round(c.from - 40 + (s / 20) * (c.to - c.from + 80));
+            const x = round(L - 40 + (s / 20) * (R - L + 80));
             const y = 237;
             paint(p, box(x - 26, y - 13, 52, 11), ramp(t(hex('#8a2430'))), { sh: 2, hi: 1 });
             p.rect(x - 26, y - 8, 52, 2, t(hex('#f0c45a')));
@@ -776,10 +826,40 @@ export function sanfrancisco(c) {
             if (dark)
                 glowAt(p, x + 28, y - 9, 16, 8, [255, 250, 220], 0.7);
         }
-        // Flowers open to the beat.
-        for (const [k, [a, b]] of blooms.entries())
-            if (a > c.from && a < c.to && m.on && mod(k + m.near, 3) === 0)
-                p.rect(a, b - 1, 2, 2, [255, 250, 170], 0.85 * m.dip);
+        // Flowers open on the beat, as wide as the highs are bright.
+        const wide = hears(m, 'highs', 0);
+        if (wide > 0.05)
+            for (const [k, [a, b]] of blooms.entries())
+                if (a > c.from && a < c.to) {
+                    const v = wide * (0.35 + 0.65 * (mod(k + m.near, 3) === 0 ? m.dip : 0));
+                    p.rect(a, b - 1, 2, 2, t([255, 250, 170]), min(1, 1.3 * v));
+                    if (v > 0.4)
+                        for (const [i, j] of [[-1, 0], [2, 0], [0, -2], [1, 1]])
+                            p.set(a + i, b + j - 1, t([255, 240, 120]), v);
+                }
+        // A kite, up off the hill: the middle of the song throws it about, the highs run down its tail.
+        if (time !== 'night') {
+            const v = hears(m, 'mids', 0.25);
+            const kx = 486 + 15 * sin(m.clock * 0.5) + 16 * v * sin(m.t * PI / 4 + 0.6);
+            const ky = 84 + 6 * sin(m.clock * 0.7 + 1) - 14 * v;
+            const [ax, ay] = [449, 238];
+            for (let i = 0; i <= 60; i++) {
+                const u = i / 60;
+                p.set(ax + (kx - ax) * u, ay + (ky - ay) * u + 26 * u * (1 - u) * (1 - 0.6 * v), t([244, 240, 232]), 0.5);
+            }
+            const [a, b] = [ramp(t(pal.accent)), ramp(t(pal.primary))];
+            const lean = 3 * sin(m.t * PI / 4 + 0.6) * v;
+            paint(p, poly([[kx + lean, ky - 13], [kx + 9, ky - 1], [kx - lean, ky + 13], [kx - 9, ky - 1]]), a, { sh: 3, hi: 1 });
+            paint(p, poly([[kx + lean, ky - 12], [kx + 8, ky - 1], [kx, ky - 1]]), b, { sh: 1, hi: 1, line: false });
+            const quick = hears(m, 'highs', 0.15);
+            for (let i = 0; i < 38; i++) {
+                const [tx, ty] = [kx - lean - i * 0.35 + sin(i * 0.34 - m.clock * 5) * (0.8 + 4.5 * quick) * (i / 38) ** 0.6, ky + 13 + i * 0.9];
+                p.set(tx, ty, t(INK), 0.6);
+                if (i % 8 === 6)
+                    for (const e of [-1, 1])
+                        p.rect(tx + (e > 0 ? 1 : -3), ty, 3, 2, t(i % 16 === 6 ? pal.accent : hex('#f4e6b0')));
+            }
+        }
         const shade = { ambient: h.fig, rim: h.rim, a: h.rimA, side: h.side };
         extra(p, 414, 268, { top: '#5a7a5a', bottom: '#4a5a7a', skin: '#eec1a0', hair: '#c89a4a', hairStyle: 'long', arms: m.energy > 0.5 ? 'up' : 'glass', shade }, m.t, 0.45 * m.energy, m.pace);
         extra(p, 438, 270, { top: '#e8a83c', bottom: '#3a3a4a', skin: '#8d5636', hair: '#2b2333', arms: 'one', shade }, m.t + 1, 0.45 * m.energy, m.pace);

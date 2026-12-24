@@ -3,8 +3,10 @@ import { hex, mix, rng } from '../pixel';
 import { newHeaven } from './heavens';
 import { patch, bayer, noise, rough, speck, tone, vivid } from './canvas';
 import { swing } from './dance';
-import { distance, moved, laid, glint, INK, blob, box, ell, extra, floor3d, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow } from './stage';
+import { distance, moved, laid, within, glint, INK, blob, box, ell, extra, floor3d, glowAt, limb, mod, paint, passing, poly, ramp, screen, shadow } from './stage';
 import { birds, daylight, isDark, ripples, sky, steam } from './scenery';
+import { bar } from './lights';
+import { blades, glitter, grit, known, passingOver, swells } from './wild';
 import { along, boulder, campfire, clouds, dye, folk, range, sea, skyline, soil, suspension, tinter, tones } from './land';
 const DECK = {
     dawn: ['#8a80aa', '#d09ab0', '#ffd8bc'], day: ['#a8b8cc', '#dfe6ec', '#ffffff'], dusk: ['#7a4478', '#d0607c', '#ffb87a'], night: ['#12153a', '#20244e', '#363a70'],
@@ -34,6 +36,11 @@ export function beach(c) {
     const deep = mix(hex('#1f5f96'), hex(h.sky[0]), time === 'day' ? 0.05 : 0.5);
     const shallow = mix(hex('#4fd0c4'), hex(h.sky[1]), time === 'day' ? 0 : time === 'night' ? 0.72 : 0.42);
     sea(bg, c, { y0: HZ, y1: 236, far: deep, near: shallow });
+    // Swells come in with the bass, and the highs glint on them.
+    within(c, (p, m) => {
+        swells(p, m, { x0: L, x1: R, y0: HZ + 8, y1: 230, rows: 7, from: c.from, to: c.to, crest: mix(shallow, [255, 255, 255], 0.45), trough: mix(deep, INK, 0.2), seed: 21 });
+        glitter(p, m, { x0: L, x1: R, y0: HZ + 2, y1: 226, n: 300, seed: 22, from: c.from, to: c.to, col: time === 'night' ? [206, 218, 255] : [255, 255, 244] });
+    });
     distance(c, 0.08);
     c.rate = 0.3;
     // The coast going away: headland behind headland, a road cut along it, a bridge over a creek.
@@ -76,6 +83,30 @@ export function beach(c) {
     for (const [x, y, w, hh] of [[306, 146, 6, 8], [318, 150, 4, 4], [292, 144, 3, 3], [270, 158, 9, 9], [283, 161, 5, 4]])
         boulder(bg, x, y, w, hh, dye(brush, h.amb, hz, 0.1), h.side, x);
     birds(c, 62, 5);
+    if (time !== 'night')
+        c.liveBg.push((p, m) => {
+            // Somebody round in the cove is flying a kite: the middle of the song is the wind it's in.
+            const v = m.on ? m.mids : 0.12;
+            const a = m.on ? swing(m.t, 4) : Math.sin(m.clock * 0.5);
+            const [x, y] = [308 + a * (8 + 34 * v), 66 - 20 * v + 12 * (1 - a * a) * v + 3 * Math.sin(m.clock * 0.9)];
+            const lean = a * 5 * (0.4 + v);
+            paint(p, poly([[x + lean, y - 9], [x + 7, y], [x - lean, y + 11], [x - 7, y]]), ramp(t(pal.accent)), { sh: 2, hi: 1 });
+            p.line(x - lean, y + 11, x + lean, y - 9, t(hex('#fff4e0')));
+            for (let k = 0; k < 26; k++)
+                p.rect(x - lean - a * k * 0.5 + Math.sin(k * 0.5 - m.clock * 4) * (1 + 3 * v), y + 12 + k, k % 6 < 2 ? 3 : 1, 1, t(k % 6 < 2 ? pal.secondary : hex('#f4efe4')));
+            for (let k = 0; k < 40; k++)
+                p.set(x + (348 - x) * (k / 40), y + (136 - y) * (k / 40) + Math.sin((k / 40) * Math.PI) * 9, [250, 250, 250], 0.4);
+        });
+    else
+        c.liveBg.push((p, m) => {
+            // Lamps along the coast road, a bar of the song to each.
+            for (let k = 0, x = 338; x < R; k++, x += 13) {
+                const y = Math.round(132 + Math.max(0, x - 380) * 0.09 + Math.sin(x * 0.05) * 1.4) - 3;
+                const v = m.on ? bar(m, 2 + (k % 6), 10) : 0.35;
+                p.rect(x, y, 1, 2, [255, 226, 160], 0.5 + 0.5 * v);
+                glowAt(p, x, y, 6 + 4 * v, 5 + 3 * v, [255, 200, 120], 0.25 + 0.65 * v);
+            }
+        });
     c.liveBg.push((p, m) => {
         const foam = mix([255, 255, 255], hex(h.sky[1]), time === 'night' ? 0.4 : 0.08);
         ripples(p, L, R - L, HZ, 228, m, mix(shallow, [255, 255, 255], 0.5), glint(c, h.rim), (x, y) => x < 256 || (x < 326 ? y > 144 : y > foot(x) + 8));
@@ -104,7 +135,7 @@ export function beach(c) {
             const x = Math.round(L + mod(m.clock * 12 + m.ran.energy * 14, R - L + 120) - 60);
             const y = Math.round(200 + Math.sin(m.clock * 1.5) * 3);
             for (let q = 0; q < 54; q++) {
-                const hh = 15 * Math.exp(-(((q - 20) / 15) ** 2)) * (0.7 + 0.3 * m.energy);
+                const hh = 15 * Math.exp(-(((q - 20) / 15) ** 2)) * (0.62 + 0.5 * m.bass);
                 for (let j = 0; j < hh; j++)
                     p.set(x - q, y + 6 - j, j > hh - 3 || (j > hh - 6 && speck(q + Math.floor(m.clock * 9), j, 2) > 0.5) ? foam : mix(mix(deep, shallow, 0.6), foam, (j / 16) * 0.5));
             }
@@ -123,7 +154,8 @@ export function beach(c) {
                 fg.set(x, y, tone(wet, rough(x / 12, y / 2, 5), x, y));
     laid(c, 169, shore);
     c.live.push((p, m) => {
-        const run = m.on ? 2 + 8 * Math.cos((Math.PI * m.t) / 2) ** 2 * (0.4 + 0.6 * m.energy) : 4 + 3 * Math.sin(m.clock * 0.9);
+        // (The bass brings it further up the sand.)
+        const run = m.on ? 2 + 4 * m.bass + 8 * Math.cos((Math.PI * m.t) / 2) ** 2 * (0.3 + 0.7 * m.bass) : 4 + 3 * Math.sin(m.clock * 0.9);
         const foam = t([250, 252, 255]);
         for (let x = c.from; x < c.to; x++) {
             const y = shore(x) + run * (0.7 + 0.3 * Math.sin(x * 0.06 + m.roll * 0.5)) - 2;
@@ -244,6 +276,9 @@ export function beach(c) {
         });
     });
     c.live.push((p, m) => {
+        // Dune grass at the back of the beach, and sand hopping on a drumbeat.
+        blades(p, m, { on: c, x0: L, x1: R, foot: () => 270, deep: 30, n: 90, tall: 22, cols: ['#9a9048', '#c0b060', '#7a7a3c'].map((v) => t(hex(v))), seed: 23, from: c.from, to: c.to, not: (x) => x > -56 && x < 452 });
+        grit(p, m, { on: c, x0: L, x1: R, y0: 250, y1: 300, n: 90, seed: 24, from: c.from, to: c.to, col: t(hex('#fff2d4')) });
         // A crab, sideways.
         const cx = 252 + Math.sin(m.clock * 0.5) * 56;
         const g = ramp(t(hex('#e2574c')));
@@ -270,19 +305,20 @@ export function beach(c) {
     });
     // --- further along: boards stood up in the sand to the right, a rowing boat pulled up to the left ---
     for (const [x, y, tall, lean, col] of [[508, 262, 62, 5, pal.accent], [524, 264, 56, -3, hex('#f4efe4')], [541, 263, 66, 4, pal.primary]]) {
-        shadow(fg, x, y, 7, 0.26);
-        paint(fg, blob([[x - 6, y], [x - 7 + lean * 0.5, y - tall * 0.5], [x + lean, y - tall], [x + 7 + lean * 0.5, y - tall * 0.5], [x + 6, y]]), ramp(col), { sh: 3, hi: 1 });
-        fg.line(x, y - 2, x + lean, y - tall + 4, ramp(col)[1]);
+        // (On `near`, like the umbrella, or the sea would run up in front of them.)
+        shadow(near, x, y, 7, 0.26);
+        paint(near, blob([[x - 6, y], [x - 7 + lean * 0.5, y - tall * 0.5], [x + lean, y - tall], [x + 7 + lean * 0.5, y - tall * 0.5], [x + 6, y]]), ramp(col), { sh: 3, hi: 1 });
+        near.line(x, y - 2, x + lean, y - tall + 4, ramp(col)[1]);
     }
-    shadow(fg, -166, 268, 44, 0.26);
+    shadow(near, -166, 268, 44, 0.26);
     const hull = ramp('#3f7fa8');
-    paint(fg, poly([[-216, 244], [-116, 240], [-128, 266], [-200, 268]]), hull, { sh: 5, hi: 2 });
-    paint(fg, poly([[-216, 244], [-116, 240], [-120, 246], [-210, 250]]), ramp('#8a5a3c'), { sh: 2, hi: 1 });
+    paint(near, poly([[-216, 244], [-116, 240], [-128, 266], [-200, 268]]), hull, { sh: 5, hi: 2 });
+    paint(near, poly([[-216, 244], [-116, 240], [-120, 246], [-210, 250]]), ramp('#8a5a3c'), { sh: 2, hi: 1 });
     for (const y of [254, 260])
-        fg.line(-211, y, -122, y - 3, hull[1]);
-    fg.rect(-206, 248, 88, 2, hex('#f4efe4'));
-    paint(fg, limb([[-190, 246], [-92, 262]], [1.4, 1.4]), ramp('#c99a62'), { sh: 1, hi: 0 });
-    paint(fg, ell(-90, 262, 7, 3), ramp('#c99a62'), { sh: 1, hi: 1 });
+        near.line(-211, y, -122, y - 3, hull[1]);
+    near.rect(-206, 248, 88, 2, hex('#f4efe4'));
+    paint(near, limb([[-190, 246], [-92, 262]], [1.4, 1.4]), ramp('#c99a62'), { sh: 1, hi: 0 });
+    paint(near, ell(-90, 262, 7, 3), ramp('#c99a62'), { sh: 1, hi: 1 });
     // Dune grass, close to: we're looking out from among it.
     const g = rng(c.seed + 41);
     for (const [edge, side] of [[c.edge.l, 1], [c.edge.r, -1]])
@@ -371,7 +407,11 @@ export function lighthouse(c) {
     paint(bg, poly([[lx + 5, ly - 7], [lx + 9, ly - 12], [lx + 21, ly - 12], [lx + 25, ly - 7]]), ramp(dye([pal.primary], h.amb)[0]), { sh: 1, hi: 1 });
     birds(c, 78, 6);
     const foam = mix([255, 255, 255], hex(h.sky[1]), time === 'night' ? 0.45 : 0.1);
-    c.liveBg.push((p, m) => {
+    // (Behind the rocks in the shallows: they're nearer.)
+    within(c, (p, m) => {
+        const sat = (x, y) => (x < 114 ? y > cliffFoot(x) + 3 : x < 250 || y > under(x) + 4 || y < 154);
+        swells(p, m, { x0: L, x1: R, y0: HZ + 6, y1: 256, rows: 8, from: c.from, to: c.to, crest: mix(shallow, [255, 255, 255], 0.5), trough: mix(deep, INK, 0.3), seed: 25, a: 1.2, at: sat });
+        glitter(p, m, { x0: L, x1: R, y0: HZ + 2, y1: 254, n: 280, seed: 26, from: c.from, to: c.to, col: time === 'night' ? [206, 218, 255] : [250, 255, 252], at: sat });
         ripples(p, L, R - L, HZ, 262, m, mix(shallow, [255, 255, 255], 0.5), glint(c, h.rim), (x, y) => (x < 114 ? y > cliffFoot(x) + 2 : x < 250 || y > under(x) + 3 || y < 154));
         const beat = m.on ? m.roll : m.clock * 0.5;
         // Rollers come in on a slant.
@@ -399,7 +439,11 @@ export function lighthouse(c) {
             const n = Math.floor(beat + k * 0.25 + 40);
             const a = mod(beat + k * 0.25, 1);
             const spot = [276, 318, 402, 446, 96, 60][Math.floor(speck(n, k, 5) * 6)];
-            burst(p, spot, spot < 120 ? cliffFoot(spot) : under(spot), a, 7 + 9 * m.energy, foam, n * 5 + k);
+            burst(p, spot, spot < 120 ? cliffFoot(spot) : under(spot), a, 6 + 15 * (m.on ? m.bass : 0.2), foam, n * 5 + k);
+            // A finer spray over the top of it, for the highs.
+            if (m.on && m.highs > 0.1)
+                for (let i = 0; i < 26; i++)
+                    p.set(spot + (speck(i, n, 27) - 0.5) * 44 * a, (spot < 120 ? cliffFoot(spot) : under(spot)) - (10 + 30 * speck(i, n, 28)) * Math.sin(a * Math.PI), foam, m.highs * (1 - a));
         }
         // A fishing boat, its lamps out for squid.
         const x = Math.round(L + mod(m.clock * 2.6 + 150, R - L + 60) - 30);
@@ -413,6 +457,14 @@ export function lighthouse(c) {
                     glowAt(p, x - 4, 151, 26, 14, [200, 255, 230], 0.22);
                 }
         }
+    });
+    // Sun finds its way through that sky onto the green, and moves along it: the middle of the song.
+    const warm = dye([hex(time === 'night' ? '#8aa8c8' : '#d8f088')], h.amb, hz, 0.08)[0];
+    const [steep, shoreAt, back, shelfAt] = [cliffTop, cliffFoot, hump, ledge].map((f) => known(L, R, f));
+    c.liveBg.push((p, m) => {
+        const v = m.on ? m.mids : 0.12;
+        passingOver(p, m, { y0: 34, y1: 166, x0: L, x1: 112, from: c.from, to: c.to, seed: 29, col: warm, v, a: 0.42, size: 0.6, at: (x, y) => y > steep(x) + 3 && y < shoreAt(x) - 6 });
+        passingOver(p, m, { y0: 122, y1: 166, x0: 272, x1: 420, from: c.from, to: c.to, seed: 30, col: warm, v, a: 0.42, size: 0.5, at: (x, y) => y > back(x) + 3 && y < shelfAt(x) - 2 && !(Math.abs(x - lx) < 7) && !(x > lx && x < lx + 27 && y < ly + 3) });
     });
     // People out along the ridge.
     c.liveBg.push((p, m) => {
@@ -431,7 +483,7 @@ export function lighthouse(c) {
         p.rect(lx - 2, y0 - 2, 5, 4, [255, 252, 224]);
         glowAt(p, lx, y0, 40, 34, [255, 240, 170], 0.7 + 0.2 * m.pulse);
         const a = (Math.PI * m.roll) / 4;
-        const k = dark ? 0.42 + 0.2 * m.energy : 0.16;
+        const k = dark ? 0.36 + 0.34 * m.mids : 0.16;
         for (const s of [0, Math.PI]) {
             const dx = Math.cos(a + s);
             const len = Math.abs(dx) * 480;
@@ -713,6 +765,9 @@ export function harbor(c) {
                 bg.rect(x + e, y - 5, 1, 2, mix(wall, INK, 0.5));
     }
     c.liveBg.push((p, m) => {
+        const sat = (x, y) => (x < 398 || y > 211) && !(Math.abs(x - 330) < 20 && y > 204 && y < 221);
+        swells(p, m, { x0: L, x1: R, y0: 174, y1: 236, rows: 6, from: c.from, to: c.to, crest: mix(water, [255, 255, 255], 0.45), trough: mix(water, INK, 0.4), seed: 35, a: 1.1, at: sat });
+        glitter(p, m, { x0: L, x1: R, y0: 184, y1: 234, n: 240, seed: 36, from: c.from, to: c.to, col: dark ? [214, 224, 255] : [255, 255, 250], at: sat });
         ripples(p, L, R - L, 166, 236, m, mix(water, [255, 255, 255], 0.4), glint(c, h.rim), (x, y) => x < 396 || y > 210);
         for (let i = -20; i <= 20; i++)
             if (speck(i, Math.floor(m.roll * 2), 3) > 0.4)
@@ -728,7 +783,7 @@ export function harbor(c) {
             for (let x = 60; x < Math.min(R, 440); x += 14) {
                 const a = Math.min(1, Math.max(0.15, (x - 34) / 260));
                 p.rect(x, deck(x) - 5, 1, 1, [255, 226, 150], a);
-                glowAt(p, x, deck(x) - 5, 7, 6, [255, 200, 120], (mod(x / 14 - Math.floor(m.t), 4) === 0 ? 0.5 + 0.4 * m.pulse : 0.4) * a);
+                glowAt(p, x, deck(x) - 5, 7, 6, [255, 200, 120], (m.on ? 0.2 + 0.75 * bar(m, Math.floor(x / 14) % 9, 9) : 0.4) * a);
             }
             for (const [x, y] of [[330, 22], [118, 96]])
                 if (Math.sin(m.clock * 2.4) > 0)
@@ -743,10 +798,15 @@ export function harbor(c) {
             const a = Math.min(1, Math.max(0.1, (x - 60) / 240));
             p.rect(x, deck(x) - 3, 2 + a * 3, 1 + a * 1.4, dark ? (d > 0 ? [255, 80, 60] : [255, 246, 210]) : t(hex(['#c8483f', '#e8e2ea', '#3f6fae', '#e0b04a'][q % 4])), a);
         }
+    });
+    c.liveBg.push((p, m) => {
         // The fog, pouring under the roadway and over the top.
         const thick = c.is('fog') ? 1 : 0.18;
         fogBank(p, c, T, 78, fog, 0.72 * thick, m.clock, 3);
-        fogBank(p, c, 122, 208, fog, (0.62 + 0.1 * Math.sin(m.roll * 0.3)) * thick, m.clock * 1.4, 9);
+        // (It thickens and thins with the middle of the song, as slowly as that does.)
+        fogBank(p, c, 122, 208, fog, (0.62 + 0.1 * Math.sin(m.roll * 0.3) + (m.on ? 0.4 * (m.mids - 0.35) : 0)) * thick, m.clock * 1.4, 9);
+    });
+    c.liveBg.push((p, m) => {
         // Pelicans, in a line, low over the water.
         for (let q = 0; q < 9; q++) {
             const x = L + mod(m.clock * 13 - q * 13 + 300, R - L + 160) - 20;
@@ -765,7 +825,8 @@ export function harbor(c) {
         c.touch.push({ id: 'boat', kind: 'poke', x: 34, y: 158, w: 124, h: 62, far: true });
         c.liveBg.push((p, m) => {
             // The fishing boat at its mooring.
-            const y = Math.round(m.on ? swing(m.roll, 2) * 2 : Math.sin(m.clock * 1.1) * 1.4);
+            // The heavier the bass, the more it rolls.
+            const y = Math.round(m.on ? swing(m.roll, 2) * (0.8 + 3.4 * m.bass) : Math.sin(m.clock * 1.1) * 1.4);
             for (let q = 0; q < 30; q++)
                 p.rect(40 + q * 4 + (speck(q, 1) - 0.5) * 4, 222 + (q % 4) * 2, 6, 1, mix(water, t(pal.primary), 0.6), 0.6);
             paint(p, poly([[34, 196 + y], [158, 190 + y], [146, 220 + y], [50, 220 + y]]), ramp(t(pal.primary)), { sh: 5, hi: 2 });
@@ -790,7 +851,7 @@ export function harbor(c) {
             p.line(125, 130 + y, 102, 160 + y, t(INK));
             p.line(125, 130 + y, 152, 192 + y, t(INK));
             for (let q = 0; q < 6; q++)
-                p.rect(128 + q * 4, 137 + q * 9 + y, 4, 4, t([pal.accent, pal.secondary, hex('#f0c653')][q % 3]));
+                p.rect(128 + q * 4 + Math.round(m.on ? swing(m.t + q) * 2.4 * m.mids : 0), 137 + q * 9 + y, 4, 4, t([pal.accent, pal.secondary, hex('#f0c653')][q % 3]));
             for (let q = 0; q < 4; q++)
                 paint(p, box(106 + q * 10, 184 - (q % 2) * 3 + y, 9, 9), ramp(t(hex('#c98a4a'))), { sh: 2 });
             // Its horn, on a touch.
@@ -1125,7 +1186,9 @@ export function reef(c) {
     ridge(226, 0.52, 2);
     c.touch.push({ id: 'jelly', kind: 'poke', x: 60, y: 30, w: 150, h: 110, far: true }, { id: 'turtle', kind: 'poke', x: 220, y: 60, w: 160, h: 70, far: true });
     c.liveBg.push((p, m) => {
-        // A school that turns as one.
+        // The broken light of the surface, with the highs.
+        glitter(p, m, { x0: L, x1: R, y0: T + 2, y1: T + 24, n: 150, seed: 37, from: c.from, to: c.to, col: k.ray });
+        // A school that turns as one, and flashes its sides.
         const a = m.clock * 0.16;
         const [sx, sy] = [240 + Math.cos(a) * Math.min(250, (R - L) / 2), 116 + Math.sin(a * 2.3) * 34];
         const d = -Math.sin(a) > 0 ? 1 : -1;
@@ -1137,7 +1200,7 @@ export function reef(c) {
             p.rect(x - 2 * s, y - s, 4 * s, 2 * s, col);
             p.rect(x + d * 2 * s, y - s + 1, s, Math.max(1, s), col);
             p.rect(x - d * (2 * s + 1), y - s, 1, 2 * s, mix(col, INK, 0.2));
-            p.rect(x - 2 * s, y, 4 * s, 1, mix(col, [255, 255, 255], 0.5));
+            p.rect(x - 2 * s, y, 4 * s, 1, mix(col, [255, 255, 255], m.on ? Math.min(1, 0.2 + 0.9 * m.highs * (0.4 + 0.6 * Math.max(0, Math.sin(m.clock * 2 + i)))) : 0.5));
             p.set(x + d * 2 * s, y - s + 1, INK);
         }
         // Jellyfish, opening and closing in time.
@@ -1297,7 +1360,8 @@ export function reef(c) {
     }
     // Fans, that bend with the swell; anemones with a fish at home in each.
     c.live.push((p, m) => {
-        const bend = m.on ? swing(m.roll, 2) * (1.5 + 3 * m.energy) : Math.sin(m.clock * 0.8) * 2.4;
+        // The bass is the swell going over.
+        const bend = m.on ? swing(m.roll, 2) * (0.8 + 5 * m.bass) : Math.sin(m.clock * 0.8) * 2.4;
         for (const [x, y, s, i] of [[30, 240, 34, 2], [476, 236, 42, 0], [-196, 232, 38, 4], [682, 226, 36, 2]]) {
             const cc = col(i).map(t);
             for (let r = -8; r <= 8; r++)
@@ -1464,7 +1528,7 @@ export function reef(c) {
             const on = 0.5 + 0.5 * Math.sin(m.clock * 1.3 + i * 2.1);
             if (dark) {
                 if (on > 0.4)
-                    glowAt(p, x, y, 5, 5, [110, 255, 230], 0.6 * on + 0.3 * m.highs);
+                    glowAt(p, x, y, 5, 5, [110, 255, 230], (m.on ? 0.3 + 0.7 * m.highs : 0.6) * on);
             }
             else
                 p.set(x, y, [240, 252, 255], 0.5 * on);

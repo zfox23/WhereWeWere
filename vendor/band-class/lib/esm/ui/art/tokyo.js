@@ -6,7 +6,7 @@
  */
 import { hex, mix, rng } from '../pixel';
 import { rough, speck, tone, vivid } from './canvas';
-import { CITY, DECK, billboard, low, showLights } from './city';
+import { CITY, DECK, billboard, glints, hears, low, showLights } from './city';
 import { bar, facade } from './lights';
 import { block, clouds, dye, soil, tinter, tones, folk } from './land';
 import { bigText, daylight, isDark, sky, steam } from './scenery';
@@ -51,6 +51,19 @@ function tower(p, x, base, tall, red, white, side) {
     for (const [u, w, hh] of [[0.36, 9, 7], [0.68, 5, 4]])
         paint(p, box(round(x - w), round(base - u * tall - hh), w * 2 + 1, hh), ramp(white[white.length - 1]), { sh: 1, hi: 1 });
 }
+/** Something painted on the ground, over again: for what stands in front of whoever's walking by. */
+const again = (c, s) => (p) => {
+    const q = c.fg;
+    for (let j = 0; j < s.h; j++)
+        for (let i = 0; i < s.w; i++) {
+            const [x, y] = [s.x + i, s.y + j];
+            if (!s.bits[j * s.w + i] || x < c.from || x > c.to)
+                continue;
+            const k = ((y + q.oy) * q.w + x + q.ox) * 4;
+            if (q.data[k + 3] === 255)
+                p.set(x, y, [q.data[k], q.data[k + 1], q.data[k + 2]]);
+        }
+};
 export function tokyo(c) {
     const { bg, fg, L, R, T, B, pal, time } = c;
     const h = daylight(c, time === 'night' ? { sky: ['#0a0a1e', '#141330', '#241c46', '#3c2a58'], amb: [118, 106, 140], fig: [226, 206, 226], rim: [255, 120, 200], rimA: 0.7 } : {});
@@ -95,12 +108,15 @@ export function tokyo(c) {
     });
     distance(c, 0.06);
     // --- the street, narrowing to it ---
+    const panes = [];
     const row = (x0, wide, lows, more, far, seed, plays) => {
         const l = { ...look, wall: look.wall.map((v) => mix(v, look.haze, far)), mist: far };
         for (const e of [-1, 1])
             for (let x = e < 0 ? 250 - x0 - wide : 250 + x0, k = 0; e < 0 ? x > L - wide : x < R; x += e * (wide + 1), k++) {
                 const hh = round(lows + speck(k, e + 2, seed) * more);
                 block(bg, GROUND, x, wide, hh, k % 3 ? 'flat' : 'tank', l, h.side, seed * 40 + k * 2 + (e > 0 ? 1 : 0));
+                for (let g = 0; g < 7; g++)
+                    panes.push([x + 2 + floor(speck(g, k * 2 + e, seed + 1) * (wide - 4)), GROUND - 36 - floor(speck(g, k * 2 + e, seed + 2) * (hh - 40))]);
                 const n = k * 2 + (e > 0 ? 1 : 0);
                 if (dark && plays.includes(n))
                     within(c, (p, m) => facade(p, m, { x, w: wide, base: GROUND, top: GROUND - hh, cols: showLights(pal)[n % 3], seed: n }));
@@ -136,8 +152,12 @@ export function tokyo(c) {
             far.push({ x: 250 + e * (30 + k * 13) - (e < 0 ? 12 : 0), y: 138 + ((k * 17 + (e > 0 ? 9 : 0)) % 34), s: WORDS[(k * 3 + (e > 0 ? 1 : 0)) % 6], k: k * 3 + (e > 0 ? 2 : 0), z: 1 });
     within(c, signs(far));
     distance(c, 0.15);
+    panes.length = 0;
     // The Yamanote line, over the street on its viaduct.
     row(70, 30, 104, 40, 0.14, 22, [0, 3]);
+    const front = panes.splice(0);
+    if (!dark)
+        within(c, (p, m) => glints(p, m, c, front, 0.9, h.sun));
     const conc = at(tones('#4c4a52', '#6e6c74', '#94929a', '#bcbac0'), 0.08);
     for (let x = L; x < R; x++) {
         for (let j = 0; j < 9; j++)
@@ -151,7 +171,7 @@ export function tokyo(c) {
         const s = passing(m, 'train', 19, 8, 13);
         if (s >= 8)
             return;
-        const x0 = c.from - 330 + (s / 8) * (c.to - c.from + 660);
+        const x0 = L - 20 + (s / 8) * (R - L + 370);
         for (let k = 0; k < 6; k++) {
             const x = round(x0 - k * 54);
             if (x > c.to || x + 52 < c.from)
@@ -190,6 +210,10 @@ export function tokyo(c) {
         near.push({ x, y: 98 + ((n * 23) % 30), s: WORDS[n % 8], k: n * 3 + 1, z: n % 3 === 0 ? 2 : 1 });
     for (const [n, x] of [RIGHT - 6, RIGHT + 18, 440, 462, 488, 512, 540, 566, 600, 640, 680, 720, 770, 820, 870].entries())
         near.push({ x, y: 104 + ((n * 19) % 28), s: WORDS[(n + 3) % 8], k: n * 5 + 2, z: n % 3 === 1 ? 2 : 1 });
+    // (The stall's in front of these: they hang clear of its roof.)
+    for (const s of near)
+        if (s.x < 12 && s.x + 7 * s.z + 6 > -114)
+            s.y = min(s.y, 152 - [...s.s].length * 8 * s.z - 4);
     c.touch.push({ id: 'signs', kind: 'flip', x: L, y: 34, w: LEFT - L, h: 130 }, { id: 'signs', kind: 'flip', x: RIGHT, y: 34, w: R - RIGHT, h: 130 });
     const neon = [vivid(pal.accent), hex('#2f7fe8'), vivid(pal.primary, 0.58), hex('#f0c22c'), hex('#e8303c'), hex('#22b8a0'), vivid(pal.secondary)];
     if (shine)
@@ -253,21 +277,24 @@ export function tokyo(c) {
         }
         for (let j = 0; j < 46; j += 2)
             p.rect(X - 12 + sin(m.clock + j * 0.4) * 2, 216 + j, 6 + j * 0.05, 1, [255, 150, 60], 0.3 * (1 - j / 50));
-        // Rings where drops land.
-        for (let k = 0; k < 26; k++) {
+        // Rings where drops land: more of them for the highs.
+        const drops = 16 + 34 * hears(m, 'highs');
+        for (let k = 0; k < drops; k++) {
             const u = mod(m.clock * 1.3 + k * 0.37, 1);
-            const x = c.from + mod(k * 71 + floor(m.clock * 1.3 + k * 0.37) * 37, c.to - c.from);
+            const x = L + mod(k * 71 + floor(m.clock * 1.3 + k * 0.37) * 137, R - L);
+            if (x < c.from || x > c.to)
+                continue;
             const y = 226 + mod(k * 29, max(20, min(B, 300) - 230));
             const r = 1 + u * 5;
             for (const [a, b] of [[-r, 0], [r, 0], [-r * 0.7, -r * 0.25], [r * 0.7, -r * 0.25], [-r * 0.7, r * 0.25], [r * 0.7, r * 0.25]])
-                p.set(x + a, y + b, [214, 226, 255], 0.55 * (1 - u));
+                p.set(x + a, y + b, [214, 226, 255], 0.55 * (1 - u) * min(1, drops - k));
         }
     });
     c.live.push((p, m) => {
         // A taxi goes through, then everybody else, under umbrellas, all ways at once.
         const s = mod(m.clock, 17);
         if (s < 5) {
-            const x = round(c.to + 40 - (s / 5) * (c.to - c.from + 80));
+            const x = round(R + 40 - (s / 5) * (R - L + 80));
             const y = 230;
             const car = ramp(t(hex('#f0c22c')));
             shadow(p, x, y + 1, 28, 0.34);
@@ -324,7 +351,7 @@ export function tokyo(c) {
         paint(p, box(-104, 222, 104, 5), ramp(t(hex('#b07a4c'))), { sh: 1, hi: 1 });
         for (let k = 0; k < 6; k++) {
             const x = -98 + k * 16;
-            const w = round(m.on ? sin(((m.t + k) * PI) / 2 + PI / 2) * (0.4 + 1.2 * m.energy) : sin(m.clock + k));
+            const w = round(m.on ? sin(((m.t + k) * PI) / 2 + PI / 2) * (0.3 + 2.4 * m.mids) : sin(m.clock + k));
             paint(p, poly([[x, 173], [x + 14, 173], [x + 14 + w, 188], [x + w, 188]]), ramp(t(hex('#28407a'))), { sh: 2, hi: 1 });
             if ('ラーメン'[k - 1])
                 kana(p, x + 4 + round(w / 2), 177, 'ラーメン'[k - 1], t([246, 244, 236]));
@@ -349,7 +376,7 @@ export function tokyo(c) {
         // The lanterns.
         for (let k = 0; k < 5; k++) {
             const v = !lanternsOn ? 0 : m.on ? bar(m, k * 2, 10) : 0.45;
-            const x = round(-98 + k * 23.5 + (m.on ? sin(((m.t + k + 1) * PI) / 2 + PI / 2) * (0.5 + m.energy) : sin(m.clock + k)));
+            const x = round(-98 + k * 23.5 + (m.on ? sin(((m.t + k + 1) * PI) / 2 + PI / 2) * (0.3 + 3 * m.bass) : sin(m.clock + k)));
             paint(p, ell(x, 199, 6, 8), ramp(lanternsOn ? mix([222, 38, 30], [255, 170, 96], 0.15 + 0.5 * v) : t(hex('#d8281e'))), { sh: 2, hi: 2 });
             kana(p, x - 3, 196, '酒', lanternsOn ? [60, 10, 10] : t(INK));
             p.rect(x - 3, 190, 7, 2, t(INK));
@@ -358,6 +385,26 @@ export function tokyo(c) {
                 glowAt(p, x, 199, 18, 18, [255, 90, 50], 0.3 + 0.55 * v);
         }
     });
+    // Tall banners on the pavement, either side: the bass fills one, the middle of the song the other.
+    for (const [k, x] of [96, 372].entries()) {
+        fg.rect(x, 160, 2, 66, hex('#c8ccd4'));
+        fg.rect(x - 4, 224, 10, 3, hex('#4a4854'));
+        fg.rect(x, 160, 16, 1, hex('#c8ccd4'));
+        c.live.push((p, m) => {
+            const v = hears(m, k ? 'mids' : 'bass', 0.2);
+            const [back, ink] = HUES[k ? 1 : 0];
+            for (let j = 0; j < 50; j++) {
+                const u = j / 50;
+                const turn = u * 6 - m.clock * 2.8 + k;
+                const [dx, lit] = [(0.5 + 6 * v) * u * sin(turn), Math.cos(turn) * v];
+                p.rect(x + 2 + dx, 161 + j, 13, 1, t(mix(back, lit > 0 ? [255, 255, 255] : INK, abs(lit) * 0.24)));
+            }
+            ['ラーメン', 'カラオケ'][k].split('').forEach((ch, i) => {
+                const u = (6 + i * 11) / 50;
+                kana(p, round(x + 5 + (0.5 + 6 * v) * u * sin(u * 6 - m.clock * 2.8 + k)), 164 + i * 11, ch, t(ink));
+            });
+        });
+    }
     // Two machines that never close, and a good dog who waited.
     for (const [n, x] of [414, 436].entries()) {
         shadow(fg, x + 10, 248, 13, 0.3);
@@ -372,11 +419,6 @@ export function tokyo(c) {
         if (dark)
             c.lights.push({ x: x + 10, y: 240, rx: 34, ry: 30, col: [210, 236, 255], a: 0.7 });
     }
-    c.live.push((p, m) => {
-        for (const [n, x] of [414, 436].entries())
-            for (let i = 0; i < 5; i++)
-                p.rect(x + 3 + i * 3, 229, 2, 2, mod(i + n + floor(m.t * 2), 5) === 0 ? [140, 255, 170] : t(hex('#4a7a5a')));
-    });
     c.touch.push({ id: 'hachiko', kind: 'poke', x: 482, y: 206, w: 40, h: 58 });
     shadow(fg, 502, 264, 24, 0.3);
     paint(fg, box(484, 244, 37, 20), ramp('#8a8690'), { sh: 3, hi: 1 });
@@ -391,6 +433,14 @@ export function tokyo(c) {
         paint(fg, poly([[a - 3, 213], [a, b], [a + 4, 212]]), bronze, { sh: 1, hi: 1 });
     fg.rect(495, 215, 2, 2, INK);
     fg.rect(487, 218, 2, 2, INK);
+    // (Everyone goes by behind these.)
+    for (const s of [box(414, 204, 21, 44), box(436, 204, 21, 44), box(484, 244, 37, 20), blob([[490, 245], [491, 232], [496, 222], [506, 222], [512, 232], [515, 245]]), ell(499, 217, 8, 7), box(488, 217, 7, 5), poly([[491, 213], [494, 206], [498, 212]]), poly([[503, 213], [506, 206], [510, 212]])])
+        c.live.push(again(c, s));
+    c.live.push((p, m) => {
+        for (const [n, x] of [414, 436].entries())
+            for (let i = 0; i < 5; i++)
+                p.rect(x + 3 + i * 3, 229, 2, 2, mod(i + n + floor(m.t * 2), 5) === 0 ? [140, 255, 170] : t(hex('#4a7a5a')));
+    });
     c.live.push((p, m) => {
         const s = m.since('hachiko');
         if (s < 2.4)

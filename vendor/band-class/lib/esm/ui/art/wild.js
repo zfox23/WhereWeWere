@@ -2,7 +2,7 @@
 import { Px, hex, mix, rng } from '../pixel';
 import { patch, bayer, noise, rough, speck, tone, vivid } from './canvas';
 import { dip, swing } from './dance';
-import { bar, curtain, fireflies, laser, starlight, way } from './lights';
+import { bar, curtain, fireflies, heard, laser, starlight, way } from './lights';
 import { distance, growing, laid, moved, INK, blob, box, ell, extra, glowAt, limb, mod, motes, paint, passing, poly, ramp, screen, shadow, within } from './stage';
 import { birds, daylight, isDark, ripples, sky, steam } from './scenery';
 import { along, balloon, boulder, campfire, clouds, dye, falls, fir, folk, leafy, milkyWay, mirror, onlooker, range, sea, soil, tinter, tones, tuft } from './land';
@@ -51,6 +51,133 @@ const beast = (p, x, y, d, z, col, up) => {
     p.rect(hd[0] + 2 * d, hd[1] - 1, 1, 2, INK);
     return hd;
 };
+/** Whether there's ground at (x, y) with nothing standing on it. */
+const bare = (c, x, y) => {
+    const g = c.ground ?? c.floorboards;
+    const [i, j] = [Math.round(x) + c.fg.ox, Math.round(y) + c.fg.oy];
+    return !g || i < 0 || j < 0 || i >= c.fg.w || j >= c.fg.h || g.at[j * c.fg.w + i] === 2;
+};
+/** Glints on small waves, on leaves, on glass a long way off: the highs, each coming and going at its own pace, wider the nearer it is. */
+export function glitter(p, m, o) {
+    const v = m.on ? m.highs : 0.12;
+    if (v < 0.04)
+        return;
+    for (let k = 0; k < o.n; k++) {
+        const x = o.x0 + speck(k, 1, o.seed) * (o.x1 - o.x0);
+        if (x < o.from || x > o.to)
+            continue;
+        const g = Math.sin(m.clock * (0.9 + speck(k, 3, o.seed) * 1.3) + k * 2.4);
+        if (g < 0.2)
+            continue;
+        const u = speck(k, 2, o.seed);
+        const y = o.y0 + u * (o.y1 - o.y0);
+        if (o.at && !o.at(x, y))
+            continue;
+        const b = Math.min(1, v * 1.25) * g * g * (o.a ?? 0.9);
+        const w = 1 + Math.round(u * 2.4 * g);
+        p.rect(x - w, y, w * 2, 1, o.col, b);
+        if (b > 0.5 && k % 3 === 0)
+            for (const e of [-1, 1])
+                p.set(x, y + e, o.col, b * 0.6);
+    }
+}
+/** Long low swells coming in, crest and trough: the bass lifts them. */
+export function swells(p, m, o) {
+    const v = m.on ? m.bass : 0.14;
+    if (v < 0.04)
+        return;
+    const beat = m.on ? m.roll : m.clock * 0.5;
+    const [x0, x1] = [Math.max(o.x0, o.from), Math.min(o.x1, o.to)];
+    for (let k = 0; k < o.rows; k++) {
+        const a = mod(beat * 0.045 + k / o.rows, 1);
+        const y0 = o.y0 + a * a * (o.y1 - o.y0);
+        const much = v * Math.sin(a * Math.PI) ** 0.6 * (o.a ?? 1);
+        const deep = 1 + Math.round(a * 3 * (0.5 + v));
+        for (let x = Math.ceil(x0 / 2) * 2; x < x1; x += 2) {
+            const n = noise(x / 46 + k * 9, beat * 0.06, o.seed) - 0.34;
+            if (n < 0)
+                continue;
+            const y = Math.round(y0 + 3 * Math.sin(x * 0.014 + k * 2) + Math.sin(x * 0.045 + k));
+            if (o.at && !o.at(x, y))
+                continue;
+            const b = much * Math.min(1, n * 5);
+            p.rect(x, y, 2, 1, o.crest, 0.6 * b);
+            p.rect(x, y + 1, 2, deep, o.trough, 0.42 * b);
+        }
+    }
+}
+/** Grass that the wind gets into: the middle of the song leans it over and back, a bank of it at a time. `foot(x)`: where the ground is; it grows `deep` px on down from there. */
+export function blades(p, m, o) {
+    for (let k = 0; k < o.n; k++) {
+        const x = o.x0 + speck(k, 1, o.seed) * (o.x1 - o.x0);
+        if (x < o.from - 12 || x > o.to + 12)
+            continue;
+        const u = speck(k, 2, o.seed);
+        const y = o.foot(x) + 2 + u * o.deep;
+        if (Math.abs(x - 240) < 46 || o.not?.(x, y) || (o.on && !bare(o.on, x, y)))
+            continue;
+        const up = o.tall * (0.55 + 0.45 * u) * (0.7 + 0.6 * speck(k, 3, o.seed));
+        const own = (speck(k, 4, o.seed) - 0.5) * up * 0.5;
+        const wind = Math.sin(m.clock * 0.9 + x * 0.03) * 1.1 + (m.on ? up * 0.62 * m.mids * swing(m.t - Math.floor(x / 80), 2) : 0);
+        const col = o.cols[k % o.cols.length];
+        const [mx, my] = [x + (own + wind) * 0.35, y - up * 0.6];
+        p.line(x, y, mx, my, mix(col, INK, 0.24));
+        p.line(mx, my, x + own + wind, y - up * (1 - Math.min(0.24, Math.abs(own + wind) / up * 0.2)), col);
+    }
+}
+/** A height along x, worked out once for each px from `L` to `R`: for asking of every pixel of every frame. */
+export function known(L, R, f) {
+    const at = Float32Array.from({ length: Math.ceil(R - L) + 1 }, (_, i) => f(L + i));
+    return (x) => at[Math.max(0, Math.min(at.length - 1, Math.round(x) - L))];
+}
+/** Cloud shadow, or sun, going over the land in great slow patches, as strong as `v`. */
+export function passingOver(p, m, o) {
+    const [x0, x1] = [Math.max(o.from, o.x0 ?? -Infinity), Math.min(o.to, o.x1 ?? Infinity)];
+    if (x1 <= x0 || o.v < 0.04)
+        return;
+    const s = o.size ?? 1;
+    const over = patch((x, y) => noise((x - m.clock * 5) / (64 * s), y / (24 * s), o.seed) * 0.8 + noise((x - m.clock * 5) / (20 * s), y / (9 * s), o.seed + 1) * 0.2, x0, x1, 8, 4);
+    const a = o.v * (o.a ?? 0.5);
+    for (let y = o.y0; y < o.y1; y++) {
+        const row = over(y);
+        for (let i = 0; i < row.length; i++) {
+            const n = (row[i] - 0.5) * 4;
+            if (n > 0.03 && n > bayer(x0 + i, y) && o.at(x0 + i, y))
+                p.set(x0 + i, y, o.col, a);
+        }
+    }
+}
+/** Seeds, midges, grit with the sun on it: specks on the air, that show with the highs. */
+export function chaff(p, m, o) {
+    const v = m.on ? m.highs : 0.16;
+    if (v < 0.04)
+        return;
+    for (let k = 0; k < o.n; k++) {
+        const x = o.x0 + mod(speck(k, 1, o.seed) * (o.x1 - o.x0) + m.clock * (3 + (k % 4) * 1.6), o.x1 - o.x0) + Math.sin(m.clock * 1.1 + k) * 5;
+        if (x < o.from || x > o.to)
+            continue;
+        const y = o.y0 + speck(k, 2, o.seed) * (o.y1 - o.y0) + Math.sin(m.clock * 0.8 + k * 2.1) * 5;
+        const b = Math.min(1, v * 1.3) * (0.35 + 0.65 * Math.max(0, Math.sin(m.clock * 0.7 + k * 1.7))) * (o.a ?? 0.9);
+        p.rect(x, y, k % 3 ? 2 : 1, k % 5 ? 1 : 2, o.col, b);
+    }
+}
+/** Grit on the ground, that a heavy bass has off it between the beats. */
+export function grit(p, m, o) {
+    const v = m.on ? m.bass : 0;
+    if (v < 0.12)
+        return;
+    for (let k = 0; k < o.n; k++) {
+        const x = o.x0 + speck(k, 1, o.seed) * (o.x1 - o.x0);
+        if (x < o.from || x > o.to)
+            continue;
+        const y = o.y0 + speck(k, 2, o.seed) * (o.y1 - o.y0);
+        const up = Math.round((1 - dip(m.t + (k & 1))) * v * (2 + 5 * speck(k, 3, o.seed)));
+        if (up < 1 || (o.on && !bare(o.on, x, y)))
+            continue;
+        p.rect(x, y, 2, 1, INK, 0.3);
+        p.rect(x, y - up, k % 3 ? 1 : 2, 1, o.col, o.a ?? 0.9);
+    }
+}
 const lit = (c) => ({ ambient: c.figure.ambient, rim: c.figure.rim.col, a: c.figure.rim.a, side: c.figure.rim.side });
 export function forest(c) {
     const { bg, fg, L, R, T, B, pal, time } = c;
@@ -74,6 +201,7 @@ export function forest(c) {
     distance(c, 0.05);
     // Rank behind rank of trees, turning: green firs, gold birch, red maple.
     const FALL = [tones('#6a2414', '#a83c1c', '#dc6428', '#f6943c', '#ffc868'), tones('#7a4a10', '#b87a18', '#e8ac2c', '#fcd454', '#fff2a0'), tones('#5a1a1c', '#8e2828', '#c43c34', '#e8644c', '#ff9c78'), tones('#3a4a1c', '#5c742a', '#8aa03a', '#bccc58', '#e4ec90')];
+    const leaves = FALL.map((v) => dye(v, h.amb, hz, 0.1)[4]);
     const q = rng(c.seed + 11);
     for (const [y, s, step, far] of [[176, 30, 9, 0.5], [184, 44, 13, 0.3], [194, 62, 19, 0.12]]) {
         for (let x = L - 16; x < R + 20; x += step * (0.7 + q() * 0.6)) {
@@ -86,6 +214,19 @@ export function forest(c) {
         }
         if (y === 184)
             distance(c, 0.2);
+        if (y === 194)
+            within(c, (p, m) => {
+                // The wind goes through the leaves, and turns them to the light.
+                const v = m.on ? m.mids : 0.12;
+                for (let k = 0; k < 420; k++) {
+                    const x = L + speck(k, 1, 177) * (R - L);
+                    if (x < c.from || x > c.to || Math.abs(x - 226) < 24)
+                        continue;
+                    const g = Math.sin(m.clock * 1.4 + x * 0.045 + speck(k, 3, 177) * 2);
+                    if (g > 0.1)
+                        p.rect(x, 154 + speck(k, 2, 177) * 30, 2, 1, leaves[k % 4], Math.min(0.9, v * g * 1.2));
+                }
+            });
     }
     // --- the river: wide, shallow, white between the stones ---
     const wet = mix(mix(hex('#6f98a4'), hex(h.sky[1]), 0.35), [255, 255, 255], time === 'day' ? 0.16 : 0);
@@ -143,14 +284,16 @@ export function forest(c) {
             bg.set(hx - 2 + i, hy + 2 + j + i * 0.12, logs[j ? 0 : 3]);
     for (const e of [6, 14, 22])
         bg.rect(hx - 2 + e, hy + 4, 1, 5, logs[0]);
-    c.liveBg.push((p, m) => {
-        // Quick water, always on its way down to us.
+    within(c, (p, m) => {
+        // Quick water, always on its way down to us. (Behind the stones by the bank.) The bass is the weight of it.
+        swells(p, m, { x0: L, x1: R, y0: 200, y1: 262, rows: 6, from: c.from, to: c.to, crest: white, trough: mix(wet, INK, 0.55), seed: 175 });
         for (let k = 0; k < Math.round((R - L) * 0.62); k++) {
             const a = mod(k * 0.6180339 + (m.roll * 0.05 + m.clock * 0.03) * (0.7 + speck(k, 3) * 0.6), 1);
             const y = 196 + a * a * 66;
             const x = 240 + (speck(k, 1) - 0.5) * (R - L) * (0.62 + a * 0.5) + 6 * Math.sin(y * 0.2 + k);
             p.rect(x, y, 2 + a * 7, 1, white, 0.3 + 0.4 * speck(k, 2) + 0.2 * m.highs);
         }
+        glitter(p, m, { x0: L, x1: R, y0: 198, y1: 258, n: 260, seed: 176, from: c.from, to: c.to, col: dark ? [206, 220, 255] : [255, 255, 246] });
         foam(p, m, (y) => y < NEAR);
         steam(p, hx + 11, hy - 38, m, 0.4);
         if (dark)
@@ -405,25 +548,28 @@ export function observatory(c) {
     // Down in the valley: a sea of cloud, slowly turning over.
     const [ca, cb, cc] = (time === 'night' ? ['#16243c', '#26384e', '#3e5264'] : time === 'day' ? ['#c89a84', '#f2ccaa', '#fff4dc'] : DECK[time]).map(hex);
     const swell = [ca, mix(ca, cb, 0.5), cb, mix(cb, cc, 0.5), cc];
-    c.liveBg.push((p, m) => {
+    bg.rect(L, 190, R - L, 76, cb);
+    // (Under the ridges: they're nearer. It heaves with the bass.)
+    within(c, (p, m) => {
+        const heave = m.on ? 1.5 * m.bass : 0.2;
         const drift = patch((x, y) => {
             const z = (y - 164) / 26;
             return noise((x - 240) / (32 * z) + m.clock * 0.022, y / (5 * z), 6) * 0.62 + noise((x - 240) / (12 * z) - m.clock * 0.03, y / (2.6 * z), 7) * 0.38;
-        }, c.from, c.to, 3, 1);
+        }, c.from, c.to, 4, 2);
         for (let y = 172; y < 258; y++) {
             const row = drift(y);
             for (let x = c.from; x < c.to; x++) {
                 const n = row[x - c.from];
                 if (y < 177 && n < 0.5 + (177 - y) * 0.05)
                     continue;
-                p.set(x, y, tone(swell, n * 1.5 - 0.24 + (y < 184 ? 0.12 : 0), x, y));
+                p.set(x, y, tone(swell, n * 1.5 - 0.24 + (y < 184 ? 0.12 : 0) + (n - 0.5) * heave, x, y));
             }
         }
     });
     // --- lanterns, let go from the valley ---
     const letting = c.is('lanterns', dark);
     c.touch.push({ id: 'lanterns', kind: 'flip', x: 196, y: 180, w: 100, h: 36, far: true });
-    c.liveBg.push((p, m) => {
+    within(c, (p, m) => {
         if (!letting)
             return;
         for (let k = 0; k < 44; k++) {
@@ -438,7 +584,7 @@ export function observatory(c) {
                 const w = s * (0.72 + 0.4 * Math.sin((1 - j / (s * 2.6)) * 2.2));
                 p.rect(x - w, y - s * 1.3 + j, w * 2, 1, mix([214, 84, 24], [255, 232, 150], Math.min(1, j / (s * 2.6) + beat)), v);
             }
-            glowAt(p, x, y, s * 3.6, s * 3.6, [255, 150, 60], (0.42 + beat) * v);
+            glowAt(p, x, y, s * 3.6, s * 3.6, [255, 150, 60], ((m.on ? 0.26 + 0.44 * m.mids : 0.42) + beat) * v);
         }
     });
     distance(c, 0.06);
@@ -464,7 +610,7 @@ export function observatory(c) {
             continue;
         fir(x < 240 ? west : east, x, Math.round((x < 240 ? left : right)(x) + 4 + down), tall, dye(time === 'day' ? tones('#4a3014', '#7c541c', '#b88428', '#e8b444', '#ffe08a') : PINE, h.amb, hz, 0.05), h.side, seed);
     }
-    c.liveBg.push((p) => p.blit(west, L, 64));
+    bg.blit(west, L, 64);
     distance(c, 0.25);
     // The big telescope over there: touch it, and its dome opens.
     c.rate = 0.4;
@@ -485,8 +631,8 @@ export function observatory(c) {
     east.rect(bx + 6, by - 5, 6, 10, dye([hex('#4a4658')], h.amb)[0]);
     east.rect(bx - 12, by - 4, 5, 4, dark ? [255, 206, 120] : dye([hex('#5f7f96')], h.amb)[0]);
     c.touch.push({ id: 'dome', kind: 'flip', x: bx - 22, y: by - 34, w: 44, h: 42, far: true });
+    bg.blit(east, Math.max(L, 258), 64);
     c.liveBg.push((p, m) => {
-        p.blit(east, Math.max(L, 258), 64);
         if (dark)
             glowAt(p, bx - 9, by - 2, 16, 12, [255, 190, 100], 0.4);
         if (open)
@@ -506,14 +652,20 @@ export function observatory(c) {
                 fg.set(x, y, tone(tones('#2e3a24', '#4a5a32', '#6c7c42', '#98a05a'), rough(x / 3, y / 3, 50, 2), x, y));
         }
     }
-    const blades = time === 'day' ? tones('#5a4420', '#8a6a30', '#c09a48', '#e8c878', '#fff0b0') : tones('#3a4028', '#5c6438', '#848c50', '#aeb070');
+    const tuftsOf = time === 'day' ? tones('#5a4420', '#8a6a30', '#c09a48', '#e8c878', '#fff0b0') : tones('#3a4028', '#5c6438', '#848c50', '#aeb070');
+    const blades_ = tuftsOf.slice(1).map(t);
     for (let k = 0; k < Math.round((R - L) / 13); k++) {
         const x = L + q() * (R - L);
         if (Math.abs(x - 240) < 36)
             continue;
-        tuft(fg, x, Math.min(B, 300) - 2 - q() * 32 + (B > 300 ? q() * (B - 300) : 0), 0.5 + q() * 0.4, blades, q, 14);
+        tuft(fg, x, Math.min(B, 300) - 2 - q() * 32 + (B > 300 ? q() * (B - 300) : 0), 0.5 + q() * 0.4, tuftsOf, q, 14);
     }
     laid(c, 186, top);
+    c.live.push((p, m) => {
+        blades(p, m, { on: c, x0: L, x1: R, foot: () => 262, deep: 40, n: 150, tall: 17, cols: blades_, seed: 181, from: c.from, to: c.to });
+        if (!dark)
+            chaff(p, m, { x0: L, x1: R, y0: 186, y1: 276, n: 150, seed: 182, from: c.from, to: c.to, col: t([255, 246, 214]) });
+    });
     // Someone up on the knob, looking; a cairn.
     moved(c, -120, () => c.live.push((p, m) => {
         const ink = dark ? mix(t(hex('#2c2a3c')), INK, 0.4) : t(hex('#4a3f58'));
@@ -627,12 +779,17 @@ export function garden(c) {
         for (let x = 130; x < 208; x++)
             if (1 - Math.hypot((x - 168) / 36, (y - 48) / 9) + (rough(x / 10, y / 4, 6, 4) - 0.5) * 1.3 > bayer(x, y) * 0.4)
                 bg.set(x, y, tone(DECK[time].map(hex), 0.9 - (y - 38) * 0.035, x, y));
+    // The shadows of clouds go up it with the bass.
+    const steep = dye([hex('#24405c')], h.amb, hz, 0.1)[0];
+    const flank = known(L, R, fuji);
+    within(c, (p, m) => passingOver(p, m, { y0: 66, y1: 170, x0: 60, x1: 292, from: c.from, to: c.to, seed: 188, col: steep, v: m.on ? m.bass : 0.12, a: 0.5, at: (x, y) => y > flank(x) + 2 }));
     distance(c, 0.04);
     // A pagoda on its wooded knoll, five roofs up.
     c.rate = 0.25;
     const knoll = along([[-190, 190], [-150, 176], [-110, 160], [-84, 153], [-52, 153], [-20, 164], [20, 180], [50, 190]]);
     // Woods along the lake, new green against dark.
     const BLOOM = tones('#a85a80', '#d484a4', '#f0aac2', '#fdd0dc', '#fff4f6');
+    const sheen = dye([hex('#e4ffb0')], h.amb, hz, 0.1)[0];
     const FRESH = tones('#2c5a24', '#478430', '#6cae40', '#9cd45c', '#d0f090');
     const q = rng(c.seed + 13);
     for (const [y, s, step, far] of [[180, 26, 8, 0.3], [187, 36, 12, 0.1]])
@@ -671,6 +828,18 @@ export function garden(c) {
             continue;
         leafy(bg, x, y, 15 + qk() * 12, dye(k % 3 ? FRESH : BLOOM, h.amb, hz, 0.16), h.side, k + 400, { full: 0.4 });
     }
+    within(c, (p, m) => {
+        // New leaves, turned over by the wind: the middle of the song.
+        const v = m.on ? m.mids : 0.12;
+        for (let k = 0; k < 380; k++) {
+            const x = L + speck(k, 1, 191) * (R - L);
+            if (x < c.from || x > c.to)
+                continue;
+            const g = Math.sin(m.clock * 1.4 + x * 0.045 + speck(k, 3, 191) * 2);
+            if (g > 0.1)
+                p.rect(x, 162 + speck(k, 2, 191) * 20, 2, 1, sheen, Math.min(0.85, v * g * 1.1));
+        }
+    });
     mirror(bg, c, { y0: 188, y1: 206, tint: mix(hex('#5a8a8a'), hex(h.sky[1]), dark ? 0.7 : 0.4), a: 0.42, squash: 1.6, wob: 2 });
     for (let k = 0; k < 24; k++)
         folk(bg, Math.round(L + q() * (R - L)), 190, 5, k, k % 2, (v) => dye([v], h.amb, hz, 0.1)[0]);
@@ -697,7 +866,11 @@ export function garden(c) {
             for (let i = -1; i <= 1; i++)
                 put(i, y, 0.4);
     }
-    c.liveBg.push((p, m) => ripples(p, L, R - L, 188, 206, m, mix(hex(h.sky[h.sky.length - 1]), [255, 255, 255], 0.5)));
+    c.liveBg.push((p, m) => {
+        ripples(p, L, R - L, 188, 206, m, mix(hex(h.sky[h.sky.length - 1]), [255, 255, 255], 0.5));
+        swells(p, m, { x0: L, x1: R, y0: 189, y1: 205, rows: 4, from: c.from, to: c.to, crest: mix(hex(h.sky[h.sky.length - 1]), [255, 255, 255], 0.4), trough: mix(hex('#2c5a5a'), hex(h.sky[0]), dark ? 0.7 : 0.2), seed: 186 });
+        glitter(p, m, { x0: L, x1: R, y0: 190, y1: 204, n: 170, seed: 187, from: c.from, to: c.to, col: dark ? [206, 216, 255] : [255, 255, 250] });
+    });
     // --- the pink: moss phlox to the water's edge ---
     const PINK = tones('#7a1c5c', '#a82c80', '#d444a4', '#f070c4', '#ffb4e4', '#ffe8f6');
     const WHITE = tones('#a86a9c', '#d4a4c8', '#f0d0e8', '#ffffff', '#ffffff');
@@ -726,7 +899,7 @@ export function garden(c) {
     }
     c.live.push((p, m) => {
         for (const [x, y, i] of near) {
-            const wave = m.on ? Math.max(0, 1 - Math.abs(mod(m.t * 40 - (x - L) - i, 160) - 14) / 14) * (0.3 + 0.7 * m.energy) : Math.max(0, Math.sin(m.clock * 0.8 + x * 0.02)) * 0.2;
+            const wave = m.on ? Math.max(0, 1 - Math.abs(mod(m.t * 40 - (x - L) - i, 160) - 14) / 14) * (0.12 + 1.05 * m.mids) : Math.max(0, Math.sin(m.clock * 0.8 + x * 0.02)) * 0.2;
             if (wave < 0.12)
                 continue;
             const col = t(i % 6 === 0 ? [255, 255, 255] : mix(hex('#ff9cd8'), [255, 255, 255], 0.5 * wave));
@@ -736,6 +909,9 @@ export function garden(c) {
             p.set(x, y - up, t(hex('#e84c98')));
         }
     });
+    // Bees at it, and what they shake loose.
+    if (!dark)
+        c.live.push((p, m) => chaff(p, m, { x0: L, x1: R, y0: 196, y1: 278, n: 150, seed: 189, from: c.from, to: c.to, col: t(hex('#fff0a8')) }));
     // A path of planks to stand on, a low fence either side.
     for (let y = 252; y < B; y++) {
         const half = 38 + (y - 252) * 0.72;
@@ -1156,13 +1332,24 @@ export function icefalls(c) {
             const a = mod(m.clock * (0.12 + (k % 5) * 0.02) + k * 0.37, 1);
             p.rect(70 + ((k * 37) % 160) + Math.sin(a * 5 + k) * 5 + a * 12, 212 - a * 30, 2, 1, wet([240, 248, 255]), 0.42 * (1 - a));
         }
+        // The weight of it is the bass: spray stands up where it lands, and swells go out from there.
+        const thud = m.on ? m.bass : 0.12;
+        if (thud > 0.05)
+            for (const [x, w] of FALLS)
+                for (let k = 0; k < w * 5; k++) {
+                    const a = mod(m.clock * (0.5 + speck(k, 1, 96) * 0.4) + speck(k, 2, 96), 1);
+                    const g = (speck(k, 3, 96) - 0.5) * 2;
+                    p.rect(x + g * w * (0.6 + 0.7 * a), lip(x) + 5 - Math.sin(a * Math.PI) * (6 + 24 * thud) * (1 - Math.abs(g) * 0.6), k % 3 ? 1 : 2, 1, wet([246, 252, 255]), thud * 1.2 * (1 - a) + 0.05);
+                }
+        swells(p, m, { x0: 40, x1: 420, y0: 216, y1: 252, rows: 5, from: c.from, to: c.to, crest: wet([236, 246, 255]), trough: wet(hex('#1c3c58')), seed: 97, at: (x, y) => pool(x, y) });
+        glitter(p, m, { x0: 40, x1: 460, y0: 214, y1: 254, n: 220, seed: 98, from: c.from, to: c.to, col: wet([255, 255, 250]), at: (x, y) => pool(x, y) && pool(x + 3, y) });
         if (time === 'day' || time === 'dawn')
             for (let g = 0; g < 160; g++) {
                 const a = Math.PI + (g / 160) * Math.PI * 0.92;
                 ['#e8483c', '#f0a030', '#f0e050', '#50c060', '#4080e0', '#8050c0'].forEach((col, i) => {
                     const [x, y] = [176 + Math.cos(a) * (52 - i), 224 + Math.sin(a) * (44 - i)];
                     if (y < 214)
-                        screen(p, x, y, hex(col), 0.26 + 0.14 * m.pulse);
+                        screen(p, x, y, hex(col), 0.2 + 0.4 * (m.on ? heard(m, i / 5) : 0.2));
                 });
             }
         if (dark)
@@ -1194,6 +1381,11 @@ export function icefalls(c) {
             for (let i = 0; i < 7; i++)
                 fg.rect(x + (q() - 0.5) * 12, y + (q() - 0.5) * 4, 2, 1, dark ? hex('#d0dcf0') : hex('#f4f8fc'));
     }
+    c.live.push((p, m) => {
+        blades(p, m, { on: c, x0: L, x1: R, foot: (x) => bank(x) + 6, deep: 40, n: 170, tall: 17, cols: GOLD.slice(1).map(t), seed: 99, from: c.from, to: c.to });
+        if (!dark)
+            chaff(p, m, { x0: L, x1: R, y0: 214, y1: 280, n: 60, seed: 101, from: c.from, to: c.to, col: t([255, 248, 220]) });
+    });
     // An Icelandic horse or two, with all that mane.
     moved(c, 128, () => {
         c.touch.push({ id: 'horse', kind: 'poke', x: 376, y: 214, w: 74, h: 48 });
@@ -1316,11 +1508,12 @@ export function hills(c) {
         };
         // The sun goes behind them, and they comb its light.
         c.flyers.push((m) => aloft(m).map((q) => ({ ...q, rate: BALLOONS })));
+        /** Its burner roars with the bass, when it's its turn. */
+        const fire = (m, k) => {
+            const own = m.on ? Math.max(Math.max(0, 1 - mod(m.t - k * 2, 8) / 1.6) * 0.5, m.bass * (0.6 + 0.4 * Math.sin(k * 2 + m.clock * 0.8))) : Math.max(0, Math.sin(m.clock * 0.7 + k * 2) - 0.7) * 3;
+            return Math.min(1, Math.max(own * (dark ? 1 : 0.75), dark ? 0.32 : 0, m.since('balloon') < 2 ? 1 - m.since('balloon') / 2 : 0));
+        };
         c.liveBg.push((p, m) => {
-            const fire = (k) => {
-                const own = m.on ? Math.max(0, 1 - mod(m.t - k * 2, 8) / 1.6) : Math.max(0, Math.sin(m.clock * 0.7 + k * 2) - 0.7) * 3;
-                return Math.max(own * (dark ? 1 : 0.65), dark ? 0.32 : 0, m.since('balloon') < 2 ? 1 - m.since('balloon') / 2 : 0);
-            };
             for (const { k, x, y, r, far } of aloft(m)) {
                 // Lasers from its basket, down over the hills: more of them, and wider, as the song builds.
                 if (dark && m.on) {
@@ -1332,8 +1525,12 @@ export function hills(c) {
                     }
                     glowAt(p, x, y + r * 1.6, 5 + r * 0.3, 4 + r * 0.25, LASERS[k], 0.5 + 0.4 * m.pulse);
                 }
-                balloon(p, x, y, r, SETS[k], fire(k), (q) => mix(t(q), hz, far), h.side, k === 1 || k === 2);
             }
+        });
+        // (The balloons themselves go by behind the town and the trees; their light falls in front.)
+        within(c, (p, m) => {
+            for (const { k, x, y, r, far } of aloft(m))
+                balloon(p, x, y, r, SETS[k], fire(m, k), (q) => mix(t(q), hz, far), h.side, k === 1 || k === 2);
         });
     };
     for (const [i, [y, amp, far]] of [[118, 13, 0.74], [132, 14, 0.56], [146, 13, 0.38], [162, 12, 0.2]].entries()) {
@@ -1395,8 +1592,11 @@ export function hills(c) {
             bg.set(374 + i, 112 - j, tone(walls, 0.5 + (i / 4 - 0.5) * h.side * 0.8 - (j === 20 ? 0.3 : 0), i, j));
     bg.rect(375, 92, 3, 3, mix(walls[0], INK, 0.5));
     paint(bg, poly([[373, 88], [376, 81], [380, 88]]), ramp(roofs[1]), { sh: 0, hi: 1, line: false });
-    // Mist in the hollows; windows lit in the town.
-    c.liveBg.push((p, m) => {
+    // Over them goes the shadow of a cloud, that deepens with the bass; there's mist in the hollows, and windows lit in the town.
+    const crowns = known(L, R, (x) => 164 - 12 * (noise(x / 74, 3, 21) * 1.3 + noise(x / 26, 3, 22) * 0.4));
+    const umber = mix(dye(LAND, h.amb, hz, 0.2)[0], [20, 30, 60], 0.3);
+    within(c, (p, m) => passingOver(p, m, { y0: 142, y1: 186, from: c.from, to: c.to, seed: 128, col: umber, v: m.on ? m.bass : 0.14, a: 0.46, at: (x, y) => y > crowns(x) }));
+    within(c, (p, m) => {
         const lying = patch((x, y) => noise(x / 50 + m.clock * 0.05, y / 9, 31) * 0.7 + noise(x / 18 - m.clock * 0.08, y / 5, 32) * 0.3, c.from, c.to, 4, 2);
         const white = mix(hz, [255, 255, 255], dark ? 0 : 0.2);
         for (let y = 138; y < 182; y++) {
@@ -1461,6 +1661,19 @@ export function hills(c) {
         bg.rect(fx + x, fy + y, 3, 4, dark ? [255, 206, 120] : mix(walls[0], INK, 0.5));
     bg.rect(fx + 18, fy - 7, 4, 8, mix(roofs[0], INK, 0.3));
     c.liveBg.push((p, m) => {
+        // The olives show the silver side of their leaves.
+        const v = m.on ? m.highs : 0.12;
+        if (v > 0.04)
+            for (let k = 0, x = L - 10; x < R + 20; k++, x += 30 + speck(k, 1, 25) * 26) {
+                if (Math.abs(x - fx) < 60 || Math.abs(x - 250) < 50 || x < c.from - 16 || x > c.to + 16)
+                    continue;
+                const [y, s] = [mid(x) + 5 + speck(k, 2, 25) * 12, 22 + speck(k, 3, 25) * 14];
+                for (let i = 0; i < 16; i++) {
+                    const g = Math.sin(m.clock * (1.2 + speck(i, k, 129)) + i * 2.1);
+                    if (g > 0.25)
+                        p.rect(x + (speck(i, k, 130) - 0.5) * s * 0.76, y - s * (0.42 + 0.46 * speck(i, k, 131)), 2, 1, dark ? [190, 204, 236] : t([246, 250, 234]), Math.min(1, v * g * 1.3));
+                }
+            }
         if (dark)
             glowAt(p, fx + 4, fy - 10, 34, 20, [255, 196, 110], 0.4);
         steam(p, fx + 24, fy - 30, m, 0.3);
@@ -1533,8 +1746,12 @@ export function hills(c) {
         }
     });
     c.live.push((p, m) => {
+        if (!dark)
+            chaff(p, m, { x0: L, x1: R, y0: 186, y1: 278, n: 160, seed: 132, from: c.from, to: c.to, col: [255, 252, 224] });
+        else
+            fireflies(p, { ...m, dip: m.on ? m.dip * 0.4 + 0.6 * m.highs : 0 }, { x0: L, x1: R, y0: 196, y1: 262, n: 34, seed: 133, from: c.from, to: c.to });
         for (const [i, [x, y, s]] of heads.entries()) {
-            const bend = Math.sin(m.clock * 1.3 + x * 0.03) * s * 0.7 + (m.on ? Math.cos(Math.PI * m.t - x * 0.003) * s * 0.8 * m.energy : 0);
+            const bend = Math.sin(m.clock * 1.3 + x * 0.03) * s * 0.7 + (m.on ? Math.cos(Math.PI * m.t - x * 0.003) * s * 1.5 * m.mids : 0);
             const up = 3 + s * 3.4;
             p.line(x, y, x + bend, y - up, t(hex('#5a8a34')));
             const col = t(i % 5 === 0 ? [250, 248, 236] : i % 7 === 0 ? hex('#7a6ad8') : hex('#e83a2c'));
@@ -1597,7 +1814,7 @@ export function hills(c) {
     const suns = Array.from({ length: 11 }, (_, k) => [664 + (k % 4) * 21 - (k > 7 ? -8 : k > 3 ? 11 : 0) + speck(k, 1, 27) * 6, 238 + Math.floor(k / 4) * 20 + speck(k, 2, 27) * 5, k]);
     c.live.push((p, m) => {
         for (const [x, y, k] of suns) {
-            const bend = Math.sin(m.clock * 1.1 + k) * 1.4 + (m.on ? swing(m.t) * 2.2 * m.energy : 0);
+            const bend = Math.sin(m.clock * 1.1 + k) * 1.4 + (m.on ? swing(m.t) * 3 * m.mids : 0);
             const [a, b] = [Math.round(x + bend), Math.round(y - 32 - speck(k, 3, 27) * 14)];
             const stem = ramp(t(hex('#4a7a2c')));
             paint(p, limb([[x, y], [x + bend * 0.3, y - 20], [a, b]], [1.4, 1.2, 1]), stem, { sh: 1, hi: 0, line: false });
@@ -1635,10 +1852,15 @@ export function ruins(c) {
     sky(c, L, T, R - L, 190 - T, { sun, r: 12, hour: h, clouds: 0, arc: { hz: 100, top: 66 } });
     if (time === 'night')
         milkyWay(c, 150, 420, 150, 36);
+    const starry = time === 'night';
     clouds(c, { cols: DECK[time], cover: time === 'night' ? 0 : 0.2, to: 120, low: low(time), hole: { x: sun[0], y: sun[1], r: 17 } });
     const hz = mix(hex(h.sky[h.sky.length - 1]), hex(h.far), 0.5);
     const ANDES = tones('#142a26', '#24443a', '#3c644a', '#5f8a56', '#92b46c');
     const GRANITE = tones('#2e3034', '#4e5052', '#74746e', '#9c988a', '#c4beaa');
+    // On a clear night the stars keep time: a few at once, then others. (They're the sky's: behind all the mountains.)
+    if (starry)
+        within(c, (p, m) => starlight(p, m, { x0: L, x1: R, top: T, below: () => 112, n: 110, seed: 161, from: c.from, to: c.to }));
+    distance(c, 0.02);
     range(bg, c, { top: (x) => 104 - 34 * noise(x / 66, 1, 31) - 12 * noise(x / 22, 2, 31), to: 250, cols: dye(tones('#3a5478', '#547094', '#7c96b0', '#a8bccc'), h.amb, hz, 0.52), side: h.side, seed: 131, haze: hz, mist: 0.9, snow: (x) => 88 - 12 * noise(x / 40, 3, 31), snowCols: dye(tones('#a0b4d0', '#ccd8e8', '#eef3f8', '#ffffff'), h.amb, hz, 0.4) });
     distance(c, 0.03);
     range(bg, c, { top: along([[-400, 70], [-60, 80], [20, 92], [70, 110], [120, 132], [170, 156], [216, 184], [280, 262]]), to: 262, cols: dye(ANDES, h.amb, hz, 0.24), side: h.side, seed: 132, sx: 15, sy: 34, haze: hz, mist: 0.6, till: 280 });
@@ -1654,21 +1876,18 @@ export function ruins(c) {
             bg.set(x, y, tone(dye(green ? ANDES : GRANITE, h.amb, hz, 0.1 + Math.min(0.3, Math.max(0, y - 150) * 0.004)), 0.5 + rel * 3 + (rough(x / 4, y / 4, 137, 2) - 0.5) * 0.5 + (y < top + 2 ? 0.16 : 0), x, y));
         }
     }
-    // On a clear night the stars keep time: a few at once, then others.
-    if (time === 'night') {
-        c.liveBg.push((p, m) => starlight(p, m, { x0: L, x1: R, top: T, below: (x) => (x > 200 && x < 330 ? peak(x) : 112), n: 90, seed: 161, from: c.from, to: c.to }));
-    }
-    // Cloud pours over the saddle and burns away again.
+    // Cloud pours over the saddle and burns away again: the more bass there is, the more of it. (The city's in front of it.)
     const mist = mix(hex(DECK[time][2]), [255, 255, 255], dark ? 0 : 0.4);
     const vapour = [mix(mist, hz, 0.6), mix(mist, hz, 0.3), mist];
-    c.liveBg.push((p, m) => {
+    within(c, (p, m) => {
+        const more = m.on ? 0.47 - 0.11 * m.bass : 0.45;
         const drift = patch((x, y) => noise(x / 46 - m.clock * 0.1, y / 14 + m.clock * 0.02, 33) * 0.62 + noise(x / 17 - m.clock * 0.17, y / 7, 34) * 0.38, c.from, c.to, 4, 2);
         for (let y = 84; y < 206; y++) {
             const band = Math.exp(-(((y - 172) / 26) ** 2)) + 0.62 * Math.exp(-(((y - 112 - 8 * Math.sin(m.clock * 0.05)) / 13) ** 2));
             const row = drift(y);
             for (let x = c.from; x < c.to; x++) {
                 const n = row[x - c.from];
-                const a = (n - 0.44) * band * 3.2;
+                const a = (n - more) * band * 3.2;
                 if (a > bayer(x, y))
                     p.set(x, y, tone(vapour, n * 1.3 - 0.1, x, y), 0.85);
                 else if (a > bayer(x, y) - 0.4)
@@ -1804,8 +2023,9 @@ export function ruins(c) {
             p.rect(x + 172, y + 4, 8, 2, mix(wet, hex('#3f7a94'), 0.5));
             for (let q = 0; q < 8; q++)
                 p.rect(x + 175 + (q > 5 && speck(q, Math.floor(m.clock * 9) + k) > 0.5 ? 1 : 0), y - 4 + q, 2, 1, wet, mod(q - m.clock * 14 - k * 3, 8) < 5 ? 0.95 : 0.55);
-            if (m.on && mod(Math.floor(m.t * 2) + k, 5) === 0)
-                glowAt(p, x + 176, y + 4, 9, 6, wet, 0.5 * m.pulse);
+            // It rings: the highs.
+            if (m.on)
+                glowAt(p, x + 176, y + 4, 10, 7, wet, 0.55 * m.highs * (0.6 + 0.4 * Math.sin(m.clock * 2.3 + k * 1.9)));
         }
         // The first sun, or the last lamp, in the tower's window.
         if (time !== 'day')
@@ -1813,7 +2033,7 @@ export function ruins(c) {
         if (dark)
             for (const [i, [x, y]] of [[22, 207], [66, 203], [-46, 213], [-112, 241], [18, 235], [374, 217], [414, 242], [140, 194]].entries()) {
                 p.rect(x - 1, y - 2, 3, 4, [255, 206, 120]);
-                glowAt(p, x, y, 13, 11, [255, 180, 90], 0.45 + (m.on && mod(i + Math.floor(m.t), 3) === 0 ? 0.4 * m.pulse : 0));
+                glowAt(p, x, y, 13, 11, [255, 180, 90], m.on ? 0.25 + 0.6 * bar(m, 2 + i % 4, 8) : 0.45);
             }
         // Early walkers down among the houses.
         if (time !== 'night')
@@ -1841,6 +2061,25 @@ export function ruins(c) {
             if (k % 4 === 0)
                 fg.rect(x + 3, y - 5, 2, 2, [hex('#f0c63c'), hex('#e85a8a'), hex('#c89cf0')][(k >> 2) % 3]);
         }
+    });
+    c.live.push((p, m) => {
+        blades(p, m, { on: c, x0: L, x1: R, foot: () => 266, deep: 36, n: 170, tall: 14, cols: TURF.slice(1).map(t), seed: 162, from: c.from, to: c.to });
+        // Flowers in it, and butterflies over them, up with the highs.
+        if (!dark) {
+            chaff(p, m, { x0: L, x1: R, y0: 216, y1: 278, n: 60, seed: 163, from: c.from, to: c.to, col: [255, 250, 224] });
+            const v = m.on ? m.highs : 0.3;
+            for (let k = 0; k < 9; k++) {
+                const x = L + mod(speck(k, 1, 164) * (R - L) + m.clock * (4 + k % 3) + Math.sin(m.clock * 1.3 + k) * 14, R - L);
+                const y = 268 - (6 + 26 * v) * (0.6 + 0.4 * Math.sin(m.clock * 1.9 + k * 2));
+                const open = Math.floor(m.clock * 7 + k) % 2 ? 2 : 1;
+                const col = t([hex('#f4d048'), hex('#6ab0f0'), hex('#f49050')][k % 3]);
+                for (const e of [-1, 1])
+                    p.rect(x + (e < 0 ? -open : 1), y - 1, open, 2, col);
+                p.rect(x, y - 1, 1, 3, INK);
+            }
+        }
+        else
+            fireflies(p, { ...m, dip: m.on ? m.dip * 0.4 + 0.6 * m.highs : 0 }, { x0: L, x1: R, y0: 208, y1: 268, n: 30, seed: 165, from: c.from, to: c.to });
     });
     // Llamas have the run of the place.
     moved(c, 158, () => {
@@ -2085,11 +2324,11 @@ export function icecave(c) {
             if (x < c.from || x >= c.to)
                 continue;
             const d = Math.min(Math.hypot(x - ox, (y - oy) * 1.4), Math.hypot(x - mx, (y - my) * 1.4) + 30);
-            const w = m.on ? Math.max(0, 1 - Math.abs(mod(m.t, 2) * 190 - d) / 26) * (0.35 + 0.65 * m.energy) : 0.22 + 0.2 * Math.sin(m.clock * 0.7 + d * 0.03);
+            const w = m.on ? Math.max(0, 1 - Math.abs(mod(m.t, 2) * 190 - d) / 26) * (0.35 + 0.65 * m.energy) + 0.3 * m.mids * (0.5 + 0.5 * Math.sin(m.clock * 0.9 + d * 0.04)) : 0.22 + 0.2 * Math.sin(m.clock * 0.7 + d * 0.03);
             if (w > 0.06)
                 p.set(x, y, mix(ICE[5], bright, lamps ? 0.5 : 0.12), Math.min(0.9, w));
         }
-        glowAt(p, ox, oy - 6, 120, 74, hex(k.out[1]), 0.42 + 0.14 * m.pulse);
+        glowAt(p, ox, oy - 6, 120, 74, hex(k.out[time === 'night' ? 2 : 1]), m.on ? 0.26 + 0.36 * m.bass + 0.08 * m.pulse : 0.42);
         if (lamps)
             for (const [i, [x, y]] of [[352, 216], [540, 226], [28, 222]].entries()) {
                 const col = vivid([pal.accent, pal.primary, pal.secondary][i], 0.62);
@@ -2105,7 +2344,8 @@ export function icecave(c) {
         const s = m.since('pipes');
         for (const [i, { x, w, foot }] of pipes.entries()) {
             const run = s < 2.4 ? Math.max(0, 1 - Math.abs(s * 4 - i) / 1.4) : 0;
-            const a = Math.max(run, m.on && mod(Math.floor(m.t), 6) === i ? 0.3 + 0.7 * m.pulse : 0);
+            // (An organ: each has its own part of the song.)
+            const a = Math.max(run, m.on ? 0.75 * bar(m, i, pipes.length) - 0.1 : 0);
             if (a < 0.05)
                 continue;
             for (let y = T; y < foot - 2; y++)
@@ -2155,6 +2395,8 @@ export function icecave(c) {
             const { x, w } = run(y);
             p.rect(x + (speck(q, 1) - 0.5) * 1.7 * w, y, 2 + a * 7, 1, ICE[5], 0.35 + 0.4 * speck(q, 2));
         }
+        glitter(p, m, { x0: 60, x1: 240, y0: 212, y1: Math.min(B, 306), n: 130, seed: 159, from: c.from, to: c.to, col: ICE[5], at: (x, y) => Math.abs(x - run(y).x) < run(y).w - 3 });
+        grit(p, m, { on: c, x0: L, x1: R, y0: 246, y1: 300, n: 60, seed: 160, from: c.from, to: c.to, col: t(hex('#8a98a8')) });
     });
     // Where the shaft's melt lands it has worn a pool.
     for (let y = 246; y < 272; y++)
@@ -2216,6 +2458,8 @@ export function icecave(c) {
             glowAt(p, x, y - 1, 14, 12, [255, 250, 220], 0.6);
         }
         motes(p, L, 60, R - L, 160, 30, m.clock, ICE[5], 0.6, 1.5);
+        // Glints in the walls, for the highs.
+        glitter(p, m, { x0: L, x1: R, y0: 30, y1: 200, n: 150, seed: 170, from: c.from, to: c.to, col: ICE[5], at: (x, y) => hole(x, y) > 1.1 });
         // Breath.
         steam(p, 252, 214, m, 0.2);
     });

@@ -4,7 +4,7 @@
  */
 import { hex, mix, rng } from '../pixel';
 import { noise, patch, rough, speck, tone, vivid } from './canvas';
-import { CITY, DECK, low, showLights } from './city';
+import { CITY, DECK, cloth, glints, glitter, hears, low, showLights } from './city';
 import { bar, facade } from './lights';
 import { along, block, boulder, clouds, dye, leafy, range, sea, soil, tinter, tones, tuft } from './land';
 import { birds, daylight, isDark, ripples, sky } from './scenery';
@@ -163,13 +163,16 @@ export function capetown(c) {
         const [x0, x1] = [max(c.from, 226), min(c.to, 430)];
         if (x1 <= x0)
             return;
+        // (The bass heaps it up, and sends it further down.)
+        const heap = hears(m, 'bass', 0.35);
         const billow = patch((x, y) => noise((x - m.clock * 2.2) / 15, (y - m.clock * 3.4) / 8, 320) * 0.66 + noise((x - m.clock * 3) / 6, (y - m.clock * 6) / 4, 321) * 0.34, x0, x1, 3, 2);
+        const cols = Array.from({ length: x1 - x0 }, (_, i) => ({ edge: TABLE(x0 + i), here: min(1, (x0 + i - 226) / 60) * min(1, (430 - x0 - i) / 46) }));
         for (let y = 44; y < 112; y++) {
             const row = billow(y);
             for (let x = x0; x < x1; x++) {
-                const d = y - TABLE(x);
-                const here = min(1, (x - 226) / 60) * min(1, (430 - x) / 46);
-                const over = d < 0 ? 1 + d / (5 + 17 * here * max(0, (x - 300) / 110)) : 1 - d / (12 + 20 * here);
+                const { edge, here } = cols[x - x0];
+                const d = y - edge;
+                const over = d < 0 ? 1 + d / (5 + 17 * here * max(0, (x - 300) / 110)) : 1 - d / (8 + (13 + 22 * heap) * here);
                 const a = (row[x - x0] - 0.66 + over * 0.5) * here * 2.6;
                 if (over > 0 && a > 0.04)
                     p.set(x, y, mix(white, [150, 160, 190], dark ? 0 : max(0, 0.4 - row[x - x0]) * 0.8), min(0.94, a));
@@ -219,7 +222,14 @@ export function capetown(c) {
         bg.line(x + 5, 168, x - 6, 160, red[1]);
         bg.line(x + 5, 168, x + 10, 170, red[0]);
     }
+    const panes = [...lit, ...Array.from({ length: 110 }, (_, k) => {
+            const [x, w, hh, , base] = TOWERS[k % TOWERS.length];
+            return [x + 1 + floor(speck(k, 1, 353) * (w - 2)), base - 4 - floor(speck(k, 2, 353) * (hh - 8))];
+        })];
     c.liveBg.push((p, m) => {
+        if (!dark)
+            glints(p, m, c, panes, 0.9, h.sun);
+        glitter(p, m, c, { y0: 171, y1: 187, x1: 16, n: 90, col: dark ? [255, 226, 170] : [255, 255, 255], seed: 354, a: dark ? 0.5 : 0.9, at: water });
         ripples(p, L, 16 - L, 171, 187, m, mix(hz, [255, 255, 255], 0.3), glint(c, h.sun), water);
         const s = mod(m.clock * 1.6, 130);
         if (water(-110 + s, 181)) {
@@ -240,7 +250,7 @@ export function capetown(c) {
         const s = passing(m, 'wing', 47, 30, 34);
         if (s >= 30)
             return;
-        const x = c.from - 30 + (s / 30) * (c.to - c.from + 60);
+        const x = L - 30 + (s / 30) * (R - L + 60);
         const y = 132 - 26 * sin((s / 30) * Math.PI) + 5 * sin(s * 0.9);
         const cols = [vivid(pal.accent, 0.56), hex('#f4e8d0'), vivid(pal.primary, 0.52), hex('#f0b43c')];
         for (let i = -15; i <= 15; i++)
@@ -280,6 +290,26 @@ export function capetown(c) {
             paint(fg, limb([[x, y + 3 * s], [x + k * 2.1 * s, y - (8 - abs(k) * 0.9) * s]], [1.8 * s, 0.8]), ramp(k % 2 ? '#e0709a' : '#c84a7c'), { sh: 1, hi: 1, line: false });
         paint(fg, ell(round(x), round(y - 1 * s), 4 * s, 4 * s), ramp('#f4dce0'), { sh: 1, hi: 1, line: false });
     }
+    // The mast the hill's named for: ships were told things from it by flag. The big one hears the bass, the middle one the middle, the little one the highs.
+    shadow(fg, 34, 252, 8, 0.3);
+    paint(fg, box(33, 150, 3, 102), ramp('#e8e4dc'), { sh: 1, hi: 1 });
+    paint(fg, box(20, 160, 29, 2), ramp('#d8d4cc'), { sh: 1, hi: 0 });
+    paint(fg, box(29, 246, 11, 6), ramp('#928880'), { sh: 1, hi: 1 });
+    c.live.push((p, m) => {
+        cloth(p, m, { x: 36, y: 151, len: 34, hh: 17, v: hears(m, 'bass', 0.3), light: t, col: (u, v) => {
+                // South Africa's.
+                const e = abs(v - 0.5);
+                if (u < 0.34 && e < 0.42 - u * 1.2)
+                    return u < 0.3 && e < 0.32 - u * 1.2 ? INK : hex('#f0b428');
+                if (e < 0.13 || (u < 0.44 && abs(e - (0.46 - u)) < 0.12))
+                    return hex('#1f8a56');
+                if (e < 0.2 || (u < 0.5 && abs(e - (0.5 - u)) < 0.16))
+                    return hex('#f4f2ec');
+                return v < 0.5 ? hex('#d83c30') : hex('#26418c');
+            } });
+        cloth(p, m, { x: 35, y: 174, len: 22, hh: 12, k: 1, v: hears(m, 'mids', 0.3), light: t, col: (_u, v) => (v < 0.34 || v > 0.66 ? hex('#2f6fc0') : hex('#f4f2ec')) });
+        cloth(p, m, { x: 34, y: 191, len: 16, hh: 9, k: 2, v: hears(m, 'highs', 0.3), light: t, col: (u, v) => (abs(u - 0.5) < 0.3 && abs(v - 0.5) < 0.28 ? hex('#d83c30') : hex('#f4c83c')) });
+    });
     // The yellow frame, for having your picture taken in.
     c.touch.push({ id: 'frame', kind: 'poke', x: 338, y: 190, w: 88, h: 70 });
     shadow(fg, 382, 262, 48, 0.3);
@@ -312,7 +342,8 @@ export function capetown(c) {
             const run = m.since('fowl') < 3 ? m.since('fowl') * 16 : 48;
             const x = round(-34 + mod(k * 23 + m.clock * 3 + (m.since('fowl') < Infinity ? run : 0), 110));
             const y = 262 + (k % 3) * 4;
-            const peck = m.on ? mod(m.near + k, 2) === 0 && m.dip > 0.4 : sin(m.clock * 2 + k * 2) > 0.6;
+            // (Pecking at the highs.)
+            const peck = m.on ? sin(m.clock * 7 + k * 2.1) * m.highs > 0.3 : sin(m.clock * 2 + k * 2) > 0.6;
             for (const e of [-1, 2])
                 p.rect(x + e, y - 3 - (mod(floor(m.clock * 7) + k + e, 2) ? 1 : 0), 1, 4, t(hex('#4a4a54')));
             paint(p, blob([[x - 6, y - 5], [x - 3, y - 10], [x + 4, y - 9], [x + 6, y - 5], [x + 1, y - 2]]), ramp(t(hex('#4c5060'))), { sh: 1, hi: 1 });
@@ -437,6 +468,12 @@ export function taipei(c) {
     if (dark)
         for (const [k, [x, w, hh]] of [BLOCKS[1], BLOCKS[9], BLOCKS[12], BLOCKS[17]].entries())
             within(c, (p, m) => facade(p, m, { x, w, base: BASE, top: BASE - round(hh * (k === 2 ? 0.68 : 1)), cols: k === 1 ? [hex('#ff9a2c'), GOLD, [255, 246, 200]] : showLights(pal)[k % 3], seed: k + 2 }));
+    const panes = [...Array.from({ length: 60 }, (_, k) => [X + floor(speck(k, 1, 423) * 21) - 10, TIP + 48 + floor(speck(k, 2, 423) * 120)]), ...Array.from({ length: 110 }, (_, k) => {
+            const [x, w, hh] = BLOCKS[k % BLOCKS.length];
+            return [x + 1 + floor(speck(k, 3, 423) * (w - 2)), BASE - 14 - floor(speck(k, 4, 423) * (hh - 18))];
+        }), ...Array.from({ length: 24 }, (_, k) => [192 + floor(speck(k, 5, 423) * 17) - 8, BASE - 14 - floor(speck(k, 6, 423) * 84)])];
+    if (!dark)
+        within(c, (p, m) => glints(p, m, c, panes, 0.95, h.sun));
     within(c, (p, m) => {
         // Its eight tiers fill, one on another, with the song; its crown turns the colour of the day.
         if (!dark)
@@ -558,6 +595,41 @@ export function taipei(c) {
         for (let k = 0; k < 6; k++)
             p.set(462 + (k % 3) * 2 + (k > 2 ? 1 : 0), 231 - (k > 2 ? 2 : 0) - (m.on ? round(m.dip * m.bass) : 0), tea('#3a2420'));
     });
+    // Swallowtails about the leaves by day: the highs flutter them. The middle of the song stirs the leaves they're on.
+    const sprigs = Array.from({ length: 26 }, (_, k) => [L + 10 + ((k + speck(k, 1, 465) * 0.8) / 26) * (R - L - 20), 226 + speck(k, 2, 465) * 5]);
+    // (They're behind the rail, with the trees.)
+    c.liveBg.push((p, m) => {
+        const stir = hears(m, 'mids', 0.15);
+        for (const [k, [x, y]] of sprigs.entries()) {
+            if (x < c.from - 12 || x > c.to + 12)
+                continue;
+            const bend = (1 + 5 * stir) * sin(m.clock * 2.2 + k * 1.3);
+            for (const [e, up] of [[-1, 11], [1, 14], [0, 18]]) {
+                const g = t(hex(['#4a8a3a', '#6aa840', '#386f34'][(k + e + 1) % 3]));
+                p.line(x + e * 2, y + 8, x + e * 4 + bend * 0.5, y - up * 0.5, g);
+                p.line(x + e * 4 + bend * 0.5, y - up * 0.5, x + e * 7 + bend, y - up, g);
+                p.rect(x + e * 7 + bend - 1, y - up, 3, 2, g);
+            }
+        }
+    });
+    if (time !== 'night')
+        c.live.push((p, m) => {
+            const quick = hears(m, 'highs', 0.2);
+            for (let k = 0; k < 7; k++) {
+                const x = L + mod(speck(k, 3, 465) * (R - L) + m.clock * (5 + (k % 3) * 2) + 16 * sin(m.clock * 0.6 + k), R - L);
+                if (x < c.from - 8 || x > c.to + 8)
+                    continue;
+                const y = 196 + (k % 4) * 8 + 9 * sin(m.clock * 0.9 + k * 2) - 10 * quick * abs(sin(m.clock * 1.7 + k));
+                const open = 2 + 4.6 * abs(sin(m.clock * (4 + k % 3) + k));
+                const col = t(hex(['#4a90f0', '#f8d040', '#f4f0f8'][k % 3]));
+                for (const e of [-1, 1]) {
+                    for (let i = 0; i < open; i++)
+                        p.rect(x + e * (i + 1), y - 3 - i * 0.5, 1, 6 - i * 0.3, i > open - 1.2 ? t(INK) : col);
+                    p.rect(x + e * open * 0.6, y + 3, 1, 3, t(INK));
+                }
+                p.rect(x, y - 2, 1, 5, t(INK));
+            }
+        });
     // Red lanterns, strung over the way up.
     const on = c.is('lanterns', dark);
     c.touch.push({ id: 'lanterns', kind: 'flip', x: -110, y: 96, w: 120, h: 50 }, { id: 'lanterns', kind: 'flip', x: 470, y: 96, w: 120, h: 50 });
@@ -577,7 +649,8 @@ export function taipei(c) {
                 p.set(x, hang(x), t(INK), 0.8);
             for (let k = 0; k < 5; k++) {
                 const x = x0 + ((k + 0.5) / 5) * (x1 - x0);
-                const sway = round(m.on ? sin((Math.PI * (m.t + k + 1)) / 2 + Math.PI / 2) * (0.6 + 1.4 * m.energy) : sin(m.clock + k));
+                const sway = round(m.on ? sin((Math.PI * (m.t + k + 1)) / 2 + Math.PI / 2) * (0.4 + 3.4 * m.bass) : sin(m.clock + k));
+                const shiver = 2.6 * hears(m, 'highs', 0.1);
                 const [cx, cy] = [round(x + sway), round(hang(x) + 12)];
                 const v = m.on ? bar(m, n * 5 + k, 10) : 0.35;
                 const s = ell(cx, cy, 9, 7);
@@ -587,7 +660,8 @@ export function taipei(c) {
                         p.set(cx + e * Math.sqrt(1 - (j / 8) ** 2), cy + j, t(hex('#8a1414')), 0.4);
                 p.rect(cx - 3, cy - 8, 7, 2, t(hex('#e8b83a')));
                 p.rect(cx - 3, cy + 6, 7, 2, t(hex('#e8b83a')));
-                p.rect(cx, cy + 8, 1, 6, t(hex('#e8b83a')));
+                for (let j = 0; j < 8; j++)
+                    p.set(cx + (j / 7) * shiver * sin(m.clock * 6 + k * 2 - j * 0.5), cy + 8 + j, t(hex('#e8b83a')));
                 if (on)
                     glowAt(p, cx, cy, 22, 20, [255, 84, 44], 0.3 + 0.6 * v);
             }

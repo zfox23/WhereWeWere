@@ -3,6 +3,8 @@ import { hex, mix } from '../pixel';
 import { beam, rough, speck, tone, vivid } from './canvas';
 import { dip, swing } from './dance';
 import { INK, blob, boards, box, ell, extra, flat, glowAt, limb, mod, motes, moved, paint, poly, ramp, shadow } from './stage';
+import { drink, glints } from './homes';
+import { bar } from './lights';
 import { bigText, lamp } from './scenery';
 import { tones } from './land';
 import { hang } from './prints';
@@ -92,7 +94,10 @@ export function backroom(c) {
         c.lights.push({ x: 240, y: 110, rx: 170, ry: 150, col: [255, 170, 80], a: 1.25 }, { x: 240, y: 260, rx: 210, ry: 70, col: [255, 180, 96], a: 1 });
     c.live.push((p, m) => {
         bulbs.forEach(([x, y], k) => {
-            const chase = m.on ? (mod(k - Math.floor(m.t * 4), 4) === 0 ? 1 : 0.72 + 0.2 * m.pulse) : 0.86;
+            // Up from either foot to the crown, they have the lows, the middle and the highs; and one in four runs ahead with the beat.
+            const u = 1 - Math.abs(k / (bulbs.length - 1) - 0.5) * 2;
+            const run = mod(k - Math.floor(m.t * 4), 4) === 0 ? 1 : 0;
+            const chase = m.on ? Math.min(1, 0.42 + 0.5 * bar(m, Math.floor(u * 8.99), 9) + 0.22 * run) : 0.86;
             p.rect(x - 1, y - 1, 3, 3, lit ? mix([224, 130, 50], [255, 252, 230], chase) : [116, 96, 90]);
             if (lit)
                 glowAt(p, x, y, 11, 11, [255, 186, 90], 0.62 * chase);
@@ -103,11 +108,11 @@ export function backroom(c) {
     const sign = c.is('sign', time !== 'day');
     c.live.push((p, m) => {
         const col = vivid(pal.accent, 0.66);
-        const a = !sign ? 0.12 : m.on ? 0.74 + 0.26 * m.pulse : mod(m.clock, 7) < 0.12 ? 0.3 : 0.92;
+        const a = !sign ? 0.12 : m.on ? 0.62 + 0.1 * m.pulse + 0.28 * m.mids : mod(m.clock, 7) < 0.12 ? 0.3 : 0.92;
         bigText(p, 172, 10, 'LIVE', mix(hex('#5a4448'), col, a), 3);
         bigText(p, 226, 10, 'TONIGHT', mix(hex('#5a4448'), vivid(pal.primary, 0.66), a), 3);
         if (sign)
-            glowAt(p, 240, 17, 92, 26, col, 0.32 * a);
+            glowAt(p, 240, 17, 92, 26, col, 0.14 * a + (m.on ? 0.3 * m.mids : 0.16));
     });
     // --- the stage: boards, a rug, monitors at the lip ---
     boards(c, 214, 150, hex('#8a5438'), 13);
@@ -145,8 +150,9 @@ export function backroom(c) {
             paint(p, box(x - r, y - 7, r * 2, 14), drum, { sh: 2, hi: 1 });
         paint(p, ell(240, 204, 15, 14), drum, { sh: 3, hi: 1 });
         paint(p, ell(240, 204, 12, 11), ramp(t(hex('#f0e6d6'))), { sh: 1, hi: 0 });
-        if (m.pulse > 0.4)
-            flat(p, ell(240, 204, 8, 7), t([255, 250, 240]));
+        if (m.bass > 0.1)
+            flat(p, ell(240, 204, 5 + 5 * m.bass, 4 + 5 * m.bass), t([255, 250, 240]), Math.min(1, 0.3 + 0.7 * m.bass * (0.5 + 0.5 * m.pulse)));
+        glowAt(p, 240, 206, 40, 28, [255, 196, 130], 0.4 * m.bass);
         for (const [x, k] of [[200, 1], [282, -1]]) {
             p.line(x, 168, x, 210, t(hex('#b9bfd0')));
             paint(p, poly([[x - 12, 168 - k * 3 * m.pulse], [x, 165], [x + 12, 168 + k * 3 * m.pulse], [x, 170]]), ramp(t(hex('#e3ab3a'))), { sh: 0, hi: 1 });
@@ -205,17 +211,20 @@ export function backroom(c) {
         c.live.push((p, m) => {
             const s = m.on ? swing(m.t, 2) * m.energy * 1.4 : Math.sin(m.clock * 0.7) * 0.6;
             for (let r = 0; r < 3; r++) {
+                // (Each drop turns in its own time; the highs light more of them.)
                 const half = [15, 10, 5][r];
                 const y = 12 + r * 6;
                 p.rect(x - half + s, y, half * 2 + 1, 1, t(hex('#d8b060')));
                 for (let i = -half; i <= half; i += 3)
                     for (let j = 1; j < 5; j++)
-                        p.set(x + i + s * (1 + j * 0.2), y + j, speck(i + r * 40, j + Math.floor(m.clock * 2 + m.highs * 4), 5) > 0.72 ? [255, 255, 250] : mix(t(hex('#c8d4e0')), INK, 0.15), 0.9);
+                        p.set(x + i + s * (1 + j * 0.2), y + j, mix(mix(t(hex('#c8d4e0')), INK, 0.15), [255, 255, 250], Math.min(1, Math.max(0, Math.sin(m.clock * (1 + speck(i, r, 6)) + speck(i + r * 40, j, 5) * 9)) * (0.4 + 1.3 * m.highs))), 0.9);
             }
             for (let i = -12; i <= 12; i += 6) {
                 p.rect(x + i + s, 8, 2, 4, [255, 240, 200]);
                 glowAt(p, x + i + s, 9, 9, 9, [255, 214, 140], 0.6);
             }
+            glowAt(p, x + s, 18, 30, 22, [226, 236, 255], 0.5 * m.highs);
+            glints(p, m, [[x - 14 + s, 17], [x - 7 + s, 22], [x + 1 + s, 28], [x + 8 + s, 21], [x + 14 + s, 16]], [232, 240, 255]);
         });
     }
     // --- the room: small red tables, a candle on each, and whoever came ---
@@ -247,15 +256,16 @@ export function backroom(c) {
             p.rect(x - 9, y - 14, 5, 7, t(hex('#e8c078')));
             p.rect(x - 9, y - 15, 5, 2, t([255, 250, 240]));
             p.rect(x + 1, y - 11, 5, 4, t(hex('#c8402c')));
+            drink(p, m, x - 9, y - 12, 5, t(hex('#f0a838')));
             const w = Math.sin(m.clock * 9 + k) * 0.7;
             p.rect(x + 3 + w, y - 15 - (m.pulse > 0.5 ? 1 : 0), 1, 4, [255, 232, 150]);
-            glowAt(p, x + 3, y - 13, 26, 20, [255, 180, 90], 0.5 + 0.18 * m.pulse);
+            glowAt(p, x + 3, y - 13, 26, 20, [255, 180, 90], 0.44 + 0.34 * m.bass);
         }
     });
     c.live.push((p, m) => {
         if (lit)
             for (const [x, col] of [[190, vivid(pal.accent, 0.7)], [290, vivid(pal.primary, 0.7)]])
-                beam(p, [[x - 2, 58], [x + 2, 58], [240 + (x - 240) * 0.2 + 34, 288], [240 + (x - 240) * 0.2 - 34, 288]], col, 0.07 + 0.1 * m.energy + 0.06 * m.pulse, 0.5);
+                beam(p, [[x - 2, 58], [x + 2, 58], [240 + (x - 240) * 0.2 + 34, 288], [240 + (x - 240) * 0.2 - 34, 288]], col, 0.07 + 0.05 * m.energy + 0.12 * (x < 240 ? m.bass : m.mids), 0.5);
         motes(p, 130, 70, 220, 170, 30, m.clock, [255, 220, 160], 0.6, 2 + 3 * m.energy);
     });
     // --- to the left: the way out, and a table of things to take home ---
@@ -359,13 +369,13 @@ export function backroom(c) {
                 const v = k / 39;
                 const [x, y] = v < 0.3 ? [-20, 216 - (v / 0.3) * 58] : v > 0.7 ? [20, 158 + ((v - 0.7) / 0.3) * 58] : [-Math.cos(((v - 0.3) / 0.4) * Math.PI) * 20, 158 - Math.sin(((v - 0.3) / 0.4) * Math.PI) * 24];
                 const col = glow[mod(Math.floor(Math.min(v, 1 - v) * 12 - run), 3)];
-                p.rect(x - 1.5, y - 1.5, 4, 4, mix(col, [255, 255, 240], speck(k, Math.floor(m.clock * 6), 4) > 0.8 ? 0.7 : 0.15 + 0.3 * m.pulse));
+                p.rect(x - 1.5, y - 1.5, 4, 4, mix(col, [255, 255, 240], 0.15 + 0.2 * m.pulse + 0.5 * m.highs * Math.max(0, Math.sin(m.clock * 2 + k * 2.4))));
             }
             // The record, going round behind the glass.
             paint(p, ell(0, 159, 10, 7), ramp([44, 38, 56]), { sh: 0, hi: 1 });
             p.rect(-2, 158, 5, 2, pal.accent);
             p.set(Math.cos(m.roll * Math.PI) * 7, 159 + Math.sin(m.roll * Math.PI) * 5, [230, 226, 244]);
-            glowAt(p, 0, 166, 52, 62, [255, 170, 110], 0.26 + 0.16 * m.pulse + (s < 2 ? 0.2 * (1 - s / 2) : 0));
+            glowAt(p, 0, 166, 52, 62, [255, 170, 110], 0.2 + 0.3 * m.mids + (s < 2 ? 0.2 * (1 - s / 2) : 0));
         });
     });
     moved(c, 662, () => {
