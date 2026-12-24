@@ -39,11 +39,6 @@ export interface Shot {
     /** Of each cloud: how it glows, and its lines, 0..1. */
     glow: readonly number[];
     lines: readonly number[];
-    planet: {
-        x: number;
-        y: number;
-        r: number;
-    };
 }
 export declare class SkyPicture {
     private readonly gl;

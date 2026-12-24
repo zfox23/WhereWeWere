@@ -175,7 +175,6 @@ export class SkyPicture {
         gl.uniform1i(this.back.at('u_night'), 0);
         gl.uniform4f(this.back.at('u_part'), ...PAINTED);
         gl.uniform1f(this.back.at('u_sunk'), s.sunk);
-        gl.uniform3f(this.back.at('u_planet'), s.planet.x, s.planet.y, s.planet.r);
         this.square();
         // Light on light, from here on.
         gl.enable(gl.BLEND);

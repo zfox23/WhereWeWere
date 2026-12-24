@@ -88,7 +88,6 @@ uniform vec4 u_part;
 uniform vec3 u_cam;
 uniform vec2 u_box;
 uniform float u_sunk;
-uniform vec3 u_planet;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 void main() {
   vec2 px = vec2(v_uv.x, 1.0 - v_uv.y) * u_box;
@@ -101,9 +100,6 @@ void main() {
   vec3 last = mix(vec3(0.40, 0.33, 0.20), vec3(0.17, 0.22, 0.11), smoothstep(0.0, 0.55, side));
   col = mix(col, last, low * (0.62 - 0.40 * smoothstep(0.3, 1.0, side)));
   col += vec3(0.02, 0.055, 0.045) * exp(-pow(up / 0.62, 2.0)) * (1.0 - 0.6 * side);
-  // A planet, low over the hill.
-  float d = length(px - u_planet.xy) / u_planet.z;
-  col += vec3(1.0, 0.86, 0.66) * (exp(-d * d * 3.2) * 1.5 + 0.34 / (1.0 + d * d * 0.9) * exp(-d * 0.16)) * (1.0 - u_sunk);
   col += (hash(gl_FragCoord.xy) - 0.5) / 160.0;
   gl_FragColor = vec4(col, 1.0);
 }`;

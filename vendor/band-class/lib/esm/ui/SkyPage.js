@@ -414,7 +414,6 @@ function Hill() {
             const clock = still ? 0 : (t - began) / 1000;
             picture?.draw({
                 cam: c, box, close: c.z / base, sunk: down, from: n.when.from, to: n.when.to, clock, asked: !!n.hits, lit: n.hits ? 400 : n.lit, glow: shines, lines: inks,
-                planet: { x: seat[0] + 64 * s, y: seat[1] - Math.min(105 * s, box.h * 0.2), r: Math.max(8, box.h / 80) },
             });
             // The hill, when anything on it has moved.
             if (g2 && land.current) {
