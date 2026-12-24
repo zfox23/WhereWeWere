@@ -6,6 +6,7 @@
  *   POST   /import             import the selected rows (`selected`, a JSON array
  *                              of preview indexes) and optionally keep the
  *                              upload as a note (`keep_archive`)
+ *   POST   /search/import/preview, /search/import   Google Search history (searchRoutes.ts)
  *   GET    /summary            how much is imported (Settings)
  *   GET    /entries/:id        one entry (its detail page)
  *   DELETE /entries/:id        delete one entry
@@ -16,57 +17,26 @@
  * and re-plans it, so the preview's indexes point at the same rows.
  */
 
-import { Router, type NextFunction, type Request, type Response } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { isValidTimeZone, localDateInZone } from 'wwp-shared';
 import { query } from '../../server/src/db';
 import { currentUserId } from '../../server/src/auth/context';
 import { isUuid } from '../../server/src/services/batching';
-import { createImportUpload, removeImportFile } from '../../server/src/plugins/uploads';
+import { removeImportFile } from '../../server/src/plugins/uploads';
 import { loadTimezoneAnchors } from '../../server/src/services/timezoneAnchors';
 import { sha256File } from '../notes/services/audioFiles';
 import { attachFileToNote, deleteStoredNoteFile } from '../notes/services/noteFiles';
 import { withTransaction } from '../notes/services/notesRepo';
 import { commonTimeLabel, zoneForLabel } from './services/takeout';
-import { ACCEPTED_UPLOAD, UploadError, readFlightsUpload } from './services/upload';
+import { DEFAULT_EXPORT_ZONE, InputError, runUpload, sendError, uploadMime } from './services/importHttp';
+import { readFlightsUpload } from './services/upload';
+import { searchRouter } from './searchRoutes';
 import { PRODUCT_FLIGHTS, planFlightsImport, type FlightsPlan, type PlannedEntry } from './services/plan';
 import { flightsToyData, flightsToyTrips, forgetFlightTrips } from './services/toy';
 
-export const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
-const DEFAULT_EXPORT_ZONE = 'America/New_York';
-
 export const router = Router();
 
-class InputError extends Error {}
-
-const upload = createImportUpload({
-  fileFilter: (file) =>
-    ACCEPTED_UPLOAD.test(file.originalname)
-      ? null
-      : `${file.originalname} isn’t MyActivity.html / .json, or a .zip / .tgz holding it`,
-  fileSize: MAX_UPLOAD_BYTES,
-}).single('file');
-
-function runUpload(req: Request, res: Response, next: NextFunction) {
-  upload(req, res, (err?: unknown) => {
-    if (!err) return next();
-    const e = err as { code?: string; status?: number; message?: string };
-    if (e.code === 'LIMIT_FILE_SIZE') {
-      return res.status(400).json({
-        error: `The upload is larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB. Upload just Takeout/My Activity/Flights/MyActivity.html instead`,
-      });
-    }
-    if (e.status && e.status >= 400 && e.status < 500) return res.status(e.status).json({ error: e.message });
-    if (e.code === 'LIMIT_UNEXPECTED_FILE') return res.status(400).json({ error: 'Upload one file' });
-    console.error('Failed to receive a Google Activity upload:', err);
-    return res.status(500).json({ error: 'Failed to receive the file' });
-  });
-}
-
-function sendError(res: Response, err: unknown, fallback: string) {
-  if (err instanceof InputError || err instanceof UploadError) return res.status(400).json({ error: err.message });
-  console.error(`${fallback}:`, err);
-  return res.status(500).json({ error: fallback });
-}
+router.use('/search', searchRouter);
 
 interface Loaded {
   plan: FlightsPlan;
@@ -247,14 +217,11 @@ router.post('/import', runUpload, async (req: Request, res: Response) => {
           ],
         );
         archiveNoteId = note.rows[0].id as string;
-        const mime = /\.json$/i.test(file.originalname)
-          ? 'application/json'
-          : /\.html?$/i.test(file.originalname)
-            ? 'text/html'
-            : /\.zip$/i.test(file.originalname)
-              ? 'application/zip'
-              : 'application/gzip';
-        const stored = await attachFileToNote(client, userId, archiveNoteId, { path: file.path, filename: file.originalname, mime });
+        const stored = await attachFileToNote(client, userId, archiveNoteId, {
+          path: file.path,
+          filename: file.originalname,
+          mime: uploadMime(file.originalname),
+        });
         storedFileId = stored.id;
       }
       return { imported, archiveNoteId };
@@ -275,6 +242,7 @@ router.get('/summary', async (_req: Request, res: Response) => {
     const result = await query(
       `SELECT product, COUNT(*) FILTER (WHERE kind = 'search')::int AS searches,
               COUNT(*) FILTER (WHERE kind = 'view')::int AS views,
+              COUNT(*) FILTER (WHERE kind = 'visit')::int AS visits,
               MIN(occurred_at) AS first, MAX(occurred_at) AS last
          FROM google_activity_entries WHERE user_id = $1 GROUP BY product`,
       [currentUserId()],

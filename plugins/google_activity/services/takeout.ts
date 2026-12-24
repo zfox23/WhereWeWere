@@ -30,6 +30,10 @@ export interface RawActivityEntry {
   time: string;
   /** Products listed under the entry ("Flights"). */
   products: string[];
+  /** Notes under the entry ("From Google Ads"), when it has any. */
+  details?: string[];
+  /** The rough area Google recorded: a Maps link and where it got it ("From your device"). */
+  location?: { url: string; source: string | null };
 }
 
 // ---------------------------------------------------------------------------
@@ -69,38 +73,52 @@ const CAPTION = /<div class="content-cell mdl-cell mdl-cell--12-col mdl-typograp
 /** Every entry in a My Activity .html file, in file order (newest first). */
 export function parseActivityHtml(html: string): RawActivityEntry[] {
   const out: RawActivityEntry[] = [];
-  const blocks = html.split(/<div class="outer-cell\b/).slice(1);
+  const blocks = html.split(HTML_ENTRY_START).slice(1);
   for (const block of blocks) {
-    const content = CONTENT_CELL.exec(block);
-    if (!content) continue;
-    const parts = content[1]
-      .split(/<br\s*\/?>/i)
-      .filter((p) => htmlText(p) !== '');
-    if (parts.length < 2) continue;
-    const time = htmlText(parts[parts.length - 1]);
-    const titleHtml = parts.slice(0, -1).join(' ');
-    const href = /<a\s[^>]*href="([^"]*)"/i.exec(titleHtml);
-    const header = HEADER.exec(block);
-    const caption = CAPTION.exec(block);
-    const products: string[] = [];
-    if (caption) {
-      const m = /<b>Products:<\/b>([\s\S]*?)(?:<b>|$)/i.exec(caption[1]);
-      if (m) {
-        for (const p of m[1].split(/<br\s*\/?>/i)) {
-          const t = htmlText(p);
-          if (t) products.push(t);
-        }
-      }
-    }
-    out.push({
-      header: header ? htmlText(header[1]) : '',
-      title: htmlText(titleHtml),
-      url: href ? decodeEntities(href[1]) : null,
-      time,
-      products,
-    });
+    const entry = entryFromHtml(block);
+    if (entry) out.push(entry);
   }
   return out;
+}
+
+/** What each entry's markup begins with. */
+export const HTML_ENTRY_START = '<div class="outer-cell';
+
+/** The lines under a caption heading ("Products", "Details", "Locations"), as HTML. */
+function captionLines(caption: string, heading: string): string[] {
+  const m = new RegExp(`<b>${heading}:</b>([\\s\\S]*?)(?:<b>|$)`, 'i').exec(caption);
+  return m ? m[1].split(/<br\s*\/?>/i).filter((line) => htmlText(line) !== '') : [];
+}
+
+/** One entry's markup (what follows HTML_ENTRY_START); null when it holds no entry. */
+export function entryFromHtml(block: string): RawActivityEntry | null {
+  const content = CONTENT_CELL.exec(block);
+  if (!content) return null;
+  const parts = content[1]
+    .split(/<br\s*\/?>/i)
+    .filter((p) => htmlText(p) !== '');
+  if (parts.length < 2) return null;
+  const titleHtml = parts.slice(0, -1).join(' ');
+  const href = /<a\s[^>]*href="([^"]*)"/i.exec(titleHtml);
+  const header = HEADER.exec(block);
+  const caption = CAPTION.exec(block)?.[1] ?? '';
+  const entry: RawActivityEntry = {
+    header: header ? htmlText(header[1]) : '',
+    title: htmlText(titleHtml),
+    url: href ? decodeEntities(href[1]) : null,
+    time: htmlText(parts[parts.length - 1]),
+    products: captionLines(caption, 'Products').map(htmlText),
+  };
+  const details = captionLines(caption, 'Details').map(htmlText);
+  if (details.length) entry.details = details;
+  for (const line of captionLines(caption, 'Locations')) {
+    const link = /<a\s[^>]*href="([^"]*\bcenter=[^"]*)"/i.exec(line);
+    if (!link) continue;
+    const source = /\b(From your .*|Based on .*)$/i.exec(htmlText(line));
+    entry.location = { url: decodeEntities(link[1]), source: source ? source[1] : null };
+    break;
+  }
+  return entry;
 }
 
 // ---------------------------------------------------------------------------
@@ -113,19 +131,35 @@ export function parseActivityJson(text: string): RawActivityEntry[] {
   if (!Array.isArray(data)) throw new Error('not a list');
   const out: RawActivityEntry[] = [];
   for (const item of data) {
-    if (!item || typeof item !== 'object') continue;
-    const title = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim() : '';
-    const time = typeof item.time === 'string' ? item.time : '';
-    if (!title || !time) continue;
-    out.push({
-      header: typeof item.header === 'string' ? item.header : '',
-      title,
-      url: typeof item.titleUrl === 'string' ? item.titleUrl : null,
-      time,
-      products: Array.isArray(item.products) ? item.products.filter((p: unknown): p is string => typeof p === 'string') : [],
-    });
+    const entry = entryFromJson(item);
+    if (entry) out.push(entry);
   }
   return out;
+}
+
+/** One item of a My Activity .json file; null when it has no title or time. */
+export function entryFromJson(value: unknown): RawActivityEntry | null {
+  if (!value || typeof value !== 'object') return null;
+  const item = value as Record<string, unknown>;
+  const title = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim() : '';
+  const time = typeof item.time === 'string' ? item.time : '';
+  if (!title || !time) return null;
+  const entry: RawActivityEntry = {
+    header: typeof item.header === 'string' ? item.header : '',
+    title,
+    url: typeof item.titleUrl === 'string' ? item.titleUrl : null,
+    time,
+    products: Array.isArray(item.products) ? item.products.filter((p: unknown): p is string => typeof p === 'string') : [],
+  };
+  if (Array.isArray(item.details)) {
+    const details = item.details.map((d) => d?.name).filter((n): n is string => typeof n === 'string');
+    if (details.length) entry.details = details;
+  }
+  if (Array.isArray(item.locationInfos)) {
+    const info = item.locationInfos.find((l) => typeof l?.url === 'string' && /\bcenter=/.test(l.url));
+    if (info) entry.location = { url: info.url, source: typeof info.source === 'string' ? info.source : null };
+  }
+  return entry;
 }
 
 // ---------------------------------------------------------------------------

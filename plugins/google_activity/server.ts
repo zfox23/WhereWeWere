@@ -3,7 +3,10 @@
  *
  * CUSTOM storage: google_activity_entries (migration 101). Flight searches
  * are timeline items; viewed flights stay off the timeline (the Flights toy
- * and the entry's page use them).
+ * and the entry's page use them). Google Search history (product 'search') is
+ * private: every hook that shows, shares or describes entries is limited to
+ * product 'flights', so searches never reach the timeline, a share or an LLM
+ * prompt. Only backup and start-over cover every product.
  *
  *   - api: /api/v1/google-activity (routes.ts): the import, entries, and the
  *     Flights toy's data
@@ -20,6 +23,7 @@ import { timelineColumnList } from '../../server/src/plugins/timeline';
 import { timelineWhereConditions } from '../../server/src/plugins/sql';
 import { isUuid } from '../../server/src/services/batching';
 import { router } from './routes';
+import { cleanText, insertEntries } from './services/entries';
 import { forgetFlightTrips } from './services/toy';
 import { validateFlightsToySettings } from './services/toySettings';
 import { flightsNeeds } from './services/toyNeeds';
@@ -76,18 +80,18 @@ export const server: CheckinTypeServerPlugin = {
       timezoneColumn: 'timezone',
       search: (c, q) => c.push(`(ga.title ILIKE '%' || ? || '%' OR ga.details->>'summary' ILIKE '%' || ? || '%')`, q, q),
     });
-    // Viewed flights stay off the timeline.
-    conds.push(`ga.kind = 'search'`);
+    // Only flight searches: viewed flights and Google Search history stay off.
+    conds.push(`ga.product = 'flights' AND ga.kind = 'search'`);
     return conds.build();
   },
 
   resolveTimestamps: () => ({
-    sql: 'SELECT id, occurred_at AS checked_in_at FROM google_activity_entries WHERE id = ANY($1::uuid[])',
+    sql: 'SELECT id, occurred_at AS checked_in_at FROM google_activity_entries WHERE id = ANY($1::uuid[]) AND product = \'flights\'',
   }),
 
   earliestDate: () => ({
     sql: `SELECT MIN(DATE(occurred_at AT TIME ZONE COALESCE(timezone, 'UTC')))::text AS date
-          FROM google_activity_entries WHERE user_id = $1 AND kind = 'search'`,
+          FROM google_activity_entries WHERE user_id = $1 AND product = 'flights' AND kind = 'search'`,
   }),
 
   llm: {
@@ -97,7 +101,7 @@ export const server: CheckinTypeServerPlugin = {
         `SELECT occurred_at AS checked_in_at, timezone,
                 jsonb_build_object('summary', details->>'summary', 'title', title) AS data
            FROM google_activity_entries
-          WHERE user_id = $1 AND kind = 'search'
+          WHERE user_id = $1 AND product = 'flights' AND kind = 'search'
             AND (occurred_at AT TIME ZONE timezone)::date BETWEEN $2::date AND $3::date
           ORDER BY occurred_at
           LIMIT 2000`,
@@ -131,28 +135,27 @@ export const server: CheckinTypeServerPlugin = {
     const client = ctx.client ?? (await pool.connect());
     let restored = 0;
     try {
+      const rows: Record<string, unknown>[] = [];
       for (const e of asRecords(data.entries)) {
         if (!isUuid(e.id) || typeof e.title !== 'string' || typeof e.source_ref !== 'string' || !e.occurred_at) {
           ctx.errors?.push(`Skipped a Google Activity entry with missing fields (${String(e.id ?? 'no id')}).`);
           continue;
         }
-        const r = await client.query(
-          `INSERT INTO google_activity_entries (id, user_id, product, kind, title, url, occurred_at, timezone, details,
-                                                source_ref, source_filename, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, COALESCE($12::timestamptz, NOW()))
-           ON CONFLICT DO NOTHING`,
-          [
-            e.id, ctx.user_id, typeof e.product === 'string' ? e.product.slice(0, 40) : 'flights',
-            e.kind === 'view' ? 'view' : 'search', e.title.slice(0, 500),
-            typeof e.url === 'string' ? e.url.slice(0, 4000) : null, e.occurred_at,
-            typeof e.timezone === 'string' && isValidTimeZone(e.timezone) ? e.timezone : 'UTC',
-            JSON.stringify(e.details && typeof e.details === 'object' ? e.details : {}),
-            e.source_ref.slice(0, 200), typeof e.source_filename === 'string' ? e.source_filename.slice(0, 500) : null,
-            e.created_at ?? null,
-          ],
-        );
-        restored += r.rowCount ?? 0;
+        rows.push({
+          id: e.id,
+          product: typeof e.product === 'string' ? e.product.slice(0, 40) : 'flights',
+          kind: e.kind === 'view' || e.kind === 'visit' ? e.kind : 'search',
+          title: cleanText(e.title, 500),
+          url: typeof e.url === 'string' ? cleanText(e.url, 4000) : null,
+          occurred_at: e.occurred_at,
+          timezone: typeof e.timezone === 'string' && isValidTimeZone(e.timezone) ? e.timezone : 'UTC',
+          details: e.details && typeof e.details === 'object' ? e.details : {},
+          source_ref: e.source_ref.slice(0, 200),
+          source_filename: typeof e.source_filename === 'string' ? cleanText(e.source_filename, 500) : null,
+          created_at: e.created_at ?? null,
+        });
       }
+      restored = await insertEntries(client, ctx.user_id, rows);
     } finally {
       if (ownsClient) client.release();
     }

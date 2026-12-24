@@ -6,6 +6,7 @@
  * exports are often re-zipped with an extra top-level folder.
  */
 
+import type { Readable } from 'stream';
 import * as unzipper from 'unzipper';
 
 /** Largest single entry an importer may read into memory. */
@@ -20,6 +21,8 @@ export interface ArchiveEntry {
   size: number;
   /** The entry's bytes (refuses entries over MAX_ENTRY_BYTES). */
   read: () => Promise<Buffer>;
+  /** The entry's bytes as a stream, for files too big to hold; the caller caps them. */
+  stream: () => Readable;
 }
 
 export class ArchiveError extends Error {}
@@ -48,6 +51,7 @@ export async function listArchive(zipPath: string): Promise<ArchiveEntry[]> {
         }
         return file.buffer();
       },
+      stream: () => file.stream(),
     });
   }
   return entries;

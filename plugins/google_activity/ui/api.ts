@@ -49,7 +49,7 @@ export interface ImportResult {
 }
 
 export interface ActivitySummary {
-  products: { product: string; searches: number; views: number; first: string | null; last: string | null }[];
+  products: { product: string; searches: number; views: number; visits?: number; first: string | null; last: string | null }[];
 }
 
 export interface ActivityEntry {
@@ -116,6 +116,55 @@ export const googleActivityImport = {
         selected: JSON.stringify(opts.selected),
         keep_archive: String(opts.keepArchive),
       }),
+    ),
+};
+
+export interface SearchPreviewSample {
+  kind: 'search' | 'visit';
+  text: string;
+  places: string[];
+  ad: boolean;
+  checked_in_at: string;
+  timezone: string;
+}
+
+export interface SearchImportPreview {
+  filename: string;
+  bytes: number;
+  files: string[];
+  /** The zone label the file's times carry (HTML); null for JSON, whose times are exact. */
+  time_label: string | null;
+  export_timezone: string;
+  existing_archive_note_id: string | null;
+  total: number;
+  /** What Import would add. */
+  new_count: number;
+  already_imported: number;
+  repeats: number;
+  unreadable: number;
+  fallback_count: number;
+  counts: { searches: number; visits: number; ads: number; places: number; located: number };
+  /** Entries of kinds that aren't imported, by the words they start with. */
+  left_out: { label: string; count: number }[];
+  years: { year: number; searches: number; visits: number }[];
+  samples: SearchPreviewSample[];
+}
+
+export interface SearchImportResult {
+  imported: { searches: number; visits: number };
+  archive_note_id: string | null;
+}
+
+export const googleSearchImport = {
+  preview: (file: File, exportTimezone?: string) =>
+    postForm<SearchImportPreview>(
+      '/api/v1/google-activity/search/import/preview',
+      uploadForm(file, exportTimezone ? { export_timezone: exportTimezone } : {}),
+    ),
+  run: (file: File, opts: { exportTimezone: string; keepArchive: boolean }) =>
+    postForm<SearchImportResult>(
+      '/api/v1/google-activity/search/import',
+      uploadForm(file, { export_timezone: opts.exportTimezone, keep_archive: String(opts.keepArchive) }),
     ),
 };
 

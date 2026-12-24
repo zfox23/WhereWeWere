@@ -122,3 +122,32 @@ export function sampleEntries(): EntrySpec[] {
     },
   ];
 }
+
+/** Google Search activity as Takeout's JSON has it (newest first), all invented. */
+export function searchJson(): Record<string, unknown>[] {
+  const base = { header: 'Search', products: ['Search'], activityControls: ['Search Services History'] };
+  const search = (q: string, time: string, extra: object = {}) => ({
+    ...base, title: `Searched for ${q}`, titleUrl: `https://www.google.com/search?q=${encodeURIComponent(q)}`, time, ...extra,
+  });
+  return [
+    search('lighthouse cafe', '2026-03-02T15:00:05.900Z', {
+      locationInfos: [{
+        name: 'At this general area',
+        url: 'https://www.google.com/maps/@?api=1&map_action=map&center=10.500000,-20.250000&zoom=12',
+        source: 'From your places (Home)',
+      }],
+    }),
+    { ...base, title: 'Viewed Lighthouse Cafe', titleUrl: 'https://local.google.com/place?use=srp&id=1', time: '2026-03-02T15:00:05.900Z' },
+    search('lighthouse', '2026-03-02T15:00:01.100Z'),
+    { ...base, title: 'Used Search', time: '2025-06-01T00:00:00.000Z' },
+    search('quotes " and { braces ] \\', '2025-05-01T12:00:00.000Z'),
+    {
+      ...base, title: 'Visited Lighthouse - Encyclopedia',
+      titleUrl: 'https://www.google.com/url?q=https://example.org/wiki/Lighthouse%3Fa%3D1&usg=AOv', time: '2012-01-01T02:00:00.000Z',
+    },
+    {
+      ...base, title: 'Visited http://ads.example.com/buy', titleUrl: 'http://ads.example.com/buy', time: '2011-08-09T10:20:30.400Z',
+      details: [{ name: 'From Google Ads' }],
+    },
+  ];
+}

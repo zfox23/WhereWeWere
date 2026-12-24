@@ -76,12 +76,13 @@ function paxPath(data: Buffer): string | null {
 
 /**
  * Files in a tar stream whose path `want` accepts, read whole (each up to
- * MAX_ENTRY_BYTES). `stop` ends the read early once it has what it needs.
+ * `maxBytes`). `stop` ends the read early once it has what it needs.
  */
 export async function readTarFiles(
   input: NodeJS.ReadableStream,
   want: (path: string) => boolean,
   stop: (found: { path: string; data: Buffer }[]) => boolean,
+  maxBytes = MAX_ENTRY_BYTES,
 ): Promise<{ path: string; data: Buffer }[]> {
   const found: { path: string; data: Buffer }[] = [];
   let pending: Buffer = Buffer.alloc(0);
@@ -151,7 +152,7 @@ export async function readTarFiles(
         nextName = null;
         const isFile = type === '0' || type === '7' || type === '\0';
         if (isFile && want(name)) {
-          if (size > MAX_ENTRY_BYTES) throw new UploadError(`${name.split('/').pop()} is too large to read`);
+          if (size > maxBytes) throw new UploadError(`${name.split('/').pop()} is too large to read`);
           collecting = { path: name, chunks: [], size, kind: 'file' };
         } else collecting = null;
       }

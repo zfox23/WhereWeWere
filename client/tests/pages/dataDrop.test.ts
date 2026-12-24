@@ -93,6 +93,16 @@ describe('importer detection', () => {
     expect(await targetsFor(text('MyActivity.html', html, 'text/html'))).toEqual(['google_activity/flights']);
   });
 
+  it('sends Google Search history to its own importer', async () => {
+    const json = '[{\n  "header": "Search",\n  "title": "Searched for Flights to the moon",\n  "products": ["Search"]\n}]';
+    expect(await targetsFor(text('MyActivity.json', json))).toEqual(['google_activity/search']);
+    // Mentioning Flights doesn't make a Search page a Flights one.
+    const html = '<div class="outer-cell mdl-cell"><p class="mdl-typography--title">Search<br></p>Searched for Flights</div>';
+    expect(await targetsFor(text('MyActivity.html', html, 'text/html'))).toEqual(['google_activity/search']);
+    const zip = bin('takeout.zip', makeZip(['Takeout/My Activity/Flights/MyActivity.json', 'Takeout/My Activity/Search/MyActivity.json']));
+    expect((await targetsFor(zip)).sort()).toEqual(['google_activity/flights', 'google_activity/search']);
+  });
+
   it('offers a whole Takeout zip to every importer that reads part of it', async () => {
     const zip = bin('takeout.zip', makeZip([
       'Takeout/My Activity/Flights/MyActivity.html',

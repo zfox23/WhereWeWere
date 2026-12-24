@@ -137,3 +137,29 @@ export interface TripVerdict {
   taken: boolean;
   trip: string | null;
 }
+
+/** The rough area Google recorded with a search. Its guess, never used as my location. */
+export interface SearchLocation {
+  latitude: number;
+  longitude: number;
+  zoom: number | null;
+  /** In Google's words: "From your device", "From your places (Home)", "Based on your past activity". */
+  source: string | null;
+}
+
+/** What's stored in `details` for a Google search. */
+export interface SearchDetails {
+  /** What was typed. */
+  query: string;
+  /** Places Google showed with the results (not opened): a hint about what was meant. */
+  places?: string[];
+  location?: SearchLocation;
+}
+
+/** What's stored in `details` for a visited result. */
+export interface VisitDetails {
+  /** null when Google only kept the address. */
+  page_title: string | null;
+  /** Opened from an ad. */
+  ad: boolean;
+}

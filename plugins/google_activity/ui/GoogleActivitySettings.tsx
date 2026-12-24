@@ -56,7 +56,7 @@ function Flags({ row }: { row: ImportPreviewRow }) {
 function ImportedSummary({ summary }: { summary: ActivitySummary | null }) {
   const flights = summary?.products.find((p) => p.product === 'flights');
   if (!flights) {
-    return <p className="text-sm text-gray-500 dark:text-gray-400">Nothing imported yet.</p>;
+    return <p className="text-sm text-gray-500 dark:text-gray-400">No flight searches imported yet.</p>;
   }
   const year = (iso: string | null) => (iso ? new Date(iso).getFullYear() : null);
   const first = year(flights.first);
@@ -178,8 +178,8 @@ export function GoogleActivitySettings({ files, onImported }: PluginImporterProp
           <Search size={20} className="text-blue-500" /> Google Activity
         </h2>
         <p className="text-sm text-gray-600 dark:text-gray-400">
-          Activity Google kept about you, from a Google Takeout export. For now that's Google Flights: every flight you
-          searched for becomes a check-in, and they all feed{' '}
+          Activity Google kept about you, from a Google Takeout export: your Google Flights searches, and your Google Search
+          history (further down). Every flight you searched for becomes a check-in, and they all feed{' '}
           <Link to="/toys/flights" className="text-primary-600 dark:text-primary-400 hover:underline">Data Toys › Flights</Link>.
         </p>
         <ImportedSummary summary={summary} />
