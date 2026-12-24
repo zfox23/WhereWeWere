@@ -15,7 +15,7 @@ import { startJob } from '../../../server/src/services/jobs';
 import { callLlm, finalCharBudget, getLlmSettings } from '../../../server/src/services/llmClient';
 import { getAlbumArtFile } from './albums';
 import { findPreview, findSongs, forgetBandStats, monthlyFeatures, musicInCommon, pickCandidates, rangeSound, rangeStats, warmPreviews } from './bandData';
-import { lifeContext } from './bandLife';
+import { companyIn, lifeContext } from './bandLife';
 import { getPreviewAudio } from './previews';
 
 const BAND_DRAFT_JOB = 'music-band-draft';
@@ -53,6 +53,7 @@ export const band: Band = createBand({
   },
   music: { months: monthlyFeatures, stats: rangeStats, sound: rangeSound, pick: pickCandidates, find: findSongs, preview: findPreview, warm: warmPreviews, common: musicInCommon },
   life: lifeContext,
+  company: companyIn,
   llm: async (personId) => {
     const settings = await getLlmSettings(personId, 'band_class');
     return settings && { 

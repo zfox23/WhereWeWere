@@ -14,8 +14,13 @@
  *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note; the rooms they
  *                                 go to, and one they're kept in or sent to: { rounds: { haunts?, held? } }
  *   POST   /characters/:id/reroll { song_key } -> the class, with another of their songs in its place
+ *                                 and { captions: [{ id, text }] }: those left in the margin, and their words
+ *   PUT    /characters/:id/interview        { id, answers: [{ pick, text }] } -> the student: answers so far
+ *   POST   /characters/:id/interview/close  { id, answers, lines: [{ q, text }] } -> the student, with the lines in the margin
+ *   DELETE /characters/:id/interview        -> the student, with nothing to ask
  *   POST   /draft                 { ids?, fields?, force?, onlyNew? } -> { job }: the LLM writes them
  *                                 { rooms: true, ids? }: only the rooms they go to
+ *                                 { interview: true, ids: [id] }: only the questions they'd ask
  *   GET    /pick                  ?from&to&q: songs and artists played then, to make a guest from
  *   POST   /guests                { from, to, songs, artists } -> the class (with the new guest)
  *   PATCH  /guests/:id            { from?, to?, songs?, artists? } -> the class
@@ -77,7 +82,8 @@ function mountClassRoutes(router, host) {
                 ...('haunts' in asked ? { haunts: asked.haunts, edited: true } : {}),
                 ...('held' in asked ? { held: asked.held } : {}),
             };
-            const next = (0, core_1.sanitizeCharacter)({ ...current, ...pick(patch), look, scene, rounds, sections, edited: current.edited }, current);
+            const margin = 'captions' in patch ? (0, core_1.editCaptions)(current, patch.captions) : {};
+            const next = (0, core_1.sanitizeCharacter)({ ...current, ...pick(patch), ...margin, look, scene, rounds, sections, edited: current.edited }, current);
             next.edited = [...new Set([...current.edited, ...(0, core_1.editedFieldsOf)(patch)])];
             s.characters[id] = next;
             // The universe calls them what their page does.
@@ -86,6 +92,28 @@ function mountClassRoutes(router, host) {
         });
         return state.characters[id];
     }));
+    /** Change a student whose interview this is about; the student as they are then. */
+    const interviewed = async (req, change) => {
+        const id = (0, http_1.param)(req, 'id');
+        if (!(0, core_1.isSegmentId)(id))
+            throw new http_1.Refusal(400, 'Unknown student');
+        const state = await (0, class_1.updateState)(host, host.userId(req), (s) => {
+            const c = (0, core_1.characterOf)(s, id);
+            if (!c.interview || (req.method !== 'DELETE' && c.interview.id !== (0, http_1.bodyOf)(req).id))
+                throw new http_1.Refusal(409, 'That interview is over. Open the page again to see where it got to.');
+            s.characters[id] = { ...c, ...change(c) };
+        });
+        return state.characters[id];
+    };
+    router.put('/characters/:id/interview', (0, http_1.route)('keeping your answers', (req) => interviewed(req, ({ interview }) => ({ interview: { ...interview, answers: (0, core_1.sanitizeAnswers)((0, http_1.bodyOf)(req).answers, interview.questions) } }))));
+    router.post('/characters/:id/interview/close', (0, http_1.route)('taping it in the margin', (req) => interviewed(req, (c) => {
+        const { answers, lines } = (0, http_1.bodyOf)(req);
+        const next = (0, core_1.closeInterview)(c, (0, core_1.sanitizeAnswers)(answers, c.interview.questions), (Array.isArray(lines) ? lines : []).filter((l) => l && typeof l === 'object'));
+        if (next.captions.length > core_1.MARGIN.captions)
+            throw new http_1.Refusal(400, `At most ${core_1.MARGIN.captions} things fit in one margin. Take some out first.`);
+        return next;
+    })));
+    router.delete('/characters/:id/interview', (0, http_1.route)('putting the questions away', (req) => interviewed(req, () => ({ interview: null }))));
     router.post('/characters/:id/reroll', (0, http_1.route)('picking another song', async (req) => {
         const id = (0, http_1.param)(req, 'id');
         const { song_key } = (0, http_1.bodyOf)(req);
@@ -98,9 +126,12 @@ function mountClassRoutes(router, host) {
         const me = host.userId(req);
         if (!(await host.llm(me)))
             throw new http_1.Refusal(400, 'Set up the LLM first.');
-        const result = await host.jobs.startDraft(me, { ...(0, draft_1.parseDraftParams)((0, http_1.bodyOf)(req)) });
+        const params = (0, draft_1.parseDraftParams)((0, http_1.bodyOf)(req));
+        if (params.interview && !params.ids?.length)
+            throw new http_1.Refusal(400, 'Who’s asking?');
+        const result = await host.jobs.startDraft(me, { ...params });
         if ('conflict' in result)
-            return void res.status(409).json({ error: 'The class is already being written.', job_id: result.conflict });
+            return void res.status(409).json({ error: 'The class is already being written, or somebody’s questions are. Try again when that’s done.', job_id: result.conflict });
         res.status(202).json({ job: result.job });
     }));
     router.get('/pick', (0, http_1.route)('loading songs to pick from', async (req) => {

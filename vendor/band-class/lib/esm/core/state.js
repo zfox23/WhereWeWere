@@ -7,6 +7,7 @@
  * The music itself isn't stored here: eras are spans of months, and their
  * statistics are worked out from the plays whenever the class is opened.
  */
+import { marginOf, sanitizeCaptions, sanitizeInterview, sanitizeTold } from './margin';
 import { ACCESSORIES, HAIR_COLORS, HAIR_STYLES, INSTRUMENTS, KITS, MODIFIER_GROUPS, OUTFITS, SKIN_TONES, LOOK_KINDS, BUILDS, HEIGHTS, BOTTOMS, SHOES, cleanExtras, STORY_SECTIONS, CATALOG, COLOUR_PARTS, FORMS, cleanModifiers, inCatalog, } from './catalog';
 export const noRounds = () => ({ haunts: [], company: [], held: null, edited: false });
 /** Fields a student has; the ones in `edited` are the user's and a redraft leaves them alone. */
@@ -118,6 +119,9 @@ export function defaultCharacter(id) {
         highlights: [],
         data: '',
         note: '',
+        captions: [],
+        told: [],
+        interview: null,
         playlist: [],
         edited: [],
         drafted_at: null,
@@ -129,9 +133,9 @@ export function defaultJunior(id) {
     const c = defaultCharacter(id);
     return { ...c, instrument: 'rattle', look: { ...c.look, form: 'child', facialHair: 'none', layer: 'none', accessory: 'none' } };
 }
-/** Someone started over: nothing left of who they were but the margin note, and the songs picked for them. */
+/** Someone started over: nothing left of who they were but what's in the margin, and the songs picked for them. */
 export function startedOver(current, id, kind) {
-    return { ...(kind === 'junior' ? defaultJunior(id) : defaultCharacter(id)), note: current.note, playlist: current.playlist };
+    return { ...(kind === 'junior' ? defaultJunior(id) : defaultCharacter(id)), ...marginOf(current), playlist: current.playlist };
 }
 /**
  * Whether redrafting the whole class takes this member too. Someone put in by
@@ -251,6 +255,9 @@ export function sanitizeCharacter(raw, base) {
         highlights: Array.isArray(r.highlights) ? r.highlights.map((h) => cleanText(h, LIMITS.highlight)).filter(Boolean).slice(0, LIMITS.highlights) : base.highlights,
         data: text(r.data, LIMITS.data, base.data, true),
         note: text(r.note, LIMITS.note, base.note, true),
+        captions: Array.isArray(r.captions) ? sanitizeCaptions(r.captions) : base.captions,
+        told: Array.isArray(r.told) ? sanitizeTold(r.told) : base.told,
+        interview: r.interview === undefined ? base.interview : sanitizeInterview(r.interview),
         playlist: Array.isArray(r.playlist) ? [...new Set(r.playlist.filter((k) => typeof k === 'string' && k.length > 0 && k.length <= 1000))].slice(0, 15) : base.playlist,
         edited: Array.isArray(r.edited)
             ? CHARACTER_FIELDS.filter((f) => r.edited.includes(f))

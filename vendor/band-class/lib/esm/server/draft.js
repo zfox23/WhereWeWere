@@ -29,14 +29,17 @@
  * student, or the whole class, to be started over (`fresh`): then the plan their
  * story came from goes too, and only the margin note stays.
  */
-import { CATALOG, CHARACTER_FIELDS, KITS, LIMITS, LOOK_KINDS, MAX_EXTRAS, MODIFIER_GROUPS, STORY_SECTIONS, characterOf, cleanText, plainText, renamedIn, effectiveItems, inClassRedraft, kitsByCategory, sanitizeCharacter, noRounds, sanitizeLore, sanitizeRounds, startedOver, storyPartsOf, } from '../core';
+import { CATALOG, CHARACTER_FIELDS, KITS, LIMITS, LOOK_KINDS, MAX_EXTRAS, MODIFIER_GROUPS, STORY_SECTIONS, characterOf, cleanText, heardOf, marginRecord, marginSecrets, plainText, renamedIn, effectiveItems, inClassRedraft, kitsByCategory, sanitizeCharacter, noRounds, sanitizeLore, sanitizeRounds, startedOver, storyPartsOf, } from '../core';
 import { loadState, memberSpans, noStats, updateState } from './class';
 import { fitFacts, lifeFacts, sharedArtists } from './facts';
+import { INTERVIEW_SYSTEM, LEAST, evidenceOf, exhibitKey, interviewFrom, interviewMessage } from './interview';
 import { extractJson } from './json';
 import { gentleLife, makeVeil } from './veil';
 export function parseDraftParams(raw) {
     const ids = Array.isArray(raw.ids) ? raw.ids.filter((x) => typeof x === 'string').slice(0, 200) : undefined;
     const fields = Array.isArray(raw.fields) ? CHARACTER_FIELDS.filter((f) => raw.fields.includes(f)) : undefined;
+    if (raw.interview === true)
+        return { ids: (ids ?? []).slice(0, 1), interview: true };
     if (raw.rooms === true)
         return { ...(ids ? { ids } : {}), rooms: true };
     if (raw.fresh === true)
@@ -388,7 +391,7 @@ export function loreFromReply(raw, sources) {
     });
     // One the model left out still has its era.
     for (const s of sources)
-        members[s.span.id] = { ...members[s.span.id], essence: s.essence, heard: s.character.note };
+        members[s.span.id] = { ...members[s.span.id], essence: s.essence, heard: heardOf(s.character) };
     const places = (Array.isArray(r.places) ? r.places : []).map((p) => ({
         ...p,
         members: (Array.isArray(p?.students) ? p.students : []).map((n) => sources[Number(n) - 1]?.span.id).filter(Boolean),
@@ -461,7 +464,7 @@ export function loreWithPlan(raw, source, lore, old) {
         threads: renamed(lore.threads),
         // The new ones first: there's a limit, and the landmarks of this era are among them.
         places: [...added, ...lore.places.map((p) => (here.has(p.real.toLowerCase()) ? { ...p, members: [...p.members, id] } : p))],
-        members: { [id]: { ...r.student, essence: source.essence, heard: source.character.note }, ...renamed(lore.members) },
+        members: { [id]: { ...r.student, essence: source.essence, heard: heardOf(source.character) }, ...renamed(lore.members) },
     });
 }
 /** A reply in which the student is called what the universe calls them, whatever the writer did. */
@@ -782,6 +785,7 @@ export async function runDraft(host, userId, ctx) {
     };
     // Everything real that's known of so far; it's made again as more is.
     const reals = new Set((state.lore?.places ?? []).map((p) => p.real).filter(Boolean));
+    const margins = spans.map((s) => marginSecrets(characterOf(state, s.id)));
     let veil = null;
     const veilOf = () => {
         // (An old universe has no say in the one that replaces it.)
@@ -789,14 +793,14 @@ export async function runDraft(host, userId, ctx) {
         const own = world ? [world.premise, ...world.threads, ...world.places.map((p) => p.guise), ...Object.values(world.members).map((m) => m.name)] : [];
         const knows = `${lives.size}|${reals.size}|${own.join('|')}`;
         if (veil?.knows !== knows)
-            veil = { knows, is: makeVeil({ lives: [...lives.values()], notes: spans.map((s) => characterOf(state, s.id).note), reals: [...reals], music: [...stats.values(), ...[...sounds.values()].map((x) => ({ ...noStats(), top_artists: x.artists }))], own }) };
+            veil = { knows, is: makeVeil({ lives: [...lives.values()], notes: margins.flatMap((x) => x.words), reals: [...reals, ...margins.flatMap((x) => x.reals)], music: [...stats.values(), ...[...sounds.values()].map((x) => ({ ...noStats(), top_artists: x.artists }))], own }) };
         return veil.is;
     };
     const read = async (span) => {
         try {
             // A junior has no era to read: only what's in the margin.
             const life = span.ranges.length ? await lifeOf(span) : null;
-            const { note } = characterOf(state, span.id);
+            const note = marginRecord(characterOf(state, span.id));
             const facts = life ? fitFacts(lifeFacts(gentleLife(life)), recordRoom) : [];
             if (!facts.length && !note.trim())
                 return { essence: '', landmarks: [] };
@@ -866,6 +870,34 @@ export async function runDraft(host, userId, ctx) {
         const message = `Found rooms for ${found} of ${who.length}.${left.length ? ` None for ${left.join(', ')}.` : ''}`;
         await ctx.updateProgress({ phase: 'done', message, done: found, total: who.length, failed: failed.size });
         return { done: found, failed: failed.size, total: who.length, sizes };
+    }
+    if (params.interview) {
+        const span = spans.find((s) => s.id === params.ids?.[0]);
+        if (!span?.ranges.length)
+            throw new Error('There’s no era behind them to ask about.');
+        const c = characterOf(state, span.id);
+        const name = c.name || 'The new kid';
+        await ctx.updateProgress({ phase: 'writing', message: `${name} is going through the box`, done: 0, total: 1, interview: span.id });
+        const box = evidenceOf({
+            stats: stats.get(span.id),
+            life: await lifeOf(span),
+            company: (await host.company?.(userId, span.range)) ?? [],
+            asked: new Set(c.captions.flatMap((x) => (x.exhibit ? [exhibitKey(x.exhibit)] : []))),
+        });
+        if (box.length < LEAST)
+            throw new Error('There isn’t enough from this time left to ask about.');
+        stop();
+        const id = `i${Date.now().toString(36)}`;
+        const raw = await askForJson(llm('interview'), INTERVIEW_SYSTEM, interviewMessage(c, box), 10_000, {
+            what: 'an interview',
+            lacks: (r) => (interviewFrom(r, box, id) ? '' : 'too few good questions in it'),
+        });
+        stop();
+        await updateState(host, userId, (s) => {
+            s.characters[span.id] = { ...characterOf(s, span.id), interview: interviewFrom(raw, box, id) };
+        });
+        await ctx.updateProgress({ phase: 'done', message: `${name} is ready for you.`, done: 1, total: 1, interview: span.id });
+        return { done: 1, total: 1, sizes };
     }
     /** One student started over in a universe that stays: they're planned again, by themselves. */
     const replan = params.fresh === true && !everyone && !!lore;
@@ -975,7 +1007,7 @@ export async function runDraft(host, userId, ctx) {
                     reals.add(p.real);
         }
         // Someone new to the universe, or whose margin note has changed since: read their era again.
-        if (!planned && !whole && lore && telling && lore.members[span.id]?.heard !== characterOf(state, span.id).note.trim()) {
+        if (!planned && !whole && lore && telling && lore.members[span.id]?.heard !== heardOf(characterOf(state, span.id))) {
             const { essence, landmarks, unread: why } = await read(span);
             // What's known of them already is better than nothing.
             if (why && lore.members[span.id]?.essence)
@@ -991,7 +1023,7 @@ export async function runDraft(host, userId, ctx) {
                 const entry = {
                     ...lore.members[span.id],
                     essence: [essence, fresh.length ? `Also mattered (give each a counterpart in the universe): ${fresh.join(' ')}` : ''].filter(Boolean).join('\n'),
-                    heard: characterOf(state, span.id).note,
+                    heard: heardOf(characterOf(state, span.id)),
                 };
                 lore =
                     sanitizeLore({

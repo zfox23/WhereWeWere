@@ -6,7 +6,7 @@
  * places in an invented world. The conversation is written by the camp
  * host's LLM, which is only ever given the disguise.
  */
-import { cleanText, hashString } from '../core';
+import { cleanText, hashString, marginSecrets } from '../core';
 import { classOf } from './class';
 import { askForJson } from './draft';
 import { gentleLife, isGentle, makeVeil } from './veil';
@@ -45,7 +45,7 @@ export async function tellsOf(host, personId, memberId, shares) {
                 const veiled = await disguise(host, personId, memberId, life, {
                     premise: lores?.premise ?? '',
                     places: (lores?.places ?? []).filter((p) => p.real && p.guise),
-                    note: state.characters[memberId]?.note ?? '',
+                    ...(state.characters[memberId] ? marginSecrets(state.characters[memberId]) : { words: [], reals: [] }),
                     music: member.stats,
                 });
                 tells.travels = veiled.tales;
@@ -181,7 +181,7 @@ export function disguiseFrom(raw, life, world) {
         if (tale)
             tales.push(tale);
     }
-    const veil = makeVeil({ lives: [life], notes: [world.note], reals: [...reals], music: [world.music], own: world.places.map((p) => p.guise) });
+    const veil = makeVeil({ lives: [life], notes: world.words, reals: [...reals, ...world.reals], music: [world.music], own: world.places.map((p) => p.guise) });
     return { tales: veil.strip(tales).filter((t) => t && isGentle(t)), reals: [...reals].slice(0, 200) };
 }
 /** Disguises no camp may hear of any more go. */

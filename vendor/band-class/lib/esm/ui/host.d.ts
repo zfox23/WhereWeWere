@@ -21,6 +21,7 @@ export interface JobStatus {
         done?: number;
         total?: number;
         failed?: number;
+        interview?: string;
     } | null;
     error?: string | null;
 }

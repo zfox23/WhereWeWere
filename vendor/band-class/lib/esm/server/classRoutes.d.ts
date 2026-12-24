@@ -13,8 +13,13 @@
  *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note; the rooms they
  *                                 go to, and one they're kept in or sent to: { rounds: { haunts?, held? } }
  *   POST   /characters/:id/reroll { song_key } -> the class, with another of their songs in its place
+ *                                 and { captions: [{ id, text }] }: those left in the margin, and their words
+ *   PUT    /characters/:id/interview        { id, answers: [{ pick, text }] } -> the student: answers so far
+ *   POST   /characters/:id/interview/close  { id, answers, lines: [{ q, text }] } -> the student, with the lines in the margin
+ *   DELETE /characters/:id/interview        -> the student, with nothing to ask
  *   POST   /draft                 { ids?, fields?, force?, onlyNew? } -> { job }: the LLM writes them
  *                                 { rooms: true, ids? }: only the rooms they go to
+ *                                 { interview: true, ids: [id] }: only the questions they'd ask
  *   GET    /pick                  ?from&to&q: songs and artists played then, to make a guest from
  *   POST   /guests                { from, to, songs, artists } -> the class (with the new guest)
  *   PATCH  /guests/:id            { from?, to?, songs?, artists? } -> the class

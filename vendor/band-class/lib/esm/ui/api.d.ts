@@ -1,7 +1,7 @@
 /**
  * Band Class — asking the server. Paths are the band router's (server/*Routes.ts).
  */
-import type { BandGuest, BandSegment, BandView, CampSummary, CampView, CatalogOverrides, Character, CharacterField, ClassFile, Common, GuestNote, OpenLink, PeopleView, PickCandidates, ShareId, Steer, Talk } from '../core';
+import type { Answer, BandGuest, BandSegment, BandView, CampSummary, CampView, CatalogOverrides, Character, CharacterField, ClassFile, Common, GuestNote, OpenLink, PeopleView, PickCandidates, ShareId, Steer, Talk } from '../core';
 export type { BandView, BandMember, BandStats, BandSong, PickCandidates } from '../core/types';
 export type { BandGuest, BandSegment, CatalogOverrides, Character, CharacterField } from '../core/state';
 export type { JobStatus } from './host';
@@ -19,6 +19,11 @@ export interface CharacterPatch {
     blurb?: string;
     highlights?: string[];
     data?: string;
+    /** What's left taped in the margin, and its words. */
+    captions?: {
+        id: string;
+        text: string;
+    }[];
     headings?: Character['headings'];
     /** The rooms they go to; and one they're kept in or sent to (null: let go). */
     rounds?: Partial<Pick<Character['rounds'], 'haunts' | 'held'>>;
@@ -32,6 +37,8 @@ export interface DraftRequest {
     fresh?: boolean;
     /** Only the rooms they go to. */
     rooms?: boolean;
+    /** Only the questions the one in `ids` would ask. */
+    interview?: boolean;
 }
 export declare const bandApi: {
     get: () => Promise<BandView>;
@@ -57,6 +64,11 @@ export declare const bandApi: {
     setSegments: (segments: BandSegment[]) => Promise<BandView>;
     resetSegments: () => Promise<BandView>;
     patchCharacter: (id: string, patch: CharacterPatch) => Promise<Character>;
+    saveAnswers: (id: string, interview: string, answers: Answer[]) => Promise<Character>;
+    closeInterview: (id: string, interview: string, answers: Answer[], lines: {
+        q: number;
+        text: string;
+    }[]) => Promise<Character>;
     reroll: (id: string, song_key: string) => Promise<BandView>;
     draft: (body: DraftRequest) => Promise<{
         job: {

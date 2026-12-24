@@ -57,11 +57,14 @@ exports.runDraft = runDraft;
 const core_1 = require("../core");
 const class_1 = require("./class");
 const facts_1 = require("./facts");
+const interview_1 = require("./interview");
 const json_1 = require("./json");
 const veil_1 = require("./veil");
 function parseDraftParams(raw) {
     const ids = Array.isArray(raw.ids) ? raw.ids.filter((x) => typeof x === 'string').slice(0, 200) : undefined;
     const fields = Array.isArray(raw.fields) ? core_1.CHARACTER_FIELDS.filter((f) => raw.fields.includes(f)) : undefined;
+    if (raw.interview === true)
+        return { ids: (ids ?? []).slice(0, 1), interview: true };
     if (raw.rooms === true)
         return { ...(ids ? { ids } : {}), rooms: true };
     if (raw.fresh === true)
@@ -413,7 +416,7 @@ function loreFromReply(raw, sources) {
     });
     // One the model left out still has its era.
     for (const s of sources)
-        members[s.span.id] = { ...members[s.span.id], essence: s.essence, heard: s.character.note };
+        members[s.span.id] = { ...members[s.span.id], essence: s.essence, heard: (0, core_1.heardOf)(s.character) };
     const places = (Array.isArray(r.places) ? r.places : []).map((p) => ({
         ...p,
         members: (Array.isArray(p?.students) ? p.students : []).map((n) => sources[Number(n) - 1]?.span.id).filter(Boolean),
@@ -486,7 +489,7 @@ function loreWithPlan(raw, source, lore, old) {
         threads: renamed(lore.threads),
         // The new ones first: there's a limit, and the landmarks of this era are among them.
         places: [...added, ...lore.places.map((p) => (here.has(p.real.toLowerCase()) ? { ...p, members: [...p.members, id] } : p))],
-        members: { [id]: { ...r.student, essence: source.essence, heard: source.character.note }, ...renamed(lore.members) },
+        members: { [id]: { ...r.student, essence: source.essence, heard: (0, core_1.heardOf)(source.character) }, ...renamed(lore.members) },
     });
 }
 /** A reply in which the student is called what the universe calls them, whatever the writer did. */
@@ -807,6 +810,7 @@ async function runDraft(host, userId, ctx) {
     };
     // Everything real that's known of so far; it's made again as more is.
     const reals = new Set((state.lore?.places ?? []).map((p) => p.real).filter(Boolean));
+    const margins = spans.map((s) => (0, core_1.marginSecrets)((0, core_1.characterOf)(state, s.id)));
     let veil = null;
     const veilOf = () => {
         // (An old universe has no say in the one that replaces it.)
@@ -814,14 +818,14 @@ async function runDraft(host, userId, ctx) {
         const own = world ? [world.premise, ...world.threads, ...world.places.map((p) => p.guise), ...Object.values(world.members).map((m) => m.name)] : [];
         const knows = `${lives.size}|${reals.size}|${own.join('|')}`;
         if (veil?.knows !== knows)
-            veil = { knows, is: (0, veil_1.makeVeil)({ lives: [...lives.values()], notes: spans.map((s) => (0, core_1.characterOf)(state, s.id).note), reals: [...reals], music: [...stats.values(), ...[...sounds.values()].map((x) => ({ ...(0, class_1.noStats)(), top_artists: x.artists }))], own }) };
+            veil = { knows, is: (0, veil_1.makeVeil)({ lives: [...lives.values()], notes: margins.flatMap((x) => x.words), reals: [...reals, ...margins.flatMap((x) => x.reals)], music: [...stats.values(), ...[...sounds.values()].map((x) => ({ ...(0, class_1.noStats)(), top_artists: x.artists }))], own }) };
         return veil.is;
     };
     const read = async (span) => {
         try {
             // A junior has no era to read: only what's in the margin.
             const life = span.ranges.length ? await lifeOf(span) : null;
-            const { note } = (0, core_1.characterOf)(state, span.id);
+            const note = (0, core_1.marginRecord)((0, core_1.characterOf)(state, span.id));
             const facts = life ? (0, facts_1.fitFacts)((0, facts_1.lifeFacts)((0, veil_1.gentleLife)(life)), recordRoom) : [];
             if (!facts.length && !note.trim())
                 return { essence: '', landmarks: [] };
@@ -891,6 +895,34 @@ async function runDraft(host, userId, ctx) {
         const message = `Found rooms for ${found} of ${who.length}.${left.length ? ` None for ${left.join(', ')}.` : ''}`;
         await ctx.updateProgress({ phase: 'done', message, done: found, total: who.length, failed: failed.size });
         return { done: found, failed: failed.size, total: who.length, sizes };
+    }
+    if (params.interview) {
+        const span = spans.find((s) => s.id === params.ids?.[0]);
+        if (!span?.ranges.length)
+            throw new Error('There’s no era behind them to ask about.');
+        const c = (0, core_1.characterOf)(state, span.id);
+        const name = c.name || 'The new kid';
+        await ctx.updateProgress({ phase: 'writing', message: `${name} is going through the box`, done: 0, total: 1, interview: span.id });
+        const box = (0, interview_1.evidenceOf)({
+            stats: stats.get(span.id),
+            life: await lifeOf(span),
+            company: (await host.company?.(userId, span.range)) ?? [],
+            asked: new Set(c.captions.flatMap((x) => (x.exhibit ? [(0, interview_1.exhibitKey)(x.exhibit)] : []))),
+        });
+        if (box.length < interview_1.LEAST)
+            throw new Error('There isn’t enough from this time left to ask about.');
+        stop();
+        const id = `i${Date.now().toString(36)}`;
+        const raw = await askForJson(llm('interview'), interview_1.INTERVIEW_SYSTEM, (0, interview_1.interviewMessage)(c, box), 10_000, {
+            what: 'an interview',
+            lacks: (r) => ((0, interview_1.interviewFrom)(r, box, id) ? '' : 'too few good questions in it'),
+        });
+        stop();
+        await (0, class_1.updateState)(host, userId, (s) => {
+            s.characters[span.id] = { ...(0, core_1.characterOf)(s, span.id), interview: (0, interview_1.interviewFrom)(raw, box, id) };
+        });
+        await ctx.updateProgress({ phase: 'done', message: `${name} is ready for you.`, done: 1, total: 1, interview: span.id });
+        return { done: 1, total: 1, sizes };
     }
     /** One student started over in a universe that stays: they're planned again, by themselves. */
     const replan = params.fresh === true && !everyone && !!lore;
@@ -1000,7 +1032,7 @@ async function runDraft(host, userId, ctx) {
                     reals.add(p.real);
         }
         // Someone new to the universe, or whose margin note has changed since: read their era again.
-        if (!planned && !whole && lore && telling && lore.members[span.id]?.heard !== (0, core_1.characterOf)(state, span.id).note.trim()) {
+        if (!planned && !whole && lore && telling && lore.members[span.id]?.heard !== (0, core_1.heardOf)((0, core_1.characterOf)(state, span.id))) {
             const { essence, landmarks, unread: why } = await read(span);
             // What's known of them already is better than nothing.
             if (why && lore.members[span.id]?.essence)
@@ -1016,7 +1048,7 @@ async function runDraft(host, userId, ctx) {
                 const entry = {
                     ...lore.members[span.id],
                     essence: [essence, fresh.length ? `Also mattered (give each a counterpart in the universe): ${fresh.join(' ')}` : ''].filter(Boolean).join('\n'),
-                    heard: (0, core_1.characterOf)(state, span.id).note,
+                    heard: (0, core_1.heardOf)((0, core_1.characterOf)(state, span.id)),
                 };
                 lore =
                     (0, core_1.sanitizeLore)({

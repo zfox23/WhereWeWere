@@ -7,6 +7,7 @@
  * The music itself isn't stored here: eras are spans of months, and their
  * statistics are worked out from the plays whenever the class is opened.
  */
+import { type Caption, type Interview, type Told } from './margin';
 import { type LookPart, type ColourPart, type Form, type CatalogItem, type CatalogKind, type StorySectionId } from './catalog';
 /** A span of listening, from its first month to the next segment's (the last runs to now). */
 export interface BandSegment {
@@ -85,6 +86,11 @@ export interface Character {
     data: string;
     /** The user's own note in the margin; the LLM may read it, never write it. */
     note: string;
+    /** Real things from the era taped under the note, and the user's words about each (margin.ts). Whoever may read the note may read them. */
+    captions: Caption[];
+    /** What was asked for those words, for whoever reads the era; and an interview not finished yet. The owner's alone. */
+    told: Told[];
+    interview: Interview | null;
     /** Their songs (song_keys, in order), once one's been rerolled. Empty: whatever's played most. */
     playlist: string[];
     edited: CharacterField[];
@@ -124,7 +130,7 @@ export interface LoreEntry {
     ties: string;
     /** What the era behind them was like, with nothing in it that happened. */
     essence: string;
-    /** The margin note `essence` was made from: when it changes, the era is read again. */
+    /** The margin `essence` was made from (margin.ts, heardOf): when it changes, the era is read again. */
     heard: string;
 }
 /** Somewhere (or something) from the user's margin notes, and what it always is in the universe. */
@@ -232,7 +238,7 @@ export declare function hashString(s: string): number;
 export declare function defaultCharacter(id: string): Character;
 /** A junior before anything is known of them: small, with a rattle. */
 export declare function defaultJunior(id: string): Character;
-/** Someone started over: nothing left of who they were but the margin note, and the songs picked for them. */
+/** Someone started over: nothing left of who they were but what's in the margin, and the songs picked for them. */
 export declare function startedOver(current: Character, id: string, kind: string): Character;
 /**
  * Whether redrafting the whole class takes this member too. Someone put in by

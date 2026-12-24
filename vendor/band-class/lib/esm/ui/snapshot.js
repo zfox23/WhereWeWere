@@ -12,9 +12,9 @@ import { songOf } from './format';
 import { hasUniverse } from './Universe';
 import { snapshotCamp } from './campSnapshot';
 import { EXPORT_BEATS_KEY, EXPORT_LEVELS_KEY, EXPORT_LOUDNESS_KEY, findBeats, loudnessOf, packGrid, packedLevelsOf } from './tempo';
-/** Every album art a member's pages show or take colours from. */
+/** Every album art a member's pages show (the margin's, too) or take colours from. */
 export function artIdsOf(m) {
-    return [...m.stats.top_songs.map((s) => s.art_id), ...m.stats.top_albums.map((a) => a.art_id)].filter((id) => !!id);
+    return [...m.character.captions.map((c) => c.exhibit?.art_id ?? null), ...m.stats.top_songs.map((s) => s.art_id), ...m.stats.top_albums.map((a) => a.art_id)].filter((id) => !!id);
 }
 /**
  * As much of the universe as the classroom tells of (Universe.tsx): never what
@@ -59,7 +59,7 @@ export function viewForExport(view, carried) {
         members: view.members.map((m) => ({
             ...m,
             // Notes and the write-up of the data are the owner's, unless visitors may read them.
-            character: { ...m.character, playlist: [], draft_error: null, ...(view.state.open_notes ? {} : { data: '' }) },
+            character: { ...m.character, playlist: [], draft_error: null, told: [], interview: null, ...(view.state.open_notes ? {} : { data: '' }) },
             ...(m.auto ? { auto: { highlights: m.auto.highlights, data: view.state.open_notes ? m.auto.data : '' } } : {}),
             stats: { ...m.stats, first_play: null, last_play: null, top_albums: m.stats.top_albums.map((a) => ({ ...a, album_ref: null })), top_songs: m.stats.top_songs.map((s) => ({ ...s, album_ref: null, preview: s.preview && carried.has(s.song_key) })) },
         })),

@@ -11,6 +11,7 @@
  * Never who was there, and nothing about sleep: the LLM makes too much of it.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.monthName = void 0;
 exports.lifeFacts = lifeFacts;
 exports.pickFacts = pickFacts;
 exports.fitFacts = fitFacts;
@@ -18,6 +19,7 @@ exports.sharedArtists = sharedArtists;
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 /** "April 2019" for YYYY-MM. */
 const monthName = (m) => new Date(`${m.slice(0, 7)}-15T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+exports.monthName = monthName;
 const MEDIA = { movie: 'film', tv_show: 'TV show', game: 'video game', book: 'book', board_game: 'board game' };
 function lifeFacts(l) {
     const out = [];
@@ -29,23 +31,23 @@ function lifeFacts(l) {
             add('home', `Life was centred on ${l.home}.`);
     }
     for (const t of l.trips) {
-        const when = t.months.slice(0, 6).map(monthName).join(', ');
+        const when = t.months.slice(0, 6).map(exports.monthName).join(', ');
         add('trip', `${t.place}, ${when}${t.first ? ' (for the first time)' : ''}: ${t.days} ${t.days === 1 ? 'day' : 'days'}${t.venues.length ? `; went to ${t.venues.join(', ')}` : ''}.`);
     }
     for (const e of l.events)
-        add('event', `${e.title}${e.location ? `, at ${clip(e.location, 80)}` : ''}, ${monthName(e.month)}.`);
+        add('event', `${e.title}${e.location ? `, at ${clip(e.location, 80)}` : ''}, ${(0, exports.monthName)(e.month)}.`);
     for (const n of l.notes)
-        add('note', `Wrote in ${monthName(n.month)}: ${n.text}`);
+        add('note', `Wrote in ${(0, exports.monthName)(n.month)}: ${n.text}`);
     for (const n of l.moods.notes)
-        add('mood', `Felt ${n.mood}/5 in ${monthName(n.month)}: ${n.text}`);
+        add('mood', `Felt ${n.mood}/5 in ${(0, exports.monthName)(n.month)}: ${n.text}`);
     for (const n of l.checkinNotes)
-        add('place', `At ${n.place}, ${monthName(n.month)}: ${n.text}`);
+        add('place', `At ${n.place}, ${(0, exports.monthName)(n.month)}: ${n.text}`);
     if (l.moods.average !== null) {
         const d = l.moods.before === null ? 0 : l.moods.average - l.moods.before;
         add('mood shape', `Average mood ${l.moods.average}/5${Math.abs(d) >= 0.3 ? `, ${d > 0 ? 'up' : 'down'} from ${l.moods.before} in the era before` : ''}.`);
     }
     if (l.moods.months.length > 1)
-        add('mood shape', `Month by month: ${l.moods.months.map((m) => `${monthName(m.month)} ${m.average}`).join(', ')}.`);
+        add('mood shape', `Month by month: ${l.moods.months.map((m) => `${(0, exports.monthName)(m.month)} ${m.average}`).join(', ')}.`);
     for (const r of l.regulars.filter((x) => x.began))
         add('change', `A new regular place: ${r.name}${r.category ? ` (${r.category})` : ''}, ${r.visits} visits.`);
     if (l.stopped.length)
@@ -54,11 +56,11 @@ function lifeFacts(l) {
         add('change', `Much more "${a.name}" than in the era before.`);
     for (const m of l.movement) {
         const change = m.times >= 5 && m.before === 0 ? '; new since the era before' : m.times >= 5 && m.times >= m.before * 2 ? '; far more than in the era before' : '';
-        add('movement', `${m.activity}: ${m.times} ${m.times === 1 ? 'time' : 'times'}${m.km ? `, ${m.km} km in all` : ''}${m.longest ? `; the longest "${m.longest.name}", ${m.longest.km} km, ${monthName(m.longest.month)}` : ''}${change}.`);
+        add('movement', `${m.activity}: ${m.times} ${m.times === 1 ? 'time' : 'times'}${m.km ? `, ${m.km} km in all` : ''}${m.longest ? `; the longest "${m.longest.name}", ${m.longest.km} km, ${(0, exports.monthName)(m.longest.month)}` : ''}${change}.`);
     }
     for (const m of l.media) {
         const verdict = m.rating === null ? '' : m.rating >= 4 ? ' and loved it' : m.rating === 3 ? ' and liked it' : m.rating <= 1 ? ' and disliked it' : '';
-        add('media', `${m.finished ? 'Finished' : 'Was into'} the ${MEDIA[m.type] ?? m.type} "${m.title}"${m.by ? ` by ${m.by}` : ''}${verdict}, ${monthName(m.month)}.`);
+        add('media', `${m.finished ? 'Finished' : 'Was into'} the ${MEDIA[m.type] ?? m.type} "${m.title}"${m.by ? ` by ${m.by}` : ''}${verdict}, ${(0, exports.monthName)(m.month)}.`);
     }
     const old = l.regulars.filter((x) => !x.began);
     if (old.length)

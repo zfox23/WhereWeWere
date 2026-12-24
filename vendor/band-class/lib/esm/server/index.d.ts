@@ -27,3 +27,4 @@ export declare function createBand(host: BandHost): {
 export type Band = ReturnType<typeof createBand>;
 export type * from './host';
 export type { LifeContext, LifeRange } from './facts';
+export type { Company } from './interview';

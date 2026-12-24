@@ -13,8 +13,13 @@
  *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note; the rooms they
  *                                 go to, and one they're kept in or sent to: { rounds: { haunts?, held? } }
  *   POST   /characters/:id/reroll { song_key } -> the class, with another of their songs in its place
+ *                                 and { captions: [{ id, text }] }: those left in the margin, and their words
+ *   PUT    /characters/:id/interview        { id, answers: [{ pick, text }] } -> the student: answers so far
+ *   POST   /characters/:id/interview/close  { id, answers, lines: [{ q, text }] } -> the student, with the lines in the margin
+ *   DELETE /characters/:id/interview        -> the student, with nothing to ask
  *   POST   /draft                 { ids?, fields?, force?, onlyNew? } -> { job }: the LLM writes them
  *                                 { rooms: true, ids? }: only the rooms they go to
+ *                                 { interview: true, ids: [id] }: only the questions they'd ask
  *   GET    /pick                  ?from&to&q: songs and artists played then, to make a guest from
  *   POST   /guests                { from, to, songs, artists } -> the class (with the new guest)
  *   PATCH  /guests/:id            { from?, to?, songs?, artists? } -> the class
@@ -22,7 +27,7 @@
  *   PUT    /catalog               { catalog }: items off for the LLM, the user's labels and hints
  */
 import { randomBytes } from 'crypto';
-import { LIMITS, characterOf, cleanText, defaultJunior, editedFieldsOf, isDay, isSegmentId, renamedIn, toClassFile, sanitizeCatalog, sanitizeCharacter, sanitizeGuest, sanitizeSegments, } from '../core';
+import { LIMITS, MARGIN, characterOf, cleanText, closeInterview, editCaptions, defaultJunior, editedFieldsOf, isDay, isSegmentId, renamedIn, toClassFile, sanitizeAnswers, sanitizeCatalog, sanitizeCharacter, sanitizeGuest, sanitizeSegments, } from '../core';
 import { openClassFile, ownView, rerollSong, updateState } from './class';
 import { parseDraftParams } from './draft';
 import { Refusal, bodyOf, param, route } from './http';
@@ -74,7 +79,8 @@ export function mountClassRoutes(router, host) {
                 ...('haunts' in asked ? { haunts: asked.haunts, edited: true } : {}),
                 ...('held' in asked ? { held: asked.held } : {}),
             };
-            const next = sanitizeCharacter({ ...current, ...pick(patch), look, scene, rounds, sections, edited: current.edited }, current);
+            const margin = 'captions' in patch ? editCaptions(current, patch.captions) : {};
+            const next = sanitizeCharacter({ ...current, ...pick(patch), ...margin, look, scene, rounds, sections, edited: current.edited }, current);
             next.edited = [...new Set([...current.edited, ...editedFieldsOf(patch)])];
             s.characters[id] = next;
             // The universe calls them what their page does.
@@ -83,6 +89,28 @@ export function mountClassRoutes(router, host) {
         });
         return state.characters[id];
     }));
+    /** Change a student whose interview this is about; the student as they are then. */
+    const interviewed = async (req, change) => {
+        const id = param(req, 'id');
+        if (!isSegmentId(id))
+            throw new Refusal(400, 'Unknown student');
+        const state = await updateState(host, host.userId(req), (s) => {
+            const c = characterOf(s, id);
+            if (!c.interview || (req.method !== 'DELETE' && c.interview.id !== bodyOf(req).id))
+                throw new Refusal(409, 'That interview is over. Open the page again to see where it got to.');
+            s.characters[id] = { ...c, ...change(c) };
+        });
+        return state.characters[id];
+    };
+    router.put('/characters/:id/interview', route('keeping your answers', (req) => interviewed(req, ({ interview }) => ({ interview: { ...interview, answers: sanitizeAnswers(bodyOf(req).answers, interview.questions) } }))));
+    router.post('/characters/:id/interview/close', route('taping it in the margin', (req) => interviewed(req, (c) => {
+        const { answers, lines } = bodyOf(req);
+        const next = closeInterview(c, sanitizeAnswers(answers, c.interview.questions), (Array.isArray(lines) ? lines : []).filter((l) => l && typeof l === 'object'));
+        if (next.captions.length > MARGIN.captions)
+            throw new Refusal(400, `At most ${MARGIN.captions} things fit in one margin. Take some out first.`);
+        return next;
+    })));
+    router.delete('/characters/:id/interview', route('putting the questions away', (req) => interviewed(req, () => ({ interview: null }))));
     router.post('/characters/:id/reroll', route('picking another song', async (req) => {
         const id = param(req, 'id');
         const { song_key } = bodyOf(req);
@@ -95,9 +123,12 @@ export function mountClassRoutes(router, host) {
         const me = host.userId(req);
         if (!(await host.llm(me)))
             throw new Refusal(400, 'Set up the LLM first.');
-        const result = await host.jobs.startDraft(me, { ...parseDraftParams(bodyOf(req)) });
+        const params = parseDraftParams(bodyOf(req));
+        if (params.interview && !params.ids?.length)
+            throw new Refusal(400, 'Who’s asking?');
+        const result = await host.jobs.startDraft(me, { ...params });
         if ('conflict' in result)
-            return void res.status(409).json({ error: 'The class is already being written.', job_id: result.conflict });
+            return void res.status(409).json({ error: 'The class is already being written, or somebody’s questions are. Try again when that’s done.', job_id: result.conflict });
         res.status(202).json({ job: result.job });
     }));
     router.get('/pick', route('loading songs to pick from', async (req) => {

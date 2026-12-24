@@ -94,6 +94,8 @@ export interface LifeContext {
         } | null;
     }[];
 }
+/** "April 2019" for YYYY-MM. */
+export declare const monthName: (m: string) => string;
 /** One true thing about an era. */
 export interface Fact {
     kind: string;

@@ -34,7 +34,9 @@ interface World {
         guise: string;
         about: string;
     }[];
-    note: string;
+    /** What they wrote in the margin, and the real things in it. */
+    words: string[];
+    reals: string[];
     music: BandStats;
 }
 export declare function placeLines(raw: LifeContext): string[];

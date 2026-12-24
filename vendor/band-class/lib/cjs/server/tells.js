@@ -56,7 +56,7 @@ async function tellsOf(host, personId, memberId, shares) {
                 const veiled = await disguise(host, personId, memberId, life, {
                     premise: lores?.premise ?? '',
                     places: (lores?.places ?? []).filter((p) => p.real && p.guise),
-                    note: state.characters[memberId]?.note ?? '',
+                    ...(state.characters[memberId] ? (0, core_1.marginSecrets)(state.characters[memberId]) : { words: [], reals: [] }),
                     music: member.stats,
                 });
                 tells.travels = veiled.tales;
@@ -192,7 +192,7 @@ function disguiseFrom(raw, life, world) {
         if (tale)
             tales.push(tale);
     }
-    const veil = (0, veil_1.makeVeil)({ lives: [life], notes: [world.note], reals: [...reals], music: [world.music], own: world.places.map((p) => p.guise) });
+    const veil = (0, veil_1.makeVeil)({ lives: [life], notes: world.words, reals: [...reals, ...world.reals], music: [world.music], own: world.places.map((p) => p.guise) });
     return { tales: veil.strip(tales).filter((t) => t && (0, veil_1.isGentle)(t)), reals: [...reals].slice(0, 200) };
 }
 /** Disguises no camp may hear of any more go. */

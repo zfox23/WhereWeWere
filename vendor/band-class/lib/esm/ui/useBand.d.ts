@@ -24,6 +24,8 @@ export interface BandContextValue {
     setView: (v: BandView) => void;
     reload: () => Promise<void>;
     patchCharacter: (id: string, patch: CharacterPatch) => Promise<Character | null>;
+    /** A student as the server has just said they are. */
+    putCharacter: (id: string, c: Character) => void;
     draft: (req: DraftRequest) => Promise<void>;
     job: JobStatus | null;
     jobError: string | null;

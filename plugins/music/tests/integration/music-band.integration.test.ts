@@ -492,6 +492,54 @@ describe('music: band class', () => {
     expect(JSON.stringify((await query('SELECT state FROM music_band')).rows[0].state.lore)).not.toContain('Leeds');
   });
 
+  it('interviews the user about an era, tapes their words in the margin, and reads them for the next draft', async () => {
+    const B = '/api/v1/music/band';
+    const S = `${B}/characters/e-2020-07`;
+    const cafe = (await query(`INSERT INTO venues (name, city, country, latitude, longitude) VALUES ('Harbour Cafe', 'Leeds', 'UK', 53.8, -1.55) RETURNING id`)).rows[0].id;
+    for (let d = 1; d <= 4; d++) {
+      const c = (await query(`INSERT INTO checkins (user_id, venue_id, checked_in_at, checkin_timezone) VALUES ($1, $2, $3, 'UTC') RETURNING id`, [DEFAULT_USER_ID, cafe, `2020-08-0${d}T10:00:00Z`])).rows[0].id;
+      if (d < 3) await query(`INSERT INTO companions (user_id, checkin_type, checkin_id, name) VALUES ($1, 'location', $2, 'Sam Vale')`, [DEFAULT_USER_ID, c]);
+    }
+    await query(`INSERT INTO checkins (user_id, venue_id, checked_in_at, checkin_timezone) VALUES ($1, $2, '2020-02-01', 'UTC')`, [DEFAULT_USER_ID, cafe]);
+    const theories = [1, 2, 3].map((i) => ({ text: `Theory ${i}`, reply: `Oh ${i}?` }));
+    const reply = { hello: 'A box!', questions: [1, 2, 3, 4].map((n) => ({ n, ask: `What about this one?`, theories })), last: 'And?', bye: 'Bye.' };
+    expect((await request(app).post(`${B}/draft`).send({ interview: true })).status).toBe(400);
+    llm.replies = [JSON.stringify(reply)];
+    expect((await waitForJob((await request(app).post(`${B}/draft`).send({ interview: true, ids: ['e-2020-07'] })).body.job.id)).status).toBe('completed');
+    expect(llm.prompts[0]).toContain('A new kid');
+    expect(llm.prompts[0]).toContain('[a song] Neon Hour, Synth Club · 60 plays');
+    expect(llm.prompts[0]).toContain('[a place] Harbour Cafe, 4 visits');
+    expect(llm.prompts[0]).toContain('[someone they were with] Sam Vale, together 2 times (in August 2020)');
+
+    const { interview } = (await request(app).get(B)).body.members[1].character;
+    const at = (title: string) => interview.questions.findIndex((q: any) => q.exhibit?.title === title);
+    const answers = interview.questions.map(() => ({ pick: null, text: '' }));
+    answers[at('Harbour Cafe')] = { pick: 2, text: 'We planned the boat there.' };
+    expect((await request(app).put(`${S}/interview`).send({ id: 'other', answers })).status).toBe(409);
+    expect((await request(app).put(`${S}/interview`).send({ id: interview.id, answers })).body.interview.answers).toEqual(answers);
+    const closed = (await request(app).post(`${S}/interview/close`).send({ id: interview.id, answers, lines: [{ q: at('Harbour Cafe'), text: 'We planned the boat there.' }] })).body;
+    expect(closed.captions).toMatchObject([{ exhibit: { kind: 'place', title: 'Harbour Cafe' }, text: 'We planned the boat there.' }]);
+    expect(closed).toMatchObject({ note: '', interview: null });
+    // Editing something else leaves it be.
+    expect((await request(app).patch(S).send({ note: 'Good year.' })).body.captions).toHaveLength(1);
+
+    // The reader has it all; the stories, none of it.
+    llm.prompts = [];
+    llm.replies = [readerReply('Settled.'), readerReply('Afloat.', [{ real: 'Harbour Cafe', about: 'Where plans were made.' }]), loreReply('One', 'Two'), studentReply('One'), studentReply('Two')];
+    await waitForJob((await request(app).post(`${B}/draft`).send({})).body.job.id);
+    expect(llm.prompts[1]).toContain('Good year.');
+    expect(llm.prompts[1]).toContain('- Harbour Cafe (a place; 4 visits): "We planned the boat there." [Asked: "What about this one?" Of three joking guesses they tapped: "Theory 3"]');
+    expect(llm.prompts.slice(3).join()).not.toMatch(/Harbour Cafe|planned the boat|Sam Vale/);
+    const { character } = (await request(app).get(B)).body.members[1];
+    expect(character.name).toBe('Two');
+    expect(character.captions).toHaveLength(1);
+    // Read already: redrafting a part doesn't read the era again.
+    llm.prompts = [];
+    llm.replies = [studentReply('Two')];
+    await waitForJob((await request(app).post(`${B}/draft`).send({ ids: ['e-2020-07'], fields: ['life'] })).body.job.id);
+    expect(llm.prompts).toHaveLength(1);
+  });
+
   it('restyles everyone without touching their stories, or the looks the user chose', async () => {
     const wait = async (body: object) => waitForJob((await request(app).post('/api/v1/music/band/draft').send(body)).body.job.id);
     llm.replies = [loreReply('One', 'Two'), studentReply('One'), studentReply('Two')];

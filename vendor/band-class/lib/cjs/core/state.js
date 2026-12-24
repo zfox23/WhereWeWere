@@ -30,6 +30,7 @@ exports.nextMonth = nextMonth;
 exports.monthRange = monthRange;
 exports.segmentIdFor = segmentIdFor;
 exports.effectiveItems = effectiveItems;
+const margin_1 = require("./margin");
 const catalog_1 = require("./catalog");
 const noRounds = () => ({ haunts: [], company: [], held: null, edited: false });
 exports.noRounds = noRounds;
@@ -145,6 +146,9 @@ function defaultCharacter(id) {
         highlights: [],
         data: '',
         note: '',
+        captions: [],
+        told: [],
+        interview: null,
         playlist: [],
         edited: [],
         drafted_at: null,
@@ -156,9 +160,9 @@ function defaultJunior(id) {
     const c = defaultCharacter(id);
     return { ...c, instrument: 'rattle', look: { ...c.look, form: 'child', facialHair: 'none', layer: 'none', accessory: 'none' } };
 }
-/** Someone started over: nothing left of who they were but the margin note, and the songs picked for them. */
+/** Someone started over: nothing left of who they were but what's in the margin, and the songs picked for them. */
 function startedOver(current, id, kind) {
-    return { ...(kind === 'junior' ? defaultJunior(id) : defaultCharacter(id)), note: current.note, playlist: current.playlist };
+    return { ...(kind === 'junior' ? defaultJunior(id) : defaultCharacter(id)), ...(0, margin_1.marginOf)(current), playlist: current.playlist };
 }
 /**
  * Whether redrafting the whole class takes this member too. Someone put in by
@@ -279,6 +283,9 @@ function sanitizeCharacter(raw, base) {
         highlights: Array.isArray(r.highlights) ? r.highlights.map((h) => cleanText(h, exports.LIMITS.highlight)).filter(Boolean).slice(0, exports.LIMITS.highlights) : base.highlights,
         data: text(r.data, exports.LIMITS.data, base.data, true),
         note: text(r.note, exports.LIMITS.note, base.note, true),
+        captions: Array.isArray(r.captions) ? (0, margin_1.sanitizeCaptions)(r.captions) : base.captions,
+        told: Array.isArray(r.told) ? (0, margin_1.sanitizeTold)(r.told) : base.told,
+        interview: r.interview === undefined ? base.interview : (0, margin_1.sanitizeInterview)(r.interview),
         playlist: Array.isArray(r.playlist) ? [...new Set(r.playlist.filter((k) => typeof k === 'string' && k.length > 0 && k.length <= 1000))].slice(0, 15) : base.playlist,
         edited: Array.isArray(r.edited)
             ? exports.CHARACTER_FIELDS.filter((f) => r.edited.includes(f))

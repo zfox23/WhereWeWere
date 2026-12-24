@@ -113,23 +113,24 @@ export function useBandState(source = MINE) {
         }, 2000);
         return () => clearInterval(timer);
     }, [reload, readOnly, view?.draft_job_id]);
+    const putCharacter = useCallback((id, c) => setView((v) => (v ? { ...v, members: v.members.map((m) => (m.id === id ? { ...m, character: c } : m)) } : v)), []);
     const patchCharacter = useCallback(async (id, patch) => {
         try {
             const c = await bandApi.patchCharacter(id, patch);
-            setView((v) => (v ? { ...v, members: v.members.map((m) => (m.id === id ? { ...m, character: c } : m)) } : v));
+            putCharacter(id, c);
             return c;
         }
         catch (e) {
             setError(e.message);
             return null;
         }
-    }, []);
+    }, [putCharacter]);
     const draft = useCallback(async (req) => {
         setJobError(null);
         try {
             const { job: started } = await bandApi.draft(req);
             jobId.current = started.id;
-            setJob({ id: started.id, status: 'pending', progress: { message: 'Starting…' } });
+            setJob({ id: started.id, status: 'pending', progress: { message: 'Starting…', ...(req.interview ? { interview: req.ids?.[0] } : {}) } });
         }
         catch (e) {
             const err = e;
@@ -142,5 +143,5 @@ export function useBandState(source = MINE) {
             bandApi.cancelJob(id).catch(() => { });
     }, [job?.id]);
     const palettes = usePalettes(view?.members);
-    return { source: from, readOnly, view, error, setView, reload, patchCharacter, draft, job, jobError, cancelJob, palettes, editing, setEditing, seed };
+    return { source: from, readOnly, view, error, setView, reload, putCharacter, patchCharacter, draft, job, jobError, cancelJob, palettes, editing, setEditing, seed };
 }

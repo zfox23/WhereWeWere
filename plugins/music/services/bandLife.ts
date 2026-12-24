@@ -7,10 +7,13 @@
  * and stopped) over what's frequent, which is mostly routine. Never who was
  * there, and nothing about sleep: the LLM makes too much of it.
  *
+ * `companyIn` says who was there, only for a student's interview with the person
+ * themselves: it's never read for a story.
+ *
  * Everything reads only the rows of the person it's given.
  */
 
-import type { LifeContext, LifeRange } from 'band-class/server';
+import type { Company, LifeContext, LifeRange } from 'band-class/server';
 import { query } from '../../../server/src/db';
 import { listPlanned } from '../../../server/src/services/future/patterns';
 
@@ -245,4 +248,28 @@ export async function lifeContext(userId: string, span: LifeRange, before: LifeR
         longest: r.longest && Number(r.longest.km) >= 1 ? { name: oneLine(r.longest.name), km: Math.round(Number(r.longest.km)), month: r.longest.month } : null,
       })),
   };
+}
+
+/** Where a check-in type's companions find their date. */
+const WITH: [type: string, table: string, at: string][] = [
+  ['location', 'checkins', 'checked_in_at'],
+  ['media', 'media_checkins', 'checked_in_at'],
+  ['food', 'food_checkins', 'checked_in_at'],
+  ['notes', 'note_checkins', 'checked_in_at'],
+  ['tracks', 'tracks', 'started_at'],
+  ['music', 'music_scrobbles', 'played_at'],
+];
+
+/** Who they were with in `span`, on the most days first. */
+export async function companyIn(userId: string, span: LifeRange): Promise<Company[]> {
+  const seen = WITH.map(
+    ([type, table, at]) => `SELECT c.name, x.${at} AS at FROM companions c JOIN ${table} x ON x.id = c.checkin_id AND x.user_id = $1
+      WHERE c.user_id = $1 AND c.checkin_type = '${type}' AND x.${at} >= $2::timestamptz AND x.${at} < $3::timestamptz`,
+  ).join(' UNION ALL ');
+  const { rows } = await query(
+    `SELECT MIN(btrim(name)) AS name, COUNT(DISTINCT at::date)::int AS times, to_char(MIN(at), 'YYYY-MM') AS first, to_char(MAX(at), 'YYYY-MM') AS last
+       FROM (${seen}) s GROUP BY lower(btrim(name)) ORDER BY times DESC, 1 LIMIT 8`,
+    [userId, `${span.from}T00:00:00Z`, `${span.to}T00:00:00Z`],
+  );
+  return rows as Company[];
 }

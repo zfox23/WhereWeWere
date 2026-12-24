@@ -255,7 +255,7 @@ export async function viewFor(host, ownerId, owner, see) {
         detected: [],
         custom_segments: false,
         members: shown.map((m) => {
-            const { name, title, instrument, look, scene, rounds, moods, sections, headings, details, blurb, highlights, data, note } = m.character;
+            const { name, title, instrument, look, scene, rounds, moods, sections, headings, details, blurb, highlights, data, note, captions } = m.character;
             const s = m.stats;
             return {
                 id: m.id,
@@ -301,6 +301,9 @@ export async function viewFor(host, ownerId, owner, see) {
                     highlights: see.stories ? highlights : [],
                     data: notes ? data : '',
                     note: notes ? note : '',
+                    captions: notes ? captions : [],
+                    told: [],
+                    interview: null,
                     playlist: [],
                     edited: [],
                     drafted_at: null,

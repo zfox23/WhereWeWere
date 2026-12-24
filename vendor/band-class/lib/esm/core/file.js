@@ -15,7 +15,7 @@ export function toClassFile(view) {
         subtitle: view.state.subtitle ?? '',
         open_notes: view.state.open_notes,
         members: view.members.map((m) => {
-            const { edited: _e, drafted_at: _d, draft_error: _x, ...character } = m.character;
+            const { edited: _e, drafted_at: _d, draft_error: _x, told: _t, interview: _i, ...character } = m.character;
             const c = cast.get(m.id);
             return {
                 id: m.id,
@@ -72,7 +72,7 @@ export function readClassFile(raw) {
             out.cast.push(c);
         }
         // What came in a file was chosen by somebody: a redraft leaves it alone.
-        out.characters[x.id] = { ...sanitizeCharacter(x, defaultCharacter(x.id)), edited: [...CHARACTER_FIELDS], drafted_at: now, draft_error: null };
+        out.characters[x.id] = { ...sanitizeCharacter(x, defaultCharacter(x.id)), told: [], interview: null, edited: [...CHARACTER_FIELDS], drafted_at: now, draft_error: null };
     }
     return out;
 }

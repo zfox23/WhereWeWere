@@ -9,6 +9,7 @@
 import type { Request } from 'express';
 import type { BandSong, BandStats, MonthFeatures, MusicInCommon, Person, PickCandidates } from '../core';
 import type { LifeContext, LifeRange } from './facts';
+import type { Company } from './interview';
 /** A span to describe: days [from, to) in each play's own zone, optionally only some songs or artists. */
 export interface StatsRange {
     id: string;
@@ -64,7 +65,8 @@ export interface JobContext {
         message: string;
         done?: number;
         total?: number;
-        failed?: number;
+        failed?: number; /** Whose interview is being written. */
+        interview?: string;
     }) => Promise<void>;
 }
 /** A picture or a sound to send: bytes, or a file on disk. */
@@ -115,6 +117,8 @@ export interface BandHost {
     };
     /** What went on in a span, for the stories; compared with the span before. */
     life: (personId: string, span: LifeRange, before: LifeRange | null) => Promise<LifeContext>;
+    /** Who they were with in a span, most often first: only for asking the person themselves about it. */
+    company?: (personId: string, span: LifeRange) => Promise<Company[]>;
     llm: (personId: string) => Promise<BandLlm | null>;
     jobs: {
         /** Queue the drafting job (see runDraft) for someone. */

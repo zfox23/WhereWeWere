@@ -6,7 +6,7 @@
  * With it comes a camp, if they're at one (campSnapshot.ts).
  */
 import type { BandMember, BandView } from './api';
-/** Every album art a member's pages show or take colours from. */
+/** Every album art a member's pages show (the margin's, too) or take colours from. */
 export declare function artIdsOf(m: BandMember): string[];
 /**
  * The class as the exported file shows it: previews only for the songs that

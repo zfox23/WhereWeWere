@@ -47,6 +47,8 @@ export interface DraftParams {
     fresh?: boolean;
     /** Only the rooms they go to, from their stories as they stand. For the whole class, less those whose list was changed by hand. */
     rooms?: boolean;
+    /** Only the questions they'd ask the user (interview.ts), for the one in `ids`. */
+    interview?: boolean;
 }
 export declare function parseDraftParams(raw: Record<string, unknown>): DraftParams;
 /** The rooms a student may be given, by the sort of place they are, with what's in each and the stories it suits. */

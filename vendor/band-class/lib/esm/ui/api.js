@@ -15,6 +15,8 @@ export const bandApi = {
     setSegments: (segments) => ask('/segments', 'PUT', { segments }),
     resetSegments: () => ask('/segments/reset', 'POST'),
     patchCharacter: (id, patch) => ask(`/characters/${e(id)}`, 'PATCH', patch),
+    saveAnswers: (id, interview, answers) => ask(`/characters/${e(id)}/interview`, 'PUT', { id: interview, answers }),
+    closeInterview: (id, interview, answers, lines) => ask(`/characters/${e(id)}/interview/close`, 'POST', { id: interview, answers, lines }),
     reroll: (id, song_key) => ask(`/characters/${e(id)}/reroll`, 'POST', { song_key }),
     draft: (body) => ask('/draft', 'POST', body),
     pick: (from, to, q = '') => ask(`/pick?${new URLSearchParams({ from, to, ...(q ? { q } : {}) })}`),
