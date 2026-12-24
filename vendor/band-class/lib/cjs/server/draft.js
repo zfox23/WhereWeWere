@@ -661,6 +661,8 @@ async function askForJson(llm, system, user, tokens = 3500, want = { what: 'a re
     let repaired = false;
     let wrong = '';
     for (let i = 1; i <= TRIES; i++) {
+        if (i > 1)
+            await want.again?.(i, TRIES);
         let cut = false;
         const ask = async (sys, text) => {
             cut = false;

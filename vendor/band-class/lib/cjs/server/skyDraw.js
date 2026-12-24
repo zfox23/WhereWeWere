@@ -34,6 +34,12 @@ exports.LEAST = 40;
 /** This share of them, the least like any topic, fit nowhere. */
 const STRAY = 0.04;
 const AT_ONCE = 64;
+/**
+ * Room for the LLM's answers, thinking included. It thinks for far longer than
+ * it writes, and an answer that's cut off is minutes thrown away.
+ */
+const GROUPS_TOKENS = 40_000;
+const REMARKS_TOKENS = 30_000;
 /** How many groups there may be, for this many different searches. */
 function groupsFor(texts) {
     return { least: Math.max(3, Math.min(16, Math.round(texts / 60))), most: Math.max(5, Math.min(24, Math.round(texts / 30))) };
@@ -77,7 +83,8 @@ function groupsFrom(raw, topics) {
     const stray = take(r.stray);
     return { groups, stray, left: [...free].map((n) => n - 1) };
 }
-const wantGroups = (topics, least, most) => ({
+const wantGroups = (topics, least, most, again) => ({
+    again,
     what: 'the groups of a sky',
     lacks: (raw) => {
         const found = groupsFrom(raw, topics);
@@ -253,7 +260,7 @@ async function drawAfresh(host, personId, all, embedder, llm, stop, tell) {
     const topicOf = cards.flatMap((_, k) => (members[k].length > 0 ? [k] : []));
     const { least, most } = groupsFor(all.length);
     stop();
-    const reply = await (0, draft_1.askForJson)(llm, exports.GROUPS_SYSTEM, groupsMessage(shown, least, most, Math.min(llm.room(16_000), 120_000)), 16_000, wantGroups(shown.length, least, most));
+    const reply = await (0, draft_1.askForJson)(llm, exports.GROUPS_SYSTEM, groupsMessage(shown, least, most, Math.min(llm.room(GROUPS_TOKENS), 120_000)), GROUPS_TOKENS, wantGroups(shown.length, least, most, (n, of) => tell('naming', `Naming the constellations: the last answer couldn’t be used, so it’s being asked again (try ${n} of ${of})`)));
     stop();
     const sortedOut = groupsFrom(reply, shown.length);
     const back = (ns) => ns.map((n) => topicOf[n]);
@@ -331,12 +338,14 @@ async function findWords(host, personId, all, llm, stop, tell) {
         return { id: g.id, name: g.name, about: g.about, stars: of.reduce((n, x) => n + x.count, 0), years: years.join('–'), examples: of.slice(0, 5).map((x) => x.text) };
     });
     let left = 0;
+    /** (Once it has had to grow, it stays grown.) */
+    const room = { tokens: REMARKS_TOKENS };
     for (let i = 0; i < silent.length; i += TOGETHER) {
         stop();
         await tell('remarks', 'Letting the class have a look at it', i, silent.length);
         const some = silent.slice(i, i + TOGETHER);
         try {
-            const raw = await (0, draft_1.askForJson)(llm, exports.REMARKS_SYSTEM, remarksMessage(some, groups), 12_000, { what: 'remarks about the sky', lacks: (x) => (Object.keys(remarksFrom(x, some, groups)).length ? '' : 'nobody says anything in it') });
+            const raw = await (0, draft_1.askForJson)(llm, exports.REMARKS_SYSTEM, remarksMessage(some, groups), room, { what: 'remarks about the sky', again: (n, of) => tell('remarks', `Letting the class have a look at it (try ${n} of ${of})`, i, silent.length), lacks: (x) => (Object.keys(remarksFrom(x, some, groups)).length ? '' : 'nobody says anything in it') });
             const said = remarksFrom(raw, some, groups);
             left += some.filter((m) => !said[m.id]).length;
             await (0, sky_1.updateSky)(host, personId, (s) => void Object.assign(s.remarks, said));

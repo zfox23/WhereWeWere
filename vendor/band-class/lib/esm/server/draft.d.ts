@@ -145,6 +145,8 @@ export declare function mergeDraft(current: Character, raw: unknown, fields: Cha
 export interface Wanted {
     what: string;
     lacks: (raw: any) => string;
+    /** Told when it has to be asked for again: which try it is, and of how many. */
+    again?: (n: number, of: number) => Promise<void> | void;
 }
 /** Room for replies, kept by whoever asks more than once: one that had to grow stays grown. */
 export interface ReplyRoom {
