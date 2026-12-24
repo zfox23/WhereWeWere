@@ -76,6 +76,7 @@ export interface BandUiHost {
         llm: string;
         music: string;
         musicLabel: string;
+        embeddings?: string;
     };
     /** For whoever came by a link: how to get in. */
     signIn: {

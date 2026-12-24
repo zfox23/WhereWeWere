@@ -284,11 +284,12 @@ const defaultTitle = (w) => (w.resolved.firstMonth ? `Room ${w.resolved.firstMon
 /** The class for its owner, everything in it. */
 async function ownView(host, personId) {
     forgetMembers(personId);
-    const [whole, llm, job, people] = await Promise.all([
+    const [whole, llm, job, people, constellation] = await Promise.all([
         classOf(host, personId),
         host.llm(personId),
         host.jobs.activeDraft(personId),
         host.people.byIds([personId]),
+        host.searches?.any(personId) ?? false,
     ]);
     await keepMixes(host, personId, whole);
     return {
@@ -305,6 +306,7 @@ async function ownView(host, personId) {
         members: whole.members,
         llm_configured: llm !== null,
         draft_job_id: job,
+        ...(constellation ? { constellation } : {}),
     };
 }
 /**

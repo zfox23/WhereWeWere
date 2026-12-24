@@ -35,7 +35,8 @@ export interface PlannedSearchEntry {
   timezone: string;
   tz_source: 'history' | 'fallback';
   source_ref: string;
-  duplicate: 'imported' | 'batch' | null;
+  /** 'deleted': imported before, and deleted since. */
+  duplicate: 'imported' | 'deleted' | 'batch' | null;
 }
 
 export interface SearchPlan {
@@ -95,6 +96,7 @@ export function planSearchImport(input: {
   exportTimezone: string;
   anchors: TimezoneAnchor[];
   existingRefs: Set<string>;
+  deletedRefs?: Set<string>;
 }): SearchPlan {
   const rows: PlannedSearchEntry[] = [];
   const places: { at: number; name: string }[] = [];
@@ -161,6 +163,7 @@ export function planSearchImport(input: {
   const seen = new Set<string>();
   for (const row of rows) {
     if (input.existingRefs.has(row.source_ref)) row.duplicate = 'imported';
+    else if (input.deletedRefs?.has(row.source_ref)) row.duplicate = 'deleted';
     else if (seen.has(row.source_ref)) row.duplicate = 'batch';
     seen.add(row.source_ref);
   }
@@ -213,6 +216,7 @@ export function describeSearchPlan(plan: SearchPlan) {
     total: rows.length,
     new_count: fresh.length,
     already_imported: rows.filter((r) => r.duplicate === 'imported').length,
+    deleted_before: rows.filter((r) => r.duplicate === 'deleted').length,
     repeats: rows.filter((r) => r.duplicate === 'batch').length,
     unreadable: plan.unreadable,
     fallback_count: rows.filter((r) => r.tz_source === 'fallback').length,

@@ -118,3 +118,21 @@ export interface FigureLight {
 }
 /** A student in one pose, lit; drawn the first time it's asked for. */
 export declare function figureFrame(c: Character, pal: Palette, f: Feel, light?: FigureLight): Px;
+/** How somebody sits, looking up. */
+export interface Gaze {
+    /** Breathing: 0 or 1 px. */
+    breath: number;
+    /** Which way their head is turned: -1 the viewer's left, 1 right. */
+    turn: -1 | 0 | 1;
+    /** What they're pointing at, from them (y up is negative), or null. */
+    point: Pt | null;
+}
+export declare const GAZE_W = 150;
+export declare const GAZE_H = 118;
+/** The ground under them, in that canvas. */
+export declare const GAZE_X = 70;
+export declare const GAZE_Y = 112;
+/** A student sitting on the ground, leaning back on a hand with a knee up. (Drawn in their colours; the hill has them dark.) */
+export declare function gazingFigure(c: Character, pal: Palette, g: Gaze): Px;
+/** What they play, by itself, as they'd hold it; its canvas is a figure's. */
+export declare function instrumentAlone(c: Character, pal: Palette): Px;

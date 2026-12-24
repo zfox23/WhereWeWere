@@ -52,7 +52,7 @@ Band Class asks its host app for whatever it can't know. A standalone app would 
 
 | File | What it provides |
 |---|---|
-| `plugins/music/services/bandHost.ts` | The server's half (`BandHost`): people, plays, life data, LLM, jobs, covers and previews |
+| `plugins/music/services/bandHost.ts` | The server's half (`BandHost`): people, plays, life data, LLM, jobs, covers and previews; search history and embeddings for the Search Constellation |
 | `plugins/music/services/bandData.ts`, `bandLife.ts` | The queries behind it |
 | `plugins/music/ui/bandHost.tsx` | The browser's half (`BandUiHost`): API addresses, page frame, links into the app, Export |
 | `plugins/music/toys.tsx`, `services/bandNeeds.ts` | The toy's gallery card, public page, and the data it needs |

@@ -35,3 +35,4 @@ __exportStar(require("./camp/jam"), exports);
 __exportStar(require("./camp/sights"), exports);
 __exportStar(require("./camp/common"), exports);
 __exportStar(require("./camp/live"), exports);
+__exportStar(require("./sky"), exports);

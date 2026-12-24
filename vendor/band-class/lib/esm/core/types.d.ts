@@ -100,6 +100,8 @@ export interface BandView {
     llm_configured: boolean;
     /** A draft job in progress, if any. */
     draft_job_id: string | null;
+    /** They have a Search Constellation to go to (core/sky.ts). Only ever said to the owner, and never in an exported copy. */
+    constellation?: boolean;
 }
 /** Songs and artists to make a guest from. */
 export interface PickCandidates {

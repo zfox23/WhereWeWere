@@ -5,7 +5,7 @@
  */
 
 import { lazy, Suspense } from 'react';
-import type { PluginToy } from 'wwp-shared';
+import type { PluginToy, ToyNeed } from 'wwp-shared';
 import { School } from 'lucide-react';
 import { isToyExport } from '../../client/src/toyExport/mode';
 
@@ -36,6 +36,20 @@ function OpenClass() {
     </Suspense>
   );
 }
+
+/** Left out of exported copies, whose readers aren't to hear of the place at all (client/vite.toy-export.config.ts). */
+const searches: ToyNeed[] = import.meta.env.VITE_TOY_EXPORT
+  ? []
+  : [
+      {
+        id: 'searches',
+        tier: 'best',
+        title: 'Google searches',
+        adds: 'Opens the Search Constellation: a night sky where everything you’ve searched for is a star, with one of your class beside you. Only you can go there; it’s never in exports, visits or links. (It also needs an LLM and an embedding model.)',
+        howTo: 'Google Takeout › My Activity › Search.',
+        sources: ['import:google_activity/search'],
+      },
+    ];
 
 export const toys: PluginToy[] = [
   {
@@ -117,6 +131,7 @@ export const toys: PluginToy[] = [
         howTo: 'GPX files, Strava, or workouts from Health Connect.',
         sources: ['import:tracks/gpx', 'connection:strava', 'connection:health-connect'],
       },
+      ...searches,
       {
         id: 'genres',
         tier: 'automatic',

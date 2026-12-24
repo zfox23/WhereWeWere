@@ -13,12 +13,15 @@ import { mountCampRoutes } from './campRoutes';
 import { forgetMembers, loadState, openClassFile, saveState } from './class';
 import { mountClassRoutes } from './classRoutes';
 import { runDraft } from './draft';
+import { forgetSky, mountSkyRoutes, skyBackup, skyRestore } from './sky';
+import { runSky } from './skyDraw';
 import { mountOpenRoutes, mountPeopleRoutes } from './peopleRoutes';
 export function createBand(host) {
     const camps = new Camps(host);
     const router = Router();
     mountPeopleRoutes(router, host);
     mountCampRoutes(router, host, camps);
+    mountSkyRoutes(router, host);
     mountClassRoutes(router, host);
     const openRouter = Router();
     mountOpenRoutes(openRouter, host);
@@ -28,6 +31,13 @@ export function createBand(host) {
         camps,
         /** The drafting job's work (jobs.startDraft queued it). */
         runDraft: (personId, ctx) => runDraft(host, personId, ctx),
+        /** The Search Constellation's job (searches.startSky queued it). */
+        runSky: (personId, ctx) => runSky(host, personId, ctx),
+        /** The sky for the app's backups, and back again. */
+        skyBackup: (personId) => skyBackup(host, personId),
+        skyRestore: (personId, saved, db) => skyRestore(host, personId, saved, db),
+        /** Their searches were deleted: so is the sky made of them. */
+        forgetSky: (personId, db) => forgetSky(personId, db ?? host.db),
         loadState: (personId, db) => loadState(host, personId, db),
         saveState: (personId, state, db) => saveState(host, personId, state, db),
         /** Make someone's class what a class file says (core/file.ts); refuses to write over anyone unless `replace`. */

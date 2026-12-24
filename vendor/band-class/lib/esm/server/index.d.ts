@@ -16,6 +16,13 @@ export declare function createBand(host: BandHost): {
     camps: Camps;
     /** The drafting job's work (jobs.startDraft queued it). */
     runDraft: (personId: string, ctx: JobContext) => Promise<Record<string, unknown>>;
+    /** The Search Constellation's job (searches.startSky queued it). */
+    runSky: (personId: string, ctx: JobContext) => Promise<Record<string, unknown>>;
+    /** The sky for the app's backups, and back again. */
+    skyBackup: (personId: string) => Promise<unknown>;
+    skyRestore: (personId: string, saved: unknown, db?: Queryable) => Promise<void>;
+    /** Their searches were deleted: so is the sky made of them. */
+    forgetSky: (personId: string, db?: Queryable) => Promise<void>;
     loadState: (personId: string, db?: Queryable) => Promise<BandState>;
     saveState: (personId: string, state: BandState, db?: Queryable) => Promise<void>;
     /** Make someone's class what a class file says (core/file.ts); refuses to write over anyone unless `replace`. */

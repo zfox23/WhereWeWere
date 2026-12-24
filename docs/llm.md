@@ -6,10 +6,11 @@ WhereWeWere's AI features use language models you set up yourself: your own Open
 - **Day summary** narratives (`/summary/<date>`)
 - **Profile → My Future** forecasts and look-backs
 - **Data Toys → Band Class**
+- **Band Class → Search Constellation**: groups and names your imported Google searches, from examples of them, and writes what your companion says about them. It has a row of its own in **Who writes what**, so you can keep it on your own server.
 - **Notes → Analysis** theme naming
 - **Food** meal suggestions (from your Mealie recipes)
 
-Audio transcription uses its own endpoint; see [Audio notes](audio-notes.md). Embeddings (Notes analysis) are set in **Data → Connections → Note embeddings**: pick one of your LLM configurations to use its server and key, or enter another address. Anthropic has no embeddings. Changing the default LLM never changes the embeddings server.
+Audio transcription uses its own endpoint; see [Audio notes](audio-notes.md). Embeddings (Notes analysis, and the Search Constellation, which sends every distinct search) are set in **Data → Connections → Note embeddings**: pick one of your LLM configurations to use its server and key, or enter another address. Anthropic has no embeddings. Changing the default LLM never changes the embeddings server.
 
 ## Several configurations
 

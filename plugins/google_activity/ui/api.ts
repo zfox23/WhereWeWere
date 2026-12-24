@@ -140,6 +140,8 @@ export interface SearchImportPreview {
   /** What Import would add. */
   new_count: number;
   already_imported: number;
+  /** Imported before and deleted since: left out. */
+  deleted_before?: number;
   repeats: number;
   unreadable: number;
   fallback_count: number;

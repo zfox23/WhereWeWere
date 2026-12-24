@@ -167,8 +167,9 @@ export function SearchImportSection({ files, onImported }: PluginImporterProps =
       <p className="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-400">
         <Lock size={16} className="shrink-0 mt-0.5" />
         <span>
-          Kept for Data Toys only. Searches stay off your timeline, are never shared with anyone, and aren't used in your life
-          summary or day narratives. They are in your backups.
+          Only for your <Link to="/toys/band/sky" className="text-primary-600 dark:text-primary-400 hover:underline">Search Constellation</Link>{' '}
+          in Band Class, where nobody but you can go. Searches stay off your timeline, are never shared with anyone, and aren't
+          used in your life summary or day narratives. They are in your backups.
         </span>
       </p>
       {stored && (
@@ -184,6 +185,9 @@ export function SearchImportSection({ files, onImported }: PluginImporterProps =
             <CheckCircle2 size={18} className="shrink-0 mt-0.5" />
             <div>
               Imported {searchesAndVisits(result.imported.searches, result.imported.visits)}.
+              <div className="mt-1">
+                <Link to="/toys/band/sky" className="underline">Go to your Search Constellation</Link>
+              </div>
               {result.archive_note_id && (
                 <div className="mt-1">
                   The file is kept on <Link to={`/notes/${result.archive_note_id}`} className="underline">a new note</Link>.
@@ -250,6 +254,7 @@ export function SearchImportSection({ files, onImported }: PluginImporterProps =
                 {preview.counts.places > 0 && <span className={GRAY}>{preview.counts.places.toLocaleString()} with places Google showed</span>}
                 {preview.counts.located > 0 && <span className={GRAY}>{preview.counts.located.toLocaleString()} with a rough area</span>}
                 {preview.already_imported > 0 && <span className={AMBER}>{preview.already_imported.toLocaleString()} already imported</span>}
+                {!!preview.deleted_before && <span className={AMBER}>{preview.deleted_before.toLocaleString()} you deleted (left out)</span>}
                 {preview.repeats > 0 && <span className={AMBER}>{plural(preview.repeats, 'repeat', 'repeats')} skipped</span>}
                 {preview.unreadable > 0 && (
                   <span className={`${CHIP} bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300`}>

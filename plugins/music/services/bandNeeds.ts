@@ -48,6 +48,7 @@ export async function bandNeeds(userId: string): Promise<Record<string, ToyNeedS
         ? { met: true, summary: `${plural(tracks, 'track')}, ${plural(workouts, 'workout')}` }
         : { met: false, summary: 'None yet' };
     },
+    searches: () => rowsStatus('google_activity_entries', 'occurred_at', userId, ['search', 'searches'], `AND product = 'search' AND kind = 'search'`),
     genres: async () => {
       if (plays.n === 0) return { met: false, summary: 'No plays to look up yet' };
       const withGenres = await countOf(

@@ -7,7 +7,7 @@
  * compare with the app's id column.
  */
 import type { Request } from 'express';
-import type { BandSong, BandStats, MonthFeatures, MusicInCommon, Person, PickCandidates } from '../core';
+import type { BandSong, BandStats, MonthFeatures, MusicInCommon, PastSearch, Person, PickCandidates } from '../core';
 import type { LifeContext, LifeRange } from './facts';
 import type { Company } from './interview';
 /** A span to describe: days [from, to) in each play's own zone, optionally only some songs or artists. */
@@ -77,6 +77,55 @@ export type Media = {
 } | {
     file: string;
 });
+/** What turns texts into numbers that are close when the texts mean much the same. */
+export interface Embedder {
+    /** The model: vectors of different ones can't be compared. */
+    name: string;
+    where: string;
+    /** Somebody else's servers. */
+    cloud: boolean;
+    embed: (texts: string[]) => Promise<number[][]>;
+}
+/** What someone has searched for, for their Search Constellation (core/sky.ts): never used for anything else. */
+export interface Searches {
+    /** Whether there are any: without, there's no such place. */
+    any: (personId: string) => Promise<boolean>;
+    /** All of them, oldest first. */
+    all: (personId: string) => Promise<PastSearch[]>;
+    /** When and where these were (in any order; none for one that's gone), and places shown with them. */
+    about: (personId: string, ids: string[]) => Promise<{
+        id: string;
+        day: string;
+        time: string;
+        places: string[];
+    }[]>;
+    /** Pages opened from `from` until before `to` (ms), in order. */
+    pages: (personId: string, from: number, to: number) => Promise<{
+        id: string;
+        title: string | null;
+        url: string | null;
+        at: number;
+        ad: boolean;
+    }[]>;
+    /** Delete searches and pages for good: bringing the same history in again mustn't bring them back. */
+    remove: (personId: string, ids: string[]) => Promise<void>;
+    embedder: (personId: string) => Promise<Embedder | null>;
+    /** The model that may read them, which needn't be the one that writes the class. */
+    llm: (personId: string) => Promise<(BandLlm & {
+        name: string;
+        where: string;
+        cloud: boolean;
+    }) | null>;
+    /** Queue the job that draws the sky (see runSky). */
+    startSky: (personId: string, params: Record<string, unknown>) => Promise<{
+        job: {
+            id: string;
+        };
+    } | {
+        conflict: string | null;
+    }>;
+    activeSky: (personId: string) => Promise<string | null>;
+}
 export interface BandHost {
     /** Who is asking (the app has already signed them in). */
     userId: (req: Request) => string;
@@ -132,6 +181,8 @@ export interface BandHost {
         /** The drafting job they have running, if any. */
         activeDraft: (personId: string) => Promise<string | null>;
     };
+    /** If the app has people's search history. */
+    searches?: Searches;
     media: {
         art: (ownerId: string, artId: string, size: 'thumb' | 'large') => Promise<Media | null>;
         preview: (ownerId: string, songKey: string) => Promise<Media | null>;

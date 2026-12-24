@@ -395,6 +395,7 @@ function voiceLevel(v) {
 const fadeOutOf = (t, d) => (Number.isFinite(d) && d > 0 ? Math.min(1, Math.max(0, (d - t) / FADE)) : 1);
 /** A student's songs, one after another, each crossfading into the next, round and round. */
 export class SongMix {
+    loud;
     keys = [];
     voices = [];
     next = 0;
@@ -402,6 +403,10 @@ export class SongMix {
     on = false;
     paused = false;
     timer = null;
+    /** `loud`: how much of the volume is its. */
+    constructor(loud = 1) {
+        this.loud = loud;
+    }
     /**
      * Song keys with previews, in playing order. If the song playing now is
      * still in the new list (say a preview turned up mid-visit), it plays on
@@ -594,7 +599,7 @@ export class SongMix {
                 continue;
             }
             const { currentTime: t, duration: d } = v.el;
-            v.el.volume = clamp01(voiceLevel(v) * volume);
+            v.el.volume = clamp01(voiceLevel(v) * volume * this.loud);
             if (!v.handedOff && Number.isFinite(d) && d > 0 && d - t <= FADE) {
                 v.handedOff = true;
                 this.begin();

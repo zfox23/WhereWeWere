@@ -42,9 +42,10 @@ async function loadUpload(req: Request, file: Express.Multer.File): Promise<Load
   const files = await readSearchUpload(file.path, file.originalname);
   const timeLabel = commonTimeLabel(files.flatMap((f) => f.entries));
   const exportTimezone = requested || (zoneForLabel(timeLabel) ?? DEFAULT_EXPORT_ZONE);
-  const [anchors, refs] = await Promise.all([
+  const [anchors, refs, deleted] = await Promise.all([
     loadTimezoneAnchors(userId),
     query('SELECT source_ref FROM google_activity_entries WHERE user_id = $1 AND product = $2', [userId, PRODUCT_SEARCH]),
+    query('SELECT source_ref FROM google_activity_deleted WHERE user_id = $1', [userId]),
   ]);
   return {
     plan: planSearchImport({
@@ -52,6 +53,7 @@ async function loadUpload(req: Request, file: Express.Multer.File): Promise<Load
       exportTimezone,
       anchors,
       existingRefs: new Set(refs.rows.map((r: { source_ref: string }) => r.source_ref)),
+      deletedRefs: new Set(deleted.rows.map((r: { source_ref: string }) => r.source_ref)),
     }),
     files: files.map((f) => f.path),
     exportTimezone,

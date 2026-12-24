@@ -136,6 +136,7 @@ export interface MixNow {
 }
 /** A student's songs, one after another, each crossfading into the next, round and round. */
 export declare class SongMix {
+    private readonly loud;
     private keys;
     private voices;
     private next;
@@ -143,6 +144,8 @@ export declare class SongMix {
     private on;
     private paused;
     private timer;
+    /** `loud`: how much of the volume is its. */
+    constructor(loud?: number);
     /**
      * Song keys with previews, in playing order. If the song playing now is
      * still in the new list (say a preview turned up mid-visit), it plays on

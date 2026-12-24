@@ -92,7 +92,7 @@ import {
 } from './services/albums';
 import { mountSpotifyRoutes } from './spotifyRoutes';
 import { sanitizeState } from 'band-class/core';
-import { BAND_DRAFT_JOB_DEFINITION, band, forgetBand } from './services/bandHost';
+import { BAND_DRAFT_JOB_DEFINITION, BAND_SKY_JOB_DEFINITION, band, forgetBand } from './services/bandHost';
 import { exportLinks, importLinks } from './services/spotifyLinks';
 import { exportExports, importExports } from './services/spotifyExport';
 import { SPOTIFY_SYNC_JOB, spotifySyncJob, startSpotifyAutoSync } from './services/spotifySync';
@@ -1126,6 +1126,8 @@ export const server: CheckinTypeServerPlugin = {
   jobs: [
     // Band Class (a Data Toy): the LLM writes the students.
     BAND_DRAFT_JOB_DEFINITION,
+    // And draws the sky of its Search Constellation.
+    BAND_SKY_JOB_DEFINITION,
     {
       jobType: SPOTIFY_SYNC_JOB,
       handler: async (ctx) => {

@@ -30,16 +30,33 @@ export function latinFontsOnly(): Plugin {
   };
 }
 
+/**
+ * Band Class's Search Constellation is its owner's alone: an exported copy
+ * has no page for it (the package sees to that), and here none of its code,
+ * nor its name, goes into the file either.
+ */
+export function withoutSearchConstellation(): Plugin {
+  const NOTHING = '\0no-search-constellation';
+  return {
+    name: 'toy-export-without-search-constellation',
+    enforce: 'pre',
+    resolveId: (id, from) => (/(^|\/)SkyPage(\.js)?$/.test(id) && from?.includes('band-class') ? NOTHING : null),
+    load: (id) => (id === NOTHING ? 'export default () => null;' : null),
+    transform: (code, id) => (/band-class\/lib\/esm\/ui\/ClassroomPage\.js$/.test(id.split('?')[0]) ? code.replaceAll('Search Constellation', '') : null),
+  };
+}
+
 export default defineConfig({
   resolve: {
     alias: {
       'wwp-shared': path.resolve(here, '../shared/src'),
     },
   },
-  plugins: [react(), latinFontsOnly()],
+  plugins: [react(), latinFontsOnly(), withoutSearchConstellation()],
   define: {
     // Library builds leave process.env alone; React reads it.
     'process.env.NODE_ENV': JSON.stringify('production'),
+    'import.meta.env.VITE_TOY_EXPORT': 'true',
   },
   publicDir: false,
   build: {

@@ -18,6 +18,7 @@ export const LLM_FEATURES = [
   { id: 'day_summaries', label: 'Day summaries' },
   { id: 'future', label: 'My Future' },
   { id: 'band_class', label: 'Band Class' },
+  { id: 'search_constellation', label: 'Search Constellation (reads your Google searches)' },
   { id: 'note_themes', label: 'Note theme names' },
   { id: 'meals', label: 'Meal suggestions' },
 ] as const;

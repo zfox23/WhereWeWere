@@ -65,6 +65,8 @@ Band Class (**Data Toys → Band Class**) has sharing of its own, separate from 
 - **Exports.** The file Export saves includes the camp you're at (the one with the most characters, if there are several), running by itself. It holds everyone's characters there, yours and other people's: name, title, years, look, top five songs, one 30-second preview, what they have in common with yours, and the last three conversations. No stories but your own, and nobody's account or username (only the file's name has yours, with the time it was saved: `band-class-<username>-2026-12-23-154207.html`). Anyone at a camp can save such a copy, and anyone who has the file can read all of it, so ask the others before putting one online.
 - Leaving a camp takes your characters and their conversations with you.
 
+- **The Search Constellation is yours alone.** If you've imported your Google Search history (**Data → Import → Google Activity**), Band Class has a night sky where each search is a star. Nobody you've invited, nobody with a link and nobody at a camp can go there or is told it exists, and it's never in an exported file. Deleting a star deletes the search, and importing the same history again doesn't bring it back. The sky is in your backups.
+
 Invites, notes and camps aren't in backups (your own class is).
 
 ## Location history (Google Timeline)

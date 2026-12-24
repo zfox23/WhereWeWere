@@ -1026,3 +1026,72 @@ export function figureFrame(c, pal, f, light) {
     }
     return p;
 }
+export const GAZE_W = 150;
+export const GAZE_H = 118;
+/** The ground under them, in that canvas. */
+export const GAZE_X = 70;
+export const GAZE_Y = 112;
+/** A student sitting on the ground, leaning back on a hand with a knee up. (Drawn in their colours; the hill has them dark.) */
+export function gazingFigure(c, pal, g) {
+    const p = new Px(GAZE_W, GAZE_H);
+    p.ox = GAZE_X;
+    p.oy = GAZE_Y;
+    const d = dressOf(c, pal);
+    if (c.look.form === 'baby')
+        return drawBaby(p, c, d, STILL);
+    if (c.look.form === 'chair') {
+        chair(p, d);
+        return p;
+    }
+    const up = pose(c, STILL);
+    const { b } = up;
+    const torsoLong = up.hip[1] - up.sh[1];
+    const legLong = -up.hip[1] + 4;
+    const hip = [0, -b.leg - 1];
+    const sh = [-torsoLong * 0.5, hip[1] - torsoLong * 0.92 + g.breath];
+    const at = (u, v) => [sh[0] + (hip[0] - sh[0]) * v + u * 0.9, sh[1] + (hip[1] - sh[1]) * v + u * 0.12];
+    const q = { ...up, hip, sh, head: [round(sh[0] - 1 + g.turn * 2), round(sh[1] - 14 + (g.turn ? 0 : 1))], at };
+    const bare = ['skirt', 'shorts'].includes(d.look.bottom) && !WHOLE.has(d.look.outfit);
+    const cloth = bare ? d.skin : d.bottom;
+    hairBack(p, q, d);
+    // The arm behind them, holding them up.
+    const back = at(-b.sh + 1.5, 0.12);
+    paint(p, limb([back, [back[0] - 5, back[1] / 2], [back[0] - 7, -1]], [b.arm, b.arm, b.arm - 0.4]), d.top, { sh: 1, hi: 0 });
+    // One leg stretched out, the other with its knee up.
+    const foot = [legLong * 1.5 + 13, -2];
+    paint(p, limb([hip, [foot[0] * 0.55, -b.leg - 1], foot], [b.leg + 0.6, b.leg, b.leg * 0.8]), cloth, { sh: 1, hi: 0 });
+    paint(p, ell(round(foot[0]) + 2, -4, 3, 4), d.shoes, { sh: 1, hi: 0 });
+    const knee = [legLong * 0.62 + 5, -legLong * 0.85 - 5];
+    const near = [legLong * 0.95 + 9, -2];
+    paint(p, limb([hip, knee, near], [b.leg + 0.6, b.leg, b.leg * 0.8]), cloth, { sh: 1, hi: 0 });
+    paint(p, ell(round(near[0]) + 3, -2, 5, 2), d.shoes, { sh: 1, hi: 0 });
+    if (LONG.has(d.look.outfit) || (d.look.bottom === 'skirt' && !WHOLE.has(d.look.outfit)))
+        paint(p, blob([at(-b.hi, 0.8), at(b.hi, 0.7), [knee[0] + 2, knee[1] + 1], [knee[0] - 1, -4], [-b.hi - 3, 0]]), LONG.has(d.look.outfit) ? d.top : d.bottom, { sh: 2, hi: 0 });
+    const s = torsoShape(q, ['puffer', 'hoodie', 'sweater', 'spacesuit', 'shearling'].includes(d.look.outfit) ? 1 : 0);
+    paint(p, s, d.top, { sh: 2, hi: 0 });
+    head(p, q, d, { ...STILL, look: g.turn }, poseOf(c.moods), 'none');
+    // The other arm: over the knee, or pointing something out.
+    const front = at(b.sh - 2, 0.14);
+    if (g.point) {
+        const far = Math.hypot(g.point[0] - front[0], g.point[1] - front[1]) || 1;
+        const to = (k) => [front[0] + ((g.point[0] - front[0]) / far) * k, front[1] + ((g.point[1] - front[1]) / far) * k];
+        paint(p, limb([front, to(14), to(27)], [b.arm, b.arm - 0.3, b.arm - 0.8]), d.top, { sh: 1, hi: 0 });
+        paint(p, limb([to(27), to(34)], [1.2, 0.7]), d.skin, { sh: 0, hi: 0 });
+    }
+    else
+        paint(p, limb([front, [knee[0] * 0.55, front[1] + 9], [knee[0] + 3, knee[1] - 1]], [b.arm, b.arm - 0.2, b.arm - 0.5]), d.top, { sh: 1, hi: 0 });
+    return p;
+}
+/** What they play, by itself, as they'd hold it; its canvas is a figure's. */
+export function instrumentAlone(c, pal) {
+    const p = new Px(FIG_W, FIG_H);
+    p.ox = FIG_X;
+    p.oy = FIG_Y;
+    if (c.instrument === 'none')
+        return p;
+    const inst = drawInstrument(c.instrument, pose(c, STILL), dressOf(c, pal));
+    inst.back?.(p);
+    inst.front(p);
+    inst.over?.(p);
+    return p;
+}

@@ -6,7 +6,9 @@
  * and the entry's page use them). Google Search history (product 'search') is
  * private: every hook that shows, shares or describes entries is limited to
  * product 'flights', so searches never reach the timeline, a share or an LLM
- * prompt. Only backup and start-over cover every product.
+ * prompt. Only backup and start-over cover every product. The one thing made
+ * of them is Band Class's Search Constellation (services/searches.ts), which
+ * is backed up and deleted with them here.
  *
  *   - api: /api/v1/google-activity (routes.ts): the import, entries, and the
  *     Flights toy's data
@@ -22,6 +24,7 @@ import { pool, query } from '../../server/src/db';
 import { timelineColumnList } from '../../server/src/plugins/timeline';
 import { timelineWhereConditions } from '../../server/src/plugins/sql';
 import { isUuid } from '../../server/src/services/batching';
+import { band } from '../music/services/bandHost';
 import { router } from './routes';
 import { cleanText, insertEntries } from './services/entries';
 import { forgetFlightTrips } from './services/toy';
@@ -126,7 +129,8 @@ export const server: CheckinTypeServerPlugin = {
          FROM google_activity_entries WHERE user_id = $1 ORDER BY occurred_at`,
       [ctx.user_id],
     );
-    return { entries: result.rows };
+    const deleted = await run.query('SELECT source_ref FROM google_activity_deleted WHERE user_id = $1', [ctx.user_id]);
+    return { entries: result.rows, deleted: deleted.rows.map((r) => r.source_ref), constellation: await band.skyBackup(ctx.user_id) };
   },
 
   backupImport: async (ctx, payload) => {
@@ -156,6 +160,9 @@ export const server: CheckinTypeServerPlugin = {
         });
       }
       restored = await insertEntries(client, ctx.user_id, rows);
+      const deleted = Array.isArray(data.deleted) ? data.deleted.filter((r): r is string => typeof r === 'string' && r.length <= 200) : [];
+      await client.query('INSERT INTO google_activity_deleted (user_id, source_ref) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING', [ctx.user_id, deleted]);
+      await band.skyRestore(ctx.user_id, data.constellation, client);
     } finally {
       if (ownsClient) client.release();
     }
@@ -166,6 +173,8 @@ export const server: CheckinTypeServerPlugin = {
   deleteUserData: async (ctx) => {
     const run: Executor = ctx.client ?? { query };
     const r = await run.query(`DELETE FROM google_activity_entries WHERE user_id = $1`, [ctx.user_id]);
+    await run.query('DELETE FROM google_activity_deleted WHERE user_id = $1', [ctx.user_id]);
+    await band.forgetSky(ctx.user_id, run);
     forgetFlightTrips(ctx.user_id);
     return r.rowCount ?? 0;
   },

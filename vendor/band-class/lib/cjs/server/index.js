@@ -16,12 +16,15 @@ const campRoutes_1 = require("./campRoutes");
 const class_1 = require("./class");
 const classRoutes_1 = require("./classRoutes");
 const draft_1 = require("./draft");
+const sky_1 = require("./sky");
+const skyDraw_1 = require("./skyDraw");
 const peopleRoutes_1 = require("./peopleRoutes");
 function createBand(host) {
     const camps = new camp_1.Camps(host);
     const router = (0, express_1.Router)();
     (0, peopleRoutes_1.mountPeopleRoutes)(router, host);
     (0, campRoutes_1.mountCampRoutes)(router, host, camps);
+    (0, sky_1.mountSkyRoutes)(router, host);
     (0, classRoutes_1.mountClassRoutes)(router, host);
     const openRouter = (0, express_1.Router)();
     (0, peopleRoutes_1.mountOpenRoutes)(openRouter, host);
@@ -31,6 +34,13 @@ function createBand(host) {
         camps,
         /** The drafting job's work (jobs.startDraft queued it). */
         runDraft: (personId, ctx) => (0, draft_1.runDraft)(host, personId, ctx),
+        /** The Search Constellation's job (searches.startSky queued it). */
+        runSky: (personId, ctx) => (0, skyDraw_1.runSky)(host, personId, ctx),
+        /** The sky for the app's backups, and back again. */
+        skyBackup: (personId) => (0, sky_1.skyBackup)(host, personId),
+        skyRestore: (personId, saved, db) => (0, sky_1.skyRestore)(host, personId, saved, db),
+        /** Their searches were deleted: so is the sky made of them. */
+        forgetSky: (personId, db) => (0, sky_1.forgetSky)(personId, db ?? host.db),
         loadState: (personId, db) => (0, class_1.loadState)(host, personId, db),
         saveState: (personId, state, db) => (0, class_1.saveState)(host, personId, state, db),
         /** Make someone's class what a class file says (core/file.ts); refuses to write over anyone unless `replace`. */

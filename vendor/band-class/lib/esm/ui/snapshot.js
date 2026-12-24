@@ -41,8 +41,10 @@ function universeForExport(view) {
  * don't show: no account, no plans or hints, nobody left out of the class.
  */
 export function viewForExport(view, carried) {
+    // Not that there's a Search Constellation, either.
+    const { constellation: _, ...shown } = view;
     return {
-        ...view,
+        ...shown,
         owner: view.owner && { id: '', handle: '', name: view.owner.name },
         detected: [],
         state: {

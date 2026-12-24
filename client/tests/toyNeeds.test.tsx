@@ -31,6 +31,7 @@ const BAND_PARTLY = {
   calendar: { met: true, summary: '1 calendar, 20 events' },
   media: { met: false, summary: 'None yet' },
   movement: { met: true, summary: '5 tracks, 0 workouts' },
+  searches: { met: false, summary: 'None yet' },
   genres: { met: true, summary: '80% of plays have genres' },
   art: { met: true, summary: '10 of 12 albums have art' },
   previews: { met: false, summary: 'Found as you listen' },
@@ -81,7 +82,7 @@ describe('toy manifests', () => {
   });
 
   it('tells the Data page which toys each section feeds', () => {
-    expect(toysUsing('import:google_activity').map((t) => t.id)).toEqual(['flights']);
+    expect(toysUsing('import:google_activity').map((t) => t.id).sort()).toEqual(['band', 'flights']);
     expect(toysUsing('import:music').map((t) => t.id)).toEqual(['band']);
     expect(toysUsing('connection:calendars').map((t) => t.id).sort()).toEqual(['band', 'flights']);
     expect(toysUsing('connection:mealie')).toEqual([]);
@@ -113,7 +114,7 @@ describe('ToyGate', () => {
     mockApi({ '/toys/band/needs': BAND_PARTLY });
     renderToy(band);
     expect(await screen.findByText('THE TOY')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Better with 3 more sources' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Better with 4 more sources' }));
     const dialog = screen.getByRole('dialog', { name: 'What Band Class is made from' });
     expect(within(dialog).getByRole('region', { name: 'Better with' })).toHaveTextContent('An LLM');
     expect(within(dialog).getByRole('link', { name: 'Data › Connections › LLM' })).toHaveAttribute('href', '/data?tab=connection:llm');
@@ -173,7 +174,7 @@ describe('Data Toys gallery and Data page', () => {
     mockApi({ '/toys/flights/needs': NO_FLIGHTS, '/toys/band/needs': BAND_PARTLY });
     render(<MemoryRouter><DataToys /></MemoryRouter>);
     expect(await screen.findByTestId('toy-readiness-flights')).toHaveTextContent('Needs: Google Flights searches');
-    expect(await screen.findByTestId('toy-readiness-band')).toHaveTextContent('Ready · better with 3 more');
+    expect(await screen.findByTestId('toy-readiness-band')).toHaveTextContent('Ready · better with 4 more');
   });
 
   it('says which toys a Data section feeds', () => {

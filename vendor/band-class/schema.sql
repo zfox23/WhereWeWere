@@ -114,3 +114,27 @@ CREATE TABLE IF NOT EXISTS band_talks (
 CREATE INDEX IF NOT EXISTS idx_band_talks_camp ON band_talks (camp_id, created_at DESC);
 -- One conversation is written at a time.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_band_talks_writing ON band_talks (camp_id) WHERE status = 'writing';
+
+-- The Search Constellation (core/sky.ts): its groups, and what stars are told
+-- apart with (`frame`: server/skyDraw.ts).
+CREATE TABLE IF NOT EXISTS band_skies (
+  person_id TEXT PRIMARY KEY,
+  sky JSONB NOT NULL,
+  frame JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+-- Where each thing searched for belongs, by a hash of it (never its words).
+-- `vec` can be made again: it's kept so that drawing the sky afresh, or going
+-- on after a failure, is quick.
+CREATE TABLE IF NOT EXISTS band_sky_texts (
+  person_id TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  model TEXT,
+  vec BYTEA,
+  -- NULL: not in the sky yet; -1: fits nowhere.
+  topic SMALLINT,
+  near REAL,
+  -- How typical it is of its topic.
+  fit REAL,
+  PRIMARY KEY (person_id, hash)
+);
