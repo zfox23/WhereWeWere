@@ -135,6 +135,8 @@ export interface Ctx {
     /** Is a thing that can be switched on? `usual`: how it is before anyone touches it. */
     is: (id: string, usual?: boolean) => boolean;
     touch: Touchable[];
+    /** What's hidden in it: things to touch one after another (see `secret`). */
+    secrets: (readonly string[])[];
     /** Free floor and wall, for props (where they stand; the top middle of what hangs). */
     floor: Pt[];
     wall: Pt[];
@@ -221,6 +223,12 @@ export declare function lightAt(start: Time, steps: number): {
 };
 /** Fade `p` into `q` (same size) by `k`, in place. */
 export declare function fade(p: Px, q: Px, k: number): Px;
+/**
+ * Something hidden: it happens when these are touched one after another, in
+ * this order, all of them `within` so many seconds. Gives the seconds since
+ * the last of them was (Infinity: it hasn't happened), like `m.since` does.
+ */
+export declare function secret(c: Ctx, ids: readonly string[], within?: number): (m: Music) => number;
 /** Paint a room's still layers. `dress` adds the student's props, weather and lighting before the light is worked out. */
 export declare function buildRoom(art: RoomArt, time: Time, pal: Palette, seed: number, f?: Frame, visit?: Visit, dress?: (c: Ctx) => void): Room;
 /** `src` onto `p`, each where its own `ox`, `oy` say it is. */

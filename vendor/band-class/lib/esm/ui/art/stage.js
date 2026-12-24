@@ -127,6 +127,19 @@ export function fade(p, q, k) {
         a[i] += (b[i] - a[i]) * k;
     return p;
 }
+/**
+ * Something hidden: it happens when these are touched one after another, in
+ * this order, all of them `within` so many seconds. Gives the seconds since
+ * the last of them was (Infinity: it hasn't happened), like `m.since` does.
+ */
+export function secret(c, ids, within = 12) {
+    c.secrets.push(ids);
+    return (m) => {
+        const ago = ids.map(m.since);
+        const last = ago[ago.length - 1];
+        return ago.every((s, i) => Number.isFinite(s) && (!i || s <= ago[i - 1])) && ago[0] - last <= within ? last : Infinity;
+    };
+}
 /** Paint a room's still layers. `dress` adds the student's props, weather and lighting before the light is worked out. */
 export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
     const c = {
@@ -136,7 +149,7 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
         lights: [], ambient: [255, 255, 255], emit: [], emitNear: [], liveBg: [], inside: new Set(), live: [], front: [],
         figure: { ambient: [255, 255, 255], rim: { col: [255, 255, 255], a: 0.2, side: 1 } },
         is: (id, usual = true) => usual !== !!visit?.flipped[id],
-        touch: [], floor: [[60, 286], [420, 284], [100, 294], [380, 294]], wall: [[240, 60]], gear: [308, 280],
+        touch: [], secrets: [], floor: [[60, 286], [420, 284], [100, 294], [380, 294]], wall: [[240, 60]], gear: [308, 280],
         outdoors: false, dark: false, fixed: false, heaven: null, flyers: [], ground: null, floorboards: null, depths: null, now: nowAt(TIMES.indexOf(time)),
         close: sized({ ...f, w: f.w + CLOSE_PAD * 2, ox: f.ox + CLOSE_PAD }), layers: [], edge: { l: -f.ox - 0.4 * (f.reach ?? 0) - TUCKED, r: f.w - f.ox + 0.4 * (f.reach ?? 0) + TUCKED }, rate: 0.62, reach: f.reach ?? 0, beyond: 0, from: -f.ox, to: f.w - f.ox, past: 0,
     };
