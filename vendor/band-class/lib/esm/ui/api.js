@@ -18,6 +18,7 @@ export const bandApi = {
     saveAnswers: (id, interview, answers) => ask(`/characters/${e(id)}/interview`, 'PUT', { id: interview, answers }),
     closeInterview: (id, interview, answers, lines) => ask(`/characters/${e(id)}/interview/close`, 'POST', { id: interview, answers, lines }),
     reroll: (id, song_key) => ask(`/characters/${e(id)}/reroll`, 'POST', { song_key }),
+    rerollAll: (id) => ask(`/characters/${e(id)}/reroll`, 'POST', { all: true }),
     draft: (body) => ask('/draft', 'POST', body),
     pick: (from, to, q = '') => ask(`/pick?${new URLSearchParams({ from, to, ...(q ? { q } : {}) })}`),
     addGuest: (guest) => ask('/guests', 'POST', guest),

@@ -12,8 +12,9 @@
  *   POST   /segments/reset        back to detected eras -> the class
  *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note; the rooms they
  *                                 go to, and one they're kept in or sent to: { rounds: { haunts?, held? } }
- *   POST   /characters/:id/reroll { song_key } -> the class, with another of their songs in its place
  *                                 and { captions: [{ id, text }] }: those left in the margin, and their words
+ *   POST   /characters/:id/reroll { song_key } -> the class, with another of their songs in its place
+ *                                 { all: true } -> the class, with their whole playlist drawn again
  *   PUT    /characters/:id/interview        { id, answers: [{ pick, text }] } -> the student: answers so far
  *   POST   /characters/:id/interview/close  { id, answers, lines: [{ q, text }] } -> the student, with the lines in the margin
  *   DELETE /characters/:id/interview        -> the student, with nothing to ask

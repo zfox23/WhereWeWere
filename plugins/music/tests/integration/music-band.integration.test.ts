@@ -130,7 +130,7 @@ describe('music: band class', () => {
     expect((await request(app).get(B)).body.members[1].character.rounds).toEqual(asked.rounds);
   });
 
-  it('swaps a song for another of the era’s fifty most played, and keeps it: in backups, too', async () => {
+  it('swaps a song for another of the era’s most played, and keeps it: in backups, too', async () => {
     const B = '/api/v1/music/band';
     for (let i = 0; i < 20; i++) await plays('2020-02', '2020-02', 'Folk Duo', `Extra ${String(i).padStart(2, '0')}`, 1);
     forgetBand(DEFAULT_USER_ID);
@@ -155,6 +155,30 @@ describe('music: band class', () => {
     // Nothing else was played in the second era.
     const only = before.members[1].stats.top_songs[0].song_key;
     expect((await request(app).post(`${B}/characters/e-2020-07/reroll`).send({ song_key: only })).status).toBe(409);
+  });
+
+  it('draws a playlist from the era’s 75 most played, and all of it again on request; stories go by what was played most', async () => {
+    const B = '/api/v1/music/band';
+    for (let i = 0; i < 40; i++) await plays('2020-02', '2020-02', 'Folk Duo', `Extra ${String(i).padStart(2, '0')}`, 3 + i);
+    // Every song's been looked for, so the draw settles.
+    await query(`INSERT INTO music_previews (user_id, song_key, preview_url, looked_up_at) SELECT DISTINCT user_id, song_key, 'https://example.com/a.m4a', NOW() FROM music_scrobbles`);
+    forgetBand(DEFAULT_USER_ID);
+    const get = async () => (await request(app).get(B)).body;
+    const list = (v: any) => v.members[0].stats.top_songs.map((s: any) => s.song_key) as string[];
+    const before = list(await get());
+    expect(before).toHaveLength(15);
+    // Kept, whatever's played next.
+    expect((await get()).members[0].character.mix).toEqual(before);
+    await plays('2020-03', '2020-03', 'Folk Duo', 'Sudden Favourite', 90);
+    forgetBand(DEFAULT_USER_ID);
+    expect(list(await get())).toEqual(before);
+    const res = await request(app).post(`${B}/characters/e-2020-01/reroll`).send({ all: true });
+    expect(res.status).toBe(200);
+    expect(list(res.body)).toHaveLength(15);
+    expect(list(res.body)).not.toEqual(before);
+    expect(list(await get())).toEqual(list(res.body));
+    expect((await request(app).post(`${B}/characters/e-2020-07/reroll`).send({ all: true })).status).toBe(409);
+    expect((await request(app).post(`${B}/characters/e-2020-01/reroll`).send({})).status).toBe(400);
   });
 
   it('detects eras from the plays and describes each', async () => {

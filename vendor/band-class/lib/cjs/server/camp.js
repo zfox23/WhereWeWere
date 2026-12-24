@@ -313,15 +313,18 @@ class Camps {
             ]);
             // One after the other: either may need an LLM, likely the same one.
             const [ta, tb] = [await (0, tells_1.tellsOf)(this.host, a.personId, a.member.id, a.shares), await (0, tells_1.tellsOf)(this.host, b.personId, b.member.id, b.shares)];
-            const speaker = (p, tells) => ({ person: (people.get(p.personId)?.name ?? 'someone').split(/\s+/)[0], member: p.member, story: p.shares.includes('story'), tells: tells.tells });
+            // What they played most, not what their playlist has drawn.
+            const played = async (p) => ({ ...p.member, stats: (await (0, class_1.classOf)(this.host, p.personId)).played.get(p.member.id) ?? p.member.stats });
+            const [ma, mb] = [await played(a), await played(b)];
+            const speaker = (p, member, tells) => ({ person: (people.get(p.personId)?.name ?? 'someone').split(/\s+/)[0], member, story: p.shares.includes('story'), tells: tells.tells });
             const classmates = a.personId === b.personId;
-            const message = (0, talk_1.talkMessage)(speaker(a, ta), speaker(b, tb), common, {
+            const message = (0, talk_1.talkMessage)(speaker(a, ma, ta), speaker(b, mb, tb), common, {
                 classmates,
                 flicker: classmates && (0, crypto_1.randomInt)(FLICKER_ONE_IN) === 0,
                 spot: (0, core_1.spotById)(talk.spot ?? '')?.label ?? null,
                 before: before.rows.reverse().map((r) => ({ a: r.a_name, b: r.b_name, lines: r.lines })),
             });
-            const veil = (0, veil_1.makeVeil)({ lives: [], notes: [], reals: [...ta.reals, ...tb.reals], music: [a.member.stats, b.member.stats], dates: false });
+            const veil = (0, veil_1.makeVeil)({ lives: [], notes: [], reals: [...ta.reals, ...tb.reals], music: [ma.stats, mb.stats], dates: false });
             let lines = [];
             let again = '';
             for (let i = 0; i < 2; i++) {

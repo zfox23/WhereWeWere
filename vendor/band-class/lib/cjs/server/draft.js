@@ -777,7 +777,8 @@ async function runDraft(host, userId, ctx) {
     (s) => (params.ids ? params.ids.includes(s.id) : params.fresh ? (0, core_1.inClassRedraft)({ cast: s.cast, character: (0, core_1.characterOf)(state, s.id) }) : !s.cast) &&
         (!params.onlyNew || !state.characters[s.id]?.drafted_at));
     const fields = params.fields ?? [...core_1.CHARACTER_FIELDS];
-    const stats = await host.music.stats(userId, spans.flatMap((s) => s.ranges));
+    // (The songs further down are only for playlists.)
+    const stats = new Map([...(await host.music.stats(userId, spans.flatMap((s) => s.ranges)))].map(([id, s]) => [id, { ...s, top_songs: s.top_songs.slice(0, 50) }]));
     for (const s of spans)
         if (!stats.has(s.id))
             stats.set(s.id, (0, class_1.noStats)());

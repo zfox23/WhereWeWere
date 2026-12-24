@@ -12,8 +12,9 @@
  *   POST   /segments/reset        back to detected eras -> the class
  *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note; the rooms they
  *                                 go to, and one they're kept in or sent to: { rounds: { haunts?, held? } }
- *   POST   /characters/:id/reroll { song_key } -> the class, with another of their songs in its place
  *                                 and { captions: [{ id, text }] }: those left in the margin, and their words
+ *   POST   /characters/:id/reroll { song_key } -> the class, with another of their songs in its place
+ *                                 { all: true } -> the class, with their whole playlist drawn again
  *   PUT    /characters/:id/interview        { id, answers: [{ pick, text }] } -> the student: answers so far
  *   POST   /characters/:id/interview/close  { id, answers, lines: [{ q, text }] } -> the student, with the lines in the margin
  *   DELETE /characters/:id/interview        -> the student, with nothing to ask
@@ -28,7 +29,7 @@
  */
 import { randomBytes } from 'crypto';
 import { LIMITS, MARGIN, characterOf, cleanText, closeInterview, editCaptions, defaultJunior, editedFieldsOf, isDay, isSegmentId, renamedIn, toClassFile, sanitizeAnswers, sanitizeCatalog, sanitizeCharacter, sanitizeGuest, sanitizeSegments, } from '../core';
-import { openClassFile, ownView, rerollSong, updateState } from './class';
+import { openClassFile, ownView, rerollAll, rerollSong, updateState } from './class';
 import { parseDraftParams } from './draft';
 import { Refusal, bodyOf, param, route } from './http';
 const BAD_GUEST = 'A guest needs a date span (YYYY-MM-DD) and at least one song or artist.';
@@ -113,10 +114,13 @@ export function mountClassRoutes(router, host) {
     router.delete('/characters/:id/interview', route('putting the questions away', (req) => interviewed(req, () => ({ interview: null }))));
     router.post('/characters/:id/reroll', route('picking another song', async (req) => {
         const id = param(req, 'id');
-        const { song_key } = bodyOf(req);
-        if (!isSegmentId(id) || typeof song_key !== 'string')
+        const { song_key, all } = bodyOf(req);
+        if (!isSegmentId(id) || (all !== true && typeof song_key !== 'string'))
             throw new Refusal(400, 'Which song, and whose?');
-        await rerollSong(host, host.userId(req), id, song_key);
+        if (all === true)
+            await rerollAll(host, host.userId(req), id);
+        else
+            await rerollSong(host, host.userId(req), id, song_key);
         return ownView(host, host.userId(req));
     }));
     router.post('/draft', route('starting the draft', async (req, res) => {

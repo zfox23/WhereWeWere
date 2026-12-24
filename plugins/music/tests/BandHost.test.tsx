@@ -13,7 +13,7 @@ const stats = {
   top_songs: [{ song_key: 'song|one', title: 'Song', artists: ['Someone'], album: 'LP', album_ref: 'lp', plays: 9, art_id: null, preview: false, looked_up: true }],
   top_artists: [], top_albums: [], genres: [], new_artists: [],
 };
-const character = { name: 'Wren Hollis', title: '', instrument: 'drums', look: { extras: [], colours: {}, form: 'person' }, scene: { kit: 'cabin', modifiers: [] }, rounds: { haunts: [], company: [], held: null, edited: false }, moods: [], headings: {}, details: [], blurb: '', highlights: [], data: '', sections: { who: 'Hums.', life: '', music: '', ending: '' }, note: '', captions: [], told: [], interview: null, playlist: [], edited: [], drafted_at: null, draft_error: null };
+const character = { name: 'Wren Hollis', title: '', instrument: 'drums', look: { extras: [], colours: {}, form: 'person' }, scene: { kit: 'cabin', modifiers: [] }, rounds: { haunts: [], company: [], held: null, edited: false }, moods: [], headings: {}, details: [], blurb: '', highlights: [], data: '', sections: { who: 'Hums.', life: '', music: '', ending: '' }, note: '', captions: [], told: [], interview: null, mix: [], edited: [], drafted_at: null, draft_error: null };
 const klass = (over: object = {}) => ({
   access: 'owner', owner: { id: 'me', handle: 'me', name: 'Me' }, stories: true, others: 0,
   state: { title: null, subtitle: null, segments: null, characters: {}, guests: [], cast: [], cast_only: false, open_notes: false, catalog: {}, lore: null },

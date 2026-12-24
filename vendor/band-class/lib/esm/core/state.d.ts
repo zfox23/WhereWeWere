@@ -91,8 +91,8 @@ export interface Character {
     /** What was asked for those words, for whoever reads the era; and an interview not finished yet. The owner's alone. */
     told: Told[];
     interview: Interview | null;
-    /** Their songs (song_keys, in order), once one's been rerolled. Empty: whatever's played most. */
-    playlist: string[];
+    /** Their songs (song_keys, in order), once the draw has settled or been rerolled. (`playlist`, before Dec 24 2026, isn't read: everyone was drawn afresh.) */
+    mix: string[];
     edited: CharacterField[];
     drafted_at: string | null;
     draft_error: string | null;

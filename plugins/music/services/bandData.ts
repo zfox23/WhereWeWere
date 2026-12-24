@@ -21,7 +21,7 @@ import { getPreviewUrl } from './previews';
 // --- months -----------------------------------------------------------------
 
 /** How many of their most-played songs to give for each student (and guest): what their playlist is picked from. */
-export const TOP_SONGS = 50;
+export const TOP_SONGS = 75;
 const MAX_FEATURES_PER_MONTH = 40;
 const localMonth = `to_char(m.played_at AT TIME ZONE m.timezone, 'YYYY-MM')`;
 

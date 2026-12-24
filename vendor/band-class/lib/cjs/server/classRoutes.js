@@ -13,8 +13,9 @@
  *   POST   /segments/reset        back to detected eras -> the class
  *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note; the rooms they
  *                                 go to, and one they're kept in or sent to: { rounds: { haunts?, held? } }
- *   POST   /characters/:id/reroll { song_key } -> the class, with another of their songs in its place
  *                                 and { captions: [{ id, text }] }: those left in the margin, and their words
+ *   POST   /characters/:id/reroll { song_key } -> the class, with another of their songs in its place
+ *                                 { all: true } -> the class, with their whole playlist drawn again
  *   PUT    /characters/:id/interview        { id, answers: [{ pick, text }] } -> the student: answers so far
  *   POST   /characters/:id/interview/close  { id, answers, lines: [{ q, text }] } -> the student, with the lines in the margin
  *   DELETE /characters/:id/interview        -> the student, with nothing to ask
@@ -116,10 +117,13 @@ function mountClassRoutes(router, host) {
     router.delete('/characters/:id/interview', (0, http_1.route)('putting the questions away', (req) => interviewed(req, () => ({ interview: null }))));
     router.post('/characters/:id/reroll', (0, http_1.route)('picking another song', async (req) => {
         const id = (0, http_1.param)(req, 'id');
-        const { song_key } = (0, http_1.bodyOf)(req);
-        if (!(0, core_1.isSegmentId)(id) || typeof song_key !== 'string')
+        const { song_key, all } = (0, http_1.bodyOf)(req);
+        if (!(0, core_1.isSegmentId)(id) || (all !== true && typeof song_key !== 'string'))
             throw new http_1.Refusal(400, 'Which song, and whose?');
-        await (0, class_1.rerollSong)(host, host.userId(req), id, song_key);
+        if (all === true)
+            await (0, class_1.rerollAll)(host, host.userId(req), id);
+        else
+            await (0, class_1.rerollSong)(host, host.userId(req), id, song_key);
         return (0, class_1.ownView)(host, host.userId(req));
     }));
     router.post('/draft', (0, http_1.route)('starting the draft', async (req, res) => {

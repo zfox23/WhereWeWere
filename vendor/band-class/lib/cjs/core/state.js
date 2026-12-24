@@ -31,6 +31,7 @@ exports.monthRange = monthRange;
 exports.segmentIdFor = segmentIdFor;
 exports.effectiveItems = effectiveItems;
 const margin_1 = require("./margin");
+const playlist_1 = require("./playlist");
 const catalog_1 = require("./catalog");
 const noRounds = () => ({ haunts: [], company: [], held: null, edited: false });
 exports.noRounds = noRounds;
@@ -149,7 +150,7 @@ function defaultCharacter(id) {
         captions: [],
         told: [],
         interview: null,
-        playlist: [],
+        mix: [],
         edited: [],
         drafted_at: null,
         draft_error: null,
@@ -162,7 +163,7 @@ function defaultJunior(id) {
 }
 /** Someone started over: nothing left of who they were but what's in the margin, and the songs picked for them. */
 function startedOver(current, id, kind) {
-    return { ...(kind === 'junior' ? defaultJunior(id) : defaultCharacter(id)), ...(0, margin_1.marginOf)(current), playlist: current.playlist };
+    return { ...(kind === 'junior' ? defaultJunior(id) : defaultCharacter(id)), ...(0, margin_1.marginOf)(current), mix: current.mix };
 }
 /**
  * Whether redrafting the whole class takes this member too. Someone put in by
@@ -286,7 +287,7 @@ function sanitizeCharacter(raw, base) {
         captions: Array.isArray(r.captions) ? (0, margin_1.sanitizeCaptions)(r.captions) : base.captions,
         told: Array.isArray(r.told) ? (0, margin_1.sanitizeTold)(r.told) : base.told,
         interview: r.interview === undefined ? base.interview : (0, margin_1.sanitizeInterview)(r.interview),
-        playlist: Array.isArray(r.playlist) ? [...new Set(r.playlist.filter((k) => typeof k === 'string' && k.length > 0 && k.length <= 1000))].slice(0, 15) : base.playlist,
+        mix: Array.isArray(r.mix) ? [...new Set(r.mix.filter((k) => typeof k === 'string' && k.length > 0 && k.length <= 1000))].slice(0, playlist_1.PLAYLIST) : base.mix,
         edited: Array.isArray(r.edited)
             ? exports.CHARACTER_FIELDS.filter((f) => r.edited.includes(f))
             : base.edited,

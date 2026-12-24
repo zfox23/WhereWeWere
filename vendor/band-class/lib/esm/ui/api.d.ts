@@ -70,6 +70,7 @@ export declare const bandApi: {
         text: string;
     }[]) => Promise<Character>;
     reroll: (id: string, song_key: string) => Promise<BandView>;
+    rerollAll: (id: string) => Promise<BandView>;
     draft: (body: DraftRequest) => Promise<{
         job: {
             id: string;

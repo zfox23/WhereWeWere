@@ -58,8 +58,10 @@ interface Whole {
     spans: MemberSpan[];
     members: BandMember[];
     resolved: Awaited<ReturnType<typeof resolveSegments>>;
-    /** Everyone's most-played songs, as far down as a reroll goes. */
+    /** Everyone's most-played songs, as far down as a playlist goes. */
     tops: Map<string, BandSong[]>;
+    /** Everyone's music with the songs they really played most, not their playlist: what an LLM is told. */
+    played: Map<string, BandStats>;
 }
 export declare const noStats: () => BandStats;
 /** Which changes have happened, so work begun before one isn't kept after it. */
@@ -67,11 +69,13 @@ export declare function forgetMembers(personId: string): void;
 /** Someone's class, kept for a couple of minutes: a camp and its pictures and songs ask for it again and again. */
 export declare function classOf(host: BandHost, personId: string): Promise<Whole>;
 /**
- * Swap a song on someone's list for another of their era's fifty most played:
+ * Swap a song on someone's list for another of their era's most played:
  * one that can be heard, if there's one to be found. The list is theirs from
  * then on.
  */
 export declare function rerollSong(host: BandHost, personId: string, id: string, songKey: string): Promise<void>;
+/** Draw all of someone's playlist again, of songs that can be heard as far as there's time to find out. */
+export declare function rerollAll(host: BandHost, personId: string, id: string): Promise<void>;
 /** The class for its owner, everything in it. */
 export declare function ownView(host: BandHost, personId: string): Promise<BandView>;
 /**

@@ -92,7 +92,7 @@ export interface BandHost {
     music: {
         /** What each month sounded like, in order. */
         months: (personId: string) => Promise<MonthFeatures[]>;
-        /** (With up to 50 top songs each, the most played first: a playlist is made from them.) */
+        /** (With up to 75 top songs each, the most played first: a playlist is made from them.) */
         stats: (personId: string, ranges: StatsRange[]) => Promise<Map<string, BandStats>>;
         /** More of each span's artists and genres, for the universe. Without it, the statistics' own do. */
         sound?: (personId: string, ranges: StatsRange[]) => Promise<Map<string, Sound>>;

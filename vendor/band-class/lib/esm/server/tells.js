@@ -20,10 +20,10 @@ export async function tellsOf(host, personId, memberId, shares) {
     let reals = [];
     const may = (id) => shares.includes(id);
     try {
-        const { state, spans, members } = await classOf(host, personId);
+        const { state, spans, played } = await classOf(host, personId);
         const span = spans.find((s) => s.id === memberId);
-        const member = members.find((m) => m.id === memberId);
-        if (!span || !member)
+        const music = played.get(memberId);
+        if (!span || !music)
             return { tells, reals };
         const lore = state.lore?.members[memberId];
         if (lore && may('universe'))
@@ -32,7 +32,7 @@ export async function tellsOf(host, personId, memberId, shares) {
             tells.essence = lore.essence.slice(0, MAX_ESSENCE);
         const before = spans.filter((s) => s.kind !== 'guest' && !!s.to && s.to < span.from).at(-1) ?? null;
         if (may('listening'))
-            tells.listening = habits(member.stats, members.find((m) => m.id === before?.id)?.stats ?? null);
+            tells.listening = habits(music, (before && played.get(before.id)) ?? null);
         // A junior has no era to tell of.
         if (span.ranges.length && (may('media') || may('activities') || may('travels'))) {
             const life = await host.life(personId, span.range, before?.range ?? null);
@@ -46,7 +46,7 @@ export async function tellsOf(host, personId, memberId, shares) {
                     premise: lores?.premise ?? '',
                     places: (lores?.places ?? []).filter((p) => p.real && p.guise),
                     ...(state.characters[memberId] ? marginSecrets(state.characters[memberId]) : { words: [], reals: [] }),
-                    music: member.stats,
+                    music,
                 });
                 tells.travels = veiled.tales;
                 reals = veiled.reals;
