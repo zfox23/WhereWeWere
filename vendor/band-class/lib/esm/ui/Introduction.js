@@ -80,6 +80,15 @@ export function Introduction({ member }) {
     }, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [member, key]);
+    /** `asked`: they opened it themselves. */
+    const unfold = (id, asked = false) => {
+        track(asked ? 'Note opened' : 'Note shown', { note: id });
+        setBubble(null);
+        setOpen({ id, asked });
+        const p = introProgress(key);
+        if (!p.read.includes(id))
+            noteIntro(key, { read: [...p.read, id], ...(id === 'secret' ? { told: p.spent } : {}) });
+    };
     const words = (show) => (intro ? filledIn(show.kind === 'puzzle' ? (intro.puzzles[show.member] ?? '') : intro.lines[show.id], members) : '');
     const tick = useRef(() => { });
     tick.current = () => {
@@ -102,9 +111,9 @@ export function Introduction({ member }) {
         if (!next)
             return;
         if (next.kind === 'moment' && momentOf(next.id).voice === 'owner') {
-            // It lies there until it's picked up.
+            // It comes open: folded in a corner, it was missed. That's where it goes once it's been read.
             done(next);
-            quiet.current = now + QUIET;
+            unfold(next.id);
             return;
         }
         since.current = now;
@@ -130,24 +139,16 @@ export function Introduction({ member }) {
                     if (hello)
                         requestSound('bubble');
                     over(bubble);
-                }, onHold: (h) => void (held.current = h) }, JSON.stringify(bubble))), open ? (_jsx(OpenNote, { label: NOTE_LABEL(by, false), text: filledIn(intro.lines[open], members), by: by, spot: spot, onFold: () => {
-                    track('Note folded', { note: open });
+                }, onHold: (h) => void (held.current = h) }, JSON.stringify(bubble))), open ? (_jsx(OpenNote, { focus: open.asked, label: NOTE_LABEL(by, false), text: filledIn(intro.lines[open.id], members), by: by, spot: spot, onFold: () => {
+                    track('Note folded', { note: open.id });
                     setOpen(null);
                     quiet.current = Date.now() + SETTLE;
                 }, onClose: () => {
-                    track('Note put away', { note: open });
+                    track('Note put away', { note: open.id });
                     setOpen(null);
                     quiet.current = Date.now() + SETTLE;
-                    noteIntro(key, { closed: [...without(progress.closed, open), open] });
-                }, children: open === 'want' && _jsx(OfTheirOwn, { contact: intro.contact }) }, open)) : (_jsx(FoldedNotes, { notes: notes.map((id) => ({ id, label: NOTE_LABEL(by, !progress.read.includes(id)), fresh: !progress.read.includes(id) })), spot: spot, onOpen: (id) => {
-                    const m = id;
-                    track('Note opened', { note: m });
-                    setBubble(null);
-                    setOpen(m);
-                    const p = introProgress(key);
-                    if (!p.read.includes(m))
-                        noteIntro(key, { read: [...p.read, m], ...(m === 'secret' ? { told: p.spent } : {}) });
-                } }))] }));
+                    noteIntro(key, { closed: [...without(progress.closed, open.id), open.id] });
+                }, children: open.id === 'want' && _jsx(OfTheirOwn, { contact: intro.contact }) }, open.id)) : (_jsx(FoldedNotes, { notes: notes.map((id) => ({ id, label: NOTE_LABEL(by, !progress.read.includes(id)), fresh: !progress.read.includes(id) })), spot: spot, onOpen: (id) => unfold(id, true) }))] }));
 }
 /** At Band Camp in an exported copy: only the owner's note, since the students there are none the wiser. */
 export function CampIntroduction() {
@@ -161,14 +162,17 @@ export function CampIntroduction() {
         const t = setTimeout(() => {
             setHere(true);
             const p = introProgress(key);
-            if (!p.shown.includes('camp'))
-                noteIntro(key, { shown: [...p.shown, 'camp'] });
+            if (!campNote() || p.shown.includes('camp'))
+                return;
+            track('Note shown', { note: 'camp' });
+            noteIntro(key, { shown: [...p.shown, 'camp'], read: [...p.read, 'camp'] });
+            setOpen(true);
         }, SETTLE);
         return () => clearTimeout(t);
     }, []);
     const p = introProgress(key);
     const spot = { page: 'camp', wide: (size?.w ?? 0) >= WIDE };
-    return (_jsxs(_Fragment, { children: [_jsx("div", { ref: sizeRef, "aria-hidden": true, className: "pointer-events-none invisible fixed inset-x-0 top-0 h-px" }), note && here && !p.closed.includes('camp') && (open ? (_jsx(OpenNote, { label: NOTE_LABEL(note.by, false), text: note.text, by: note.by, spot: spot, onFold: () => {
+    return (_jsxs(_Fragment, { children: [_jsx("div", { ref: sizeRef, "aria-hidden": true, className: "pointer-events-none invisible fixed inset-x-0 top-0 h-px" }), note && here && !p.closed.includes('camp') && (open ? (_jsx(OpenNote, { label: NOTE_LABEL(note.by, false), text: note.text, by: note.by, focus: false, spot: spot, onFold: () => {
                     track('Note folded', { note: 'camp' });
                     setOpen(false);
                 }, onClose: () => {

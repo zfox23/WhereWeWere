@@ -65,7 +65,7 @@ function Folded({ label, fresh, tilt, onOpen }) {
 }
 const SMALL = 'rounded-full border border-[#b9a56a] px-2.5 py-1 text-xs text-[#3b3226] hover:bg-[#e6d79f]';
 /** One of the owner's notes, open. It's over the page, not in the way of it. */
-export function OpenNote({ label, text, by, spot, onFold, onClose, children }) {
+export function OpenNote({ label, text, by, spot, onFold, onClose, focus = true, children }) {
     const here = useArrival();
     const box = useRef(null);
     const fold = useRef(onFold);
@@ -73,10 +73,12 @@ export function OpenNote({ label, text, by, spot, onFold, onClose, children }) {
     useEffect(() => {
         if (!fold.current)
             return;
-        box.current?.focus({ preventScroll: true });
+        if (focus)
+            box.current?.focus({ preventScroll: true });
         const onKey = (e) => e.key === 'Escape' && fold.current?.();
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     const place = spot.up
         ? { left: 12, right: 12, top: UNDER_TOP, maxHeight: '30dvh' }

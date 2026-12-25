@@ -10,7 +10,7 @@
  */
 import { sanitizeExhibit } from './margin';
 import { cleanText, isSegmentId } from './state';
-/** `voice`: a bubble the guide says, which goes by itself; or a note signed by the owner, which waits to be opened. */
+/** `voice`: a bubble the guide says, which goes by itself; or a note signed by the owner, which comes open and stays until it's folded up. */
 export const INTRO_MOMENTS = [
     { id: 'hello', voice: 'guide', label: 'Hello', when: 'When someone arrives', ask: 'Someone’s at the door and we’re all still tuning up. What do I say so they come in and turn the sound on?' },
     { id: 'secret', voice: 'owner', label: 'The secret', when: 'At the second student they open, or when they reveal the data', ask: 'They keep asking what we are. What are we, really? What did you let somebody read to make us, and who wrote our stories down?' },

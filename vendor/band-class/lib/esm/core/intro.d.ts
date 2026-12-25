@@ -10,7 +10,7 @@
  */
 import { type Exhibit } from './margin';
 import type { BandMember } from './types';
-/** `voice`: a bubble the guide says, which goes by itself; or a note signed by the owner, which waits to be opened. */
+/** `voice`: a bubble the guide says, which goes by itself; or a note signed by the owner, which comes open and stays until it's folded up. */
 export declare const INTRO_MOMENTS: readonly [{
     readonly id: 'hello';
     readonly voice: 'guide';

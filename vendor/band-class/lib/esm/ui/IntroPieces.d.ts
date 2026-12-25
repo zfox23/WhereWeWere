@@ -47,13 +47,14 @@ export declare function FoldedNotes({ notes, spot, onOpen }: {
     onOpen: (id: string) => void;
 }): import("react").JSX.Element;
 /** One of the owner's notes, open. It's over the page, not in the way of it. */
-export declare function OpenNote({ label, text, by, spot, onFold, onClose, children }: {
+export declare function OpenNote({ label, text, by, spot, onFold, onClose, focus, children }: {
     label: string;
     text: string;
     by: string;
     spot: Spot;
     onFold?: () => void;
-    onClose?: () => void;
+    onClose?: () => void; /** Whether the keyboard goes to it: not when it came by itself. */
+    focus?: boolean;
     children?: ReactNode;
 }): import("react").JSX.Element;
 /** How to get one's own listening history, and the way to talk to whoever's class this is. */
