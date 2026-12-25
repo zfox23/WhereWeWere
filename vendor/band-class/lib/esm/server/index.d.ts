@@ -5,9 +5,10 @@
  *   const band = createBand(host);
  *   app.use('/api/band', signedIn, band.router);
  *   app.use('/api/band-open', band.openRouter);   // no sign-in: the links people make
- *   band.start();                                 // characters talk by themselves now and then
+ *   band.start();                                 // characters talk by themselves now and then, at camp and in their rooms
  */
 import { Camps } from './camp';
+import { Journal } from './journal';
 import type { BandHost, JobContext, Queryable } from './host';
 import type { BandState } from '../core';
 export { sendBytes } from './http';
@@ -15,6 +16,7 @@ export declare function createBand(host: BandHost): {
     router: import("express-serve-static-core").Router;
     openRouter: import("express-serve-static-core").Router;
     camps: Camps;
+    journal: Journal;
     /** The drafting job's work (jobs.startDraft queued it). */
     runDraft: (personId: string, ctx: JobContext) => Promise<Record<string, unknown>>;
     /** The Search Constellation's job (searches.startSky queued it). */
@@ -30,6 +32,9 @@ export declare function createBand(host: BandHost): {
     openFile: (personId: string, file: unknown, replace?: boolean) => Promise<BandState>;
     /** Someone's music changed (or went): work their class out afresh. */
     forget: (personId: string) => void;
+    /** What's been said, for the app's backups, and back again. */
+    journalBackup: (personId: string) => Promise<unknown[]>;
+    journalRestore: (personId: string, saved: unknown, db?: Queryable) => Promise<void>;
     start: () => () => void;
 };
 export type Band = ReturnType<typeof createBand>;

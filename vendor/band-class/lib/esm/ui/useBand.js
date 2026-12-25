@@ -5,7 +5,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { albumArtUrl } from './media';
-import { bandApi } from './api';
+import { bandApi, journalApi } from './api';
 import { artIdOf, newVisitSeed } from './format';
 import { bandHost, isExported } from './host';
 import { mediaUnder, noteMembers } from './media';
@@ -85,6 +85,11 @@ export function useBandState(source = MINE) {
     useEffect(() => {
         reload();
     }, [reload]);
+    // It's being looked at: its students go on talking, by the clock here.
+    useEffect(() => {
+        if (!readOnly)
+            journalApi.seen().catch(() => { });
+    }, [readOnly]);
     // Follow the draft job: new students show up as they're written.
     useEffect(() => {
         if (readOnly)

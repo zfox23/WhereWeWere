@@ -33,9 +33,13 @@ const WAIT_MS = 5 * 60_000;
 const GONE = 'That camp isn’t there (or you’re not at it)';
 export class Camps {
     host;
+    journal;
     hub = new CampHub();
-    constructor(host) {
+    constructor(host, 
+    /** Where each person's own copy of what's said goes. */
+    journal) {
         this.host = host;
+        this.journal = journal;
     }
     get db() {
         return this.host.db;
@@ -109,7 +113,7 @@ export class Camps {
             throw new Refusal(404, 'That invite is gone');
         this.hub.send(campId, { type: 'changed' });
     }
-    /** Leave (oneself), or be sent home (by the host). Their characters and conversations go with them. */
+    /** Leave (oneself), or be sent home (by the host). Their characters and conversations go with them (each keeps their own copy of what was said: journal.ts). */
     async leave(me, campId, personId) {
         const camp = personId === me ? await this.at(me, campId) : await this.asHost(me, campId);
         if (personId === camp.host_id)
@@ -240,6 +244,7 @@ export class Camps {
         const r = await this.db.query('DELETE FROM band_talks WHERE id = $1 AND camp_id = $2 AND ($3 OR a_person::text = $4 OR b_person::text = $4)', [id, campId, camp.host_id === me, me]);
         if (!r.rowCount)
             throw new Refusal(404, 'That conversation is gone');
+        await this.journal.tornOut(id);
         this.hub.send(campId, { type: 'untalk', id });
     }
     /** One of mine gets talking to someone else's, or to a classmate. Answers at once; the words come when they're written. */
@@ -306,7 +311,7 @@ export class Camps {
             WHERE camp_id = $1 AND status = 'done'
               AND ((a_person::text = $2 AND a_member = $3 AND b_person::text = $4 AND b_member = $5)
                 OR (a_person::text = $4 AND a_member = $5 AND b_person::text = $2 AND b_member = $3))
-            ORDER BY created_at DESC LIMIT 2`, [camp.id, a.personId, a.member.id, b.personId, b.member.id]),
+            ORDER BY created_at DESC LIMIT 6`, [camp.id, a.personId, a.member.id, b.personId, b.member.id]),
             ]);
             // One after the other: either may need an LLM, likely the same one.
             const [ta, tb] = [await tellsOf(this.host, a.personId, a.member.id, a.shares), await tellsOf(this.host, b.personId, b.member.id, b.shares)];
@@ -319,7 +324,8 @@ export class Camps {
                 classmates,
                 flicker: classmates && randomInt(FLICKER_ONE_IN) === 0,
                 spot: spotById(talk.spot ?? '')?.label ?? null,
-                before: before.rows.reverse().map((r) => ({ a: r.a_name, b: r.b_name, lines: r.lines })),
+                // (Not what was said by whoever they were before they were started over.)
+                before: before.rows.filter((r) => [[r.a_person, r.a_member, r.a_name], [r.b_person, r.b_member, r.b_name]].every(([p, m, n]) => n === nameOf(p === a.personId && m === a.member.id ? a : b))).slice(0, 2).reverse().map((r) => ({ a: r.a_name, b: r.b_name, lines: r.lines })),
             });
             const veil = makeVeil({ lives: [], notes: [], reals: [...ta.reals, ...tb.reals], music: [ma.stats, mb.stats], dates: false });
             let lines = [];
@@ -342,6 +348,8 @@ export class Camps {
         // Taken down, or someone left, while it was being written.
         if (!row)
             return this.hub.send(camp.id, { type: 'untalk', id: talk.id });
+        if (row.status === 'done')
+            await this.journal.keep(camp, row, { a, b }).catch((err) => console.error('Band Camp: a conversation isn’t in the journals yet:', err));
         // Hold them until the last line has been up a while, then off they go.
         const until = Date.now() + (row.status === 'done' ? row.lines.length * LINE_MS + 2000 : 0);
         const steers = this.hub.steers(camp.id);

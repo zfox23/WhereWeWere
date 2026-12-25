@@ -26,6 +26,7 @@ __exportStar(require("./eras"), exports);
 __exportStar(require("./edit"), exports);
 __exportStar(require("./types"), exports);
 __exportStar(require("./people"), exports);
+__exportStar(require("./journal"), exports);
 __exportStar(require("./hash"), exports);
 __exportStar(require("./rounds"), exports);
 __exportStar(require("./covers"), exports);

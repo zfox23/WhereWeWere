@@ -60,6 +60,9 @@ A click or a tap on somebody opens their page. With sound on, you hear whoever's
 
 - **Edit** and **Settings** are the two icons in the corner of their story. Redrafting them is under those, in edit mode.
 - **Show their spaces** lists where they go, when and why. Click one and they're there, until they'd next have gone somewhere anyway (or for good, if they're locked in a room).
+- When two or more of them are in the same room, they get talking now and then (up to six times a day, while you've looked at the class in the last three days). If you're there, you see it over their heads. **Get them talking** asks for it now. Your own LLM writes the words.
+- **Their journal** has what they've said, with whom, where and when, at home and at Band Camp. **Journal**, in the classroom, has everyone's, by person or by place. It's yours alone unless you share it in **Settings › Set up your class**; then visitors and exports get what your own students said to each other, never what other people's characters said.
+- A talk at camp stays in your journal after the camp closes or somebody leaves. If you redraft a student, their old talks stay, marked "before the redraft", and the new version doesn't remember them.
 - Scroll or pinch to zoom in on their room, and drag to move about in it.
 
 ## The introduction

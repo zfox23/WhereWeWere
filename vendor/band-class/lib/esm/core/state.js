@@ -14,7 +14,7 @@ import { ACCESSORIES, HAIR_COLORS, HAIR_STYLES, INSTRUMENTS, KITS, MODIFIER_GROU
 export const noRounds = () => ({ haunts: [], company: [], held: null, edited: false });
 /** Fields a student has; the ones in `edited` are the user's and a redraft leaves them alone. */
 export const CHARACTER_FIELDS = ['name', 'title', 'instrument', 'look', 'scene', 'moods', 'details', 'who', 'life', 'music', 'ending'];
-export const EMPTY_STATE = { title: null, subtitle: null, segments: null, characters: {}, guests: [], cast: [], cast_only: false, open_notes: false, catalog: {}, lore: null, intro: null };
+export const EMPTY_STATE = { title: null, subtitle: null, segments: null, characters: {}, guests: [], cast: [], cast_only: false, open_notes: false, open_journal: false, catalog: {}, lore: null, intro: null };
 export const LIMITS = {
     title: 80,
     subtitle: 140,
@@ -127,6 +127,7 @@ export function defaultCharacter(id) {
         mix: [],
         edited: [],
         drafted_at: null,
+        since: null,
         draft_error: null,
     };
 }
@@ -265,6 +266,7 @@ export function sanitizeCharacter(raw, base) {
             ? CHARACTER_FIELDS.filter((f) => r.edited.includes(f))
             : base.edited,
         drafted_at: typeof r.drafted_at === 'string' && !Number.isNaN(Date.parse(r.drafted_at)) ? r.drafted_at : r.drafted_at === null ? null : base.drafted_at,
+        since: typeof r.since === 'string' && !Number.isNaN(Date.parse(r.since)) ? r.since : r.since === null ? null : base.since,
         draft_error: typeof r.draft_error === 'string' ? r.draft_error.slice(0, 300) : r.draft_error === null ? null : base.draft_error,
     };
 }
@@ -448,6 +450,7 @@ export function sanitizeState(v) {
         cast,
         cast_only: r.cast_only === true && cast.length > 0,
         open_notes: r.open_notes === true,
+        open_journal: r.open_journal === true,
         catalog: sanitizeCatalog(r.catalog),
         lore: sanitizeLore(r.lore),
         intro: sanitizeIntro(r.intro),

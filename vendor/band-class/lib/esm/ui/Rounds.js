@@ -10,7 +10,7 @@ import { ChevronDown, Lock, LockOpen, MapPin, Plus, RefreshCw, Send, X } from 'l
 import { ROOMFUL, isFull } from '../core/rounds';
 import { LIMITS, effectiveItems } from '../core/state';
 import { hourLabel } from './format';
-const labelOf = (kit, catalog) => effectiveItems('kits', catalog).find((k) => k.id === kit)?.label ?? 'somewhere';
+export const labelOf = (kit, catalog) => effectiveItems('kits', catalog).find((k) => k.id === kit)?.label ?? 'somewhere';
 /** What everyone's comings and goings are worked out from. */
 export const moversOf = (members) => members.map((m) => ({ id: m.id, home: m.character.scene.kit, rounds: m.character.rounds }));
 /** Nothing, for somebody at home who never goes anywhere. (Who's with them can be seen.) */

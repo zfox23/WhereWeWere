@@ -63,6 +63,7 @@ export function viewForExport(view, carried) {
             cast_only: view.state.cast_only,
             intro: introFor(view.state.intro, new Set(view.members.map((m) => m.id))),
             open_notes: view.state.open_notes,
+            open_journal: view.state.open_journal,
             // What they call their instruments; not what the LLM is told about them.
             catalog: { instruments: Object.fromEntries(Object.entries(view.state.catalog.instruments ?? {}).flatMap(([id, o]) => (o.label ? [[id, { label: o.label }]] : []))) },
         },
@@ -70,7 +71,7 @@ export function viewForExport(view, carried) {
         members: view.members.map((m) => ({
             ...m,
             // Notes and the write-up of the data are the owner's, unless visitors may read them.
-            character: { ...m.character, mix: [], rounds: noRounds(), draft_error: null, told: [], interview: null, ...(view.state.open_notes ? {} : { data: '' }) },
+            character: { ...m.character, mix: [], rounds: noRounds(), since: null, draft_error: null, told: [], interview: null, ...(view.state.open_notes ? {} : { data: '' }) },
             ...(m.auto ? { auto: { highlights: m.auto.highlights, data: view.state.open_notes ? m.auto.data : '' } } : {}),
             stats: { ...m.stats, first_play: null, last_play: null, top_albums: m.stats.top_albums.map((a) => ({ ...a, album_ref: null })), top_songs: m.stats.top_songs.map((s) => ({ ...s, album_ref: null, preview: s.preview && carried.has(s.song_key) })) },
         })),
@@ -99,6 +100,9 @@ export async function snapshotBand(ctx) {
                 ctx.alias(albumArtUrl(id, 'large'), albumArtUrl(id));
         }),
     ]);
+    // What they've said to each other, if visitors may read that: no one else's characters are in it.
+    if (view.state.open_journal)
+        ctx.respond(bandHost().url('/journal'), await ctx.get(bandHost().url('/journal?shared=1')).catch(() => ({ entries: [], more: false, people: [], places: [] })));
     const campSongs = await snapshotCamp(ctx, view, { others: ctx.others ?? true });
     // Their beats, so they bounce in time without working it out again.
     const beats = {};

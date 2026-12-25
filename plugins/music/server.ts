@@ -1231,6 +1231,8 @@ export const server: CheckinTypeServerPlugin = {
       spotify_exports: await exportExports(user_id),
       // Band Class: the user's eras, students, guests and catalog changes.
       band: (await query(`SELECT 1 FROM music_band WHERE user_id = $1`, [user_id])).rowCount ? await band.loadState(user_id) : null,
+      // What they've said to each other, and at Band Camp.
+      band_journal: await band.journalBackup(user_id),
       // Song preview lookups: Apple allows ~20 searches a minute, so these are slow to redo.
       previews: await exportPreviews(user_id),
     };
@@ -1249,6 +1251,7 @@ export const server: CheckinTypeServerPlugin = {
       spotify_links?: unknown;
       spotify_exports?: unknown;
       band?: unknown;
+      band_journal?: unknown;
       previews?: unknown;
     };
     const rows = Array.isArray(body.scrobbles) ? body.scrobbles : Array.isArray(payload) ? payload : [];
@@ -1293,6 +1296,7 @@ export const server: CheckinTypeServerPlugin = {
       await band.saveState(user_id, sanitizeState(body.band), client ?? { query });
       forgetBand(user_id);
     }
+    await band.journalRestore(user_id, body.band_journal, client ?? { query });
     return inserted;
   },
 
@@ -1316,6 +1320,7 @@ export const server: CheckinTypeServerPlugin = {
     await run('DELETE FROM music_band WHERE user_id = $1', [user_id]);
     // Its characters leave their camps, and its link stops working; invites and notes stay.
     await run('DELETE FROM band_camp_characters WHERE person_id = $1', [user_id]);
+    await run('DELETE FROM band_journal WHERE person_id = $1', [user_id]);
     await run(`UPDATE band_people SET link_token = NULL, link_members = '[]'::jsonb, link_stories = FALSE, link_notes = FALSE WHERE person_id = $1`, [user_id]);
     forgetBand(user_id);
     // Preview lookups are of the songs just deleted.

@@ -1,7 +1,7 @@
 /**
  * Band Class — asking the server. Paths are the band router's (server/*Routes.ts).
  */
-import type { Answer, BandGuest, BandSegment, BandView, CampSummary, CampView, CatalogOverrides, Character, CharacterField, ClassFile, Common, GuestNote, Intro, OpenLink, PeopleView, PickCandidates, ShareId, Steer, Talk } from '../core';
+import type { Answer, BandGuest, BandSegment, BandView, CampSummary, CampView, CatalogOverrides, Character, CharacterField, ClassFile, Common, GuestNote, Intro, JournalEntry, JournalNow, JournalPage, OpenLink, PeopleView, PickCandidates, ShareId, Steer, Talk } from '../core';
 export type { BandView, BandMember, BandStats, BandSong, PickCandidates } from '../core/types';
 export type { BandGuest, BandSegment, CatalogOverrides, Character, CharacterField } from '../core/state';
 export type { JobStatus } from './host';
@@ -57,11 +57,13 @@ export declare const bandApi: {
         subtitle?: string | null;
         cast_only?: boolean;
         open_notes?: boolean;
+        open_journal?: boolean;
     }) => Promise<{
         title: string | null;
         subtitle: string | null;
         cast_only: boolean;
         open_notes: boolean;
+        open_journal: boolean;
     }>;
     setIntro: (patch: IntroPatch) => Promise<Intro>;
     file: () => Promise<ClassFile>;
@@ -111,6 +113,19 @@ export declare const bandApi: {
     notes: (personId: string) => Promise<GuestNote[]>;
     leaveNote: (personId: string, text: string, memberId: string | null) => Promise<GuestNote[]>;
     removeNote: (personId: string, id: string) => Promise<GuestNote[]>;
+};
+export declare const journalApi: {
+    /** `person`: somebody else's, who shares it. */
+    page: (o?: {
+        person?: string;
+        who?: string;
+        where?: string;
+        before?: string;
+    }) => Promise<JournalPage>;
+    seen: () => Promise<void>;
+    now: () => Promise<JournalNow>;
+    talk: (place: string) => Promise<JournalEntry>;
+    remove: (id: string) => Promise<void>;
 };
 export declare const campApi: {
     list: () => Promise<CampSummary[]>;

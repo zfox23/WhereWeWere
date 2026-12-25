@@ -7,10 +7,15 @@
 import { type CampSummary, type CampView, type Common, type Steer, type Talk } from '../core';
 import type { BandHost } from './host';
 import { CampHub } from './hub';
+import { Journal } from './journal';
 export declare class Camps {
     private readonly host;
+    /** Where each person's own copy of what's said goes. */
+    private readonly journal;
     readonly hub: CampHub;
-    constructor(host: BandHost);
+    constructor(host: BandHost, 
+    /** Where each person's own copy of what's said goes. */
+    journal: Journal);
     private get db();
     /** The camp, for someone who has joined it. */
     private at;
@@ -23,7 +28,7 @@ export declare class Camps {
     close(me: string, campId: string): Promise<void>;
     invite(me: string, campId: string, handle: unknown): Promise<void>;
     answer(me: string, campId: string, accept: boolean): Promise<void>;
-    /** Leave (oneself), or be sent home (by the host). Their characters and conversations go with them. */
+    /** Leave (oneself), or be sent home (by the host). Their characters and conversations go with them (each keeps their own copy of what was said: journal.ts). */
     leave(me: string, campId: string, personId: string): Promise<void>;
     bring(me: string, campId: string, raw: unknown): Promise<void>;
     private present;

@@ -1023,6 +1023,9 @@ export async function runDraft(host, userId, ctx) {
     /** What a reply makes of someone. */
     const draftOf = (now, span, raw, name) => {
         const next = mergeDraft(params.fresh ? { ...startedOver(now, span.id, span.kind), name } : now, raw, fields, params.force === true, state.catalog);
+        // Started over, or written for the first time: somebody new.
+        if (params.fresh || !now.drafted_at)
+            next.since = next.drafted_at;
         const why = unread.get(span.id);
         return why ? { ...next, draft_error: NOT_READ(why).slice(0, 300) } : next;
     };
@@ -1221,7 +1224,7 @@ export async function runDraft(host, userId, ctx) {
                     continue;
                 // Their old story belongs to a universe that's gone.
                 const blank = invented ? mergeDraft(now, { ...startedOver(now, span.id, span.kind), name: invented.members[span.id]?.name ?? '' }, fields, params.force === true) : now;
-                s.characters[span.id] = { ...blank, drafted_at: invented ? null : now.drafted_at, draft_error: `They couldn’t be written: ${why}`.slice(0, 300) };
+                s.characters[span.id] = { ...blank, drafted_at: invented ? null : now.drafted_at, since: invented ? new Date().toISOString() : now.since, draft_error: `They couldn’t be written: ${why}`.slice(0, 300) };
             }
         });
     }

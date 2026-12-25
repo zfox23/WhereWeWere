@@ -7,6 +7,7 @@
 import { type Mover, type Whereabouts } from '../core/rounds';
 import { type CatalogOverrides } from '../core/state';
 import type { BandMember, CharacterPatch } from './api';
+export declare const labelOf: (kit: string, catalog: CatalogOverrides) => string;
 /** What everyone's comings and goings are worked out from. */
 export declare const moversOf: (members: readonly BandMember[]) => Mover[];
 /** Nothing, for somebody at home who never goes anywhere. (Who's with them can be seen.) */

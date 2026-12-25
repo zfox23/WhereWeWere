@@ -42,6 +42,20 @@ export const bandApi = {
     leaveNote: (personId, text, memberId) => ask(`/notes/${e(personId)}`, 'POST', { text, member_id: memberId }),
     removeNote: (personId, id) => ask(`/notes/${e(personId)}/${e(id)}`, 'DELETE'),
 };
+/** The clock on this wall. */
+const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const journalApi = {
+    /** `person`: somebody else's, who shares it. */
+    page: (o = {}) => {
+        const { person, ...ask } = o;
+        const q = new URLSearchParams(Object.entries(ask).filter((x) => !!x[1])).toString();
+        return bandHost().request(bandHost().url(`${person ? `/visit/${e(person)}` : ''}/journal${q ? `?${q}` : ''}`));
+    },
+    seen: () => ask('/journal/seen', 'POST', { zone: zone() }),
+    now: () => ask('/journal/now'),
+    talk: (place) => ask('/journal', 'POST', { place, zone: zone() }),
+    remove: (id) => ask(`/journal/${e(id)}`, 'DELETE'),
+};
 export const campApi = {
     list: () => ask('/camps'),
     create: (name) => ask('/camps', 'POST', { name }),

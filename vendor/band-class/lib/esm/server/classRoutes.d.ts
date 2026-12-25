@@ -2,7 +2,7 @@
  * Band Class — one's own class:
  *
  *   GET    /                      the class: members with stats and characters
- *   PATCH  /                      { title?, subtitle?, cast_only?, open_notes? }
+ *   PATCH  /                      { title?, subtitle?, cast_only?, open_notes?, open_journal? }
  *   GET    /file                  the class as a file (core/file.ts)
  *   POST   /file                  { file, replace? } -> the class, now the file's; 409 when it would write over somebody
  *   POST   /cast                  { era? } -> the class, with a new junior

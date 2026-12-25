@@ -7,7 +7,7 @@ import { type BandGuest, type CastMember, type Character } from './state';
 import { type Intro } from './intro';
 import type { BandMember, BandView } from './types';
 export declare const CLASS_FORMAT = "band-class";
-export type ClassFileMember = Omit<Character, 'edited' | 'drafted_at' | 'draft_error' | 'told' | 'interview'> & Pick<CastMember, 'id' | 'era' | 'spans' | 'song'> & {
+export type ClassFileMember = Omit<Character, 'edited' | 'drafted_at' | 'since' | 'draft_error' | 'told' | 'interview'> & Pick<CastMember, 'id' | 'era' | 'spans' | 'song'> & {
     kind: BandMember['kind'];
     /** For a guest performer: what they stand for. */
     guest?: Pick<BandGuest, 'songs' | 'artists'>;

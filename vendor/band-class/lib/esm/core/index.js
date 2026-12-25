@@ -10,6 +10,7 @@ export * from './eras';
 export * from './edit';
 export * from './types';
 export * from './people';
+export * from './journal';
 export * from './hash';
 export * from './rounds';
 export * from './covers';

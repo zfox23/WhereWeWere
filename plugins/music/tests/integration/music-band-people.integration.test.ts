@@ -64,6 +64,7 @@ describe('music: band class with other people', () => {
   beforeAll(setupIntegrationDatabase);
   beforeEach(async () => {
     await band.camps.settled();
+    await band.journal.settled();
     await resetIntegrationDatabase();
     zach = DEFAULT_USER_ID;
     liv = await createTestUser('liv');
@@ -473,13 +474,192 @@ describe('music: band class with other people', () => {
     });
   });
 
+  describe('the journal', () => {
+    const J = `${B}/journal`;
+    const words = JSON.stringify({ lines: [{ by: 'a', text: 'You came.' }, { by: 'b', text: 'The kettle was on.' }] });
+    const journal = async (who: TestUser | null = ME, q = '') => (await as(who).get(`${J}${q}`).expect(200)).body;
+    /** Two of Zach's, by name, sent to the diner for the next while. */
+    async function together(minutes: number | null = 120) {
+      const [a, b] = await ids(ME);
+      const at = Date.now();
+      for (const [id, name] of [[a, 'Wren Hollis'], [b, 'Ash Vale']]) await as(ME).patch(`${B}/characters/${id}`, { name, note: 'PRIVATE', sections: { who: `${name} STORY` }, rounds: { held: { kit: 'diner', at, until: minutes === null ? null : at + minutes * 60_000 } } }).expect(200);
+      return [a, b];
+    }
+    async function campTalk() {
+      const { id } = (await as(ME).post(`${B}/camps`, { name: 'Fox Cove' }).expect(201)).body;
+      await as(ME).post(`${B}/camps/${id}/people`, { username: 'liv' });
+      await as(liv).post(`${B}/camps/${id}/answer`, { accept: true });
+      const [mine, hers] = [(await ids(ME))[0], (await ids(liv))[0]];
+      await as(liv).patch(`${B}/characters/${hers}`, { name: 'Otis Vane' });
+      await as(ME).put(`${B}/camps/${id}/characters`, { characters: [{ member_id: mine }] });
+      await as(liv).put(`${B}/camps/${id}/characters`, { characters: [{ member_id: hers }] });
+      llm.replies = [JSON.stringify({ lines: [{ by: 'a', text: 'Is that a banjo?' }, { by: 'b', text: 'It was, once.' }] })];
+      await as(ME).post(`${B}/camps/${id}/talks`, { mine: `${zach}:${mine}`, other: `${liv.id}:${hers}` }).expect(200);
+      await band.camps.settled();
+      return id as string;
+    }
+
+    it('has classmates in the same room talk, told all of their stories but never a margin note', async () => {
+      const [a, b] = await together();
+      llm.replies = [words];
+      const t = await as(ME).post(J, { place: 'diner', zone: 'America/New_York' });
+      expect(t.body).toMatchObject({ status: 'writing', where: { at: 'room', kit: 'diner' }, alone: false });
+      // One at a time.
+      expect((await as(ME).post(J, { place: 'diner', zone: 'UTC' })).status).toBe(409);
+      expect((await as(ME).get(`${J}/now`)).body.entries).toHaveLength(1);
+      await band.journal.settled();
+      const page = await journal();
+      expect(page.entries).toMatchObject([{ status: 'done', speakers: [{ key: `:${a}`, name: 'Wren Hollis', own: true, person_id: '', old: false }, { key: `:${b}`, name: 'Ash Vale' }], lines: [{ by: 0, text: 'You came.' }, { by: 1, text: 'The kettle was on.' }] }]);
+      expect(page.places).toEqual([{ id: 'diner', kit: 'diner', name: '' }]);
+      expect(llm.prompts[0]).toMatch(/Wren Hollis STORY[\s\S]*Ash Vale STORY/);
+      expect(llm.prompts[0]).not.toContain('PRIVATE');
+      // They remember it.
+      llm.replies = [words];
+      await as(ME).post(J, { place: 'diner', zone: 'UTC' }).expect(200);
+      await band.journal.settled();
+      expect(llm.prompts[1]).toContain('Wren: You came.');
+      // Not in a room they aren't in, nor without an LLM.
+      expect((await as(ME).post(J, { place: 'library', zone: 'UTC' })).status).toBe(409);
+      llm.owners.clear();
+      expect((await as(ME).post(J, { place: 'diner', zone: 'UTC' })).status).toBe(400);
+    });
+
+    it('has them talk by themselves, an hour apart, six times a day, while somebody looks in', async () => {
+      await together(null);
+      llm.replies = Array(12).fill(words);
+      const n = async () => (await query('SELECT 1 FROM band_journal')).rowCount;
+      await band.journal.lookRound();
+      expect(await n()).toBe(0); // nobody has looked yet
+      await as(ME).post(`${J}/seen`, { zone: 'Asia/Tokyo' }).expect(204);
+      expect((await query('SELECT zone FROM band_people WHERE person_id = $1', [zach])).rows[0].zone).toBe('Asia/Tokyo');
+      await query(`INSERT INTO jobs (user_id, type, status) VALUES ($1, 'music-band-draft', 'running')`, [zach]);
+      await band.journal.lookRound();
+      expect(await n()).toBe(0); // the class is being written
+      await query('DELETE FROM jobs');
+      for (let i = 0; i < 9; i++) {
+        await band.journal.lookRound();
+        await band.journal.settled();
+        await band.journal.lookRound(); // too soon for another
+        await query(`UPDATE band_journal SET created_at = created_at - INTERVAL '61 minutes'`);
+      }
+      expect(await n()).toBe(6);
+      await query('DELETE FROM band_journal');
+      await query(`UPDATE band_people SET seen_at = NOW() - INTERVAL '4 days'`);
+      await band.journal.lookRound();
+      expect(await n()).toBe(0);
+    });
+
+    it('keeps each person’s own copy of what’s said at camp, when the camp and the other are gone', async () => {
+      const camp = await campTalk();
+      const [mine, hers] = [await journal(), await journal(liv)];
+      expect(mine.entries).toMatchObject([{ where: { at: 'camp', name: 'Fox Cove' }, speakers: [{ own: true }, { own: false, name: 'Otis Vane', person_id: liv.id, person: 'liv', can_open: false }], lines: [{ by: 0, text: 'Is that a banjo?' }, { by: 1 }] }]);
+      expect(hers.entries).toMatchObject([{ speakers: [{ own: false }, { own: true, name: 'Otis Vane' }] }]);
+      expect(mine.people.map((p: any) => p.own)).toEqual([true, false]);
+      expect((await journal(ME, `?who=${encodeURIComponent(`${liv.id}:x`)}`)).entries).toEqual([]);
+      expect((await journal(ME, `?where=${camp}`)).entries).toHaveLength(1);
+      await as(liv).del(`${B}/camps/${camp}/people/${liv.id}`).expect(204);
+      await as(ME).del(`${B}/camps/${camp}`).expect(204);
+      expect((await journal()).entries).toHaveLength(1);
+      // Torn out of mine, it's still in hers; and it isn't mine to tear out of hers.
+      expect((await as(ME).del(`${J}/${hers.entries[0].id}`)).status).toBe(404);
+      await as(ME).del(`${J}/${mine.entries[0].id}`).expect(204);
+      expect((await journal()).entries).toEqual([]);
+      expect((await journal(liv)).entries).toHaveLength(1);
+    });
+
+    it('tears it out of everyone’s when it’s torn out at the camp; and copies those from before there was a journal, once', async () => {
+      const camp = await campTalk();
+      await query('DELETE FROM band_journal');
+      await query('UPDATE band_talks SET kept = FALSE');
+      await band.journal.catchUp();
+      expect((await journal()).entries).toHaveLength(1);
+      await as(ME).del(`${J}/${(await journal()).entries[0].id}`).expect(204);
+      await band.journal.catchUp();
+      expect((await journal()).entries).toEqual([]); // not back again
+      const [talk] = (await as(ME).get(`${B}/camps/${camp}/talks`)).body;
+      await as(ME).del(`${B}/camps/${camp}/talks/${talk.id}`).expect(204);
+      expect((await journal(liv)).entries).toEqual([]);
+    });
+
+    it('brings up at home only their own words from camp', async () => {
+      await campTalk();
+      await together();
+      llm.replies = [words];
+      llm.prompts = [];
+      await as(ME).post(J, { place: 'diner', zone: 'UTC' }).expect(200);
+      await band.journal.settled();
+      expect(llm.prompts.at(-1)).toContain('- Is that a banjo?');
+      expect(llm.prompts.join()).not.toContain('It was, once.');
+    });
+
+    it('marks what was said by who they were before they were started over, and doesn’t have them remember it', async () => {
+      const [a] = await together();
+      llm.replies = [words];
+      await as(ME).post(J, { place: 'diner', zone: 'UTC' });
+      await band.journal.settled();
+      await query(`UPDATE music_band SET state = jsonb_set(jsonb_set(state, $2::text[], '"2026-12-25T00:00:00.000Z"'), $3::text[], '"New Wren"') WHERE user_id = $1`, [zach, ['characters', a, 'since'], ['characters', a, 'name']]);
+      forgetBand(zach);
+      const [entry] = (await journal()).entries;
+      expect(entry.speakers).toMatchObject([{ name: 'Wren Hollis', old: true, can_open: false }, { name: 'Ash Vale', old: false }]);
+      llm.replies = [words];
+      llm.prompts = [];
+      await as(ME).post(J, { place: 'diner', zone: 'UTC' }).expect(200);
+      await band.journal.settled();
+      expect(llm.prompts[0]).not.toContain('You came.');
+    });
+
+    it('is its person’s alone until they share it: then only what was said among their own', async () => {
+      await campTalk();
+      await together();
+      llm.replies = [words];
+      await as(ME).post(J, { place: 'diner', zone: 'UTC' });
+      await band.journal.settled();
+      const theirs = `${B}/visit/${zach}/journal`;
+      expect((await as(liv).get(theirs)).status).toBe(404);
+      await letIn(ME, liv);
+      expect((await as(liv).get(theirs)).status).toBe(404);
+      expect((await as(liv).get(`${B}/visit/${zach}`)).body.state.open_journal).toBe(false);
+      await as(ME).patch(B, { open_journal: true }).expect(200);
+      const seen = (await as(liv).get(theirs).expect(200)).body;
+      expect(seen.entries).toMatchObject([{ where: { at: 'room' }, lines: [{ text: 'You came.' }, {}] }]);
+      expect(JSON.stringify(seen)).not.toMatch(/banjo|Otis|Fox Cove/);
+      expect((await as(sam).get(theirs)).status).toBe(404);
+      // The same goes for a copy to take away. A link never has it.
+      expect(JSON.stringify(await journal(ME, '?shared=1'))).not.toMatch(/banjo|Otis|Fox Cove/);
+      const { token } = (await as(ME).put(`${B}/people/link`, { members: await ids(ME), stories: true, notes: true })).body;
+      expect((await request(app).get(`${OPEN}/${token}`)).body.state.open_journal).toBe(false);
+      expect((await request(app).get(`${OPEN}/${token}/journal`)).status).toBe(404);
+    });
+
+    it('is written after all when the server stopped partway; and is in backups', async () => {
+      await together();
+      llm.replies = [words];
+      await as(ME).post(J, { place: 'diner', zone: 'UTC' });
+      await band.journal.settled();
+      await query(`UPDATE band_journal SET status = 'writing', lines = '[]'::jsonb, told_at = NULL`);
+      llm.replies = [words];
+      await band.journal.pickUp();
+      await band.journal.settled();
+      expect((await journal()).entries[0]).toMatchObject({ status: 'done', lines: [{ text: 'You came.' }, {}] });
+      const saved = JSON.parse(JSON.stringify(await band.journalBackup(zach)));
+      await band.journalRestore(zach, saved); // it's all here already
+      expect((await journal()).entries).toHaveLength(1);
+      await query('DELETE FROM band_journal');
+      await band.journalRestore(zach, [...saved, { nonsense: true }, null]);
+      await band.journalRestore(zach, saved); // twice is once
+      expect((await journal()).entries).toMatchObject([{ where: { at: 'room', kit: 'diner' }, lines: [{ text: 'You came.' }, {}] }]);
+    });
+  });
+
   it('forgets one’s characters and link with one’s music', async () => {
     const { id } = (await as(ME).post(`${B}/camps`, { name: 'x' })).body;
     const [first] = await ids(ME);
     await as(ME).put(`${B}/camps/${id}/characters`, { characters: [{ member_id: first }] });
     const { token } = (await as(ME).put(`${B}/people/link`, { members: [first] })).body;
     const { server } = await import('../../server');
+    await query(`INSERT INTO band_journal (person_id, kit, speakers, status) VALUES ($1, 'diner', '[]', 'done')`, [zach]);
     await server.deleteUserData!({ user_id: zach } as any);
+    expect((await query('SELECT 1 FROM band_journal')).rowCount).toBe(0);
     expect((await as(ME).get(`${B}/camps/${id}`)).body.characters).toEqual([]);
     expect((await request(app).get(`${OPEN}/${token}`).unset('Cookie')).status).toBe(404);
   });

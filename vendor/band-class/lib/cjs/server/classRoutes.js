@@ -3,7 +3,7 @@
  * Band Class — one's own class:
  *
  *   GET    /                      the class: members with stats and characters
- *   PATCH  /                      { title?, subtitle?, cast_only?, open_notes? }
+ *   PATCH  /                      { title?, subtitle?, cast_only?, open_notes?, open_journal? }
  *   GET    /file                  the class as a file (core/file.ts)
  *   POST   /file                  { file, replace? } -> the class, now the file's; 409 when it would write over somebody
  *   POST   /cast                  { era? } -> the class, with a new junior
@@ -51,8 +51,10 @@ function mountClassRoutes(router, host) {
                 s.cast_only = b.cast_only;
             if (typeof b.open_notes === 'boolean')
                 s.open_notes = b.open_notes;
+            if (typeof b.open_journal === 'boolean')
+                s.open_journal = b.open_journal;
         });
-        return { title: state.title, subtitle: state.subtitle, cast_only: state.cast_only, open_notes: state.open_notes };
+        return { title: state.title, subtitle: state.subtitle, cast_only: state.cast_only, open_notes: state.open_notes, open_journal: state.open_journal };
     }));
     router.patch('/intro', (0, http_1.route)('saving the introduction', async (req) => {
         const { contact } = (0, http_1.bodyOf)(req);

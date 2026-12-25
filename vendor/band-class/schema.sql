@@ -19,7 +19,11 @@ CREATE TABLE IF NOT EXISTS band_people (
   link_token TEXT UNIQUE,
   link_members JSONB NOT NULL DEFAULT '[]'::jsonb,
   link_stories BOOLEAN NOT NULL DEFAULT FALSE,
-  link_notes BOOLEAN NOT NULL DEFAULT FALSE
+  link_notes BOOLEAN NOT NULL DEFAULT FALSE,
+  -- The clock they go by (an IANA zone), and when they last looked at their
+  -- class: one nobody looks at doesn't go on talking.
+  zone TEXT,
+  seen_at TIMESTAMPTZ
 );
 
 -- from_id lets to_id visit their classroom, once to_id accepts.
@@ -109,12 +113,42 @@ CREATE TABLE IF NOT EXISTS band_talks (
   error TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   told_at TIMESTAMPTZ,
+  -- It's in the journals of those it's between.
+  kept BOOLEAN NOT NULL DEFAULT FALSE,
   FOREIGN KEY (camp_id, a_person) REFERENCES band_camp_people (camp_id, person_id) ON DELETE CASCADE,
   FOREIGN KEY (camp_id, b_person) REFERENCES band_camp_people (camp_id, person_id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_band_talks_camp ON band_talks (camp_id, created_at DESC);
 -- One conversation is written at a time.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_band_talks_writing ON band_talks (camp_id) WHERE status = 'writing';
+
+-- A class's journal: what its students have said in their rooms (`kit`), and
+-- its person's own copy of what they've said at camps (`talk_id`, `camp_id`:
+-- either may be gone). `speakers`: each as they were then (JournalSpeaker in
+-- src/core/journal.ts).
+CREATE TABLE IF NOT EXISTS band_journal (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  person_id TEXT NOT NULL,
+  talk_id UUID,
+  camp_id UUID,
+  camp_name TEXT,
+  kit TEXT,
+  -- Which room of that kind; at a camp, the spot.
+  place TEXT,
+  speakers JSONB NOT NULL,
+  -- What the words are written from: who's there, and why.
+  scene JSONB NOT NULL DEFAULT '{}'::jsonb,
+  status TEXT NOT NULL DEFAULT 'writing' CHECK (status IN ('writing', 'done', 'failed')),
+  lines JSONB NOT NULL DEFAULT '[]'::jsonb,
+  alone BOOLEAN NOT NULL DEFAULT FALSE,
+  error TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  told_at TIMESTAMPTZ,
+  CONSTRAINT band_journal_one_copy UNIQUE (person_id, talk_id)
+);
+CREATE INDEX IF NOT EXISTS idx_band_journal_person ON band_journal (person_id, created_at DESC);
+-- One conversation is written at a time, for each class.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_band_journal_writing ON band_journal (person_id) WHERE status = 'writing';
 
 -- The Search Constellation (core/sky.ts): its groups, and what stars are told
 -- apart with (`frame`: server/skyDraw.ts).

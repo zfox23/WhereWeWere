@@ -96,6 +96,8 @@ export interface Character {
     mix: string[];
     edited: CharacterField[];
     drafted_at: string | null;
+    /** When they were last written whole, from nothing: before that they were somebody else. (Null: since before this was noted.) */
+    since: string | null;
     draft_error: string | null;
 }
 /** A guest performer: songs or artists the user picked, over a span of days. */
@@ -188,6 +190,8 @@ export interface BandState {
     cast_only: boolean;
     /** Visitors may read the margin notes and the data, too. */
     open_notes: boolean;
+    /** And what the students have said to each other (never what other people's have). */
+    open_journal: boolean;
     catalog: CatalogOverrides;
     /** Null until a class is first written. */
     lore: BandLore | null;
