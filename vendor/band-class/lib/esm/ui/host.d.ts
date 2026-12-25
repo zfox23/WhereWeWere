@@ -83,12 +83,19 @@ export interface BandUiHost {
         to: string;
         label: string;
     };
-    /** Set in an exported copy: a page on its own, with what it was saved with. */
+    /**
+     * Set in an exported copy: a page on its own, with what it was saved with.
+     * `workers`: its scripts are files beside it, so workers can be started from
+     * them (a page that's all one file has none).
+     */
     exported: () => {
         extra: (key: string) => unknown;
+        workers?: boolean;
     } | null;
 }
 export declare function configureBand(host: BandUiHost): void;
 export declare function bandHost(): BandUiHost;
 /** An exported copy: a page on its own, for reading. (False before there's a host.) */
 export declare const isExported: () => boolean;
+/** Whether there are workers to be had here. */
+export declare const hasWorkers: () => boolean;

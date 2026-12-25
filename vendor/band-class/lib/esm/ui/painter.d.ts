@@ -7,13 +7,14 @@
  * showing, `quick` works out the sun's rays for it, so that they keep up with
  * the hour without holding up what moves. (The classroom
  * and the camp have the one hour: there the two just take turns.) Where there
- * are no workers (an exported file, an old browser), it's all done here.
+ * are no workers (a page that's all one file, an old browser), it's all done here;
+ * what's needed for that (scene.ts, with every room in it) is only loaded then.
  */
 import { type Touchable } from './art/stage';
 import { Px } from './pixel';
 import type { Sheets } from './room.worker';
 import { type Sheet } from './stack';
-import { type Frameful, type Setting, type Shot } from './scene';
+import { type Frameful, type Setting, type Shot } from './shot';
 /** A frame in layers. `turn`: which setting it's of. */
 export interface LayerFrame {
     turn: number;
@@ -43,6 +44,8 @@ export declare class Painter {
     private quick;
     private full;
     private showing;
+    /** The workers went away: it's all done here from now on. */
+    private lone;
     /** Painting here, without workers. */
     private here;
     private timer;
@@ -77,10 +80,6 @@ export declare class Stills {
     private hand;
     constructor();
     /** (Asked for one at a time.) */
-    paint(setting: Extract<Setting, {
-        kind: 'room';
-    }>, shot: Extract<Shot, {
-        kind: 'room';
-    }>): Promise<Px | null>;
+    paint(setting: Setting, shot: Shot): Promise<Px | null>;
     end(): void;
 }

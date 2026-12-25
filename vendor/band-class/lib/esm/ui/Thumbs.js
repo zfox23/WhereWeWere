@@ -9,7 +9,7 @@ import { defaultCharacter } from '../core/state';
 import { CORE_H, CORE_W, musicOf } from './art/stage';
 import { Stills } from './painter';
 import { hex } from './pixel';
-import { heardOf } from './scene';
+import { heardOf } from './shot';
 const PAL = { primary: hex('#5b7fbf'), secondary: hex('#e8c547'), accent: hex('#d94f70') };
 /** Kept at half its size: they're never shown larger. */
 const [W, H] = [CORE_W / 2, CORE_H / 2];

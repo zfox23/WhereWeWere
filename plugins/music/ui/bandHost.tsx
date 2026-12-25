@@ -10,7 +10,7 @@ import type { ToySnapshotContext } from 'wwp-shared';
 import { jobs, request } from '../../../client/src/api/client';
 import { ToyExportButton } from '../../../client/src/toyExport/ToyExportButton';
 import { ToyShell } from '../../../client/src/toyExport/ToyShell';
-import { isToyExport, toyAssetUrl, toyExportExtra } from '../../../client/src/toyExport/mode';
+import { isToyExport, isToySite, toyAssetUrl, toyExportExtra } from '../../../client/src/toyExport/mode';
 import { usePageTitle } from '../../../client/src/utils/pageTitle';
 import { albumArtUrl, previewAudioUrl } from './api';
 import { albumPath, artistPath, genrePath, songPath } from './links';
@@ -60,7 +60,7 @@ configureBand({
   eyebrow: 'Data Toys · Band Class',
   setUp: { llm: '/data?tab=connection:llm', embeddings: '/data?tab=connection:embeddings', music: '/settings?tab=plugin:music', musicLabel: 'Settings › Music' },
   signIn: { to: '/toys/band/people', label: 'Sign in' },
-  exported: () => (isToyExport() ? { extra: (key) => toyExportExtra(key) } : null),
+  exported: () => (isToyExport() ? { extra: (key) => toyExportExtra(key), workers: isToySite() } : null),
 });
 
 /** Save the class for an export. */
@@ -72,6 +72,8 @@ export const snapshot = (ctx: ToySnapshotContext) =>
     alias: ctx.alias,
     extra: ctx.extra,
     progress: ctx.progress,
+    others: ctx.choice('others'),
+    picture: ctx.picture,
   });
 
 export { OpenClass };

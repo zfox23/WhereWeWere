@@ -1,11 +1,14 @@
 /**
  * Data Toys › Band Class, exported: the class as it is now, with album art
- * and each student's classroom song (one 30-second preview each, so the room
- * still sounds; the rest of a student's songs aren't carried). An
+ * and a few of each student's songs (30-second previews; the rest of their
+ * playlist is only listed). An
  * exported page is given back what's saved here in place of a server.
- * With it comes a camp, if they're at one (campSnapshot.ts).
+ * With it comes a camp, if they're at one (campSnapshot.ts), and a picture of
+ * the class for whatever shows a preview of its link (portrait.ts).
  */
 import type { BandMember, BandView } from './api';
+/** How many of a student's songs can be heard in an exported copy. */
+export declare const SONGS_EACH = 5;
 /** Every album art a member's pages show (the margin's, too) or take colours from. */
 export declare function artIdsOf(m: BandMember): string[];
 /**
@@ -27,5 +30,9 @@ export interface SnapshotContext {
     respond: (address: string, body: unknown) => void;
     extra: (key: string, value: unknown) => void;
     progress: (what: string) => void;
+    /** Whether other people's characters come along, at a camp (they do, if it's not said). */
+    others?: boolean;
+    /** Keep a picture to stand for the whole thing, where a link to it is shown. */
+    picture?: (png: Blob) => void;
 }
 export declare function snapshotBand(ctx: SnapshotContext): Promise<void>;

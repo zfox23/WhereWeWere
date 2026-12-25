@@ -14,7 +14,7 @@ import { ClassAudio, mixWeights } from './audio';
 import { SoundControl } from './SoundControl';
 import { CORE_FRAME, STRIP_H, boardRect, drawSongStrip, fitClass, hourOf, layoutClass, } from './art/classroom';
 import { musicOf, newVisit, touch as touchThing } from './art/stage';
-import { hex } from './pixel';
+import { accentsOf } from './palette';
 import { devicePixelRatio, useBoxSize } from './fit';
 import { EraBar } from './EraBar';
 import { GuestForm } from './GuestForm';
@@ -28,7 +28,7 @@ import { InlineConfirm } from './InlineConfirm';
 import { Picture } from './Picture';
 import { Painter } from './painter';
 import { PixelCanvas } from './PixelCanvas';
-import { heardOf } from './scene';
+import { heardOf } from './shot';
 import { AMBER, STORY } from './theme';
 import { Universe, hasUniverse } from './Universe';
 import { useBandContext } from './useBand';
@@ -122,8 +122,6 @@ function OthersLine({ others }) {
     const { signIn } = bandHost();
     return (_jsxs("p", { className: "text-center text-xs text-stone-200", children: [others, " other musician", others === 1 ? ' is' : 's are', " here.", ' ', _jsx(Link, { to: signIn.to, className: "underline underline-offset-2", style: { color: AMBER }, children: signIn.label }), ' ', "to meet them."] }));
 }
-/** Colours for the room's posters and books until any album art has loaded. */
-const POSTER_COLOURS = ['#d8344e', '#39c6c0', '#f0c14a', '#7a4fd0', '#3fae7a', '#e2653a', '#5a9ad0'].map(hex);
 /** What's been touched in the classroom, for as long as the app is open. */
 const classVisit = newVisit();
 /** Narrower than this (CSS px) is a phone: a compact header. */
@@ -226,10 +224,7 @@ export default function ClassroomPage() {
         return () => clearInterval(t);
     }, []);
     const [rev, setRev] = useState(classVisit.rev);
-    const accents = useMemo(() => {
-        const cols = classStudents.flatMap((s) => [s.palette.primary, s.palette.accent]).slice(0, 14);
-        return cols.length >= 5 ? cols : POSTER_COLOURS;
-    }, [classStudents]);
+    const accents = useMemo(() => accentsOf(classStudents.map((s) => s.palette)), [classStudents]);
     // It's painted off the page, and again when something's been switched, or anyone changes.
     const painter = useRef(null);
     useEffect(() => {

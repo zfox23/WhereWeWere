@@ -6,7 +6,7 @@
  */
 import type { Painter } from './painter';
 import { type Camera } from './stack';
-import type { Shot } from './scene';
+import type { Shot } from './shot';
 import type { Touchable } from './art/stage';
 export interface Moment {
     camera: Camera;

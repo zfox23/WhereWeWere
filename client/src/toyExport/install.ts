@@ -1,11 +1,12 @@
 /**
- * Data Toy exports, inside the exported file: unpack the embedded bundle and
- * answer the page's requests from it. Imported first by runtime/main.tsx, so
- * it runs before any toy module (some read their export data as they load).
+ * Data Toy exports, in the exported copy: unpack the recorded bundle (in the
+ * file, or a file beside the page) and answer the page's requests from it. It
+ * runs before any toy module (some read their export data as they load).
  */
 
 import { BUNDLE_ELEMENT_ID } from './html';
 import type { InstalledToyExport, ToyExportBundle } from './mode';
+import { DATA_ELEMENT_ID } from './site';
 
 /** A request's lookup key: path and query, whatever the page's own address. Null for blob:/data: URLs. */
 export function requestKey(url: string, base: string): string | null {
@@ -27,7 +28,7 @@ function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
 
 /**
  * The bundle, ready to answer: embedded files become object URLs the first
- * time they're asked for. `base` resolves relative URLs (the page's address).
+ * time they're asked for; ones beside the page are where they are. `base` resolves relative URLs (the page's address).
  */
 export function unpack(
   bundle: ToyExportBundle,
@@ -46,6 +47,7 @@ export function unpack(
     if (!assets.has(key)) key = aliases.get(key) ?? key;
     const asset = assets.get(key);
     if (!asset) return undefined;
+    if ('file' in asset) return new URL(asset.file, base).href;
     let out = made.get(key);
     if (!out) {
       out = makeUrl(new Blob([bytesOf(asset.data)], { type: asset.type }));
@@ -73,14 +75,27 @@ export function unpack(
   return { bundle, assetUrl, answer };
 }
 
-/** Read the embedded bundle, publish it for mode.ts, and answer fetch() from it. */
+/** Read the bundle from beside the page (site.ts), and install it. */
+export async function installToySite(): Promise<ToyExportBundle> {
+  const link = document.getElementById(DATA_ELEMENT_ID) as HTMLLinkElement | null;
+  const res = link && (await fetch(link.href));
+  if (!res?.ok) throw new Error('What this page shows isn’t where it should be. Was the whole folder uploaded?');
+  return install((await res.json()) as ToyExportBundle, true);
+}
+
+/** Read the embedded bundle, and install it. */
 export function installToyExport(): ToyExportBundle {
   const el = document.getElementById(BUNDLE_ELEMENT_ID);
   if (!el?.textContent) throw new Error('This file has no toy in it.');
   const bundle = JSON.parse(el.textContent) as ToyExportBundle;
   el.remove(); // (the browser can let go of the text)
+  return install(bundle, false);
+}
+
+/** Publish it for mode.ts, and answer fetch() from it. */
+function install(bundle: ToyExportBundle, site: boolean): ToyExportBundle {
   const x = unpack(bundle, window.location.href);
-  window.__WWW_TOY_EXPORT__ = { bundle: x.bundle, assetUrl: x.assetUrl };
+  window.__WWW_TOY_EXPORT__ = { bundle: x.bundle, assetUrl: x.assetUrl, site };
   const realFetch = window.fetch.bind(window);
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;

@@ -9,7 +9,7 @@
  * there (auto lets go), and ?fps=1 shows how it's doing (?fps=0 hides it).
  */
 import { useSyncExternalStore } from 'react';
-import { isExported } from './host';
+import { hasWorkers } from './host';
 export const LEVELS = ['high', 'medium', 'low', 'basic'];
 export const QUALITY = {
     high: { layers: true, paints: 60, both: true, close: true, rays: true, shadows: true },
@@ -160,7 +160,7 @@ export function askedFor(search) {
 }
 /** Whether layers can be had: they're painted in a worker. */
 export function canLayer() {
-    return !isExported() && typeof Worker !== 'undefined';
+    return hasWorkers();
 }
 /** A first guess, before anything's been timed. */
 export function guess(cores = navigator.hardwareConcurrency ?? 4, memory = navigator.deviceMemory ?? 8) {

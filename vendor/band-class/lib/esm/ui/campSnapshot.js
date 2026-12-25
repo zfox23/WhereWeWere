@@ -28,7 +28,7 @@ const AT_ONCE = 6;
 const e = encodeURIComponent;
 const NOTHING = { keys: [], done: () => { } };
 /** Saves the camp. Returns the songs that came with it, and what to call once their beats have been found. */
-export async function snapshotCamp(ctx, klass) {
+export async function snapshotCamp(ctx, klass, o = { others: true }) {
     const url = (path) => bandHost().url(path);
     let view;
     let talks;
@@ -43,6 +43,14 @@ export async function snapshotCamp(ctx, klass) {
     catch {
         // The class is worth having without it.
         return NOTHING;
+    }
+    if (!o.others) {
+        // As if nobody else had come.
+        const mine = new Set(view.characters.filter((c) => c.person_id === view.me).map((c) => c.key));
+        if (!mine.size)
+            return NOTHING;
+        view = { ...view, characters: view.characters.filter((c) => mine.has(c.key)), people: view.people.filter((p) => p.id === view.me) };
+        talks = talks.filter((t) => mine.has(t.a.key) && mine.has(t.b.key));
     }
     // Everyone by a number, in place of their account.
     const ids = new Map([view.me, ...view.people.map((p) => p.id).filter((id) => id !== view.me)].map((id, i) => [id, `p${i}`]));

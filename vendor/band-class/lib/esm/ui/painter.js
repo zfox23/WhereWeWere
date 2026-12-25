@@ -7,14 +7,15 @@
  * showing, `quick` works out the sun's rays for it, so that they keep up with
  * the hour without holding up what moves. (The classroom
  * and the camp have the one hour: there the two just take turns.) Where there
- * are no workers (an exported file, an old browser), it's all done here.
+ * are no workers (a page that's all one file, an old browser), it's all done here;
+ * what's needed for that (scene.ts, with every room in it) is only loaded then.
  */
 import { TIMES } from './art/stage';
 import { graphics } from './graphics';
-import { isExported } from './host';
+import { hasWorkers } from './host';
 import { Px } from './pixel';
 import { shownRight } from './stack';
-import { sceneFor, timesAt } from './scene';
+import { timesAt } from './shot';
 /** With nothing changed that's known of, rays are asked for this often (ms): balloons drift in front of the sun. */
 const RAYS_IDLE = 500;
 /** Whether see-through bitmaps come out right in this browser; found out once. Where they don't, layers come as plain pixels. */
@@ -100,6 +101,8 @@ export class Painter {
     quick = null;
     full = null;
     showing = null;
+    /** The workers went away: it's all done here from now on. */
+    lone = false;
     /** Painting here, without workers. */
     here = null;
     timer;
@@ -112,7 +115,7 @@ export class Painter {
     hands() {
         if (this.quick)
             return true;
-        if (this.ended || this.here || isExported() || typeof Worker === 'undefined')
+        if (this.ended || this.here || this.lone || !hasWorkers())
             return false;
         try {
             const lost = () => this.alone();
@@ -126,14 +129,22 @@ export class Painter {
     }
     /** The workers can't be had: carry on here. */
     alone() {
+        if (this.lone)
+            return;
+        this.lone = true;
         this.quick?.end();
         this.full?.end();
         this.quick = this.full = this.showing = this.lighter = null;
         graphics.plain();
         if (this.setting && !this.ended)
-            this.setHere(this.setting, 0);
+            void this.setHere(this.setting, 0);
     }
-    setHere(setting, hour) {
+    async setHere(setting, hour) {
+        const { turn } = this;
+        const { sceneFor } = await import('./scene');
+        // (Something newer has been asked for meanwhile.)
+        if (this.ended || turn !== this.turn)
+            return;
         const scene = (this.here = sceneFor(setting));
         // The hours to come are painted ahead, one at a time, so scrolling doesn't wait for them.
         clearTimeout(this.timer);
@@ -222,7 +233,7 @@ export class Painter {
 export class Stills {
     hand = null;
     constructor() {
-        if (isExported() || typeof Worker === 'undefined')
+        if (!hasWorkers())
             return;
         try {
             this.hand = new Hand(() => void (this.hand = null));
@@ -233,13 +244,14 @@ export class Stills {
     }
     /** (Asked for one at a time.) */
     async paint(setting, shot) {
-        if (this.hand && (await this.hand.set(setting, timesAt(shot.hour), 0))) {
+        if (this.hand && (await this.hand.set(setting, shot.kind === 'room' ? timesAt(shot.hour) : [], 0))) {
             const f = await this.hand.shoot(shot);
             if (f)
                 return f.px;
         }
         if (this.hand)
             return null;
+        const { sceneFor } = await import('./scene');
         // A breath between them, for the page.
         await new Promise((r) => setTimeout(r, 0));
         return sceneFor(setting).shoot(shot).px;

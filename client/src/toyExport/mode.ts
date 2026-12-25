@@ -1,6 +1,6 @@
 /**
  * Data Toy exports: what a toy's page asks to know whether it is running in
- * the app or inside an exported HTML file (see ToyExportButton and
+ * the app or in an exported copy (see ToyExportButton and
  * runtime/main.tsx). In the app every helper here is a no-op.
  */
 
@@ -15,8 +15,8 @@ export interface ToyExportBundle {
   exportedAt: string;
   /** API answers by URL path + query, e.g. '/api/v1/music/band'. */
   responses: Record<string, { status: number; body: string }>;
-  /** Embedded files by URL: MIME type and base64 bytes. */
-  assets: Record<string, { type: string; data: string }>;
+  /** Files by URL: MIME type, and base64 bytes (all in one file) or where the file is beside the page (site.ts). */
+  assets: Record<string, { type: string } & ({ data: string } | { file: string })>;
   /** URL → the URL whose embedded file answers it. */
   aliases: Record<string, string>;
   extra: Record<string, unknown>;
@@ -27,6 +27,8 @@ export interface InstalledToyExport {
   bundle: ToyExportBundle;
   /** The object URL of the file embedded for `url`, if there is one. */
   assetUrl(url: string): string | undefined;
+  /** Its scripts are files of their own, so it can start workers from them. */
+  site?: boolean;
 }
 
 declare global {
@@ -42,6 +44,11 @@ function installed(): InstalledToyExport | undefined {
 /** Whether this page is an exported copy of a toy (no server, nothing to edit). */
 export function isToyExport(): boolean {
   return !!installed();
+}
+
+/** Whether an exported copy is a folder of files on a web server (not all one file). */
+export function isToySite(): boolean {
+  return !!installed()?.site;
 }
 
 /**

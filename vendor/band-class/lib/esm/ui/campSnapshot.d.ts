@@ -20,5 +20,7 @@ declare const NOTHING: {
     done: () => void;
 };
 /** Saves the camp. Returns the songs that came with it, and what to call once their beats have been found. */
-export declare function snapshotCamp(ctx: SnapshotContext, klass: BandView): Promise<typeof NOTHING>;
+export declare function snapshotCamp(ctx: SnapshotContext, klass: BandView, o?: {
+    others: boolean;
+}): Promise<typeof NOTHING>;
 export {};

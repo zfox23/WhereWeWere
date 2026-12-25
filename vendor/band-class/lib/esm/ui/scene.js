@@ -8,13 +8,9 @@ import { buildCamp, campPieces, campTouch, drawCamp, farPieces } from './art/cam
 import { buildClassroom, drawClassroom } from './art/classroom';
 import { roomFor } from './art/rooms';
 import { Pace, SPARE, TIMES, airOf, drawRoom, fade, glimmer, lightAt, livePieces, newVisit, onlyAir, rayPieces, raysKey, shadePiece, stillPieces, sunPiece, touchable } from './art/stage';
-export const heardOf = ({ since: _, ...m }) => m;
+import { timesAt } from './shot';
+export * from './shot';
 const musicFrom = (m, poked) => ({ ...m, since: (id) => (id in poked ? m.clock - poked[id] : Infinity) });
-/** The times of day a frame at `hour` is made of: two while one fades into the next. */
-export const timesAt = (hour) => {
-    const { from, to, k } = lightAt(TIMES[0], hour);
-    return k > 0 ? [from, to] : [from];
-};
 /** The shadows of what stands still take a while to lay out: while the hour is changing, this often will do (ms). */
 const SHADE_EVERY = 80;
 /** Rays of light, too: at least this long between (ms), and longer where they take long (so many times as long as they take). */

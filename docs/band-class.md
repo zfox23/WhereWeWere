@@ -40,13 +40,22 @@ The rooms, the classroom and Band Camp aim for 60 frames a second or more, and p
 | `?graphics=high` | Everything; what moves is painted up to 60 times a second |
 | `?graphics=medium` | The same, painted up to 30 times; one hour fades into the next more simply |
 | `?graphics=low` | Up to 20 times, with no sun rays, no shadows and nothing close up at the edges |
-| `?graphics=basic` | One plain canvas, for browsers without the rest. An exported file always uses it |
+| `?graphics=basic` | One plain canvas, for browsers without the rest |
 | `?graphics=auto` | Lets go of a level forced this way |
 | `?fps=1` (`?fps=0`) | Shows (hides) the frame rate, the level, and how long painting takes |
 
 In all but basic, looking around runs at the screen's own rate.
 
 To try the rooms out, open **Settings › Debug › All the rooms** (`/toys/band/debug`). It lists every room, and each opens by itself with sliders for the bass, mids, highs, energy, tempo and hour, up to four people, outlines of what can be clicked, and a button that shows what's hidden. Nothing done there is saved.
+
+## Export
+
+**Export**, in the classroom, saves a ZIP with one folder in it, `band-class/`, to put on any web server that serves plain files. It's a working copy of the class without a server: `index.html`, its code (`app/`), what was recorded of the class (`data/`), and every song and cover by itself (`media/`), fetched when it's wanted. It needs a server because browsers won't start web workers or fetch files from a page opened off a disk.
+
+- To update it, replace the whole folder. The address stays the same, and since files are named after what's in them, nobody is shown an old one.
+- It asks for the address so that a link to it can show a picture of the class in messages. Search engines are asked not to list it.
+- Each student has five songs to hear. Margin notes are in it. Other people's characters at Band Camp are too, unless that's unticked.
+- What goes in is decided by `src/ui/snapshot.ts` and `campSnapshot.ts` in the Band Class repo. The folder is made by `client/src/toyExport/site.ts`, from code built by `client/vite.toy-site.config.ts`. Other toys are still exported as one HTML file (`html.ts`).
 
 ## What stays in WhereWeWere
 

@@ -51,6 +51,13 @@ export function paletteFromPixels(data, id) {
     const tame = (c, fallback) => (c ? (luminance(c) < 0.08 ? mix(c, [90, 90, 110], 0.5) : luminance(c) > 0.93 ? mix(c, [160, 160, 170], 0.3) : c) : fallback);
     return { primary: tame(picked[0], fb.primary), secondary: tame(picked[1], fb.secondary), accent: tame(picked[2], fb.accent) };
 }
+/** Colours for the classroom's posters and books until any album art has loaded. */
+const POSTER_COLOURS = ['#d8344e', '#39c6c0', '#f0c14a', '#7a4fd0', '#3fae7a', '#e2653a', '#5a9ad0'].map(hex);
+/** What the classroom's posters and books are coloured with: the class's own colours, once there are enough of them. */
+export function accentsOf(palettes) {
+    const cols = palettes.flatMap((p) => [p.primary, p.accent]).slice(0, 14);
+    return cols.length >= 5 ? cols : POSTER_COLOURS;
+}
 const cache = new Map();
 /** The palette of album art at `url` (cached), or the id's colours if it can't load. */
 export function paletteFromArt(url, id) {

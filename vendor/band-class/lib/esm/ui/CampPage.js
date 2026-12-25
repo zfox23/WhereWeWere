@@ -25,7 +25,7 @@ import { firstName } from './format';
 import { bandHost, isExported } from './host';
 import { Painter } from './painter';
 import { Picture } from './Picture';
-import { heardOf } from './scene';
+import { heardOf } from './shot';
 import { MAIN_BUTTON, PILL } from './Plain';
 import { SoundControl } from './SoundControl';
 import { AMBER, STORY } from './theme';

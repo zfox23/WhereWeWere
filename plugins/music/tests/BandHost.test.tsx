@@ -85,6 +85,8 @@ describe('Band Class in WhereWeWere', () => {
       alias: () => {},
       extra: () => {},
       progress: () => {},
+      choice: () => false,
+      picture: () => {},
       json: async () => null,
     });
     expect(responded).toEqual(['/music/band']);

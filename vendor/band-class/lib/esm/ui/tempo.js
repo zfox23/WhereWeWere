@@ -8,7 +8,7 @@
  * the beats of its songs (found at export, see snapshot.ts).
  */
 import { previewAudioUrl } from './media';
-import { bandHost, isExported } from './host';
+import { bandHost, hasWorkers, isExported } from './host';
 import { analyseBeats, beatPhase } from './beat';
 import { analyseLevels, levelsAt, packLevels, unpackLevels } from './levels';
 export { beatPhase };
@@ -106,8 +106,8 @@ const replies = new Map();
 function getWorker() {
     if (worker !== undefined)
         return worker;
-    // An exported file has no worker script beside it: analyse here.
-    if (isExported())
+    // A page that's all one file has no worker script beside it: analyse here.
+    if (!hasWorkers())
         return (worker = null);
     try {
         worker = new Worker(new URL('./beat.worker.js', import.meta.url), { type: 'module' });

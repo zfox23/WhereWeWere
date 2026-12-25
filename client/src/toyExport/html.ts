@@ -48,7 +48,7 @@ export function buildExportHtml({ bundle, js, css }: { bundle: ToyExportBundle; 
   ].join('\n');
 }
 
-const slugOf = (s: string) =>
+export const slugOf = (s: string) =>
   s
     .toLowerCase()
     .normalize('NFKD')
@@ -60,12 +60,12 @@ const slugOf = (s: string) =>
 /**
  * The file name to save as (and so its address once it's online): the toy,
  * whose it is, and when, to the second by their own clock, e.g.
- * "band-class-sam-2026-12-21-154207.html". In order of time when sorted by name.
+ * "flights-sam-2026-12-21-154207.html". In order of time when sorted by name.
  */
-export function exportFileName(title: string, username: string | null | undefined, exportedAt: string): string {
+export function exportFileName(title: string, username: string | null | undefined, exportedAt: string, ext: 'html' | 'zip' = 'html'): string {
   const d = new Date(exportedAt);
   const two = (n: number) => String(n).padStart(2, '0');
   const day = [d.getFullYear(), two(d.getMonth() + 1), two(d.getDate())].join('-');
   const time = [d.getHours(), d.getMinutes(), d.getSeconds()].map(two).join('');
-  return `${[slugOf(title) || 'toy', slugOf(username ?? ''), day, time].filter(Boolean).join('-')}.html`;
+  return `${[slugOf(title) || 'toy', slugOf(username ?? ''), day, time].filter(Boolean).join('-')}.${ext}`;
 }

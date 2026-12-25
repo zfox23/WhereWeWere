@@ -20,7 +20,7 @@ import { cursorLooks, glide, outlook, viewOf } from './look';
 import { Painter } from './painter';
 import { fallbackPalette } from './palette';
 import { Picture } from './Picture';
-import { heardOf } from './scene';
+import { heardOf } from './shot';
 import { publicRoom } from './StudentPage';
 import { RoomThumb } from './Thumbs';
 import { AMBER, BAND_BG } from './theme';

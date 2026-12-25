@@ -1,17 +1,20 @@
 /**
  * Data Toys › Band Class, exported: the class as it is now, with album art
- * and each student's classroom song (one 30-second preview each, so the room
- * still sounds; the rest of a student's songs aren't carried). An
+ * and a few of each student's songs (30-second previews; the rest of their
+ * playlist is only listed). An
  * exported page is given back what's saved here in place of a server.
- * With it comes a camp, if they're at one (campSnapshot.ts).
+ * With it comes a camp, if they're at one (campSnapshot.ts), and a picture of
+ * the class for whatever shows a preview of its link (portrait.ts).
  */
 import { albumArtUrl, previewAudioUrl } from './media';
 import { EMPTY_STATE } from '../core';
 import { bandHost } from './host';
-import { songOf } from './format';
 import { hasUniverse } from './Universe';
 import { snapshotCamp } from './campSnapshot';
+import { classPicture } from './portrait';
 import { EXPORT_BEATS_KEY, EXPORT_LEVELS_KEY, EXPORT_LOUDNESS_KEY, findBeats, loudnessOf, packGrid, packedLevelsOf } from './tempo';
+/** How many of a student's songs can be heard in an exported copy. */
+export const SONGS_EACH = 5;
 /** Every album art a member's pages show (the margin's, too) or take colours from. */
 export function artIdsOf(m) {
     return [...m.character.captions.map((c) => c.exhibit?.art_id ?? null), ...m.stats.top_songs.map((s) => s.art_id), ...m.stats.top_albums.map((a) => a.art_id)].filter((id) => !!id);
@@ -70,27 +73,33 @@ export function viewForExport(view, carried) {
 export async function snapshotBand(ctx) {
     ctx.progress('the class');
     const view = await ctx.get(bandHost().url(''));
-    const songs = [...new Set(view.members.map(songOf).filter((k) => !!k))];
     const arts = [...new Set(view.members.flatMap(artIdsOf))];
     const carried = new Set();
     await Promise.all([
-        ...songs.map(async (key) => {
-            if (await ctx.asset(previewAudioUrl(key)))
-                carried.add(key);
+        // Each student's first few that can be had (theirs in the classroom, songOf, among them).
+        ...view.members.map(async (m) => {
+            const left = m.stats.top_songs.filter((s) => s.preview).map((s) => s.song_key);
+            for (let had = 0; had < SONGS_EACH && left.length;) {
+                const got = await Promise.all(left.splice(0, SONGS_EACH - had).map(async (key) => ((await ctx.asset(previewAudioUrl(key))) ? key : null)));
+                for (const key of got)
+                    if (key)
+                        (carried.add(key), had++);
+            }
         }),
         ...arts.map(async (id) => {
-            // The pages' big album covers use the thumbnail too (~250px), to keep the file small.
+            // The pages' big album covers use the thumbnail too (~250px), to keep it small.
             if (await ctx.asset(albumArtUrl(id)))
                 ctx.alias(albumArtUrl(id, 'large'), albumArtUrl(id));
         }),
     ]);
-    const campSongs = await snapshotCamp(ctx, view);
+    const campSongs = await snapshotCamp(ctx, view, { others: ctx.others ?? true });
     // Their beats, so they bounce in time without working it out again.
-    ctx.progress('finding the beats');
     const beats = {};
     const levels = {};
     const loud = {};
-    for (const key of new Set([...carried, ...campSongs.keys])) {
+    const heard = [...new Set([...carried, ...campSongs.keys])];
+    for (const [i, key] of heard.entries()) {
+        ctx.progress(`finding the beats, ${i + 1} of ${heard.length}`);
         const grid = await findBeats(key);
         if (grid !== undefined)
             beats[key] = packGrid(grid);
@@ -103,5 +112,12 @@ export async function snapshotBand(ctx) {
     ctx.extra(EXPORT_BEATS_KEY, beats);
     ctx.extra(EXPORT_LEVELS_KEY, levels);
     ctx.extra(EXPORT_LOUDNESS_KEY, loud);
-    ctx.respond(bandHost().url(''), viewForExport(view, carried));
+    const shown = viewForExport(view, carried);
+    ctx.respond(bandHost().url(''), shown);
+    if (ctx.picture) {
+        ctx.progress('a picture of the class');
+        const png = await classPicture(shown).catch(() => null);
+        if (png)
+            ctx.picture(png);
+    }
 }

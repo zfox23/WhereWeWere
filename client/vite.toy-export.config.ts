@@ -1,5 +1,6 @@
 /**
- * The runtime of exported Data Toys (src/toyExport/runtime/main.tsx): one
+ * The runtime of Data Toys exported as one file (src/toyExport/runtime/main.tsx;
+ * for folders see vite.toy-site.config.ts): one
  * script and one stylesheet with every asset inlined, which the Export
  * button copies into the HTML file it saves. Built after the app, into
  * dist/toy-export/ (`npm run build`).
@@ -36,7 +37,8 @@ export function latinFontsOnly(): Plugin {
  * nor its name, goes into the file either.
  */
 export function withoutSearchConstellation(): Plugin {
-  const NOTHING = '\0no-search-constellation';
+  // (Its name becomes a file's, in a folder export.)
+  const NOTHING = '\0left-out';
   return {
     name: 'toy-export-without-search-constellation',
     enforce: 'pre',

@@ -14,3 +14,5 @@ export function bandHost() {
 }
 /** An exported copy: a page on its own, for reading. (False before there's a host.) */
 export const isExported = () => !!current?.exported();
+/** Whether there are workers to be had here. */
+export const hasWorkers = () => typeof Worker !== 'undefined' && (current?.exported()?.workers ?? !isExported());

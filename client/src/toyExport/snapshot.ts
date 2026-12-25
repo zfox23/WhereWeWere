@@ -10,8 +10,7 @@ const API_BASE = '/api/v1';
 /** Files fetched at once. */
 const PARALLEL = 6;
 
-async function base64Of(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
+function base64Of(bytes: Uint8Array): string {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
@@ -35,10 +34,20 @@ function limiter(n: number) {
   };
 }
 
+export interface RecordOptions {
+  /** What was chosen of the toy's `exportChoices`, by id. */
+  choices?: Record<string, boolean>;
+  /** Keeps a file somewhere other than in the bundle, and says where. */
+  keep?: (bytes: Uint8Array<ArrayBuffer>, type: string) => string;
+  /** Given a picture of the toy, if it has one to give. */
+  onPicture?: (png: Blob) => void;
+}
+
 export async function recordToy(
   toy: Pick<PluginToy, 'id' | 'path' | 'title' | 'snapshot'>,
   onProgress: (message: string) => void = () => {},
   fetcher: typeof fetch = (...args) => fetch(...args),
+  o: RecordOptions = {},
 ): Promise<ToyExportBundle> {
   const bundle: ToyExportBundle = {
     v: 1,
@@ -92,7 +101,9 @@ export async function recordToy(
             const res = await fetcher(url, { credentials: 'same-origin' });
             if (!res.ok) return false;
             const blob = await res.blob();
-            bundle.assets[as] = { type: blob.type || res.headers.get('Content-Type') || 'application/octet-stream', data: await base64Of(blob) };
+            const type = blob.type || res.headers.get('Content-Type') || 'application/octet-stream';
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            bundle.assets[as] = o.keep ? { type, file: o.keep(bytes, type) } : { type, data: base64Of(bytes) };
             files++;
             onProgress(`${files} file${files === 1 ? '' : 's'}`);
             return true;
@@ -111,6 +122,8 @@ export async function recordToy(
       bundle.extra[key] = value;
     },
     progress: onProgress,
+    choice: (id) => o.choices?.[id] ?? false,
+    picture: (png) => o.onPicture?.(png),
   };
 
   await toy.snapshot(ctx);

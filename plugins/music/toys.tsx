@@ -66,6 +66,16 @@ export const toys: PluginToy[] = [
       'repeating-linear-gradient(0deg, rgba(0,0,0,0.12) 0 2px, transparent 2px 6px), radial-gradient(circle at 25% 30%, rgba(242,196,109,0.45), transparent 50%), linear-gradient(180deg, #2e4a3d 0 55%, #8a5a33 55%)',
     icon: School,
     snapshot: (ctx) => import('./ui/bandHost').then((m) => m.snapshot(ctx)),
+    // Dozens of songs and covers, and rooms painted by web workers.
+    exportAs: 'folder',
+    exportChoices: [
+      {
+        id: 'others',
+        label: 'Include other people’s characters at Band Camp',
+        hint: 'Their names, looks, top songs, music in common with yours, and recent conversations. Without this, only your own characters are there.',
+        on: true,
+      },
+    ],
     needs: [
       {
         id: 'plays',

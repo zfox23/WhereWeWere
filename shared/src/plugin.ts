@@ -1186,13 +1186,21 @@ export interface PluginToy {
   /** Icon for the gallery card. */
   icon?: AnyComponent<{ size?: number; className?: string }>;
   /**
-   * Records everything the page loads, so the toy can be exported as one
-   * static HTML file (the Export button on its landing page). The file runs
-   * the same page offline: its API requests are answered from the responses
-   * recorded here, and media URLs passed through `toyAssetUrl()` (client
-   * toyExport/mode) resolve to the files embedded here.
+   * Records everything the page loads, so the toy can be exported (the Export
+   * button on its landing page). The copy runs the same page without a
+   * server: its API requests are answered from the responses recorded here,
+   * and media URLs passed through `toyAssetUrl()` (client toyExport/mode)
+   * resolve to the files recorded here.
    */
   snapshot: (ctx: ToySnapshotContext) => Promise<void>;
+  /**
+   * What an export is: one HTML file that has everything in it ('file', the
+   * default), or a ZIP of a folder to put on a web server ('folder'), for a
+   * toy with a lot of media, or one that needs web workers.
+   */
+  exportAs?: 'file' | 'folder';
+  /** Things to decide before a folder's exported; `snapshot` reads them with `ctx.choice(id)`. `on`: ticked to begin with. */
+  exportChoices?: { id: string; label: string; hint?: string; on?: boolean }[];
   /**
    * The data the toy is made from, so someone new can see what to bring in.
    * Shown on the toy when a Required need isn't met (with a drop zone), on
@@ -1272,6 +1280,10 @@ export interface ToySnapshotContext {
   alias(url: string, target: string): void;
   /** Data for the page that no URL carries (read with toyExportExtra(key)). */
   extra(key: string, value: unknown): void;
+  /** Whether one of the toy's `exportChoices` was ticked. */
+  choice(id: string): boolean;
+  /** A picture of the toy (PNG, 1200 × 630), for where a link to a folder's page is shown. */
+  picture(png: Blob): void;
   /** What's happening, for the Export button. */
   progress(message: string): void;
 }
