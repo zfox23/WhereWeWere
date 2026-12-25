@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS band_people (
   sharing BOOLEAN NOT NULL DEFAULT FALSE,
   link_token TEXT UNIQUE,
   link_members JSONB NOT NULL DEFAULT '[]'::jsonb,
-  link_stories BOOLEAN NOT NULL DEFAULT FALSE
+  link_stories BOOLEAN NOT NULL DEFAULT FALSE,
+  link_notes BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 -- from_id lets to_id visit their classroom, once to_id accepts.

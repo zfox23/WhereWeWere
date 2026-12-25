@@ -82,13 +82,14 @@ export declare function ownView(host: BandHost, personId: string): Promise<BandV
  * The class for somebody else. Built up from what may be seen, never cut
  * down from everything, so something added to a class stays private until
  * it's let through here: no plan, no catalog, no errors, and no margin notes
- * or write-up of the data unless the owner opened those to visitors (never
- * through a link).
+ * or write-up of the data unless the owner opened those to visitors (through
+ * a link, only the margin notes, and only if the link says so).
  */
 export declare function viewFor(host: BandHost, ownerId: string, owner: Person | null, see: {
     access: 'visitor' | 'link';
     stories: boolean;
-    members?: string[];
+    members?: string[]; /** A link's margin notes. */
+    notes?: boolean;
 }): Promise<BandView>;
 /** Whether a cover or a song belongs to one of these members (all of the class when not given). */
 export declare function classHas(host: BandHost, ownerId: string, what: {

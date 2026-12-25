@@ -30,6 +30,7 @@ exports.nextMonth = nextMonth;
 exports.monthRange = monthRange;
 exports.segmentIdFor = segmentIdFor;
 exports.effectiveItems = effectiveItems;
+const intro_1 = require("./intro");
 const margin_1 = require("./margin");
 const playlist_1 = require("./playlist");
 const catalog_1 = require("./catalog");
@@ -37,7 +38,7 @@ const noRounds = () => ({ haunts: [], company: [], held: null, edited: false });
 exports.noRounds = noRounds;
 /** Fields a student has; the ones in `edited` are the user's and a redraft leaves them alone. */
 exports.CHARACTER_FIELDS = ['name', 'title', 'instrument', 'look', 'scene', 'moods', 'details', 'who', 'life', 'music', 'ending'];
-exports.EMPTY_STATE = { title: null, subtitle: null, segments: null, characters: {}, guests: [], cast: [], cast_only: false, open_notes: false, catalog: {}, lore: null };
+exports.EMPTY_STATE = { title: null, subtitle: null, segments: null, characters: {}, guests: [], cast: [], cast_only: false, open_notes: false, catalog: {}, lore: null, intro: null };
 exports.LIMITS = {
     title: 80,
     subtitle: 140,
@@ -477,6 +478,7 @@ function sanitizeState(v) {
         open_notes: r.open_notes === true,
         catalog: sanitizeCatalog(r.catalog),
         lore: sanitizeLore(r.lore),
+        intro: (0, intro_1.sanitizeIntro)(r.intro),
     };
 }
 /** A character's stored state, or its defaults. */

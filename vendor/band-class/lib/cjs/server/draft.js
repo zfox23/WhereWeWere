@@ -57,12 +57,15 @@ exports.runDraft = runDraft;
 const core_1 = require("../core");
 const class_1 = require("./class");
 const facts_1 = require("./facts");
+const introAsk_1 = require("./introAsk");
 const interview_1 = require("./interview");
 const json_1 = require("./json");
 const veil_1 = require("./veil");
 function parseDraftParams(raw) {
     const ids = Array.isArray(raw.ids) ? raw.ids.filter((x) => typeof x === 'string').slice(0, 200) : undefined;
     const fields = Array.isArray(raw.fields) ? core_1.CHARACTER_FIELDS.filter((f) => raw.fields.includes(f)) : undefined;
+    if (raw.intro === true)
+        return { intro: true };
     if (raw.interview === true)
         return { ids: (ids ?? []).slice(0, 1), interview: true };
     if (raw.rooms === true)
@@ -907,6 +910,56 @@ async function runDraft(host, userId, ctx) {
         const message = `Found rooms for ${found} of ${who.length}.${left.length ? ` None for ${left.join(', ')}.` : ''}`;
         await ctx.updateProgress({ phase: 'done', message, done: found, total: who.length, failed: failed.size });
         return { done: found, failed: failed.size, total: who.length, sizes };
+    }
+    if (params.intro) {
+        // Whoever's in the class, and what each might have found.
+        const askers = [];
+        const students = spans.filter((s) => s.ranges.length);
+        for (const [i, span] of students.entries()) {
+            stop();
+            const character = (0, core_1.characterOf)(state, span.id);
+            await ctx.updateProgress({ phase: 'writing', message: `${character.name || 'Someone new'} is looking in the box (${i + 1} of ${students.length})`, done: 0, total: students.length });
+            const life = await lifeOf(span).catch((err) => {
+                console.error('Band Class: a box was packed from the music alone:', reason(err));
+                return null;
+            });
+            // (A heavy month is no way to be introduced.)
+            const box = (0, interview_1.evidenceOf)({ stats: stats.get(span.id), life, company: (await host.company?.(userId, span.range)) ?? [] }).filter((e) => e.exhibit.kind !== 'season');
+            askers.push({ id: span.id, character, box: box.slice(0, introAsk_1.BOX) });
+        }
+        const guide = (0, core_1.guideOf)(students.map((s) => ({ id: s.id, kind: s.kind, to: s.to, character: (0, core_1.characterOf)(state, s.id) })));
+        const asks = { moments: {}, puzzles: {} };
+        let failed = '';
+        for (let from = 0; from < askers.length; from += introAsk_1.AT_ONCE) {
+            stop();
+            const some = askers.slice(from, from + introAsk_1.AT_ONCE);
+            await ctx.updateProgress({ phase: 'writing', message: `Thinking of what to ask you (${Math.min(from + introAsk_1.AT_ONCE, askers.length)} of ${askers.length} students)`, done: from, total: askers.length });
+            try {
+                const raw = await askForJson(llm('intro'), introAsk_1.INTRO_SYSTEM, (0, introAsk_1.introMessage)(some, from + 1, from === 0 && guide ? { guide: `STUDENT ${askers.findIndex((a) => a.id === guide.id) + 1}, ${guide.character.name || 'no name yet'}` } : null), 10_000, {
+                    what: 'questions',
+                    lacks: (r) => (Object.keys((0, introAsk_1.introAsksFrom)(r, some, from + 1, guide?.id ?? null).puzzles).length ? '' : 'no question for any of the students'),
+                });
+                const got = (0, introAsk_1.introAsksFrom)(raw, some, from + 1, guide?.id ?? null);
+                Object.assign(asks.moments, got.moments);
+                Object.assign(asks.puzzles, got.puzzles);
+            }
+            catch (err) {
+                if (reason(err) === 'cancelled')
+                    throw err;
+                console.error('Band Class: some of the introduction’s questions weren’t written:', reason(err));
+                failed = reason(err);
+            }
+        }
+        stop();
+        const ready = Object.keys(asks.puzzles).length;
+        if (!ready)
+            throw new Error(`Nobody could think of a question. ${failed}`);
+        await (0, class_1.updateState)(host, userId, (s) => {
+            const now = s.intro ?? (0, core_1.noIntro)();
+            s.intro = { ...now, asks: { moments: { ...now.asks.moments, ...asks.moments }, puzzles: { ...now.asks.puzzles, ...asks.puzzles } }, asked_at: new Date().toISOString() };
+        });
+        await ctx.updateProgress({ phase: 'done', message: `${ready} of the class have something to ask you.`, done: askers.length, total: askers.length });
+        return { done: ready, total: askers.length, sizes };
     }
     if (params.interview) {
         const span = spans.find((s) => s.id === params.ids?.[0]);

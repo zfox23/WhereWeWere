@@ -7,6 +7,7 @@
  * The music itself isn't stored here: eras are spans of months, and their
  * statistics are worked out from the plays whenever the class is opened.
  */
+import { type Intro } from './intro';
 import { type Caption, type Interview, type Told } from './margin';
 import { type LookPart, type ColourPart, type Form, type CatalogItem, type CatalogKind, type StorySectionId } from './catalog';
 /** A span of listening, from its first month to the next segment's (the last runs to now). */
@@ -190,6 +191,8 @@ export interface BandState {
     catalog: CatalogOverrides;
     /** Null until a class is first written. */
     lore: BandLore | null;
+    /** What newcomers are told as they look around (intro.ts); null until the owner starts on it. */
+    intro: Intro | null;
 }
 export declare const EMPTY_STATE: BandState;
 export declare const LIMITS: {

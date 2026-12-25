@@ -30,6 +30,8 @@ export interface OpenLink {
     members: string[];
     /** Whether their stories are shown too. */
     stories: boolean;
+    /** And what's written in their margins. */
+    notes: boolean;
 }
 export interface PeopleView {
     me: Person;

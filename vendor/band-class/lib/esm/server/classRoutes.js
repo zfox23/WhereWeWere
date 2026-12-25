@@ -8,6 +8,7 @@
  *   POST   /cast                  { era? } -> the class, with a new junior
  *   PATCH  /cast/:id              { era } -> the class
  *   DELETE /cast/:id              -> the class
+ *   PATCH  /intro                 { on?, lines?, puzzles?, contact? } -> the introduction (core/intro.ts), with what's said changed
  *   PUT    /segments              { segments: [{ id, start: YYYY-MM, kind }] } -> the class
  *   POST   /segments/reset        back to detected eras -> the class
  *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note; the rooms they
@@ -21,6 +22,7 @@
  *   POST   /draft                 { ids?, fields?, force?, onlyNew? } -> { job }: the LLM writes them
  *                                 { rooms: true, ids? }: only the rooms they go to
  *                                 { interview: true, ids: [id] }: only the questions they'd ask
+ *                                 { intro: true }: only what the class would ask of whoever writes its introduction
  *   GET    /pick                  ?from&to&q: songs and artists played then, to make a guest from
  *   POST   /guests                { from, to, songs, artists } -> the class (with the new guest)
  *   PATCH  /guests/:id            { from?, to?, songs?, artists? } -> the class
@@ -28,7 +30,7 @@
  *   PUT    /catalog               { catalog }: items off for the LLM, the user's labels and hints
  */
 import { randomBytes } from 'crypto';
-import { LIMITS, MARGIN, characterOf, cleanText, closeInterview, editCaptions, defaultJunior, editedFieldsOf, isDay, isSegmentId, renamedIn, toClassFile, sanitizeAnswers, sanitizeCatalog, sanitizeCharacter, sanitizeGuest, sanitizeSegments, } from '../core';
+import { LIMITS, MARGIN, changedIntro, characterOf, cleanLink, cleanText, closeInterview, editCaptions, defaultJunior, editedFieldsOf, isDay, isSegmentId, renamedIn, toClassFile, sanitizeAnswers, sanitizeCatalog, sanitizeCharacter, sanitizeGuest, sanitizeSegments, } from '../core';
 import { openClassFile, ownView, rerollAll, rerollSong, updateState } from './class';
 import { parseDraftParams } from './draft';
 import { Refusal, bodyOf, param, route } from './http';
@@ -48,6 +50,15 @@ export function mountClassRoutes(router, host) {
                 s.open_notes = b.open_notes;
         });
         return { title: state.title, subtitle: state.subtitle, cast_only: state.cast_only, open_notes: state.open_notes };
+    }));
+    router.patch('/intro', route('saving the introduction', async (req) => {
+        const { contact } = bodyOf(req);
+        const url = contact && typeof contact === 'object' ? contact.url : undefined;
+        if (typeof url === 'string' && url.trim() && !cleanLink(url))
+            throw new Refusal(400, 'That isn’t an address someone could go to. It starts with https:// (or mailto:).');
+        return (await updateState(host, host.userId(req), (s) => {
+            s.intro = changedIntro(s.intro, bodyOf(req));
+        })).intro;
     }));
     router.put('/segments', route('saving the eras', async (req) => {
         const segments = sanitizeSegments(bodyOf(req).segments);

@@ -197,6 +197,15 @@ describe('music: band class with other people', () => {
       // The same address after a change; another once it's been off.
       expect((await as(ME).put(`${B}/people/link`, { members: [second], stories: true })).body.token).toBe(token);
       expect((await open(`/${token}`)).body.members[0].character.sections.who).toBe('STORY');
+      // Margin notes, too, only once they're ticked; and the introduction, for the students shown.
+      await as(ME).patch(`${B}/characters/${second}`, { note: 'MARGIN' });
+      await as(ME).patch(`${B}/intro`, { lines: { hello: 'HELLO' }, puzzles: { [first]: 'PUZZLE-1', [second]: 'PUZZLE-2' } });
+      const before = JSON.stringify((await open(`/${token}`)).body);
+      expect(before).toMatch(/HELLO/);
+      expect(before).toMatch(/PUZZLE-2/);
+      expect(before).not.toMatch(/MARGIN|PUZZLE-1/);
+      expect((await as(ME).put(`${B}/people/link`, { members: [second], stories: true, notes: true })).body).toMatchObject({ token, notes: true });
+      expect((await open(`/${token}`)).body.members[0].character.note).toBe('MARGIN');
       await as(ME).del(`${B}/people/link`).expect(204);
       expect((await open(`/${token}`)).status).toBe(404);
       expect((await as(ME).put(`${B}/people/link`, { members: [second] })).body.token).not.toBe(token);

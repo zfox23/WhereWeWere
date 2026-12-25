@@ -9,6 +9,7 @@ exports.CLASS_FORMAT = void 0;
 exports.toClassFile = toClassFile;
 exports.readClassFile = readClassFile;
 const state_1 = require("./state");
+const intro_1 = require("./intro");
 exports.CLASS_FORMAT = 'band-class';
 /** One's own class as a file. What the page works out for itself is written in. */
 function toClassFile(view) {
@@ -19,6 +20,7 @@ function toClassFile(view) {
         title: view.state.title ?? view.default_title,
         subtitle: view.state.subtitle ?? '',
         open_notes: view.state.open_notes,
+        ...((0, intro_1.hasIntro)(view.state.intro) ? { intro: introOnly(view.state.intro) } : {}),
         members: view.members.map((m) => {
             const { edited: _e, drafted_at: _d, draft_error: _x, told: _t, interview: _i, ...character } = m.character;
             const c = cast.get(m.id);
@@ -36,6 +38,8 @@ function toClassFile(view) {
         }),
     };
 }
+/** Without what was asked for it, which has real things in it. */
+const introOnly = ({ asks: _a, asked_at: _t, ...rest }) => rest;
 /** A class from a file, or why it isn't one. Nobody is left out quietly. */
 function readClassFile(raw) {
     const r = (raw && typeof raw === 'object' ? raw : {});
@@ -54,6 +58,7 @@ function readClassFile(raw) {
         cast: [],
         guests: [],
         characters: {},
+        intro: (0, intro_1.sanitizeIntro)(r.intro),
     };
     const now = new Date().toISOString();
     for (const [i, m] of r.members.entries()) {

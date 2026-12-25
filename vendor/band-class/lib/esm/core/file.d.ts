@@ -4,6 +4,7 @@
  * it; the plays themselves aren't.
  */
 import { type BandGuest, type CastMember, type Character } from './state';
+import { type Intro } from './intro';
 import type { BandMember, BandView } from './types';
 export declare const CLASS_FORMAT = "band-class";
 export type ClassFileMember = Omit<Character, 'edited' | 'drafted_at' | 'draft_error' | 'told' | 'interview'> & Pick<CastMember, 'id' | 'era' | 'spans' | 'song'> & {
@@ -19,6 +20,8 @@ export interface ClassFile {
     /** Whether visitors may read the notes and the data. */
     open_notes: boolean;
     members: ClassFileMember[];
+    /** What newcomers are told (intro.ts), if it's been written. */
+    intro?: Omit<Intro, 'asks' | 'asked_at'>;
 }
 /** One's own class as a file. What the page works out for itself is written in. */
 export declare function toClassFile(view: BandView): ClassFile;
@@ -29,6 +32,7 @@ export interface ReadClass {
     cast: CastMember[];
     guests: BandGuest[];
     characters: Record<string, Character>;
+    intro: Intro | null;
 }
 /** A class from a file, or why it isn't one. Nobody is left out quietly. */
 export declare function readClassFile(raw: unknown): ReadClass | {

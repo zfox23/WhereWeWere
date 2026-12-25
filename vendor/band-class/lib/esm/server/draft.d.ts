@@ -49,6 +49,8 @@ export interface DraftParams {
     rooms?: boolean;
     /** Only the questions they'd ask the user (interview.ts), for the one in `ids`. */
     interview?: boolean;
+    /** Only what the class would ask whoever writes its introduction (introAsk.ts). */
+    intro?: boolean;
 }
 export declare function parseDraftParams(raw: Record<string, unknown>): DraftParams;
 /** The rooms a student may be given, by the sort of place they are, with what's in each and the stories it suits. */

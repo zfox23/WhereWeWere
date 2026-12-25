@@ -8,6 +8,7 @@
  *   POST   /cast                  { era? } -> the class, with a new junior
  *   PATCH  /cast/:id              { era } -> the class
  *   DELETE /cast/:id              -> the class
+ *   PATCH  /intro                 { on?, lines?, puzzles?, contact? } -> the introduction (core/intro.ts), with what's said changed
  *   PUT    /segments              { segments: [{ id, start: YYYY-MM, kind }] } -> the class
  *   POST   /segments/reset        back to detected eras -> the class
  *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note; the rooms they
@@ -21,6 +22,7 @@
  *   POST   /draft                 { ids?, fields?, force?, onlyNew? } -> { job }: the LLM writes them
  *                                 { rooms: true, ids? }: only the rooms they go to
  *                                 { interview: true, ids: [id] }: only the questions they'd ask
+ *                                 { intro: true }: only what the class would ask of whoever writes its introduction
  *   GET    /pick                  ?from&to&q: songs and artists played then, to make a guest from
  *   POST   /guests                { from, to, songs, artists } -> the class (with the new guest)
  *   PATCH  /guests/:id            { from?, to?, songs?, artists? } -> the class

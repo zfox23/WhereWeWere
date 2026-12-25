@@ -45,10 +45,10 @@ async function findOther(host, me, handle) {
     return person;
 }
 async function rowOf(host, id) {
-    const r = (await host.db.query('SELECT sharing, link_token, link_members, link_stories FROM band_people WHERE person_id = $1', [id])).rows[0];
+    const r = (await host.db.query('SELECT sharing, link_token, link_members, link_stories, link_notes FROM band_people WHERE person_id = $1', [id])).rows[0];
     return {
         sharing: r?.sharing === true,
-        link: r?.link_token ? { token: r.link_token, members: r.link_members ?? [], stories: r.link_stories === true } : null,
+        link: r?.link_token ? { token: r.link_token, members: r.link_members ?? [], stories: r.link_stories === true, notes: r.link_notes === true } : null,
     };
 }
 async function peopleView(host, me) {
@@ -158,29 +158,29 @@ async function removeNote(host, me, ownerId, id) {
 async function setLink(host, me, raw) {
     const ids = new Set((await (0, class_1.classOf)(host, me)).members.map((m) => m.id));
     const members = (Array.isArray(raw.members) ? raw.members : []).filter((m) => typeof m === 'string' && ids.has(m));
-    const r = await host.db.query(`INSERT INTO band_people (person_id, link_token, link_members, link_stories) VALUES ($1, $2, $3::jsonb, $4)
+    const r = await host.db.query(`INSERT INTO band_people (person_id, link_token, link_members, link_stories, link_notes) VALUES ($1, $2, $3::jsonb, $4, $5)
      ON CONFLICT (person_id) DO UPDATE
-       SET link_token = COALESCE(band_people.link_token, EXCLUDED.link_token), link_members = EXCLUDED.link_members, link_stories = EXCLUDED.link_stories
-     RETURNING link_token, link_members, link_stories`, [me, (0, crypto_1.randomBytes)(18).toString('base64url'), JSON.stringify([...new Set(members)]), raw.stories === true]);
+       SET link_token = COALESCE(band_people.link_token, EXCLUDED.link_token), link_members = EXCLUDED.link_members, link_stories = EXCLUDED.link_stories, link_notes = EXCLUDED.link_notes
+     RETURNING link_token, link_members, link_stories, link_notes`, [me, (0, crypto_1.randomBytes)(18).toString('base64url'), JSON.stringify([...new Set(members)]), raw.stories === true, raw.notes === true]);
     const row = r.rows[0];
-    return { token: row.link_token, members: row.link_members, stories: row.link_stories };
+    return { token: row.link_token, members: row.link_members, stories: row.link_stories, notes: row.link_notes };
 }
 async function dropLink(host, me) {
-    await host.db.query(`UPDATE band_people SET link_token = NULL, link_members = '[]'::jsonb, link_stories = FALSE WHERE person_id = $1`, [me]);
+    await host.db.query(`UPDATE band_people SET link_token = NULL, link_members = '[]'::jsonb, link_stories = FALSE, link_notes = FALSE WHERE person_id = $1`, [me]);
 }
 /** Whose class a link opens, and what of it. */
 async function linkOf(host, token) {
     const gone = new http_1.Refusal(404, 'This link doesn’t open a classroom any more');
     if (!/^[\w-]{20,40}$/.test(token))
         throw gone;
-    const r = (await host.db.query('SELECT person_id::text AS id, link_members, link_stories FROM band_people WHERE link_token = $1', [token])).rows[0];
+    const r = (await host.db.query('SELECT person_id::text AS id, link_members, link_stories, link_notes FROM band_people WHERE link_token = $1', [token])).rows[0];
     const owner = r && (await host.people.byIds([r.id]))[0];
     if (!owner)
         throw gone;
-    return { owner, link: { token, members: r.link_members ?? [], stories: r.link_stories === true } };
+    return { owner, link: { token, members: r.link_members ?? [], stories: r.link_stories === true, notes: r.link_notes === true } };
 }
 async function openView(host, token) {
     const { owner, link } = await linkOf(host, token);
     // Their first name at most: ids, usernames and full names stay inside.
-    return (0, class_1.viewFor)(host, owner.id, { id: '', handle: '', name: owner.name.trim().split(/\s+/)[0] }, { access: 'link', stories: link.stories, members: link.members });
+    return (0, class_1.viewFor)(host, owner.id, { id: '', handle: '', name: owner.name.trim().split(/\s+/)[0] }, { access: 'link', stories: link.stories, notes: link.notes, members: link.members });
 }

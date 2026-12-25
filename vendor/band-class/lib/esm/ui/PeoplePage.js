@@ -41,6 +41,7 @@ function LinkBlock({ view, onChange }) {
     const [klass, setKlass] = useState(null);
     const [chosen, setChosen] = useState(new Set(view.link?.members ?? []));
     const [stories, setStories] = useState(view.link?.stories ?? false);
+    const [notes, setNotes] = useState(view.link?.notes ?? false);
     const [open, setOpen] = useState(!!view.link);
     const [error, setError] = useState(null);
     const [copied, setCopied] = useState(false);
@@ -51,17 +52,17 @@ function LinkBlock({ view, onChange }) {
     }, [open, klass]);
     const members = klass?.members ?? [];
     const eras = members.filter((m) => m.kind === 'era');
-    const saved = view.link && view.link.stories === stories && view.link.members.length === chosen.size && view.link.members.every((m) => chosen.has(m));
+    const saved = view.link && view.link.stories === stories && (view.link.notes ?? false) === notes && view.link.members.length === chosen.size && view.link.members.every((m) => chosen.has(m));
     const address = view.link ? new URL(bandHost().openPage(view.link.token), window.location.href).toString() : '';
     const save = useCallback(async () => {
         setError(null);
         try {
-            onChange({ ...view, link: await bandApi.setLink({ members: [...chosen], stories }) });
+            onChange({ ...view, link: await bandApi.setLink({ members: [...chosen], stories, notes }) });
         }
         catch (e) {
             setError(e.message);
         }
-    }, [chosen, stories, view, onChange]);
+    }, [chosen, stories, notes, view, onChange]);
     return (_jsxs(Block, { title: "A link for anyone", about: "Shows the students you choose to whoever has the link, with their music and rooms; no account needed. Everyone else in your class is only counted (\u201C7 other musicians are here\u201D). The link works wherever this server can be reached: if that\u2019s only your home network, so is the link.", children: [!open ? (_jsxs("button", { type: "button", className: PILL, onClick: () => setOpen(true), children: [_jsx(Link2, { size: 14 }), " Make a link"] })) : !klass ? (!error && _jsx("p", { className: "text-xs text-stone-500", children: "Taking the register\u2026" })) : (_jsxs("div", { className: "space-y-3", children: [_jsxs("fieldset", { className: "space-y-1.5", children: [_jsx("legend", { className: "mb-1.5 text-xs text-stone-400", children: "Who it shows" }), _jsx("div", { className: "grid gap-1.5 sm:grid-cols-2", children: members.map((m) => (_jsxs("label", { className: "flex items-center gap-2 text-sm text-stone-200", children: [_jsx("input", { type: "checkbox", className: "accent-amber-300", checked: chosen.has(m.id), onChange: (e) => {
                                                 const next = new Set(chosen);
                                                 if (e.target.checked)
@@ -69,7 +70,7 @@ function LinkBlock({ view, onChange }) {
                                                 else
                                                     next.delete(m.id);
                                                 setChosen(next);
-                                            } }), _jsx("span", { className: "truncate", children: displayName(m, Math.max(0, eras.indexOf(m))) }), _jsx("span", { className: "shrink-0 text-[11px] text-stone-500", children: shortSpan(m.from, m.to) })] }, m.id))) })] }), _jsx(Switch, { on: stories, onChange: setStories, label: "Show their stories too" }), stories && _jsx("p", { className: "text-xs text-amber-200", children: "Anyone with the link can read what\u2019s written about these students. Look them over first." }), _jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [_jsx("button", { type: "button", className: MAIN_BUTTON, disabled: chosen.size === 0 || !!saved, onClick: () => void save(), children: view.link ? (saved ? 'Saved' : 'Save changes') : 'Make the link' }), view.link &&
+                                            } }), _jsx("span", { className: "truncate", children: displayName(m, Math.max(0, eras.indexOf(m))) }), _jsx("span", { className: "shrink-0 text-[11px] text-stone-500", children: shortSpan(m.from, m.to) })] }, m.id))) })] }), _jsx(Switch, { on: stories, onChange: setStories, label: "Show their stories too" }), stories && _jsx("p", { className: "text-xs text-amber-200", children: "Anyone with the link can read what\u2019s written about these students. Look them over first." }), _jsx(Switch, { on: notes, onChange: setNotes, label: "Show their margin notes too" }), notes && _jsx("p", { className: "text-xs text-amber-200", children: "Anyone with the link can read what you wrote in their margins, with the names and places taped there." }), _jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [_jsx("button", { type: "button", className: MAIN_BUTTON, disabled: chosen.size === 0 || !!saved, onClick: () => void save(), children: view.link ? (saved ? 'Saved' : 'Save changes') : 'Make the link' }), view.link &&
                                 (dropping ? (_jsx(InlineConfirm, { message: "Switch the link off? It stops working for everyone, for good.", confirmLabel: "Switch off", onConfirm: async () => {
                                         setDropping(false);
                                         try {

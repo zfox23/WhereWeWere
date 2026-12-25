@@ -516,6 +516,28 @@ describe('music: band class', () => {
     expect(JSON.stringify((await query('SELECT state FROM music_band')).rows[0].state.lore)).not.toContain('Leeds');
   });
 
+  it('gets the introduction ready, and keeps what the user writes of it', async () => {
+    const B = '/api/v1/music/band';
+    const cafe = (await query(`INSERT INTO venues (name, city, country, latitude, longitude) VALUES ('Harbour Cafe', 'Leeds', 'UK', 53.8, -1.55) RETURNING id`)).rows[0].id;
+    for (let d = 1; d <= 4; d++) await query(`INSERT INTO checkins (user_id, venue_id, checked_in_at, checkin_timezone) VALUES ($1, $2, $3, 'UTC')`, [DEFAULT_USER_ID, cafe, `2020-08-0${d}T10:00:00Z`]);
+    await request(app).patch(`${B}/intro`).send({ lines: { hello: 'Come in!' } }).expect(200);
+    llm.prompts = [];
+    llm.replies = [JSON.stringify({ students: [{ s: 1, n: 1, ask: 'Why this one?' }, { s: 2, n: 1, ask: 'And this?' }], moments: [{ id: 'hello', s: 1, ask: 'What do I say?' }, { id: 'secret', s: 1, ask: 'What are we?' }] })];
+    const job = await waitForJob((await request(app).post(`${B}/draft`).send({ intro: true })).body.job.id);
+    expect(job.status).toBe('completed');
+    expect(llm.prompts).toHaveLength(1);
+    expect(llm.prompts[0]).toContain('[a place] Harbour Cafe, 4 visits');
+    const { intro } = (await request(app).get(B)).body.state;
+    // The words were written before, and are as they were.
+    expect(intro.lines).toMatchObject({ hello: 'Come in!', secret: '' });
+    expect(intro.asks.puzzles['e-2020-07']).toMatchObject({ by: 'e-2020-07', ask: 'And this?' });
+    // The guide's the newest, whoever the LLM said.
+    expect(intro.asks.moments).toMatchObject({ hello: { by: 'e-2020-07' }, secret: { by: 'e-2020-01' } });
+    expect((await request(app).patch(`${B}/intro`).send({ contact: { url: 'javascript:alert(1)' } })).status).toBe(400);
+    const saved = (await request(app).patch(`${B}/intro`).send({ puzzles: { 'e-2020-07': 'Whose café is this?' } })).body;
+    expect([saved.lines.hello, saved.puzzles]).toEqual(['Come in!', { 'e-2020-07': 'Whose café is this?' }]);
+  });
+
   it('interviews the user about an era, tapes their words in the margin, and reads them for the next draft', async () => {
     const B = '/api/v1/music/band';
     const S = `${B}/characters/e-2020-07`;

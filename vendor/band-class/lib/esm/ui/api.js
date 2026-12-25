@@ -7,6 +7,7 @@ const e = encodeURIComponent;
 export const bandApi = {
     get: () => ask(''),
     setTitle: (body) => ask('', 'PATCH', body),
+    setIntro: (patch) => ask('/intro', 'PATCH', patch),
     file: () => ask('/file'),
     openFile: (file, replace = false) => ask('/file', 'POST', { file, replace }),
     addJunior: (era) => ask('/cast', 'POST', { era }),

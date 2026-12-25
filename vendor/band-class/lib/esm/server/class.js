@@ -4,7 +4,7 @@
  * its owner or to somebody else.
  */
 import { randomInt } from 'node:crypto';
-import { EMPTY_STATE, characterOf, DRAW_FROM, couldPlay, drawMix, songsFor, detectEras, nextMonth, readClassFile, sanitizeState, seededHash, segmentSpan, shuffled, writeUp, } from '../core';
+import { EMPTY_STATE, characterOf, hasIntro, introFor, DRAW_FROM, couldPlay, drawMix, songsFor, detectEras, nextMonth, readClassFile, sanitizeState, seededHash, segmentSpan, shuffled, writeUp, } from '../core';
 import { Refusal } from './http';
 const tableOf = (host) => {
     const t = host.classTable ?? 'band_classes';
@@ -59,6 +59,8 @@ export async function openClassFile(host, personId, file, replace = false) {
         s.cast = read.cast;
         s.guests = read.guests;
         s.cast_only = read.cast.length > 0;
+        if (read.intro && (replace || !hasIntro(s.intro)))
+            s.intro = read.intro;
         Object.assign(s.characters, read.characters);
     });
 }
@@ -294,20 +296,21 @@ export async function ownView(host, personId) {
  * The class for somebody else. Built up from what may be seen, never cut
  * down from everything, so something added to a class stays private until
  * it's let through here: no plan, no catalog, no errors, and no margin notes
- * or write-up of the data unless the owner opened those to visitors (never
- * through a link).
+ * or write-up of the data unless the owner opened those to visitors (through
+ * a link, only the margin notes, and only if the link says so).
  */
 export async function viewFor(host, ownerId, owner, see) {
     const whole = await classOf(host, ownerId);
     const shown = see.members ? whole.members.filter((m) => see.members.includes(m.id)) : whole.members;
     const notes = see.access === 'visitor' && whole.state.open_notes;
+    const margins = notes || (see.access === 'link' && see.notes === true);
     const here = new Set(shown.map((m) => m.id));
     return {
         access: see.access,
         owner,
         stories: see.stories,
         others: whole.members.length - shown.length,
-        state: { ...EMPTY_STATE, characters: {}, guests: [], cast: [], catalog: {}, title: whole.state.title, subtitle: whole.state.subtitle, cast_only: whole.state.cast_only, open_notes: notes },
+        state: { ...EMPTY_STATE, characters: {}, guests: [], cast: [], catalog: {}, title: whole.state.title, subtitle: whole.state.subtitle, cast_only: whole.state.cast_only, open_notes: notes, intro: introFor(whole.state.intro, here) },
         default_title: defaultTitle(whole),
         first_month: null,
         last_month: null,
@@ -359,8 +362,8 @@ export async function viewFor(host, ownerId, owner, see) {
                     blurb: see.stories ? blurb : '',
                     highlights: see.stories ? highlights : [],
                     data: notes ? data : '',
-                    note: notes ? note : '',
-                    captions: notes ? captions : [],
+                    note: margins ? note : '',
+                    captions: margins ? captions : [],
                     told: [],
                     interview: null,
                     mix: [],

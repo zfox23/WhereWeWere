@@ -48,13 +48,23 @@ In all but basic, looking around runs at the screen's own rate.
 
 To try the rooms out, open **Settings › Debug › All the rooms** (`/toys/band/debug`). It lists every room, and each opens by itself with sliders for the bass, mids, highs, energy, tempo and hour, up to four people, outlines of what can be clicked, and a button that shows what's hidden. Nothing done there is saved.
 
+## The introduction
+
+What people new to someone's class are told as they look around it. Its owner writes it, in **Settings › Debug**:
+
+- **Prepare the intro writer** has the LLM go through each student's era and decide who asks you what. It only asks. You can also skip this: there are questions without it.
+- **Write the intro** takes you to where each thing will be come upon, and shows it as you type. A student's line that seems to give away that they're all one person is pointed out, never changed.
+- **New visitor** shows it to you from the start, as somebody new would see it. In an exported copy it starts over for the next person on the same device.
+
+It's kept in the class itself (`music_band.state.intro`), so it's in backups and stays through redrafts. An exported copy has it as it was when it was exported. How it decides what comes when is in the Band Class repo's README.
+
 ## Export
 
 **Export**, in the classroom, saves a ZIP with one folder in it, `band-class/`, to put on any web server that serves plain files. It's a working copy of the class without a server: `index.html`, its code (`app/`), what was recorded of the class (`data/`), and every song and cover by itself (`media/`), fetched when it's wanted. It needs a server because browsers won't start web workers or fetch files from a page opened off a disk.
 
 - To update it, replace the whole folder. The address stays the same, and since files are named after what's in them, nobody is shown an old one.
 - It asks for the address so that a link to it can show a picture of the class in messages. Search engines are asked not to list it.
-- Each student has five songs to hear. Margin notes are in it. Other people's characters at Band Camp are too, unless that's unticked.
+- Each student has five songs to hear. Margin notes are in it, and so is the introduction. Other people's characters at Band Camp are too, unless that's unticked.
 - What goes in is decided by `src/ui/snapshot.ts` and `campSnapshot.ts` in the Band Class repo. The folder is made by `client/src/toyExport/site.ts`, from code built by `client/vite.toy-site.config.ts`. Other toys are still exported as one HTML file (`html.ts`).
 
 ## What stays in WhereWeWere

@@ -7,7 +7,9 @@
  * the class for whatever shows a preview of its link (portrait.ts).
  */
 import { albumArtUrl, previewAudioUrl } from './media';
-import { EMPTY_STATE } from '../core';
+import { EMPTY_STATE, filledIn, introFor } from '../core';
+import { signature } from './IntroPieces';
+import { EXPORT_CAMP_NOTE_KEY } from './introStore';
 import { bandHost } from './host';
 import { hasUniverse } from './Universe';
 import { snapshotCamp } from './campSnapshot';
@@ -56,6 +58,7 @@ export function viewForExport(view, carried) {
             title: view.state.title,
             subtitle: view.state.subtitle,
             cast_only: view.state.cast_only,
+            intro: introFor(view.state.intro, new Set(view.members.map((m) => m.id))),
             open_notes: view.state.open_notes,
             // What they call their instruments; not what the LLM is told about them.
             catalog: { instruments: Object.fromEntries(Object.entries(view.state.catalog.instruments ?? {}).flatMap(([id, o]) => (o.label ? [[id, { label: o.label }]] : []))) },
@@ -114,6 +117,8 @@ export async function snapshotBand(ctx) {
     ctx.extra(EXPORT_LOUDNESS_KEY, loud);
     const shown = viewForExport(view, carried);
     ctx.respond(bandHost().url(''), shown);
+    if (shown.state.intro?.lines.camp)
+        ctx.extra(EXPORT_CAMP_NOTE_KEY, { text: filledIn(shown.state.intro.lines.camp, shown.members), by: signature(view.owner?.name) });
     if (ctx.picture) {
         ctx.progress('a picture of the class');
         const png = await classPicture(shown).catch(() => null);

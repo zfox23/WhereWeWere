@@ -1,7 +1,7 @@
 /**
  * Band Class — asking the server. Paths are the band router's (server/*Routes.ts).
  */
-import type { Answer, BandGuest, BandSegment, BandView, CampSummary, CampView, CatalogOverrides, Character, CharacterField, ClassFile, Common, GuestNote, OpenLink, PeopleView, PickCandidates, ShareId, Steer, Talk } from '../core';
+import type { Answer, BandGuest, BandSegment, BandView, CampSummary, CampView, CatalogOverrides, Character, CharacterField, ClassFile, Common, GuestNote, Intro, OpenLink, PeopleView, PickCandidates, ShareId, Steer, Talk } from '../core';
 export type { BandView, BandMember, BandStats, BandSong, PickCandidates } from '../core/types';
 export type { BandGuest, BandSegment, CatalogOverrides, Character, CharacterField } from '../core/state';
 export type { JobStatus } from './host';
@@ -28,6 +28,13 @@ export interface CharacterPatch {
     /** The rooms they go to; and one they're kept in or sent to (null: let go). */
     rounds?: Partial<Pick<Character['rounds'], 'haunts' | 'held'>>;
 }
+/** What's to change of the introduction. */
+export interface IntroPatch {
+    on?: boolean;
+    lines?: Partial<Intro['lines']>;
+    puzzles?: Record<string, string>;
+    contact?: Partial<Intro['contact']>;
+}
 export interface DraftRequest {
     ids?: string[];
     fields?: CharacterField[];
@@ -39,6 +46,8 @@ export interface DraftRequest {
     rooms?: boolean;
     /** Only the questions the one in `ids` would ask. */
     interview?: boolean;
+    /** Only what the class would ask whoever writes its introduction. */
+    intro?: boolean;
 }
 export declare const bandApi: {
     get: () => Promise<BandView>;
@@ -53,6 +62,7 @@ export declare const bandApi: {
         cast_only: boolean;
         open_notes: boolean;
     }>;
+    setIntro: (patch: IntroPatch) => Promise<Intro>;
     file: () => Promise<ClassFile>;
     openFile: (file: unknown, replace?: boolean) => Promise<BandView>;
     addJunior: (era: string) => Promise<{
@@ -95,7 +105,7 @@ export declare const bandApi: {
     invite: (username: string) => Promise<PeopleView>;
     answerInvite: (id: string, accept: boolean) => Promise<PeopleView>;
     endInvite: (id: string) => Promise<PeopleView>;
-    setLink: (link: Pick<OpenLink, 'members' | 'stories'>) => Promise<OpenLink>;
+    setLink: (link: Pick<OpenLink, 'members' | 'stories' | 'notes'>) => Promise<OpenLink>;
     dropLink: () => Promise<void>;
     notes: (personId: string) => Promise<GuestNote[]>;
     leaveNote: (personId: string, text: string, memberId: string | null) => Promise<GuestNote[]>;

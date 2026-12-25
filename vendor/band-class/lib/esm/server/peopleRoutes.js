@@ -6,7 +6,7 @@
  *   POST   /people/invites               { username }
  *   POST   /people/invites/:id/answer    { accept }
  *   DELETE /people/invites/:id           take back an invite given; stop visiting on one received
- *   PUT    /people/link                  { members: [id], stories } -> the link
+ *   PUT    /people/link                  { members: [id], stories, notes } -> the link
  *   DELETE /people/link
  *   GET    /visit/:person                their class, read-only
  *   GET    /visit/:person/art/:id        ?size: a cover in it

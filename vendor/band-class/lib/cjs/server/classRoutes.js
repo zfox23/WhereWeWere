@@ -9,6 +9,7 @@
  *   POST   /cast                  { era? } -> the class, with a new junior
  *   PATCH  /cast/:id              { era } -> the class
  *   DELETE /cast/:id              -> the class
+ *   PATCH  /intro                 { on?, lines?, puzzles?, contact? } -> the introduction (core/intro.ts), with what's said changed
  *   PUT    /segments              { segments: [{ id, start: YYYY-MM, kind }] } -> the class
  *   POST   /segments/reset        back to detected eras -> the class
  *   PATCH  /characters/:id        a student's fields (the ones sent become the user's) and note; the rooms they
@@ -22,6 +23,7 @@
  *   POST   /draft                 { ids?, fields?, force?, onlyNew? } -> { job }: the LLM writes them
  *                                 { rooms: true, ids? }: only the rooms they go to
  *                                 { interview: true, ids: [id] }: only the questions they'd ask
+ *                                 { intro: true }: only what the class would ask of whoever writes its introduction
  *   GET    /pick                  ?from&to&q: songs and artists played then, to make a guest from
  *   POST   /guests                { from, to, songs, artists } -> the class (with the new guest)
  *   PATCH  /guests/:id            { from?, to?, songs?, artists? } -> the class
@@ -51,6 +53,15 @@ function mountClassRoutes(router, host) {
                 s.open_notes = b.open_notes;
         });
         return { title: state.title, subtitle: state.subtitle, cast_only: state.cast_only, open_notes: state.open_notes };
+    }));
+    router.patch('/intro', (0, http_1.route)('saving the introduction', async (req) => {
+        const { contact } = (0, http_1.bodyOf)(req);
+        const url = contact && typeof contact === 'object' ? contact.url : undefined;
+        if (typeof url === 'string' && url.trim() && !(0, core_1.cleanLink)(url))
+            throw new http_1.Refusal(400, 'That isn’t an address someone could go to. It starts with https:// (or mailto:).');
+        return (await (0, class_1.updateState)(host, host.userId(req), (s) => {
+            s.intro = (0, core_1.changedIntro)(s.intro, (0, http_1.bodyOf)(req));
+        })).intro;
     }));
     router.put('/segments', (0, http_1.route)('saving the eras', async (req) => {
         const segments = (0, core_1.sanitizeSegments)((0, http_1.bodyOf)(req).segments);

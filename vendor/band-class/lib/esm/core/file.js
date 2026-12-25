@@ -4,6 +4,7 @@
  * it; the plays themselves aren't.
  */
 import { CHARACTER_FIELDS, LIMITS, cleanText, defaultCharacter, isSegmentId, sanitizeCastMember, sanitizeCharacter, sanitizeGuest, } from './state';
+import { hasIntro, sanitizeIntro } from './intro';
 export const CLASS_FORMAT = 'band-class';
 /** One's own class as a file. What the page works out for itself is written in. */
 export function toClassFile(view) {
@@ -14,6 +15,7 @@ export function toClassFile(view) {
         title: view.state.title ?? view.default_title,
         subtitle: view.state.subtitle ?? '',
         open_notes: view.state.open_notes,
+        ...(hasIntro(view.state.intro) ? { intro: introOnly(view.state.intro) } : {}),
         members: view.members.map((m) => {
             const { edited: _e, drafted_at: _d, draft_error: _x, told: _t, interview: _i, ...character } = m.character;
             const c = cast.get(m.id);
@@ -31,6 +33,8 @@ export function toClassFile(view) {
         }),
     };
 }
+/** Without what was asked for it, which has real things in it. */
+const introOnly = ({ asks: _a, asked_at: _t, ...rest }) => rest;
 /** A class from a file, or why it isn't one. Nobody is left out quietly. */
 export function readClassFile(raw) {
     const r = (raw && typeof raw === 'object' ? raw : {});
@@ -49,6 +53,7 @@ export function readClassFile(raw) {
         cast: [],
         guests: [],
         characters: {},
+        intro: sanitizeIntro(r.intro),
     };
     const now = new Date().toISOString();
     for (const [i, m] of r.members.entries()) {

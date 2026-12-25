@@ -7,13 +7,14 @@
  * The music itself isn't stored here: eras are spans of months, and their
  * statistics are worked out from the plays whenever the class is opened.
  */
+import { sanitizeIntro } from './intro';
 import { marginOf, sanitizeCaptions, sanitizeInterview, sanitizeTold } from './margin';
 import { PLAYLIST } from './playlist';
 import { ACCESSORIES, HAIR_COLORS, HAIR_STYLES, INSTRUMENTS, KITS, MODIFIER_GROUPS, OUTFITS, SKIN_TONES, LOOK_KINDS, BUILDS, HEIGHTS, BOTTOMS, SHOES, cleanExtras, STORY_SECTIONS, CATALOG, COLOUR_PARTS, FORMS, cleanModifiers, inCatalog, } from './catalog';
 export const noRounds = () => ({ haunts: [], company: [], held: null, edited: false });
 /** Fields a student has; the ones in `edited` are the user's and a redraft leaves them alone. */
 export const CHARACTER_FIELDS = ['name', 'title', 'instrument', 'look', 'scene', 'moods', 'details', 'who', 'life', 'music', 'ending'];
-export const EMPTY_STATE = { title: null, subtitle: null, segments: null, characters: {}, guests: [], cast: [], cast_only: false, open_notes: false, catalog: {}, lore: null };
+export const EMPTY_STATE = { title: null, subtitle: null, segments: null, characters: {}, guests: [], cast: [], cast_only: false, open_notes: false, catalog: {}, lore: null, intro: null };
 export const LIMITS = {
     title: 80,
     subtitle: 140,
@@ -449,6 +450,7 @@ export function sanitizeState(v) {
         open_notes: r.open_notes === true,
         catalog: sanitizeCatalog(r.catalog),
         lore: sanitizeLore(r.lore),
+        intro: sanitizeIntro(r.intro),
     };
 }
 /** A character's stored state, or its defaults. */

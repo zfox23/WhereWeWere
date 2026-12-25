@@ -1308,7 +1308,7 @@ export const server: CheckinTypeServerPlugin = {
     await run('DELETE FROM music_band WHERE user_id = $1', [user_id]);
     // Its characters leave their camps, and its link stops working; invites and notes stay.
     await run('DELETE FROM band_camp_characters WHERE person_id = $1', [user_id]);
-    await run(`UPDATE band_people SET link_token = NULL, link_members = '[]'::jsonb, link_stories = FALSE WHERE person_id = $1`, [user_id]);
+    await run(`UPDATE band_people SET link_token = NULL, link_members = '[]'::jsonb, link_stories = FALSE, link_notes = FALSE WHERE person_id = $1`, [user_id]);
     forgetBand(user_id);
     // Preview lookups are of the songs just deleted.
     await run('DELETE FROM music_previews WHERE user_id = $1', [user_id]);

@@ -29,6 +29,9 @@ import CampsPage from './CampsPage';
 import ClassroomPage from './ClassroomPage';
 import { DebugRoom, DebugRooms } from './DebugPage';
 import { bandHost, isExported } from './host';
+import { Introduction } from './Introduction';
+import { IntroWriter } from './IntroWriter';
+import { useWritingIntro } from './introStore';
 import PeoplePage from './PeoplePage';
 import { GraphicsMeter } from './Picture';
 import StudentPage from './StudentPage';
@@ -47,7 +50,10 @@ function Sky() {
 /** A class, whoever's: the room, and a page for each in it. */
 function Class({ source }) {
     const band = useBandState(source);
-    return (_jsx(BandContext.Provider, { value: band, children: _jsxs(Routes, { children: [_jsx(Route, { index: true, element: _jsx(ClassroomPage, {}) }), _jsx(Route, { path: ":id", element: _jsx(StudentPage, {}) })] }) }));
+    const writing = useWritingIntro() && !band.readOnly;
+    // (What's left of the address: nobody, or whose page it is.)
+    const member = (useParams()['*'] ?? '').split('/')[0] || null;
+    return (_jsxs(BandContext.Provider, { value: band, children: [_jsxs(Routes, { children: [_jsx(Route, { index: true, element: _jsx(ClassroomPage, {}) }), _jsx(Route, { path: ":id", element: _jsx(StudentPage, {}) })] }), writing ? _jsx(IntroWriter, { member: member }) : _jsx(Introduction, { member: member })] }));
 }
 function Visit() {
     const { person = '' } = useParams();
