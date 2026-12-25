@@ -47,6 +47,21 @@ export interface Curtain {
 }
 /** A curtain of northern lights from `x0` to `x1`, that's an equalizer too: it stands taller and burns brighter where the music is strong, lows to the left and highs to the right. */
 export declare function curtain(p: Px, m: Music, x0: number, x1: number, c: Curtain): void;
+/**
+ * Several curtains, one behind another, that are soft at the foot: a whole
+ * sky of them. Their light's added up first and laid down once, which costs a
+ * good deal less than each by itself, and looks the same however the page
+ * puts the picture together. They hang from `x0` to `x1` wherever we look, and
+ * only what's between `from` and `to` is drawn. `below(x)`: where the land hides them.
+ */
+export declare function curtains(p: Px, m: Music, { x0, x1, from, to }: {
+    x0: number;
+    x1: number;
+    from: number;
+    to: number;
+}, all: readonly (Curtain & {
+    soft: number;
+})[], top: number, below: (x: number) => number): void;
 /** Fireflies from `x0` to `x1`, wandering between `y0` and `y1`: with a song on, half of them light on one beat and half on the next. */
 export declare function fireflies(p: Px, m: Music, o: {
     x0: number;

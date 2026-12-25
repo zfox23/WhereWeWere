@@ -142,6 +142,8 @@ export interface Ctx {
     wall: Pt[];
     /** Where what goes with their instrument stands. */
     gear: Pt;
+    /** How big people and what they bring are here: `sizeIn(kit)`, for a room that has one (see the catalog). */
+    size: number;
     /** Out in the weather, or seeing it through windows. */
     outdoors: boolean;
     /** No daylight reaches this room. */
@@ -264,6 +266,8 @@ export declare function moved(c: Ctx, dx: number, draw: () => void): void;
 export declare function growing(c: Ctx, draw: () => void): void;
 /** Something that's drawn live stands on the ground too, its foot at `foot`: throw this shape's shadow. */
 export declare function stands(c: Ctx, s: Shape, foot: number): void;
+/** Paint something, with its foot at (x, y), as big as people are in this room: what it's made of, its lights, what moves and where it's touched. */
+export declare function asBigAs(c: Ctx, x: number, y: number, draw: () => void): void;
 export interface Who {
     character: Character;
     pal: Palette;
@@ -424,8 +428,8 @@ export interface ExtraLook {
         side: -1 | 1;
     };
 }
-/** Someone in the background, about 44 px tall, dancing at `amp` (kept pose by pose, like the students). */
-export declare function extra(p: Px, x: number, y: number, l: ExtraLook, t: number, amp: number, pace?: 1 | 2): void;
+/** Someone in the background, about 44 px tall (`big` times that), dancing at `amp` (kept pose by pose, like the students). */
+export declare function extra(p: Px, x: number, y: number, l: ExtraLook, t: number, amp: number, pace?: 1 | 2, big?: number): void;
 /** Dust or sparks drifting in a box. */
 export declare function motes(p: Px, x: number, y: number, w: number, h: number, n: number, clock: number, col: RGB, a: number, rise?: number): void;
 export declare const glowAt: (p: Px, x: number, y: number, rx: number, ry: number, col: RGB, a: number) => void;

@@ -4,7 +4,7 @@
  * would (a dark line, a band of shadow away from the light, a rim of light
  * toward it), ordered dithering, and a light map. Pure (no DOM).
  */
-import { hex, mix, shine } from '../pixel';
+import { Px, hex, mix, shine } from '../pixel';
 // --- colour --------------------------------------------------------------------
 function toHsl([r, g, b]) {
     r /= 255;
@@ -233,6 +233,60 @@ export function stroke(p, pts, c, clip, a = 1) {
         lx = x;
         ly = y;
     }
+}
+/**
+ * A picture made smaller, `k` of its size, about the point (`ox`, `oy`) it's
+ * drawn from, which stays where it is. An edge is kept hard, and a cell takes
+ * after whatever stands out in it, so that eyes and lines aren't lost.
+ */
+export function shrunk(src, k) {
+    const [ax, ay] = [Math.ceil(src.ox * k), Math.ceil(src.oy * k)];
+    const out = new Px(ax + Math.ceil((src.w - src.ox) * k), ay + Math.ceil((src.h - src.oy) * k));
+    [out.ox, out.oy, out.glass] = [ax, ay, src.glass];
+    const s = src.data;
+    const d = out.data;
+    for (let y = 0; y < out.h; y++) {
+        const y0 = Math.max(0, Math.round(src.oy + (y - ay) / k));
+        const y1 = Math.min(src.h, Math.round(src.oy + (y + 1 - ay) / k));
+        for (let x = 0; x < out.w; x++) {
+            const x0 = Math.max(0, Math.round(src.ox + (x - ax) / k));
+            const x1 = Math.min(src.w, Math.round(src.ox + (x + 1 - ax) / k));
+            let [r, g, b, a] = [0, 0, 0, 0];
+            for (let j = y0; j < y1; j++)
+                for (let i = x0, q = (j * src.w + x0) * 4; i < x1; i++, q += 4) {
+                    const v = s[q + 3];
+                    r += s[q] * v;
+                    g += s[q + 1] * v;
+                    b += s[q + 2] * v;
+                    a += v;
+                }
+            const n = (y1 - y0) * (x1 - x0);
+            if (n <= 0 || !a)
+                continue;
+            [r, g, b] = [r / a, g / a, b / a];
+            // Whichever of them is furthest from the rest.
+            let [far, at] = [-1, 0];
+            for (let j = y0; j < y1; j++)
+                for (let i = x0, q = (j * src.w + x0) * 4; i < x1; i++, q += 4) {
+                    if (s[q + 3] < 200)
+                        continue;
+                    const e = Math.abs(s[q] - r) + Math.abs(s[q + 1] - g) + Math.abs(s[q + 2] - b);
+                    if (e > far)
+                        [far, at] = [e, q];
+                }
+            const even = a / n;
+            const hard = far >= 0;
+            if (hard && even < 120)
+                continue;
+            const pull = hard ? 0.35 : 0;
+            const o = (y * out.w + x) * 4;
+            d[o] = r + (s[at] - r) * pull;
+            d[o + 1] = g + (s[at + 1] - g) * pull;
+            d[o + 2] = b + (s[at + 2] - b) * pull;
+            d[o + 3] = hard ? 255 : even;
+        }
+    }
+    return out;
 }
 // --- dithering -----------------------------------------------------------------
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);

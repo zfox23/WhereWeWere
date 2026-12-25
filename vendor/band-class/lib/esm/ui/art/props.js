@@ -7,7 +7,7 @@ import { modifierGroupOf } from '../../core/catalog';
 import { hex, mix, rng } from '../pixel';
 import { bayer, vivid } from './canvas';
 import { dip } from './dance';
-import { INK, blob, box, ell, flat, glowAt, limb, mod, over, paint, plant, poly, ramp, shadow, wire } from './stage';
+import { INK, asBigAs, blob, box, ell, flat, glowAt, limb, mod, over, paint, plant, poly, ramp, shadow, wire } from './stage';
 import { bigText, cat, dog, isDark, lamp, steam } from './scenery';
 const WALL_PROPS = new Set(['poster', 'neon-sign', 'map', 'string-lights']);
 export function dressRoom(c, who) {
@@ -25,15 +25,19 @@ export function dressRoom(c, who) {
                 onWall(c, id, ...c.wall[wall++ % c.wall.length]);
             else if (floor < c.floor.length) {
                 const [x, y] = c.floor[floor++];
-                for (const s of [-1, 1])
-                    paint(c.near, limb([[x, y - 46], [x + s * 13, y]], [1.2, 1.2]), ramp('#a9744a'), { sh: 0 });
-                onWall(c, id, x, y - 54, c.near);
+                asBigAs(c, x, y, () => {
+                    for (const s of [-1, 1])
+                        paint(c.near, limb([[x, y - 46], [x + s * 13, y]], [1.2, 1.2]), ramp('#a9744a'), { sh: 0 });
+                    onWall(c, id, x, y - 54, c.near);
+                });
             }
         }
-        else if (floor < c.floor.length)
-            onFloor(c, id, ...c.floor[floor++]);
+        else if (floor < c.floor.length) {
+            const [x, y] = c.floor[floor++];
+            asBigAs(c, x, y, () => onFloor(c, id, x, y));
+        }
     }
-    gear(c, who.instrument);
+    asBigAs(c, c.gear[0], c.gear[1], () => gear(c, who.instrument));
     lighting(c, pick('light') ?? 'natural');
     weather(c, pick('weather') ?? 'clear');
 }

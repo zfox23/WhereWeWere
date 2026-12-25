@@ -9,7 +9,7 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronLeft, ChevronRight, Pause, Play, RotateCcw, Search, Sparkles } from 'lucide-react';
-import { KITS, kitsByCategory } from '../core/catalog';
+import { KITS, kitsByCategory, sizeIn } from '../core/catalog';
 import { defaultCharacter, hashString } from '../core/state';
 import { CORE_H, CORE_W, TIMES, easeHours, lightAt, musicOf, newVisit, touch } from './art/stage';
 import { Crowd } from './crowd';
@@ -138,7 +138,7 @@ export function DebugRoom() {
         paintedFor.current = what;
     }, [room, kit, world, visit, rev]);
     const crowd = useRef(new Crowd());
-    useLayoutEffect(() => crowd.current.be(kit, PEOPLE.slice(0, knobs.people)), [kit, knobs.people]);
+    useLayoutEffect(() => crowd.current.be(kit, PEOPLE.slice(0, knobs.people), null, sizeIn(kit)), [kit, knobs.people]);
     const looking = useRef({ cursor: 0, drag: 0, pan: 0, held: false });
     const beats = useRef(0);
     const look = useCallback((still, t) => {

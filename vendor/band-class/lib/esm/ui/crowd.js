@@ -21,8 +21,11 @@ export class Crowd {
     /** Put, but not yet anywhere: there wasn't a picture to be in. */
     unplaced = new Set();
     entering = new Set();
+    /** How big they are here (`sizeIn`). */
+    size = 1;
     /** Who's in the room, in the order they stand. In another room than last time they're simply there, but for `walksIn`. */
-    be(place, ids, walksIn = null) {
+    be(place, ids, walksIn = null, size = 1) {
+        this.size = size;
         const there = place === this.place ? this.people : [];
         if (place !== this.place) {
             this.middle = null;
@@ -45,12 +48,15 @@ export class Crowd {
     step(o, pan, dt, still = false) {
         const n = this.order.length;
         const clear = o.free.to - o.free.from;
-        const apart = n > 1 ? Math.min(APART, Math.max(26, (clear - ELBOW * 2) / (n - 1))) : 0;
+        const z = this.size;
+        const elbow = ELBOW * z;
+        const apart = n > 1 ? Math.min(APART * z, Math.max(26 * z, (clear - elbow * 2) / (n - 1))) : 0;
         const half = (apart * (n - 1)) / 2;
-        const [from, to] = [o.free.from + pan + ELBOW + half, o.free.to + pan - ELBOW - half];
+        const [from, to] = [o.free.from + pan + elbow + half, o.free.to + pan - elbow - half];
         const middle = (from > to ? (from + to) / 2 : Math.max(from, Math.min(to, STAND[0]))) - STAND[0];
         // They keep up with the view, and walk besides.
-        const most = still ? Infinity : PACE * dt + Math.abs(middle - (this.middle ?? middle));
+        // (Small, they've further to go: not much slower.)
+        const most = still ? Infinity : PACE * Math.sqrt(z) * dt + Math.abs(middle - (this.middle ?? middle));
         this.middle = middle;
         const edge = (side) => (side < 0 ? o.free.from - OUT : o.free.to + OUT) + pan - STAND[0];
         const gone = new Set();
@@ -64,12 +70,12 @@ export class Crowd {
                 p.along = edge(i < (n - 1) / 2 ? -1 : 1);
             this.entering.delete(p.id);
             if (!p.leaving)
-                p.back = n > 1 && i % 2 ? BEHIND : 0;
+                p.back = n > 1 && i % 2 ? Math.round(BEHIND * z) : 0;
             const d = Math.max(-most, Math.min(most, aim - p.along)) || 0;
             p.along += d;
             const far = Math.abs(aim - p.along) > 1.5;
             p.walk = still || (!far && Math.abs(d) < 0.35) ? 0 : d > 0 ? 1 : d < 0 ? -1 : 0;
-            p.stride = Math.floor(Math.abs(STAND[0] + p.along) * 0.32);
+            p.stride = Math.floor((Math.abs(STAND[0] + p.along) * 0.32) / z);
             if (p.leaving && !far)
                 gone.add(p);
         }
@@ -85,7 +91,8 @@ export class Crowd {
     }
     /** Whoever is at (x, y) of the room; of two, the one in front. */
     at(x, y) {
-        const hit = this.people.filter((p) => Math.abs(x - STAND[0] - p.along) < 26 && y > STAND[1] - p.back - 78 && y < STAND[1] - p.back + 2);
+        const z = this.size;
+        const hit = this.people.filter((p) => Math.abs(x - STAND[0] - p.along) < 26 * z && y > STAND[1] - p.back - 78 * z && y < STAND[1] - p.back + 2);
         return hit.sort((a, b) => a.back - b.back || Math.abs(x - STAND[0] - a.along) - Math.abs(x - STAND[0] - b.along))[0] ?? null;
     }
 }

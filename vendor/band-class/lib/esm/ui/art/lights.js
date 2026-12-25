@@ -106,6 +106,60 @@ export function curtain(p, m, x0, x1, c) {
         }
     }
 }
+/** How a curtain fades, foot to top. */
+const FADE = Float32Array.from({ length: 129 }, (_, i) => (1 - i / 128) ** 1.25);
+/**
+ * Several curtains, one behind another, that are soft at the foot: a whole
+ * sky of them. Their light's added up first and laid down once, which costs a
+ * good deal less than each by itself, and looks the same however the page
+ * puts the picture together. They hang from `x0` to `x1` wherever we look, and
+ * only what's between `from` and `to` is drawn. `below(x)`: where the land hides them.
+ */
+export function curtains(p, m, { x0, x1, from, to }, all, top, below) {
+    const own = all.map((c) => {
+        const n = max(2, Math.ceil((x1 - x0) / c.wide) + 1);
+        return Array.from({ length: n }, (_, k) => bar(m, k, n));
+    });
+    const H = 400;
+    const sum = new Float32Array(H * 3);
+    // (Two columns at a time: they're soft.)
+    for (let x = floor(from / 2) * 2; x < to; x += 2) {
+        const end = floor(below(x));
+        sum.fill(0);
+        for (const [q, c] of all.entries()) {
+            const bars = own[q];
+            const at = (x - x0) / c.wide;
+            const k = max(0, min(bars.length - 2, floor(at)));
+            const f = clamp(at - k);
+            const s = f * f * (3 - 2 * f);
+            const v = bars[k] * (1 - s) + bars[k + 1] * s;
+            const pleat = 0.72 + 0.2 * sin(x * 0.55 + c.seed * 3 + m.clock * 0.7 + 2 * sin(x * 0.07 - m.clock * 0.3)) + 0.12 * sin(x * 1.7 + c.seed);
+            const tall = c.tall * (0.42 + 0.58 * v) * (0.88 + 0.12 * pleat);
+            const a = c.a * pleat * (0.36 + 0.64 * v);
+            const foot = round(c.foot(x));
+            for (let y = max(top, floor(foot - tall)); y < min(end, foot + c.soft); y++) {
+                const j = foot - y;
+                const u = max(0, j) / tall;
+                const b = a * FADE[floor(min(1, u) * 128)] * (j < c.soft ? (j + c.soft) / (2 * c.soft) : 1);
+                const col = AURORA[floor(min(1, u) * 32)];
+                const i = (y - top) * 3;
+                // (As one light over another.)
+                sum[i] += (1 - sum[i]) * (col[0] / 255) * b;
+                sum[i + 1] += (1 - sum[i + 1]) * (col[1] / 255) * b;
+                sum[i + 2] += (1 - sum[i + 2]) * (col[2] / 255) * b;
+            }
+        }
+        for (let i = 0; i < min(H, end - top); i++) {
+            const [r, g, b] = [sum[i * 3], sum[i * 3 + 1], sum[i * 3 + 2]];
+            const most = max(r, g, b);
+            if (most < 0.012)
+                continue;
+            // (Laid on as paint that's as strong as the light is: over a dark sky it's the same, and it's the same in every browser.)
+            const up = 255 / most;
+            p.rect(x, top + i, 2, 1, [r * up, g * up, b * up], min(0.99, most));
+        }
+    }
+}
 /** Fireflies from `x0` to `x1`, wandering between `y0` and `y1`: with a song on, half of them light on one beat and half on the next. */
 export function fireflies(p, m, o) {
     for (let k = 0; k < o.n; k++) {

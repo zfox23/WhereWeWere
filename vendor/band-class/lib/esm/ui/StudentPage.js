@@ -18,7 +18,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { BookOpen, ChevronUp, Dices, MessageCircleQuestion, Pause, PenLine, Pencil, Play, RefreshCw, Search, Settings } from 'lucide-react';
 import { Cover } from './Cover';
-import { INSTRUMENTS, STORY_SECTIONS } from '../core/catalog';
+import { INSTRUMENTS, STORY_SECTIONS, sizeIn } from '../core/catalog';
 import { defaultCharacter, effectiveItems, hashString } from '../core/state';
 import { isFull, residentOf, sentUntil, whereEveryoneIs, whoIsIn } from '../core/rounds';
 import { SongMix, requestSound, takeHandoff } from './audio';
@@ -274,7 +274,7 @@ export default function StudentPage() {
     const presentKey = present.join('\n');
     useLayoutEffect(() => {
         if (place)
-            crowd.current.be(place, presentKey ? presentKey.split('\n') : [], walked ? id : null);
+            crowd.current.be(place, presentKey ? presentKey.split('\n') : [], walked ? id : null, sizeIn(at.kit));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [place, presentKey]);
     // The room as whoever lives there has it, whosever page this is: the same room for all who are in it.

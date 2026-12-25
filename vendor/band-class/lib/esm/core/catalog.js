@@ -95,7 +95,11 @@ export const KITS = [
     { id: 'greenship', label: 'Starship garden', category: 'scifi', indoor: true, hint: 'the overgrown greenhouse deck of an old starship: vines, fruit trees, bees and a little robot gardener, benches, a pond, and stars streaming past windows as tall as a cathedral\'s; generations, patience, inheritance, looking after things, a journey that others will finish, peace, growing up in between places' },
     { id: 'orsay', label: 'Paris', category: 'cities', indoor: true, hint: 'a dark gallery behind the giant glass clock of the Musée d\'Orsay in Paris, the city seen through its dial: Sacré-Cœur on its hill, slate roofs, the Tuileries, a balloon over the garden at night, paintings in gilt frames; Paris, art, time passing, romance, nostalgia, waiting, looking back' },
     { id: 'junction', label: 'Sky junction', category: 'travel', indoor: false, hint: 'the balcony of a signal box above the clouds, facing a colossal knot of railway lines that cross over and under each other between floating islands, little lit trains on all of them, a red one that hangs under its rail and loops, a bell, brass levers, a sleeping cat; choosing a direction, crossed paths, near misses, many lives at once, wanderlust, finding a way through a muddle' },
+    { id: 'tahoe', label: 'Tahoe ski resort', category: 'days', indoor: false, size: 0.5, hint: 'a ski resort high above Lake Tahoe: skiers and snowboarders, a gondola from peak to peak, a party on the lodge deck, a torchlight parade under the northern lights; winter trips, learning by falling over, speed, showing off, old friends, après-ski' },
 ];
+const sizes = new Map(KITS.map((k) => [k.id, k.size ?? 1]));
+/** How big people are in a room (see `KitItem.size`). */
+export const sizeIn = (kit) => sizes.get(kit) ?? 1;
 const categoryOf = new Map(KITS.map((k) => [k.id, k.category]));
 /** Rooms by category, each category's by name (as they're called now: people rename them), so one is quick to find. */
 export function kitsByCategory(kits) {

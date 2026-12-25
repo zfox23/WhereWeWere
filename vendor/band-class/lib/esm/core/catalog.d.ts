@@ -50,8 +50,12 @@ export type KitCategory = (typeof KIT_CATEGORIES)[number]['id'];
 export interface KitItem extends CatalogItem {
     category: KitCategory;
     indoor: boolean;
+    /** How big people are in it, against how big they're drawn (1 unless said): smaller, in a place with a lot to see near and far. */
+    size?: number;
 }
 export declare const KITS: KitItem[];
+/** How big people are in a room (see `KitItem.size`). */
+export declare const sizeIn: (kit: string) => number;
 /** Rooms by category, each category's by name (as they're called now: people rename them), so one is quick to find. */
 export declare function kitsByCategory<T extends {
     id: string;

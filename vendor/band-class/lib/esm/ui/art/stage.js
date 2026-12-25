@@ -11,12 +11,12 @@
  * and what's close to us (`c.close`) quicker.
  */
 import { Px, hex, lay, mix, rng } from '../pixel';
-import { blob, box, ell, flat, glow, limb, lightFigure, paint, poly, ramp, relight, screen } from './canvas';
+import { blob, box, ell, flat, glow, limb, lightFigure, paint, poly, ramp, relight, screen, shrunk } from './canvas';
 import { modifierGroupOf } from '../../core/catalog';
 import { ARC, FACE, eclipsed, drawStill, bodyReach, bodyZone, castSprite, drawBody, drawShadows, findOpen, findUprights, layGround, nowAt } from './heavens';
 import { dip, nearest, paceOf, stepping, steps, sway } from './dance';
 import { airspace, depths, fallen, flying, layRays, lightAir, raysOf, shineIn } from './rays';
-import { FIG_X, FIG_Y, feelOf, figureFrame, seedOf } from './figure';
+import { feelOf, figureFrame, seedOf } from './figure';
 export const CORE_W = 480;
 export const CORE_H = 300;
 /** Where the student stands. */
@@ -149,7 +149,7 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
         lights: [], ambient: [255, 255, 255], emit: [], emitNear: [], liveBg: [], inside: new Set(), live: [], front: [],
         figure: { ambient: [255, 255, 255], rim: { col: [255, 255, 255], a: 0.2, side: 1 } },
         is: (id, usual = true) => usual !== !!visit?.flipped[id],
-        touch: [], secrets: [], floor: [[60, 286], [420, 284], [100, 294], [380, 294]], wall: [[240, 60]], gear: [308, 280],
+        touch: [], secrets: [], floor: [[60, 286], [420, 284], [100, 294], [380, 294]], wall: [[240, 60]], gear: [308, 280], size: 1,
         outdoors: false, dark: false, fixed: false, heaven: null, flyers: [], ground: null, floorboards: null, depths: null, now: nowAt(TIMES.indexOf(time)),
         close: sized({ ...f, w: f.w + CLOSE_PAD * 2, ox: f.ox + CLOSE_PAD }), layers: [], edge: { l: -f.ox - 0.4 * (f.reach ?? 0) - TUCKED, r: f.w - f.ox + 0.4 * (f.reach ?? 0) + TUCKED }, rate: 0.62, reach: f.reach ?? 0, beyond: 0, from: -f.ox, to: f.w - f.ox, past: 0,
     };
@@ -397,6 +397,84 @@ export function stands(c, s, foot) {
     const { ox, oy } = c.fg;
     c.ground?.uprights.push({ x: s.x + ox, y: s.y + oy, w: s.w, h: s.h, foot: foot + oy, solid: (x, y) => s.has(x - ox, y - oy) });
 }
+const small = new WeakMap();
+/** A student's picture, as big as people are in this room. */
+function asBig(px, size) {
+    if (size === 1)
+        return px;
+    const was = small.get(px);
+    if (was?.size === size)
+        return was.px;
+    const q = shrunk(px, size);
+    small.set(px, { size, px: q });
+    return q;
+}
+/** Paint something, with its foot at (x, y), as big as people are in this room: what it's made of, its lights, what moves and where it's touched. */
+export function asBigAs(c, x, y, draw) {
+    const k = c.size;
+    if (k === 1)
+        return draw();
+    const layers = ['fg', 'near'];
+    const [W, H, UP] = [260, 190, 140];
+    const blank = () => {
+        const q = new Px(W, H);
+        [q.ox, q.oy] = [W / 2 - x, UP - y];
+        return q;
+    };
+    /** Its picture, made small, onto the room's. */
+    const lay = (p, q) => {
+        // (Smaller about its foot.)
+        [q.ox, q.oy] = [W / 2, UP];
+        const t = shrunk(q, k);
+        p.blit(t, x - t.ox, y - t.oy);
+        [q.ox, q.oy] = [W / 2 - x, UP - y];
+    };
+    const own = layers.map((l) => c[l]);
+    const lists = [c.liveBg, c.live, c.front];
+    const painted = [c.emit, c.emitNear];
+    const from = [...lists, ...painted].map((l) => l.length);
+    const [touch, lights] = [c.touch.length, c.lights.length];
+    const mine = layers.map(blank);
+    layers.forEach((l, i) => (c[l] = mine[i]));
+    draw();
+    layers.forEach((l, i) => {
+        c[l] = own[i];
+        lay(c[l], mine[i]);
+    });
+    const again = blank();
+    again.glass = true;
+    lists.forEach((l, n) => {
+        for (let i = from[n]; i < l.length; i++) {
+            const d = l[i];
+            l[i] = (p, m) => {
+                if (x < c.from - 60 || x > c.to + 60)
+                    return;
+                again.data.fill(0);
+                d(again, m);
+                lay(p, again);
+            };
+        }
+    });
+    painted.forEach((l, n) => {
+        for (let i = from[lists.length + n]; i < l.length; i++) {
+            const d = l[i];
+            l[i] = (p) => {
+                const q = blank();
+                q.glass = true;
+                d(q);
+                lay(p, q);
+            };
+        }
+    });
+    // (Never too small for a finger.)
+    for (const z of c.touch.slice(touch)) {
+        const [w, h] = [Math.max(14, z.w * k), Math.max(14, z.h * k)];
+        const [mx, foot] = [x + (z.x + z.w / 2 - x) * k, y + (z.y + z.h - y) * k];
+        Object.assign(z, { x: mx - w / 2, y: foot - h, w, h });
+    }
+    for (const l of c.lights.slice(lights))
+        Object.assign(l, { x: x + (l.x - x) * k, y: y + (l.y - y) * k, rx: l.rx * k, ry: l.ry * k });
+}
 /** The light on the student: its edge is on the side the sun's on (`off` px away), and thinner when it's overhead. */
 function lightOn({ c, rims }, off) {
     if (!c.heaven || !c.outdoors)
@@ -464,14 +542,14 @@ function perform(room, who, m, hours, v, easel, o) {
     // Everyone who's there, each dancing in their own way to the one song. Whoever's further back is drawn first.
     const there = (Array.isArray(who) ? [...who].sort((a, b) => (b.back ?? 0) - (a.back ?? 0)) : who ? [who] : []).map((w) => {
         const feel = feelOf(m.t, m.on ? m.energy : null, m.clock, seedOf(w.character), w.look, m.pace);
-        const px = figureFrame(w.character, w.pal, w.walk ? { ...feel, stride: (w.stride ?? 0) & 7, walk: w.walk, look: w.walk } : feel, lightOn(room, aside));
+        const px = asBig(figureFrame(w.character, w.pal, w.walk ? { ...feel, stride: (w.stride ?? 0) & 7, walk: w.walk, look: w.walk } : feel, lightOn(room, aside)), c.size);
         return { px, x: STAND[0] + Math.round(w.along ?? 0), y: STAND[1] - (w.back ?? 0), other: w.other };
     });
     if (ground && heaven && o.shade !== 'none') {
         // Behind a hill or a tower, the sun throws next to nothing.
         const a = (now.kind === 'sun' ? 0.44 : 0.26) * now.a * (0.25 + 0.75 * now.seen);
         p.casting = { ground, sun: { aside, y: now.y + fg.oy }, hz: ground.hz + fg.oy, a, w: fg.w, h: fg.h, dx: fg.ox - p.ox, dy: fg.oy - p.oy };
-        drawShadows(p, p.casting, there.map((f) => ({ px: f.px, x: f.x - FIG_X + p.ox, y: f.y - FIG_Y + p.oy, foot: FIG_Y })), o.shade === 'too');
+        drawShadows(p, p.casting, there.map((f) => ({ px: f.px, x: f.x - f.px.ox + p.ox, y: f.y - f.px.oy + p.oy, foot: f.px.oy })), o.shade === 'too');
     }
     o.rays?.(p, 'ground');
     const casting = p.casting;
@@ -487,9 +565,9 @@ function perform(room, who, m, hours, v, easel, o) {
     for (const f of there) {
         // Touched, they hop.
         const s = f.other ? Infinity : m.since('student');
-        const hop = s < 0.5 ? Math.round(9 * Math.sin((s / 0.5) * Math.PI)) : 0;
-        shadow(p, f.x, f.y, 20 - (hop >> 1));
-        p.blit(f.px, f.x - FIG_X, f.y - FIG_Y - hop);
+        const hop = s < 0.5 ? Math.round(9 * c.size * Math.sin((s / 0.5) * Math.PI)) : 0;
+        shadow(p, f.x, f.y, Math.round(20 * c.size) - (hop >> 1));
+        p.blit(f.px, f.x - f.px.ox, f.y - f.px.oy - hop);
     }
     // (With nowhere to look, as in a thumbnail, what's at the edges would only be in the way.)
     const close = !!c.reach && o.close;
@@ -975,25 +1053,27 @@ export function plant(p, x, y, size, pot, leaf = hex('#4d9a5b'), seed = 1) {
     paint(p, box(Math.round(x - w - 1), Math.round(y - size * 0.45), Math.round(w * 2 + 3), 3), ramp(pot), { sh: 1, hi: 1 });
 }
 const people = new Map();
-/** Someone in the background, about 44 px tall, dancing at `amp` (kept pose by pose, like the students). */
-export function extra(p, x, y, l, t, amp, pace = 1) {
+/** Someone in the background, about 44 px tall (`big` times that), dancing at `amp` (kept pose by pose, like the students). */
+export function extra(p, x, y, l, t, amp, pace = 1, big = 1) {
     const size = amp < 0.12 ? 0 : amp < 0.6 ? 0.5 : 1;
     // Idle, they only breathe.
     const down = size ? steps(dip(t)) : mod(t, 2) < 1 ? 0 : 1;
     const side = size ? steps(sway(t, pace)) : 0;
     const foot = size > 0.2 ? stepping(t, pace) : 0;
     const sh = l.shade;
-    const key = `${l.skin}|${l.hair}|${l.top}|${l.bottom}|${l.arms}|${l.hairStyle}|${sh ? `${sh.ambient}${sh.rim}${sh.a}${sh.side}` : ''}|${down},${side},${foot}|${size}`;
+    const key = `${l.skin}|${l.hair}|${l.top}|${l.bottom}|${l.arms}|${l.hairStyle}|${sh ? `${sh.ambient}${sh.rim}${sh.a}${sh.side}` : ''}|${down},${side},${foot}|${size}|${big}`;
     let q = people.get(key);
     if (!q) {
         q = person(l, down, side, foot, size);
+        if (big !== 1)
+            q = shrunk(q, big);
         if (people.size > 1800)
             people.clear();
         people.set(key, q);
     }
     if (p.casting)
-        castSprite(p, q, Math.round(x) - 28 + p.ox, Math.round(y) - 66 + p.oy, 66);
-    p.blit(q, x - 28, y - 66);
+        castSprite(p, q, Math.round(x) - q.ox + p.ox, Math.round(y) - q.oy + p.oy, q.oy);
+    p.blit(q, x - q.ox, y - q.oy);
 }
 function person(l, down, side, foot, amp) {
     const q = new Px(56, 70);

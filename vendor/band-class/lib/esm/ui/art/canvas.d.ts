@@ -52,6 +52,12 @@ export declare function flat(p: Px, s: Shape, c: RGB, a?: number): void;
 export declare function dots(p: Px, x: number, y: number, rows: readonly string[], key: Record<string, RGB>, flip?: boolean): void;
 /** A curved stroke through three points (or straight between two), kept inside `clip` when given. */
 export declare function stroke(p: Px, pts: readonly Pt[], c: RGB, clip?: Shape, a?: number): void;
+/**
+ * A picture made smaller, `k` of its size, about the point (`ox`, `oy`) it's
+ * drawn from, which stays where it is. An edge is kept hard, and a cell takes
+ * after whatever stands out in it, so that eyes and lines aren't lost.
+ */
+export declare function shrunk(src: Px, k: number): Px;
 /** The dither threshold at a pixel, 0..1. */
 export declare const bayer: (x: number, y: number) => number;
 /** A number 0..1 for a whole-numbered place, always the same one. */

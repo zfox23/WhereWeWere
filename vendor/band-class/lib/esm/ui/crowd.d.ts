@@ -21,8 +21,10 @@ export declare class Crowd {
     /** Put, but not yet anywhere: there wasn't a picture to be in. */
     private unplaced;
     private entering;
+    /** How big they are here (`sizeIn`). */
+    private size;
     /** Who's in the room, in the order they stand. In another room than last time they're simply there, but for `walksIn`. */
-    be(place: string, ids: readonly string[], walksIn?: string | null): void;
+    be(place: string, ids: readonly string[], walksIn?: string | null, size?: number): void;
     /** On by `dt` seconds, looking `pan` px along. `still`: everyone's at once where they're going. */
     step(o: Outlook, pan: number, dt: number, still?: boolean): void;
     get here(): readonly Standing[];
