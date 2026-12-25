@@ -1,15 +1,16 @@
 import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
-/** Band Camp — a character's card, and the drawer: who's here, whom one brings, and the journal. */
+/** Band Camp — a character's card, and the drawer: who's here, whom one brings, and the journal (Journal.tsx). */
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ExternalLink, Trash2, X } from 'lucide-react';
-import { INSTRUMENTS, MAX_BROUGHT, MAX_CAMP_NAME, SHARES, firstLine, spotById, whenLine, } from '../core';
+import { ExternalLink, X } from 'lucide-react';
+import { INSTRUMENTS, MAX_BROUGHT, MAX_CAMP_NAME, SHARES, firstLine, whenLine, } from '../core';
 import { bandApi, campApi } from './api';
 import { displayName, firstName, longSpan, shortSpan } from './format';
-import { bandHost, isExported } from './host';
+import { bandHost } from './host';
 import { InlineConfirm } from './InlineConfirm';
 import { InviteForm } from './InviteForm';
 import { Cover } from './Cover';
+import { JournalTab } from './Journal';
 import { INPUT, MAIN_BUTTON, PILL } from './Plain';
 import { STORY } from './theme';
 import { SOMEONE_ELSES, UNRECORDED, track } from './track';
@@ -38,12 +39,12 @@ export function CampCard({ camp, who, person, mine, actions, onClose }) {
     const names = { a: 'You', b: theirName };
     return (_jsxs("section", { role: "dialog", "aria-label": who.name || 'A student with no name yet', className: `${own ? '' : UNRECORDED} absolute inset-x-2 bottom-16 z-20 max-h-[60%] space-y-3 overflow-y-auto rounded-2xl border border-white/10 bg-[#15131b]/95 p-4 text-xs shadow-xl backdrop-blur-md sm:inset-x-auto sm:left-4 sm:top-16 sm:bottom-auto sm:max-h-[calc(100%-9rem)] sm:w-[330px]`, children: [_jsxs("div", { className: "flex items-start gap-2", children: [_jsxs("div", { className: "min-w-0 flex-1", children: [_jsx("h2", { className: "text-lg font-semibold leading-tight text-stone-50", children: who.name || 'No name yet' }), who.title && (_jsx("p", { className: "italic text-stone-400", style: { fontFamily: STORY }, children: who.title })), _jsxs("p", { className: "mt-1 text-stone-400", children: [own ? 'Yours' : `${person?.name ?? 'Someone'}’s`, " \u00B7 ", longSpan(who.from, who.to), " \u00B7 ", (INSTRUMENTS.find((i) => i.id === who.instrument)?.label ?? '').toLowerCase()] })] }), _jsx("button", { type: "button", onClick: onClose, "aria-label": "Close", className: "p-1 text-stone-400 hover:text-white", children: _jsx(X, { size: 16 }) })] }), _jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [actions, who.can_open && (_jsxs(Link, { to: own ? `${base}/${who.member_id}` : `${base}/visit/${encodeURIComponent(who.person_id)}/${who.member_id}`, onClick: () => track('Student opened', { student: own ? who.name || 'No name yet' : SOMEONE_ELSES, from: 'Band Camp' }), className: PILL, children: ["Their page ", _jsx(ExternalLink, { size: 12 })] }))] }), common && (_jsxs("div", { className: "space-y-1.5 rounded-lg border border-amber-300/20 bg-amber-300/5 p-3", children: [_jsxs("h3", { className: SMALL_HEAD, children: ["With ", mine?.name ? firstName(mine.name) : 'yours'] }), _jsxs("p", { className: "text-stone-200", children: [whenLine(common), "."] }), common.artists.length + common.songs.length === 0 ? (_jsx("p", { className: "text-stone-400", children: "No music in common. Yet." })) : (_jsxs("ul", { className: "space-y-1", children: [common.songs.slice(0, 4).map((s) => (_jsxs("li", { className: "text-stone-300", children: ["\u201C", s.name, "\u201D by ", s.artist, " ", _jsxs("span", { className: "text-stone-500", children: ["\u00B7 ", firstLine(s, names)] })] }, `s-${s.name}-${s.artist}`))), common.artists.slice(0, 5).map((a) => (_jsxs("li", { className: "text-stone-300", children: [a.name, " ", _jsxs("span", { className: "text-stone-500", children: ["\u00B7 ", firstLine(a, names)] })] }, `a-${a.name}`)))] }))] })), who.songs.length > 0 && (_jsxs("div", { className: "space-y-2", children: [_jsx("h3", { className: SMALL_HEAD, children: "Top songs" }), _jsx("ul", { className: "space-y-1.5", children: who.songs.slice(0, 5).map((s) => (_jsxs("li", { className: "flex items-center gap-2", children: [_jsx(Cover, { artId: s.art_id, album: s.album, song: `${s.artists[0] ?? ''} ${s.title}`, className: "h-7 w-7 rounded" }), _jsxs("span", { className: "min-w-0", children: [_jsx("span", { className: "block truncate text-stone-100", children: s.title }), _jsx("span", { className: "block truncate text-stone-500", children: s.artists.join(', ') })] })] }, s.song_key))) })] }))] }));
 }
-export function CampDrawer({ tab, camp, here, talks, onChanged, onDone }) {
+export function CampDrawer({ tab, camp, cast, here, talks, onChanged, onDone }) {
     if (tab === 'people')
         return _jsx(PeopleTab, { camp: camp, here: here, onChanged: onChanged });
     if (tab === 'bring')
         return _jsx(BringTab, { camp: camp, onChanged: onChanged, onDone: onDone });
-    return _jsx(JournalTab, { camp: camp, talks: talks });
+    return _jsx(JournalTab, { camp: camp, cast: cast, talks: talks });
 }
 function useAttempt() {
     const [error, setError] = useState(null);
@@ -130,13 +131,4 @@ function BringTab({ camp, onChanged, onDone }) {
                     });
                     setBusy(false);
                 }, children: chosen.size ? `Bring ${chosen.size === 1 ? 'them' : `these ${chosen.size}`}` : 'Bring nobody' }))] }));
-}
-const when = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-function JournalTab({ camp, talks }) {
-    const { error, attempt } = useAttempt();
-    const [asking, setAsking] = useState(null);
-    return (_jsxs("div", { className: "space-y-5", children: [!camp.can_talk && !isExported() && _jsx("p", { className: "text-xs text-amber-200", children: camp.mine ? 'Set up an LLM and your camp’s characters can talk to each other.' : 'The host hasn’t set up an LLM, so nobody here can find the words yet.' }), _jsx(Problem, { text: error }), talks.length === 0 && (_jsx("p", { className: "text-sm text-stone-400", style: { fontFamily: STORY }, children: "Nothing written yet. Walk one of yours up to somebody and get them talking." })), talks.map((t) => (_jsxs("article", { className: "space-y-1.5 border-b border-white/5 pb-4 last:border-0", children: [_jsxs("header", { className: "flex items-start gap-2", children: [_jsxs("div", { className: "min-w-0 flex-1", children: [_jsxs("h3", { className: "text-sm text-stone-100", children: [firstName(t.a.name), " & ", firstName(t.b.name)] }), _jsx("p", { className: "text-[11px] text-stone-500", children: [spotById(t.spot ?? '') && `by ${spotById(t.spot).label}`, when(t.at), t.alone && 'by themselves'].filter(Boolean).join(' · ') })] }), t.removable && t.status !== 'writing' && (_jsx("button", { type: "button", onClick: () => setAsking(t.id), "aria-label": "Tear this page out", className: "p-1 text-stone-500 hover:text-red-200", children: _jsx(Trash2, { size: 13 }) }))] }), asking === t.id && (_jsx(InlineConfirm, { message: "Tear this page out, for everyone?", confirmLabel: "Tear it out", onConfirm: () => {
-                            setAsking(null);
-                            void attempt(() => campApi.removeTalk(camp.id, t.id));
-                        }, onCancel: () => setAsking(null) })), t.status === 'writing' && _jsx("p", { className: "text-xs text-stone-500", children: "They\u2019re finding the words\u2026" }), t.status === 'failed' && _jsx("p", { className: "text-xs text-stone-500", children: t.error ?? 'The words didn’t come.' }), _jsx("div", { className: "space-y-1.5 text-[14px] leading-relaxed text-stone-200", style: { fontFamily: STORY }, children: t.lines.map((l, i) => (_jsxs("p", { children: [_jsxs("span", { className: "font-sans text-[11px] text-amber-200/80", children: [firstName(t[l.by].name), " "] }), l.text] }, i))) })] }, t.id)))] }));
 }
