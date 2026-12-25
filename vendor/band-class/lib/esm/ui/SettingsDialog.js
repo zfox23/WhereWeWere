@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronRight, PenLine, SlidersHorizontal, Sparkles, UserPlus, X } from 'lucide-react';
 import { PAINTS, graphics, useGraphics } from './graphics';
+import { forgetSound } from './audio';
 import { bandHost } from './host';
 import { hasIntro } from '../core/intro';
 import { beginIntro, introKey, writeIntro } from './introStore';
@@ -63,6 +64,7 @@ function IntroSettings({ onClose }) {
     const running = !!job && ['pending', 'running'].includes(job.status);
     return (_jsxs(_Fragment, { children: [hasIntro(intro) && (_jsx(Row, { icon: _jsx(UserPlus, { size: 16 }), title: "New visitor", about: readOnly ? 'Forget who’s been here, and introduce the class again from the start.' : 'See your introduction as somebody new would, from the start.', onClick: () => {
                     beginIntro(introKey(source));
+                    forgetSound();
                     onClose();
                     navigate(home);
                 } })), !readOnly && (_jsxs(_Fragment, { children: [_jsx(Row, { icon: _jsx(Sparkles, { size: 16 }), title: intro?.asked_at ? 'Prepare the intro writer again' : 'Prepare the intro writer', about: !view.llm_configured ? 'Set up the LLM first. (You can write without it: there are questions here already.)' : running ? 'Something’s being written just now. Try again when it’s done.' : 'Your LLM goes through each student’s era, and decides who asks you what. It only asks: the words are yours. It takes a few minutes.', disabled: !view.llm_configured || running, onClick: () => {

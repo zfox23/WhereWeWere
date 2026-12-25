@@ -44,7 +44,30 @@ export const soundWanted = () => {
         return false;
     }
 };
+/** Whether sound's ever been on here. (It's only ever put down as off by somebody who had it on.) */
+let tried = false;
+export const soundTried = () => {
+    try {
+        return tried || localStorage.getItem(SOUND_KEY) !== null;
+    }
+    catch {
+        return tried;
+    }
+};
+/** For the next person at the same screen: as if it never had been. (Left alone while it's playing: they can hear it.) */
+export const forgetSound = () => {
+    if (live)
+        return;
+    tried = false;
+    try {
+        localStorage.removeItem(SOUND_KEY);
+    }
+    catch {
+        /* private mode */
+    }
+};
 export const rememberSound = (on) => {
+    tried = true;
     try {
         localStorage.setItem(SOUND_KEY, on ? 'on' : 'off');
     }

@@ -26,6 +26,9 @@
  */
 import { type Groove, type Hearing } from './tempo';
 export declare const soundWanted: () => boolean;
+export declare const soundTried: () => boolean;
+/** For the next person at the same screen: as if it never had been. (Left alone while it's playing: they can hear it.) */
+export declare const forgetSound: () => void;
 export declare const rememberSound: (on: boolean) => void;
 /** Half of full loudness until the user picks. */
 export declare const DEFAULT_VOLUME = 0.5;

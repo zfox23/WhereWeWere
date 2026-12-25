@@ -4,7 +4,8 @@
  * the classroom and a student's page. Sound that was on last time is "armed":
  * the first click anywhere starts it. Once started in this visit, a page
  * starts it at once, so going from the classroom to a student keeps playing.
- * The M key turns it on and off.
+ * The M key turns it on and off. Until it's been on once, on this device, the
+ * button pulses: there's a lot to hear, and nobody would know.
  *
  * While it's on it's only the speaker; the slider slides out under a mouse or
  * for the keyboard. With a finger, a tap brings the slider out, another on the

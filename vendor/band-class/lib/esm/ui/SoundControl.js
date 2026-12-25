@@ -5,7 +5,8 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
  * the classroom and a student's page. Sound that was on last time is "armed":
  * the first click anywhere starts it. Once started in this visit, a page
  * starts it at once, so going from the classroom to a student keeps playing.
- * The M key turns it on and off.
+ * The M key turns it on and off. Until it's been on once, on this device, the
+ * button pulses: there's a lot to hear, and nobody would know.
  *
  * While it's on it's only the speaker; the slider slides out under a mouse or
  * for the keyboard. With a finger, a tap brings the slider out, another on the
@@ -13,9 +14,23 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
  */
 import { useEffect, useRef, useState } from 'react';
 import { Volume1, Volume2, VolumeX } from 'lucide-react';
-import { getVolume, onSoundRequest, onVolume, rememberSound, setSoundLive, setVolume, soundLive, soundWanted } from './audio';
+import { getVolume, onSoundRequest, onVolume, rememberSound, setSoundLive, setVolume, soundLive, soundTried, soundWanted } from './audio';
+import { AMBER } from './theme';
 /** How long the slider stays out after a finger last touched it (ms). */
 const STAYS = 3000;
+/** Something swelling out from behind a button and fading, over and over. (By itself, so that a host's styles needn't know of it.) */
+function Pulse() {
+    const ref = useRef(null);
+    const still = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    useEffect(() => {
+        if (still)
+            return;
+        const swell = ref.current?.animate?.([{ opacity: 1, transform: 'scale(0.4)' }, { opacity: 0, transform: 'scale(1)' }], { duration: 3000, easing: 'ease-out', iterations: Infinity });
+        return () => swell?.cancel();
+    }, [still]);
+    // Behind the button (-z-10, in the control's own layers), and further out than it all round. For somebody who'd rather nothing moved, a ring.
+    return _jsx("span", { ref: ref, "aria-hidden": true, "data-pulse": true, className: `pointer-events-none absolute -z-10 rounded-full ${still ? '-inset-1.5 border-2 border-white/80' : '-inset-6 bg-white opacity-0'}` });
+}
 /** Whether the slider is out, by what brings it out; and what the control has to listen for. */
 function useOpen() {
     const root = useRef(null);
@@ -148,16 +163,17 @@ export function SoundControl({ engine, onChange, listeningLabel = 'Listening · 
     /** With sound on, a finger that finds only the speaker brings the slider out, and doesn't mute. */
     const opens = useRef(false);
     const slider = !on || open;
+    const inviting = !on && !soundTried();
     const pct = Math.round(volume * 100);
     const Icon = !on ? VolumeX : volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
     // One pill: the speaker turns sound on and off; the slider beside it sets the volume, for when it's off, too.
-    return (_jsxs("div", { ...listeners, className: `flex h-10 items-center rounded-full border bg-black/60 px-1 text-xs shadow-lg sm:h-12 sm:px-1.5 sm:text-sm backdrop-blur-sm transition-opacity duration-300 ${grows === 'left' ? 'flex-row-reverse' : ''} ${on ? `border-amber-300/70 text-amber-200 ${open ? '' : 'opacity-60'}` : 'border-white/30 text-stone-100'}`, onPointerDown: (e) => e.stopPropagation(), title: `Volume ${pct}% · M to ${on ? 'mute' : 'listen'}`, children: [_jsxs("button", { type: "button", onPointerDown: (e) => void (opens.current = e.pointerType !== 'mouse' && on && !open), onClick: (e) => {
-                    if (opens.current)
-                        touch();
-                    else
-                        toggle(e);
-                    opens.current = false;
-                }, "aria-pressed": on, "aria-label": on ? listeningLabel : armed ? 'Click anywhere to listen' : 'Click to listen', "aria-keyshortcuts": "M", className: `flex h-8 items-center gap-1.5 rounded-full px-2 font-semibold sm:h-9 sm:px-2.5 ${on ? 'hover:bg-amber-300/15' : 'bg-white/10 hover:bg-white/20'}`, children: [_jsx(Icon, { className: "h-[18px] w-[18px] sm:h-[22px] sm:w-[22px]" }), !on && _jsx("span", { children: "Listen" })] }), _jsx("div", { className: `flex h-8 items-center overflow-hidden transition-[width,opacity] duration-300 motion-reduce:transition-none ${slider ? 'w-[84px] sm:w-[138px]' : 'w-0 opacity-0'}`, children: _jsx("input", { type: "range", min: 0, max: 100, step: 1, value: pct, onPointerDown: (e) => {
+    return (_jsxs("div", { ...listeners, className: `isolate flex h-10 items-center rounded-full border bg-black/60 px-1 text-xs shadow-lg sm:h-12 sm:px-1.5 sm:text-sm backdrop-blur-sm transition-opacity duration-300 ${grows === 'left' ? 'flex-row-reverse' : ''} ${on ? `border-amber-300/70 text-amber-200 ${open ? '' : 'opacity-60'}` : 'border-white/30 text-stone-100'}`, onPointerDown: (e) => e.stopPropagation(), title: `Volume ${pct}% · M to ${on ? 'mute' : 'listen'}`, children: [_jsxs("span", { className: "relative flex", children: [inviting && _jsx(Pulse, {}), _jsxs("button", { type: "button", onPointerDown: (e) => void (opens.current = e.pointerType !== 'mouse' && on && !open), onClick: (e) => {
+                            if (opens.current)
+                                touch();
+                            else
+                                toggle(e);
+                            opens.current = false;
+                        }, "aria-pressed": on, "aria-label": on ? listeningLabel : armed ? 'Click anywhere to listen' : 'Click to listen', "aria-keyshortcuts": "M", className: `flex h-8 items-center gap-1.5 rounded-full px-2 font-semibold sm:h-9 sm:px-2.5 ${on ? 'hover:bg-amber-300/15' : inviting ? 'text-stone-900 hover:brightness-110' : 'bg-white/10 hover:bg-white/20'}`, style: inviting ? { background: AMBER } : undefined, children: [_jsx(Icon, { className: "h-[18px] w-[18px] sm:h-[22px] sm:w-[22px]" }), !on && _jsx("span", { children: "Listen" })] })] }), _jsx("div", { className: `flex h-8 items-center overflow-hidden transition-[width,opacity] duration-300 motion-reduce:transition-none ${slider ? 'w-[84px] sm:w-[138px]' : 'w-0 opacity-0'}`, children: _jsx("input", { type: "range", min: 0, max: 100, step: 1, value: pct, onPointerDown: (e) => {
                         if (e.pointerType !== 'mouse')
                             touch();
                         drag();
