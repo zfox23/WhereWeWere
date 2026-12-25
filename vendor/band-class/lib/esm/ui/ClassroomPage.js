@@ -4,14 +4,14 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
  * months under them. Things on its walls answer a touch (art/classroom.ts).
  * A click or a tap on somebody opens their page. With sound on, whoever's
  * nearest to the cursor (on a touch screen, to where a finger has dragged the
- * listening spot) is heard, and nobody else.
+ * listening spot) is heard; between two, their songs fade into each other.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronDown, Headphones, Loader2, MapPin, Maximize, Minus, Plus, Settings, Shirt, Sparkles, Tent, Users, House } from 'lucide-react';
 import { clampView, homeView, pinch, shownFraction, zoomAt, MAX_ZOOM } from './zoom';
 import { campFor } from './campSnapshot';
-import { ClassAudio, nearestTo } from './audio';
+import { ClassAudio, heardFrom } from './audio';
 import { SoundControl } from './SoundControl';
 import { SettingsDialog } from './SettingsDialog';
 import { LETS_TALK } from './IntroPieces';
@@ -218,7 +218,7 @@ export default function ClassroomPage() {
                 out.set(t.song_key, { title: t.title, artist: t.artists.join(', ') });
         return out;
     }, [inRoom]);
-    // The whole class dances to the song heard, and the board says what it is.
+    // The whole class dances to the loudest song heard, and the board says what it is.
     // The room is lit by the hour it is here; posters and books take the class's album colours.
     const [hour, setHour] = useState(() => hourOf(new Date()));
     useEffect(() => {
@@ -310,7 +310,7 @@ export default function ClassroomPage() {
     /** Listen from `pt` (`solo`: the student right there). */
     const listenAt = (pt, solo) => {
         setSolo(solo);
-        audio.listenTo(nearestTo(points, pt, solo, reach, audio.listeningTo));
+        audio.hear(heardFrom(points, pt, solo, reach));
     };
     /** The student somebody's listening to for having gone right up to them. */
     const [solo, setSolo] = useState(null);
@@ -505,7 +505,7 @@ export default function ClassroomPage() {
         setOnThing(false);
         setAtDoor(null);
         setSolo(null);
-        audio.listenTo(null);
+        audio.hear(new Map());
     };
     /** Whether a click is one: not the end of a drag. */
     const clicked = () => {

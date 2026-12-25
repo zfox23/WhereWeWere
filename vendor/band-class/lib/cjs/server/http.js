@@ -3,6 +3,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.sizeParam = exports.songParam = exports.param = exports.bodyOf = exports.route = exports.Refusal = void 0;
 exports.ownId = ownId;
+exports.sendBytes = sendBytes;
 exports.sendMedia = sendMedia;
 /** Something to tell the person who asked. */
 class Refusal extends Error {
@@ -55,6 +56,19 @@ const songParam = (req) => {
 exports.songParam = songParam;
 const sizeParam = (req) => (req.query.size === 'large' ? 'large' : 'thumb');
 exports.sizeParam = sizeParam;
+/** Send bytes, or the part of them that's asked for: a browser can only move about in a song it can ask for parts of. */
+function sendBytes(res, body) {
+    res.set('Accept-Ranges', 'bytes');
+    const parts = res.req.range(body.length);
+    if (parts === -1)
+        return void res.status(416).set('Content-Range', `bytes */${body.length}`).end();
+    if (!Array.isArray(parts) || parts.type !== 'bytes' || parts.length !== 1)
+        return void res.send(body);
+    const [{ start, end }] = parts;
+    res.status(206).set('Content-Range', `bytes ${start}-${end}/${body.length}`);
+    // (Not `send`: it would hold the part up against what was kept of the whole.)
+    res.set('Content-Length', String(end - start + 1)).end(res.req.method === 'HEAD' ? undefined : body.subarray(start, end + 1));
+}
 /**
  * Send a cover or a preview of somebody else's. Kept by the browser only for
  * a while: it stops being theirs to see when the invite (or link) does.
@@ -67,5 +81,5 @@ function sendMedia(res, media) {
     if ('file' in media)
         res.sendFile(media.file);
     else
-        res.send(media.body);
+        sendBytes(res, media.body);
 }

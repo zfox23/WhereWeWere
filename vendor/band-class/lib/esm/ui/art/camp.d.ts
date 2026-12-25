@@ -14,7 +14,7 @@
 import type { Character } from '../../core/state';
 import type { Sight } from '../../core/camp/sights';
 import type { Where } from '../../core/camp/wander';
-import { Px } from '../pixel';
+import { Px, type RGB } from '../pixel';
 import { type Palette } from './figure';
 import { type SightCtx } from './campsights';
 import { type Airspace } from './rays';
@@ -62,6 +62,8 @@ export interface Look {
     mid: number;
     w: number;
 }
+/** The little waves at the water's edge. */
+export declare const FOAM: RGB;
 export declare function buildCamp(time: Time, h: number, visit?: Visit): Camp;
 export interface Camper {
     key: string;

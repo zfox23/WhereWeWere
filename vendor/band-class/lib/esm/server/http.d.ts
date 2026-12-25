@@ -14,6 +14,8 @@ export declare const param: (req: Request, name: string) => string;
 export declare function ownId(req: Request, name: string): string;
 export declare const songParam: (req: Request) => string;
 export declare const sizeParam: (req: Request) => 'thumb' | 'large';
+/** Send bytes, or the part of them that's asked for: a browser can only move about in a song it can ask for parts of. */
+export declare function sendBytes(res: Response, body: Buffer): void;
 /**
  * Send a cover or a preview of somebody else's. Kept by the browser only for
  * a while: it stops being theirs to see when the invite (or link) does.

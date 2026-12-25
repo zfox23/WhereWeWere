@@ -263,12 +263,22 @@ async function lookUp({ userId, songKey, title, artist, album }: QueuedLookup): 
   return url;
 }
 
+/** The last few previews fetched, by address: a browser asks for one in several parts, and comes back for more. */
+const fetched = new Map<string, Promise<{ contentType: string; body: Buffer }>>();
+const FETCHED = 24;
+
 /** A song's preview audio (looked up before), fetched from Apple; null when it has none. */
 export async function getPreviewAudio(userId: string, songKey: string): Promise<{ contentType: string; body: Buffer } | null> {
   const row = (await query(`SELECT preview_url FROM music_previews WHERE user_id = $1 AND song_key = $2`, [userId, songKey])).rows[0];
   const url = row?.preview_url as string | undefined;
   if (!url || !PREVIEW_HOST.test(new URL(url).hostname)) return null;
-  return fetchPublic(url, { typePrefix: 'audio/', maxBytes: MAX_PREVIEW_BYTES });
+  const audio = fetched.get(url) ?? fetchPublic(url, { typePrefix: 'audio/', maxBytes: MAX_PREVIEW_BYTES });
+  // (Last asked for, last to go. One that couldn't be had is asked for again.)
+  fetched.delete(url);
+  fetched.set(url, audio);
+  for (const old of [...fetched.keys()].slice(0, -FETCHED)) fetched.delete(old);
+  audio.catch(() => fetched.get(url) === audio && fetched.delete(url));
+  return audio;
 }
 
 // ---- Backup ---------------------------------------------------------------

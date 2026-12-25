@@ -10,6 +10,7 @@
 import { Camps } from './camp';
 import type { BandHost, JobContext, Queryable } from './host';
 import type { BandState } from '../core';
+export { sendBytes } from './http';
 export declare function createBand(host: BandHost): {
     router: import("express-serve-static-core").Router;
     openRouter: import("express-serve-static-core").Router;

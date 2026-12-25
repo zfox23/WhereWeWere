@@ -26,6 +26,8 @@ import { INK, RAY_PAN, RAY_SPARE, blob, box, buildRoom, byRows, glimmer, over, t
 /** What's `rate` far off is drawn this much along from where it was painted. */
 const slip = (look, rate) => (1 - rate) * (look.mid - CAMP_W / 2);
 const PAL = { primary: hex('#c8553d'), secondary: hex('#f2c46d'), accent: hex('#3f8f8a') };
+/** The little waves at the water's edge. */
+export const FOAM = [244, 250, 255];
 /** The grass's edge along the water. */
 const shoreAt = (x) => SHORE - 12 + Math.sin(x * 0.021) * 3 + Math.sin(x * 0.057 + 1) * 2;
 export function buildCamp(time, h, visit) {
@@ -167,12 +169,14 @@ function paintCamp(c, things, farOff, look) {
             for (const q of [-2, 0, 2])
                 fg.line(x + q * 0.6, y, x + q, y - 3 - (i % 3), i % 2 ? grass[3] : grass[0]);
     }
-    // Little waves along the sand (they go by with the ground, not the lake).
+    // Little waves along the sand (they go by with the ground, not the lake), and behind whatever stands there.
+    const clear = (x, y) => !fg.data[((y + fg.oy) * fg.w + x + fg.ox) * 4 + 3];
     c.live.push((p, m) => {
         for (let x = L; x < R; x++) {
             const w = Math.sin(m.clock * 0.9 + x * 0.05) * 1.2 + Math.sin(x * 0.13 + m.clock * 0.4) * 0.8;
-            if ((x + Math.floor(m.clock * 3)) % 5)
-                p.set(x, Math.round(shoreAt(x) - 3 + w), [244, 250, 255], 0.5);
+            const y = Math.round(shoreAt(x) - 3 + w);
+            if ((x + Math.floor(m.clock * 3)) % 5 && clear(x, y))
+                p.set(x, y, FOAM, 0.5);
         }
     });
     cabins(c, dark);

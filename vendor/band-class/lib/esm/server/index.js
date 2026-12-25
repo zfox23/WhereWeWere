@@ -16,6 +16,7 @@ import { runDraft } from './draft';
 import { forgetSky, mountSkyRoutes, skyBackup, skyRestore } from './sky';
 import { runSky } from './skyDraw';
 import { mountOpenRoutes, mountPeopleRoutes } from './peopleRoutes';
+export { sendBytes } from './http';
 export function createBand(host) {
     const camps = new Camps(host);
     const router = Router();

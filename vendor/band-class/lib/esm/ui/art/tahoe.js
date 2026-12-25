@@ -65,6 +65,13 @@ const PARADE = Array.from({ length: 19 }, (_, k) => ({
 /** The chairlift, beside the run: how far across, and its towers down it. */
 const LIFT = -1.3;
 const TOWERS = [0.4, 3.4, 6, 8.2, 10, 11.4];
+/** How many chairs there are on each cable, and how fast they go (units of the slope a second). */
+const CHAIRS = 11;
+const CHAIR_PACE = 0.17;
+/** The cable that goes up, with people on it (-1: the left one); the other comes back down empty. */
+export const GOES_UP = -1;
+/** How far down the slope chair `k` of a cable is. */
+export const chairAt = (cable, k, clock) => mod((k / CHAIRS) * LONG + (cable === GOES_UP ? -1 : 1) * clock * CHAIR_PACE, LONG);
 /** Lamps down both sides of the run: across, and down. */
 const LAMPS = [[1.12, 0.8], [1.12, 5.2], [1.12, 8.7], [1.12, 11.2], [-1.12, 3.1], [-1.12, 7.1], [-1.12, 10.1]];
 /** How much lamplight falls at (u, d), 0..1. */
@@ -661,8 +668,7 @@ function lift(c, h, t, dark) {
             p.line(a[0], a[1], b[0], b[1], steel);
         }
         const s = m.since('chairlift');
-        const N = 11;
-        const far = [1, -1].flatMap((e) => Array.from({ length: N }, (_, k) => ({ e, k, d: mod((k / N) * LONG - e * m.clock * 0.17, LONG) }))).sort((a, b) => a.d - b.d);
+        const far = [1, -1].flatMap((e) => Array.from({ length: CHAIRS }, (_, k) => ({ e, k, d: chairAt(e, k, m.clock) }))).sort((a, b) => a.d - b.d);
         for (const { e, k, d } of far) {
             const z = unit(d);
             const [x, y] = onSlope(LIFT + e * ARM, d, HIGH);
@@ -674,7 +680,7 @@ function lift(c, h, t, dark) {
             p.rect(cx - cw / 2, seat, cw, max(1, z * 0.02), t([60, 160, 120]));
             p.rect(cx - cw / 2, seat - z * 0.07, cw, 1, t([60, 160, 120]));
             // (Going up on the left, their backs to us; none before the lifts open.)
-            if (e < 0 && time !== 'dawn' && (k * 7) % 11 < (dark ? 6 : 9))
+            if (e === GOES_UP && time !== 'dawn' && (k * 7) % 11 < (dark ? 6 : 9))
                 for (const [n, o] of [-0.28, 0.24].entries()) {
                     if (n && k % 4 === 0)
                         continue;

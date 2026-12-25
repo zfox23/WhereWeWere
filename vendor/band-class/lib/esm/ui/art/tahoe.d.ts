@@ -9,4 +9,8 @@
  * our side on the right. People are half as big here as in other rooms.
  */
 import { type Ctx } from './stage';
+/** The cable that goes up, with people on it (-1: the left one); the other comes back down empty. */
+export declare const GOES_UP = -1;
+/** How far down the slope chair `k` of a cable is. */
+export declare const chairAt: (cable: number, k: number, clock: number) => number;
 export declare function tahoe(c: Ctx): void;

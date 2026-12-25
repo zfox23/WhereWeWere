@@ -1,11 +1,13 @@
 /**
  * Band Class — the toy's sound.
  *
- * The classroom: one song at a time, never two. It's that of whoever's nearest
- * to where the cursor (or, on a touch screen, a dragged finger) is, louder the
- * closer it is. Going over to somebody else fades the one out before the other
- * starts. Each student plays through their songs' previews, in an order
- * shuffled afresh on every visit.
+ * The classroom: whoever's nearest to the cursor (or, on a touch screen, to
+ * where a finger's been dragged) is heard, louder the closer it is. Going from
+ * one to another, their songs fade into each other by how near each is; close
+ * to somebody they're heard alone. Everybody's songs go on all the while,
+ * heard or not: each student goes through their previews, in an order shuffled
+ * afresh on every visit. (Only those heard are really playing: for the others
+ * it's worked out how far they'd have got.)
  *
  * A student's page: their previews one after another, each fading into the
  * next (SongMix). A play button crossfades to its song, and the list carries
@@ -18,7 +20,7 @@
  * the classroom and a student's page carries on without another click. One
  * volume, remembered, sets the loudness of everything here.
  *
- * The students dance: the whole classroom together to the song heard,
+ * The students dance: the whole classroom together to the loudest song heard,
  * and a student on their page to whichever of their songs is playing. Each
  * engine says where in that song's beat it is, from the audio's own clock,
  * so the bounce stays on the music.
@@ -55,32 +57,35 @@ export interface Point {
     x: number;
     y: number;
 }
-/** Whom one hears in the classroom, and how loud (0..1). */
-export interface Listening {
-    id: string;
-    level: number;
-}
 /**
- * Whom somebody at `cursor` hears (null: off the room, nobody): the nearest,
- * quieter further off. `on`: the student right under the cursor. `held`: who's
- * being heard now. `radius`: how far a student carries (same units as the points).
+ * Who's heard at `cursor` (null: off the room, nobody), and how loud (0..1).
+ * Close to somebody, only them; between two (or more), each by how near they
+ * are, never louder together than one would be. `on`: the student right under
+ * the cursor. `radius`: how far a student carries (same units as the points).
  */
-export declare function nearestTo(points: Point[], cursor: {
+export declare function heardFrom(points: Point[], cursor: {
     x: number;
     y: number;
-} | null, on: string | null, radius: number, held?: string | null): Listening | null;
+} | null, on: string | null, radius: number): Map<string, number>;
 export declare class ClassAudio {
-    /** The song each student is on: all of them held but one. */
+    /** What's sounding or has; those not heard are held, and moved on when they next are. */
     private voices;
+    private tracks;
     private target;
-    /** Who's being heard, and how loud. */
-    private current;
+    /** Who's heard, and how loud. */
+    private level;
     /** Each student's playlist (song_keys; students without one stay silent). */
     private songs;
-    /** Previews in a row that wouldn't load, per student (all of them: that student goes quiet). */
-    private failures;
+    /** Previews that wouldn't load: skipped. */
+    private bad;
+    /** How long each song is, once known. */
+    private lengths;
     private timer;
     private on;
+    private leader;
+    /** The room's clock (seconds): it goes while there's sound. */
+    private gone;
+    private since;
     /**
      * Each student's playlist, played in this order, each song once through
      * and then the next, round and round. A student whose song is still in the
@@ -90,19 +95,17 @@ export declare class ClassAudio {
     get playing(): boolean;
     start(): void;
     stop(): void;
-    /** Whom to hear from now on; null: nobody. */
-    listenTo(whom: Listening | null): void;
-    /** Whom it's on its way to, or on. */
-    get listeningTo(): string | null;
+    /** Who's to be heard from now on, and how loud (`heardFrom`). */
+    hear(mix: ReadonlyMap<string, number>): void;
     /**
-     * The beat the whole class dances to: the song heard, as strongly as it's
-     * heard. Nobody dances while that song has no steady beat (or it's still
-     * being found).
+     * The beat the whole class dances to: the loudest song heard, as strongly
+     * as it's heard. Nobody dances while that song has no steady beat (or it's
+     * still being found).
      */
     groove(): Groove | null;
-    /** The song heard as it sounds now (its beat, its levels), for the room to move to. */
+    /** The song the class is following as it sounds now (its beat, its levels), for the room to move to. */
     hearing(): Hearing | null;
-    /** The song heard (the chalkboard shows it), or null when none is. */
+    /** The song the class is following (the loudest heard; the chalkboard shows it), or null when nothing is heard. */
     nowPlaying(): {
         id: string;
         key: string;
@@ -112,17 +115,26 @@ export declare class ClassAudio {
      * (see takeHandoff). Nothing to give when they aren't being heard.
      */
     handOff(id: string): void;
-    private heard;
     destroy(): void;
+    private clock;
+    /** How loud a student is heard. */
+    private heard;
+    /** Who leads: the loudest heard, changing only when another is clearly louder. */
+    private lead;
     /** Stop a student's song and let it go. */
     private silence;
-    /** The song a student is on, starting their playlist if they haven't begun. */
-    private voice;
+    /** The song after `key` in a student's playlist that can be played, or null when none can. */
+    private after;
+    /** Where a student who isn't being heard has got to by now. (They all began when the sound did.) */
+    private reached;
+    /** Somebody comes to be heard: their song, from where it's got to. */
+    private join;
+    /** And stops being heard: it's held, and goes on without sounding. */
+    private leave;
     private begin;
-    /** On to the student's next song: the one they were on is over. */
-    private advance;
+    /** On to a student's next song: the one they were on is over. */
+    private next;
     private step;
-    private sound;
 }
 /** Seconds each song fades in and out over; the next starts as one fades out. */
 export declare const FADE = 4;

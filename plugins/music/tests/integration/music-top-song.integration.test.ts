@@ -68,6 +68,13 @@ describe("the 3D timeline's top song for a period", () => {
     expect(audio.status).toBe(200);
     expect(audio.headers['content-type']).toContain('audio/');
     expect(audio.headers['cache-control']).toContain('private');
+    // In parts, too, so that a browser can start in the middle of it.
+    const part = await request(app).get('/api/v1/music/previews/audio').query({ song_key: res.body.songKey }).set('Range', 'bytes=1-1').buffer(true);
+    const whole = Number(audio.headers['content-length']);
+    expect(part.status).toBe(206);
+    expect(part.headers['content-range']).toBe(`bytes 1-1/${whole}`);
+    expect(part.headers['content-length']).toBe('1');
+    expect((await request(app).get('/api/v1/music/previews/audio').query({ song_key: res.body.songKey }).set('Range', `bytes=${whole}-`)).status).toBe(416);
   });
 
   it('says so when a week has no plays or its song has no preview, and keeps previews to their owner', async () => {

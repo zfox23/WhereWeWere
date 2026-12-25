@@ -122,6 +122,7 @@ import {
   type ScrobbleEdit,
 } from './services/scrobbles';
 import { daySummary } from './daySummary';
+import { sendBytes } from 'band-class/server';
 import { exportPreviews, getPreviewAudio, getTopSong, importPreviews } from './services/previews';
 import { bandNeeds } from './services/bandNeeds';
 
@@ -623,7 +624,7 @@ musicRouter.get('/previews/audio', async (req: Request, res: Response) => {
     if (!audio) return res.status(404).end();
     res.set('Content-Type', audio.contentType);
     res.set('Cache-Control', 'private, max-age=604800');
-    res.send(audio.body);
+    sendBytes(res, audio.body);
   } catch (err) {
     console.error('Error fetching a preview:', err);
     res.status(502).end();

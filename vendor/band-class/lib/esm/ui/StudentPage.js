@@ -65,6 +65,8 @@ const ROOM_SHARE = 0.42;
 const WHOLE = { z: 1, x: 0, y: 0 };
 /** How much of the sheet is up at first, of a screen this high (CSS px): everyone in the class, and enough of the student's page to see that there's more. */
 const peekOf = (h) => Math.round(Math.max(210, Math.min(290, h * 0.34)));
+/** And put away, for the room to be seen: a few lines of it (CSS px). */
+const LOW = 124;
 /** What's been switched or touched in each room, for as long as the app is open. */
 const visits = new Map();
 const visitOf = (id) => {
@@ -573,17 +575,56 @@ export default function StudentPage() {
         if (thing.kind !== 'poke')
             setRev((v) => v + 1);
     };
+    /** A finger on the sheet's handle: where it began, and where the sheet was. */
+    const swiping = useRef(null);
+    const swiped = useRef(false);
     /** What scrolls: the panel, or the sheet. */
     const scrollRef = useRef(null);
     const sheetGap = box ? Math.max(0, box.h - roomH - peekOf(box.h)) : 0;
+    // The sheet stops in three places: put away, up a little, and up to just under the student. Where it is, `p`:
+    // -away, 0 and sheetGap. (Below 0 the gap over it grows; above, it's scrolled.)
+    const away = box ? Math.max(0, peekOf(box.h) - LOW) : 0;
+    const [low, setLow] = useState(false);
+    const gapRef = useRef(null);
+    /** How much further down it is than at 0 (px). */
+    const downRef = useRef(0);
+    downRef.current = Math.min(downRef.current, away);
     // Sliding the sheet up isn't reading yet: the hours start once it's up.
     const readHours = useCallback(() => {
         const el = scrollRef.current;
-        const gap = wide ? 0 : sheetGap;
+        const gap = wide ? 0 : sheetGap + downRef.current;
         hoursRef.current = el ? hoursScrolled(el.scrollTop - gap, el.scrollHeight - el.clientHeight - gap) : 0;
         // What the sheet covers needn't be painted.
-        clearRef.current = wide || !box ? Infinity : Math.max(roomH, box.h - peekOf(box.h) - (el?.scrollTop ?? 0)) + 24;
+        clearRef.current = wide || !box ? Infinity : Math.max(roomH, box.h - peekOf(box.h) + downRef.current - (el?.scrollTop ?? 0)) + 24;
     }, [wide, sheetGap, box, roomH]);
+    const putSheet = useCallback((p, smooth) => {
+        const [el, gap] = [scrollRef.current, gapRef.current];
+        if (!el || !gap)
+            return;
+        downRef.current = Math.max(0, -p);
+        gap.style.transition = smooth ? 'height 220ms ease-out' : 'none';
+        gap.style.height = `${sheetGap + downRef.current}px`;
+        if (smooth)
+            el.scrollTo?.({ top: Math.max(0, p), behavior: 'smooth' });
+        else
+            el.scrollTop = Math.max(0, p);
+        readHours();
+    }, [sheetGap, readHours]);
+    // As it was left, on another student's page or in another shape of window; but up again for whatever needs reading.
+    useLayoutEffect(() => {
+        if (!wide && low)
+            putSheet(-away, false);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [wide, away, id, putSheet]);
+    const needed = editing || !!asking;
+    useEffect(() => {
+        if (!needed || !low)
+            return;
+        setLow(false);
+        putSheet(0, true);
+        // (Only as it's opened: it can be put away again.)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [needed]);
     useLayoutEffect(readHours, [readHours, id]);
     const onScroll = (e) => {
         // (A text box scrolling inside the page isn't the page.)
@@ -711,11 +752,66 @@ export default function StudentPage() {
                                             void reroll().finally(() => setRollingAll(false));
                                         }, title: "Draw a whole new playlist from their most-played songs", className: "flex shrink-0 items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 text-stone-300 hover:border-amber-300 hover:text-amber-200 disabled:opacity-50", children: [_jsx(Dices, { size: 14, className: rollingAll ? 'animate-spin' : '' }), " Reroll all"] }))] }), editing && rollError && (_jsx("p", { role: "alert", className: "mb-2 text-red-300", children: rollError })), _jsx("ul", { className: "space-y-2", children: m.stats.top_songs.map((song) => (_jsx(SongRow, { song: song, mix: mix, state: now?.key === song.song_key ? (now.paused ? 'paused' : 'playing') : null, onToggle: () => toggleSong(song.song_key), onReroll: editing && song.plays > 0 && m.stats.songs > m.stats.top_songs.length ? () => reroll(song.song_key) : undefined }, song.song_key))) })] }), m.stats.top_artists.length > 0 && (_jsxs("section", { children: [_jsx("h2", { className: "mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500", children: "Artists" }), _jsx("ol", { className: "space-y-0.5", children: m.stats.top_artists.map((a) => (_jsxs("li", { className: "flex justify-between gap-2", children: [_jsx(AppLink, { to: artistTo(a.name), className: "truncate text-stone-200", children: a.name }), _jsx("span", { className: "tabular-nums text-stone-500", children: n(a.plays) })] }, a.name))) })] })), m.stats.top_albums.length > 0 && (_jsxs("section", { children: [_jsx("h2", { className: "mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500", children: "Albums" }), _jsx("ul", { className: "grid grid-cols-3 gap-2", children: m.stats.top_albums.map((a) => (_jsx("li", { className: "space-y-1", children: _jsxs(AppLink, { to: albumTo(a.album_ref, a.art_id), title: a.title, className: "block space-y-1", children: [_jsx(Cover, { artId: a.art_id, album: a.title, size: "large", className: "aspect-square w-full rounded" }), _jsx("div", { className: "truncate text-stone-300", children: a.title })] }) }, `${a.title}|${a.artist}`))) })] }))] }), settings && _jsx(SettingsDialog, { debug: source.kind !== 'link' && !isExported(), onClose: () => setSettings(false) }), editing && (_jsx("div", { className: "sticky bottom-3 z-10 flex justify-center", children: _jsxs("button", { type: "button", onClick: () => setEditing(false), className: "flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-semibold text-stone-900 shadow-[0_4px_18px_rgba(0,0,0,0.55)]", style: { background: AMBER }, children: [_jsx(BookOpen, { size: 14 }), " Done editing"] }) }))] }));
     /** On a narrow screen: the sheet up (to just under the student), or back down. */
+    const sheetAt = () => Math.min(sheetGap, (scrollRef.current?.scrollTop ?? 0) - downRef.current);
+    const settleSheet = (p) => {
+        setLow(p < 0);
+        putSheet(p, true);
+    };
     const toggleSheet = () => {
-        const el = scrollRef.current;
-        if (!el)
-            return;
-        el.scrollTo({ top: el.scrollTop < sheetGap - 4 ? sheetGap : 0, behavior: 'smooth' });
+        // (That was the end of a swipe.)
+        if (swiped.current)
+            return void (swiped.current = false);
+        const p = sheetAt();
+        settleSheet(p < -4 ? 0 : p < sheetGap - 4 ? sheetGap : 0);
+    };
+    const swipe = {
+        onPointerDown: (e) => {
+            swiped.current = false;
+            // (Put away, all that shows of it is its handle.)
+            if (!low && !e.target.closest('[data-handle]'))
+                return;
+            if (e.isPrimary !== false && e.button <= 0)
+                swiping.current = { id: e.pointerId, y: e.clientY, from: sheetAt(), moved: false };
+        },
+        onPointerMove: (e) => {
+            const s = swiping.current;
+            if (s?.id !== e.pointerId)
+                return;
+            const by = s.y - e.clientY;
+            if (!s.moved && Math.abs(by) <= 6)
+                return;
+            if (!s.moved) {
+                s.moved = true;
+                // (Not before: it would take a tap away from whatever it's on.)
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                if (by > 0)
+                    setLow(false);
+            }
+            putSheet(Math.max(-away, Math.min(sheetGap, s.from + by)), false);
+        },
+        onPointerUp: (e) => {
+            const s = swiping.current;
+            if (s?.id !== e.pointerId)
+                return;
+            swiping.current = null;
+            if (!s.moved)
+                return;
+            swiped.current = true;
+            // On to the next place it stops, the way it was going; barely moved, back to where it was.
+            const p = sheetAt();
+            const by = p - s.from;
+            const stops = [-away, 0, sheetGap];
+            const near = (q) => stops.reduce((a, b) => (Math.abs(b - q) < Math.abs(a - q) ? b : a));
+            settleSheet(Math.abs(by) < 16 ? near(s.from) : by > 0 ? (stops.find((x) => x >= p - 1) ?? sheetGap) : ([...stops].reverse().find((x) => x <= p + 1) ?? -away));
+        },
+        onPointerCancel: (e) => {
+            const s = swiping.current;
+            if (s?.id !== e.pointerId)
+                return;
+            swiping.current = null;
+            if (s.moved)
+                settleSheet(sheetAt() < -away / 2 ? -away : 0);
+        },
     };
     return (_jsxs("div", { ref: boxRef, className: "relative overflow-hidden", style: { height: 'calc(100dvh - var(--toy-top))', background: '#1b1822' }, children: [picking ? (_jsx(RoomPicker, { value: choosing === 'home' ? character.scene.kit : null, catalog: view.state.catalog, taken: taken, shut: shut, title: choosing === 'go' ? `Somewhere ${name} goes` : choosing === 'send' ? `Send ${name} somewhere` : `A room for ${name}`, 
                 // Where the room was; on a phone, that's too little of the screen for a list.
@@ -725,5 +821,5 @@ export default function StudentPage() {
                         looking.current.cursor = 0;
                     }, onPointerDown: onRoomDown, onPointerUp: onRoomUp, onPointerCancel: onRoomUp, onClick: onRoomClick, label: at && at.kit !== character.scene.kit ? `${name}, out: ${effectiveItems('kits', view.state.catalog).find((k) => k.id === at.kit)?.label}` : `${name} in their room`, className: "block h-full w-full", 
                     // (Fingers are ours here: one looks around, two zoom.)
-                    style: { touchAction: 'none', cursor: onThing ? 'pointer' : zoomed ? 'grab' : 'default' } }) })), _jsx("nav", { ref: navRef, className: "pointer-events-none absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 [&>a]:pointer-events-auto [&>button]:pointer-events-auto [&>div]:pointer-events-auto gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6", style: { right: wide ? PANEL_W : 0 }, children: wide ? _jsx("div", { className: "min-w-0 basis-full", children: strip }) : _jsxs(_Fragment, { children: [sound, zoomed && !picking && wholeRoom] }) }), wide && !picking && (_jsxs("div", { className: "pointer-events-none absolute bottom-0 left-0 z-20 flex items-center gap-2 p-4 text-xs sm:p-6 [&>*]:pointer-events-auto", children: [sound, zoomed && wholeRoom] })), editing && !choosing && (_jsx("button", { type: "button", onClick: () => setChoosing('home'), "aria-label": "Choose their room", title: "Choose their room", className: "absolute z-20 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/60 text-stone-50 shadow-lg backdrop-blur-sm hover:border-amber-300 hover:text-amber-200", style: { left: box ? (wide ? box.w - PANEL_W : box.w) / 2 : '50%', top: box ? (nav?.h ?? 0) + (roomH - (nav?.h ?? 0)) * 0.3 : '30%' }, children: _jsx(Pencil, { size: 20 }) })), wide ? (_jsx("aside", { ref: scrollRef, onScroll: onScroll, className: "absolute bottom-0 right-0 top-0 z-10 overflow-y-auto border-l border-white/10 bg-[#15131b]/80 backdrop-blur-md", style: { width: PANEL_W }, children: panel }, m.id)) : (_jsxs("div", { ref: scrollRef, onScroll: onScroll, className: "pointer-events-none absolute inset-x-0 bottom-0 z-10 overflow-y-auto overscroll-contain", style: { top: roomH }, children: [_jsx("div", { "aria-hidden": true, style: { height: sheetGap } }), _jsxs("div", { className: "pointer-events-auto rounded-t-2xl border-t border-white/10 bg-[#15131b]/90 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md", style: { minHeight: box ? box.h - roomH : undefined }, children: [_jsxs("div", { className: "sticky top-0 z-10 rounded-t-2xl bg-[#15131b]", children: [_jsx("button", { type: "button", onClick: toggleSheet, "aria-label": "Slide the page up or down", className: "flex w-full justify-center pb-2 pt-2.5", children: _jsx("span", { className: "h-1 w-10 rounded-full bg-white/30" }) }), _jsx("div", { className: "px-3 pb-2", children: strip })] }), panel] })] }, m.id))] }));
+                    style: { touchAction: 'none', cursor: onThing ? 'pointer' : zoomed ? 'grab' : 'default' } }) })), _jsx("nav", { ref: navRef, className: "pointer-events-none absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 [&>a]:pointer-events-auto [&>button]:pointer-events-auto [&>div]:pointer-events-auto gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6", style: { right: wide ? PANEL_W : 0 }, children: wide ? _jsx("div", { className: "min-w-0 basis-full", children: strip }) : _jsxs(_Fragment, { children: [sound, zoomed && !picking && wholeRoom] }) }), wide && !picking && (_jsxs("div", { className: "pointer-events-none absolute bottom-0 left-0 z-20 flex items-center gap-2 p-4 text-xs sm:p-6 [&>*]:pointer-events-auto", children: [sound, zoomed && wholeRoom] })), editing && !choosing && (_jsx("button", { type: "button", onClick: () => setChoosing('home'), "aria-label": "Choose their room", title: "Choose their room", className: "absolute z-20 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/60 text-stone-50 shadow-lg backdrop-blur-sm hover:border-amber-300 hover:text-amber-200", style: { left: box ? (wide ? box.w - PANEL_W : box.w) / 2 : '50%', top: box ? (nav?.h ?? 0) + (roomH - (nav?.h ?? 0)) * 0.3 : '30%' }, children: _jsx(Pencil, { size: 20 }) })), wide ? (_jsx("aside", { ref: scrollRef, onScroll: onScroll, className: "absolute bottom-0 right-0 top-0 z-10 overflow-y-auto border-l border-white/10 bg-[#15131b]/80 backdrop-blur-md", style: { width: PANEL_W }, children: panel }, m.id)) : (_jsxs("div", { ref: scrollRef, onScroll: onScroll, className: "pointer-events-none absolute inset-x-0 bottom-0 z-10 overflow-y-auto overscroll-contain", style: { top: roomH, ...(low ? { overflowY: 'hidden' } : {}) }, children: [_jsx("div", { ref: gapRef, "aria-hidden": true, style: { height: sheetGap } }), _jsxs("div", { className: "pointer-events-auto rounded-t-2xl border-t border-white/10 bg-[#15131b]/90 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md", style: { minHeight: box ? box.h - roomH : undefined, ...(low ? { touchAction: 'none' } : {}) }, ...swipe, children: [_jsxs("div", { className: "sticky top-0 z-10 rounded-t-2xl bg-[#15131b]", children: [_jsx("button", { type: "button", onClick: toggleSheet, "data-handle": true, "aria-label": "Slide the page up or down", className: "flex w-full cursor-grab justify-center pb-3 pt-3", style: { touchAction: 'none' }, children: _jsx("span", { className: "h-1 w-10 rounded-full bg-white/30" }) }), !low && _jsx("div", { className: "px-3 pb-2", children: strip })] }), panel] })] }, m.id))] }));
 }

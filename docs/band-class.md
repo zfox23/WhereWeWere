@@ -54,7 +54,7 @@ To try the rooms out, open **Settings › Debug › All the rooms** (`/toys/band
 
 It's lit by the hour it really is where you are. The **Camp** door goes to Band Camp (it's shut for someone who only has your link), and the **Stars** door to the Search Constellation. Most things on the wall answer a touch, and there's something hidden: the clue is on the chalkboard. People, redrafting and Export are under the three dots; the class's name, eras, guests and the rest are in **Settings › Set up your class**.
 
-A click or a tap on somebody opens their page. With sound on, you hear whoever's nearest to the cursor, one song at a time; on a touch screen, drag to move where you're listening from.
+A click or a tap on somebody opens their page. With sound on, you hear whoever's nearest to the cursor; on a touch screen, drag to move where you're listening from. Songs fade into each other as you go from one student to another, and everyone's playlist carries on while you're listening to somebody else.
 
 ## A student's page
 

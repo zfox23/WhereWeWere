@@ -3,7 +3,7 @@
  * months under them. Things on its walls answer a touch (art/classroom.ts).
  * A click or a tap on somebody opens their page. With sound on, whoever's
  * nearest to the cursor (on a touch screen, to where a finger has dragged the
- * listening spot) is heard, and nobody else.
+ * listening spot) is heard; between two, their songs fade into each other.
  */
 export declare function JobStatusLine(): import("react").JSX.Element | null;
 /** `onDone`: it's a row of a menu, which can shut. */

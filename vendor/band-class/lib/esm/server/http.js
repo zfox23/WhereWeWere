@@ -44,6 +44,19 @@ export const songParam = (req) => {
     return key;
 };
 export const sizeParam = (req) => (req.query.size === 'large' ? 'large' : 'thumb');
+/** Send bytes, or the part of them that's asked for: a browser can only move about in a song it can ask for parts of. */
+export function sendBytes(res, body) {
+    res.set('Accept-Ranges', 'bytes');
+    const parts = res.req.range(body.length);
+    if (parts === -1)
+        return void res.status(416).set('Content-Range', `bytes */${body.length}`).end();
+    if (!Array.isArray(parts) || parts.type !== 'bytes' || parts.length !== 1)
+        return void res.send(body);
+    const [{ start, end }] = parts;
+    res.status(206).set('Content-Range', `bytes ${start}-${end}/${body.length}`);
+    // (Not `send`: it would hold the part up against what was kept of the whole.)
+    res.set('Content-Length', String(end - start + 1)).end(res.req.method === 'HEAD' ? undefined : body.subarray(start, end + 1));
+}
 /**
  * Send a cover or a preview of somebody else's. Kept by the browser only for
  * a while: it stops being theirs to see when the invite (or link) does.
@@ -56,5 +69,5 @@ export function sendMedia(res, media) {
     if ('file' in media)
         res.sendFile(media.file);
     else
-        res.send(media.body);
+        sendBytes(res, media.body);
 }

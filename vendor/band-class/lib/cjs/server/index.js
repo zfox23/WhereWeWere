@@ -9,6 +9,7 @@
  *   band.start();                                 // characters talk by themselves now and then
  */
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.sendBytes = void 0;
 exports.createBand = createBand;
 const express_1 = require("express");
 const camp_1 = require("./camp");
@@ -19,6 +20,8 @@ const draft_1 = require("./draft");
 const sky_1 = require("./sky");
 const skyDraw_1 = require("./skyDraw");
 const peopleRoutes_1 = require("./peopleRoutes");
+var http_1 = require("./http");
+Object.defineProperty(exports, "sendBytes", { enumerable: true, get: function () { return http_1.sendBytes; } });
 function createBand(host) {
     const camps = new camp_1.Camps(host);
     const router = (0, express_1.Router)();
