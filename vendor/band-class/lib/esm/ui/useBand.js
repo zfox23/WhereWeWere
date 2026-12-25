@@ -10,6 +10,11 @@ import { artIdOf, newVisitSeed } from './format';
 import { bandHost, isExported } from './host';
 import { mediaUnder, noteMembers } from './media';
 import { fallbackPalette, paletteFromArt } from './palette';
+/** Where a class's own pages start. */
+export const homeOf = (source) => {
+    const { base, openPage } = bandHost();
+    return source.kind === 'visit' ? `${base}/visit/${encodeURIComponent(source.personId)}` : source.kind === 'link' ? openPage(source.token) : base;
+};
 async function load(source) {
     const host = bandHost();
     if (source.kind === 'mine') {

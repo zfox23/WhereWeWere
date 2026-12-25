@@ -8,14 +8,14 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
 import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronRight, PenLine, SlidersHorizontal, Sparkles, UserPlus, X } from 'lucide-react';
+import { ChevronRight, PenLine, School, SlidersHorizontal, Sparkles, UserPlus, X } from 'lucide-react';
 import { PAINTS, graphics, useGraphics } from './graphics';
 import { forgetSound } from './audio';
 import { bandHost } from './host';
 import { hasIntro } from '../core/intro';
 import { beginIntro, introKey, writeIntro } from './introStore';
 import { track } from './track';
-import { BandContext, useBandContext } from './useBand';
+import { BandContext, homeOf, useBandContext } from './useBand';
 const PRESETS = [
     { id: 'high', label: 'High', about: 'Everything, painted up to 60 times a second.' },
     { id: 'medium', label: 'Medium', about: 'The same picture, painted up to 30 times a second, with a simpler change of hour. Easier on a battery.' },
@@ -64,8 +64,7 @@ function Row({ icon, title, about, onClick, disabled }) {
 function IntroSettings({ onClose }) {
     const { view, source, readOnly, draft, job } = useBandContext();
     const navigate = useNavigate();
-    const { base } = bandHost();
-    const home = source.kind === 'visit' ? `${base}/visit/${encodeURIComponent(source.personId)}` : source.kind === 'link' ? bandHost().openPage(source.token) : base;
+    const home = homeOf(source);
     if (!view)
         return null;
     const intro = view.state.intro ?? null;
@@ -114,5 +113,5 @@ export function SettingsDialog({ debug, onClose }) {
             before?.focus?.();
         };
     }, []);
-    return createPortal(_jsx("div", { className: "fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-6", onClick: (e) => e.target === e.currentTarget && onClose(), children: _jsxs("div", { ref: box, role: "dialog", "aria-modal": "true", "aria-label": "Settings", tabIndex: -1, className: "max-h-[85dvh] w-full max-w-md space-y-4 overflow-y-auto overscroll-contain rounded-t-2xl border border-white/10 bg-[#15131b] p-5 text-xs text-stone-200 shadow-2xl outline-none sm:rounded-2xl", children: [_jsxs("div", { className: "flex items-center justify-between", children: [_jsx("h2", { className: "text-lg font-semibold text-stone-50", children: "Settings" }), _jsx("button", { type: "button", onClick: onClose, "aria-label": "Close", className: "p-1 text-stone-400 hover:text-white", children: _jsx(X, { size: 18 }) })] }), _jsx(Section, { title: "Graphics", children: _jsx(GraphicsSettings, {}) }), (debug || hasIntro(klass?.view?.state.intro ?? null)) && (_jsxs(Section, { title: "Debug", children: [klass && _jsx(IntroSettings, { onClose: onClose }), debug && _jsxs(Link, { to: `${bandHost().base}/debug`, className: "flex items-center gap-3 rounded-lg border border-white/10 px-3 py-2.5 hover:border-white/30", children: [_jsx(SlidersHorizontal, { size: 16, className: "shrink-0 text-amber-200" }), _jsxs("span", { className: "min-w-0 flex-1", children: [_jsx("span", { className: "block text-sm text-stone-50", children: "All the rooms" }), _jsx("span", { className: "block text-stone-400", children: "Step into any of them, and play its music, hour and people by hand." })] }), _jsx(ChevronRight, { size: 16, className: "shrink-0 text-stone-500" })] })] }))] }) }), document.body);
+    return createPortal(_jsx("div", { className: "fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-6", onClick: (e) => e.target === e.currentTarget && onClose(), children: _jsxs("div", { ref: box, role: "dialog", "aria-modal": "true", "aria-label": "Settings", tabIndex: -1, className: "max-h-[85dvh] w-full max-w-md space-y-4 overflow-y-auto overscroll-contain rounded-t-2xl border border-white/10 bg-[#15131b] p-5 text-xs text-stone-200 shadow-2xl outline-none sm:rounded-2xl", children: [_jsxs("div", { className: "flex items-center justify-between", children: [_jsx("h2", { className: "text-lg font-semibold text-stone-50", children: "Settings" }), _jsx("button", { type: "button", onClick: onClose, "aria-label": "Close", className: "p-1 text-stone-400 hover:text-white", children: _jsx(X, { size: 18 }) })] }), klass?.view && !klass.readOnly && (_jsx(Section, { title: "Your class", children: _jsxs(Link, { to: `${bandHost().base}/setup`, onClick: onClose, className: ROW, children: [_jsx(School, { size: 16, className: "shrink-0 text-amber-200" }), _jsxs("span", { className: "min-w-0 flex-1", children: [_jsx("span", { className: "block text-sm text-stone-50", children: "Set up your class" }), _jsx("span", { className: "block text-stone-400", children: "Its name, eras, guests and juniors, how everyone looks, and what the LLM may choose from." })] }), _jsx(ChevronRight, { size: 16, className: "shrink-0 text-stone-500" })] }) })), _jsx(Section, { title: "Graphics", children: _jsx(GraphicsSettings, {}) }), (debug || hasIntro(klass?.view?.state.intro ?? null)) && (_jsxs(Section, { title: "Debug", children: [klass && _jsx(IntroSettings, { onClose: onClose }), debug && _jsxs(Link, { to: `${bandHost().base}/debug`, className: "flex items-center gap-3 rounded-lg border border-white/10 px-3 py-2.5 hover:border-white/30", children: [_jsx(SlidersHorizontal, { size: 16, className: "shrink-0 text-amber-200" }), _jsxs("span", { className: "min-w-0 flex-1", children: [_jsx("span", { className: "block text-sm text-stone-50", children: "All the rooms" }), _jsx("span", { className: "block text-stone-400", children: "Step into any of them, and play its music, hour and people by hand." })] }), _jsx(ChevronRight, { size: 16, className: "shrink-0 text-stone-500" })] })] }))] }) }), document.body);
 }

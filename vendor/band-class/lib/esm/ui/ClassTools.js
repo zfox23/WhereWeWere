@@ -1,12 +1,13 @@
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 /**
- * Band Class — for the whole class, in edit mode: who's in it, what visitors
+ * Band Class — for the whole class (SetupPage.tsx): who's in it, what visitors
  * may read, juniors, and the class as a file.
  */
 import { useRef, useState } from 'react';
 import { Baby, Download, Upload } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { bandApi } from './api';
+import { bandHost } from './host';
 import { InlineConfirm } from './InlineConfirm';
 import { useBandContext } from './useBand';
 const pill = 'flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white disabled:opacity-50';
@@ -55,7 +56,7 @@ export function ClassTools() {
                             const r = await bandApi.addJunior('');
                             setView(r.view);
                             setEditing(true);
-                            navigate(r.id);
+                            navigate(`${bandHost().base}/${r.id}`);
                         }), children: [_jsx(Baby, { size: 14 }), " Add a junior member"] }), _jsxs("button", { type: "button", disabled: busy || !view.members.length, className: pill, onClick: save, children: [_jsx(Download, { size: 14 }), " Save the class as a file"] }), _jsxs("button", { type: "button", disabled: busy, className: pill, onClick: () => input.current?.click(), children: [_jsx(Upload, { size: 14 }), " Open a class file"] }), _jsx("input", { ref: input, type: "file", accept: "application/json,.json", "aria-label": "Class file", className: "hidden", onChange: (e) => {
                             const f = e.target.files?.[0];
                             e.target.value = '';

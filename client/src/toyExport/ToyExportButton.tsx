@@ -5,7 +5,7 @@
  * landing page only, never in an exported copy, which opens on that page.
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Download, Loader2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -46,13 +46,18 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-export function ToyExportButton({ className = '', iconSize = 14 }: { className?: string; iconSize?: number }) {
+/** `onBusy`: told what it's doing, for a page where the button itself is out of sight by then. */
+export function ToyExportButton({ className = '', iconSize = 14, onBusy }: { className?: string; iconSize?: number; onBusy?: (what: string | null) => void }) {
   const toy = useToy();
   const { user } = useAuth();
   const { pathname } = useLocation();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const tell = useRef(onBusy);
+  tell.current = onBusy;
+  const told = busy ? `Exporting · ${busy}` : error ? `Export failed: ${error}` : null;
+  useEffect(() => tell.current?.(told), [told]);
   if (!toy || isToyExport() || pathname.replace(/\/+$/, '') !== toy.path) return null;
   const folder = toy.exportAs === 'folder';
 

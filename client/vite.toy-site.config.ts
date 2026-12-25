@@ -10,7 +10,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { latinFontsOnly, withoutSearchConstellation } from './vite.toy-export.config';
+import { latinFontsOnly } from './vite.toy-export.config';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -70,7 +70,7 @@ export default defineConfig({
       'wwp-shared': path.resolve(here, '../shared/src'),
     },
   },
-  plugins: [react(), latinFontsOnly(), withoutSearchConstellation(), siteFiles()],
+  plugins: [react(), latinFontsOnly(), siteFiles()],
   define: {
     'import.meta.env.VITE_TOY_EXPORT': 'true',
   },

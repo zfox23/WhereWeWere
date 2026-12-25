@@ -5,8 +5,9 @@
  * a star to be told what it was. The strip along the bottom says which
  * stretch of time is lit.
  *
- * It's its owner's alone. The page isn't there for visitors, behind a link
- * or in an exported copy (BandToy.tsx), and nothing of it is in what those are given.
+ * It's its owner's alone. Visitors, whoever has a link or an exported copy,
+ * and an owner with no searches here, get one that's made up (sky/demo.ts),
+ * and are told so. Theirs is never asked for, nor hinted at.
  */
 import type { BandMember } from './api';
 /** Somebody to sit with: not whoever it was last time. */

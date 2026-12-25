@@ -1,5 +1,5 @@
 /** WhereWeWere as Band Class's host: the package is tested in its own repo; this is the join. */
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../../../client/src/App';
@@ -52,6 +52,7 @@ describe('Band Class in WhereWeWere', () => {
       );
     at('/toys/band');
     expect(await screen.findByRole('heading', { name: 'Room 2019' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
     expect(screen.getByRole('button', { name: 'Export' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Band Camp/ })).toHaveAttribute('href', '/toys/band/camp');
     cleanup();

@@ -64,19 +64,22 @@ export interface BandUiHost {
     /** The frame round a page. It sets --toy-top to the height of whatever is above it. */
     Shell: ComponentType<ShellProps>;
     /** Saves the class as a file, if the app can. */
+    /** (`onBusy`: what it's doing, while it's at it.) */
     ExportButton?: ComponentType<{
         className?: string;
+        onBusy?: (what: string | null) => void;
     }>;
     usePageTitle: (title: string) => void;
     links: AppLinks | null;
     /** Small print over the class's name, e.g. "Data Toys · Band Class". */
     eyebrow: string;
-    /** Where to set up the LLM, and bring in music. */
+    /** Where to set up the LLM, and bring in music (and searches, if the app can have those). */
     setUp: {
         llm: string;
         music: string;
         musicLabel: string;
         embeddings?: string;
+        searches?: string;
     };
     /** For whoever came by a link: how to get in. */
     signIn: {

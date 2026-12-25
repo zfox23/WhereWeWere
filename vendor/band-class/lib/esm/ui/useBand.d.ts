@@ -15,6 +15,8 @@ export type ClassSource = {
     kind: 'link';
     token: string;
 };
+/** Where a class's own pages start. */
+export declare const homeOf: (source: ClassSource) => string;
 export interface BandContextValue {
     source: ClassSource;
     /** For looking and listening only: somebody else's class, or an exported copy. */

@@ -2,13 +2,12 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
 /**
  * Band Class — the classroom: every student in the band room, their names and
  * months under them. Things on its walls answer a touch (art/classroom.ts). With sound on, where the cursor (or a finger) is sets
- * whose songs are heard; click (on a touch screen, tap twice) for a page. Edit mode adds the title fields and the era bar.
+ * whose songs are heard; click (on a touch screen, tap twice) for a page.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BookOpen, ChevronDown, Headphones, Loader2, MapPin, Maximize, Minus, MoreHorizontal, PenLine, Plus, Settings, Shirt, Sparkles, Tent, UserPlus, Users } from 'lucide-react';
+import { ChevronDown, Headphones, Loader2, MapPin, Maximize, Minus, Plus, Settings, Shirt, Sparkles, Tent, Users, House } from 'lucide-react';
 import { clampView, homeView, pinch, shownFraction, zoomAt, MAX_ZOOM } from './zoom';
-import { bandApi } from './api';
 import { EXPORTED_CAMP, EXPORT_CAMP_KEY } from './campSnapshot';
 import { ClassAudio, mixWeights } from './audio';
 import { SoundControl } from './SoundControl';
@@ -19,11 +18,7 @@ import { CORE_FRAME, STRIP_H, boardRect, drawSongStrip, fitClass, hourOf, layout
 import { musicOf, newVisit, touch as touchThing } from './art/stage';
 import { accentsOf } from './palette';
 import { devicePixelRatio, useBoxSize } from './fit';
-import { EraBar } from './EraBar';
-import { GuestForm } from './GuestForm';
-import { KitsPanel } from './KitsPanel';
 import { displayName, eraOf, firstName, highlightsOf, n, numSpan, playlistOf, shortSpan } from './format';
-import { ClassTools } from './ClassTools';
 import { INSTRUMENTS } from '../core/catalog';
 import { inClassRedraft } from '../core/state';
 import { RichLine } from './Rich';
@@ -35,7 +30,8 @@ import { heardOf } from './shot';
 import { AMBER, STORY } from './theme';
 import { track, useTrackOnce } from './track';
 import { Universe, hasUniverse } from './Universe';
-import { useBandContext } from './useBand';
+import { homeOf, useBandContext } from './useBand';
+import { Overflow, ROW } from './Overflow';
 import { bandHost, isExported } from './host';
 import { Guestbook, useGuestbook } from './Guestbook';
 export function JobStatusLine() {
@@ -47,41 +43,32 @@ export function JobStatusLine() {
         return null;
     return (_jsxs("p", { className: "flex items-center gap-2 text-xs text-stone-400", role: "status", children: [_jsx(Loader2, { size: 13, className: "animate-spin" }), job.progress?.message ?? 'Writing…', _jsx("button", { type: "button", onClick: cancelJob, className: "underline decoration-stone-600 hover:text-stone-200", children: "Stop" })] }));
 }
-function TitleFields() {
-    const { view, setView } = useBandContext();
-    const [title, setTitle] = useState(view?.state.title ?? '');
-    const [subtitle, setSubtitle] = useState(view?.state.subtitle ?? '');
-    if (!view)
-        return null;
-    const save = async (body) => {
-        const r = await bandApi.setTitle(body);
-        setView({ ...view, state: { ...view.state, ...r } });
-    };
-    const input = 'w-full rounded border border-white/10 bg-black/30 px-2 py-1 text-stone-100 focus:border-amber-300/60 focus:outline-none';
-    return (_jsxs("div", { className: "grid gap-2 sm:grid-cols-2 text-xs", children: [_jsxs("label", { className: "space-y-1", children: [_jsx("span", { className: "text-stone-400", children: "Room name" }), _jsx("input", { className: input, value: title, placeholder: view.default_title, maxLength: 80, onChange: (e) => setTitle(e.target.value), onBlur: () => save({ title }) })] }), _jsxs("label", { className: "space-y-1", children: [_jsx("span", { className: "text-stone-400", children: "Under it" }), _jsx("input", { className: input, value: subtitle, placeholder: "The Alter Egos of \u2026", maxLength: 140, onChange: (e) => setSubtitle(e.target.value), onBlur: () => save({ subtitle }) })] })] }));
-}
-/** The rooms everybody goes to, from their stories as they are: for a class written before there were any, or (edit mode) again. */
-function RoomsButton() {
-    const { view, draft, job, editing } = useBandContext();
+/** The rooms everybody goes to, from their stories as they are: for a class written before there were any, or again. In the menu. */
+function RoomsButton({ onDone }) {
+    const { view, draft, job } = useBandContext();
     const [confirm, setConfirm] = useState(false);
     if (!view?.llm_configured)
         return null;
     const written = view.members.filter((m) => m.character.drafted_at);
     const pool = written.filter((m) => !m.character.rounds.edited);
     const none = pool.every((m) => !m.character.rounds.haunts.length);
-    if (!pool.length || (!none && !editing))
+    if (!pool.length)
         return null;
     const start = () => {
         setConfirm(false);
         void draft({ rooms: true });
+        onDone();
     };
     if (confirm) {
         const own = written.length - pool.length;
         return _jsx(InlineConfirm, { message: `Choose the rooms ${pool.length} of them go to again? Stories, looks and homes stay as they are.${own ? ` The ${own} whose list you changed by hand ${own === 1 ? 'isn’t' : 'aren’t'} touched.` : ''}`, confirmLabel: "Redraft rooms", onConfirm: start, onCancel: () => setConfirm(false) });
     }
-    return (_jsxs("button", { type: "button", disabled: !!job && ['pending', 'running'].includes(job.status), onClick: () => (none ? start() : setConfirm(true)), title: "The LLM gives each of them a few rooms to go to, from their story. Nothing else changes.", className: "flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white disabled:opacity-50", children: [_jsx(MapPin, { size: 14 }), none ? 'Draft everyone’s rooms' : 'Redraft everyone’s rooms'] }));
+    return (_jsxs("button", { type: "button", disabled: !!job && ['pending', 'running'].includes(job.status), onClick: () => (none ? start() : setConfirm(true)), title: "The LLM gives each of them a few rooms to go to, from their story. Nothing else changes.", className: ROW, children: [_jsx(MapPin, { size: 15 }), none ? 'Draft everyone’s rooms' : 'Redraft everyone’s rooms'] }));
 }
-export function WriteButton({ ids, label }) {
+/** Whether there's anybody the LLM has yet to write (someone put in by hand is written only when asked for). */
+const unwrittenIn = (members) => members.some((m) => inClassRedraft(m) && !m.character.drafted_at);
+/** `onDone`: it's a row of a menu, which can shut. */
+export function WriteButton({ ids, label, onDone }) {
     const { view, draft, job } = useBandContext();
     const [confirm, setConfirm] = useState(false);
     if (!view)
@@ -99,9 +86,10 @@ export function WriteButton({ ids, label }) {
                 : `Start ${fromFile ? pool.length : `all ${pool.length}`} over, in a new universe? Everything about them is replaced, names and your own edits included. Only your margin notes stay. Nothing changes until the whole class is written.${fromFile ? ` The ${fromFile} from a class file aren’t touched.` : ''}`, confirmLabel: "Start over", onConfirm: () => {
                 setConfirm(false);
                 draft({ ...(ids ? { ids } : {}), fresh: true });
+                onDone?.();
             }, onCancel: () => setConfirm(false) }));
     }
-    return (_jsxs("button", { type: "button", disabled: running || pool.length === 0, onClick: () => (unwritten > 0 ? draft({ ids, onlyNew: !ids }) : setConfirm(true)), className: "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-stone-900 disabled:opacity-50", style: { background: AMBER }, children: [_jsx(Sparkles, { size: 14 }), label ?? (unwritten > 0 ? (unwritten === pool.length ? 'Write the class' : `Write ${unwritten} new`) : 'Redraft the class')] }));
+    return (_jsxs("button", { type: "button", disabled: running || pool.length === 0, onClick: () => (unwritten > 0 ? draft({ ids, onlyNew: !ids }) : setConfirm(true)), className: onDone ? ROW : 'flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-stone-900 disabled:opacity-50', style: onDone ? undefined : { background: AMBER }, children: [_jsx(Sparkles, { size: onDone ? 15 : 14 }), label ?? (unwritten > 0 ? (unwritten === pool.length ? 'Write the class' : `Write ${unwritten} new`) : 'Redraft the class')] }));
 }
 /** Asks the LLM for everyone's look again, from the whole wardrobe. Stories stay as they are, and so do looks the user chose. */
 export function RestyleButton() {
@@ -139,8 +127,6 @@ export default function ClassroomPage() {
     const { view, error, palettes, readOnly, source } = band;
     const [settings, setSettings] = useState(false);
     const contact = view?.state.intro?.contact;
-    const editing = band.editing && !readOnly;
-    const { setEditing } = band;
     const theirs = !!view && view.access !== 'owner';
     const book = useGuestbook(view, band.source);
     const navigate = useNavigate();
@@ -209,8 +195,9 @@ export default function ClassroomPage() {
     const boardGone = !!stage && !!fit && shownFraction(boardRect(frame), fit.scale, zoom, stage, headH) < 0.5;
     const seatById = useMemo(() => new Map(seats.map((s) => [s.id, s])), [seats]);
     const inRoom = useMemo(() => [...guests, ...seated], [guests, seated]);
-    const [addingGuest, setAddingGuest] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
+    /** What the export's doing: it was asked for from a menu that's shut by now. */
+    const [exporting, setExporting] = useState(null);
     // Every visit shuffles each student's songs afresh, so the room sounds different each time.
     const { seed } = band;
     useEffect(() => {
@@ -530,11 +517,9 @@ export default function ClassroomPage() {
         return (_jsxs("div", { className: "mx-auto max-w-lg px-6 py-24 text-center space-y-4", children: [_jsx("h1", { className: "text-2xl text-stone-100", children: title }), _jsx("p", { style: { fontFamily: STORY }, children: view.others > 0 ? 'Nobody’s out in front today.' : 'Nobody has enrolled yet.' }), _jsx(OthersLine, { others: view.others })] }));
     if (view.members.length === 0)
         return (_jsxs("div", { className: "mx-auto max-w-lg px-6 py-24 text-center space-y-4", children: [_jsx("h1", { className: "text-2xl text-stone-100", children: "Band Class" }), _jsx("p", { style: { fontFamily: STORY }, children: "No music yet, so nobody has enrolled." }), _jsxs("p", { className: "text-sm text-stone-400", children: ["Connect a scrobbler or import your plays in", ' ', _jsx(Link, { to: bandHost().setUp.music, className: "underline", style: { color: AMBER }, children: bandHost().setUp.musicLabel }), "."] }), _jsxs("p", { className: "text-sm text-stone-400", children: ["Meanwhile, you can", ' ', _jsx(Link, { to: `${bandHost().base}/people`, className: "underline", style: { color: AMBER }, children: "visit someone else\u2019s class" }), "."] })] }));
-    const { draft: startDraft, setView } = band;
     /** What there is under the room. */
-    const below = editing ? 'Eras, guests & kits' : hasUniverse(view) ? 'Their universe' : hallway.length ? 'Guests & the hallway' : guests.length ? 'Guest performers' : 'Guestbook';
+    const below = hasUniverse(view) ? 'Their universe' : hallway.length ? 'Guests & the hallway' : guests.length ? 'Guest performers' : 'Guestbook';
     const pct = (v, of) => `${(v / of) * 100}%`;
-    const writeAndEdit = (_jsxs(_Fragment, { children: [_jsx(WriteButton, {}), _jsx(RoomsButton, {}), _jsxs("button", { type: "button", onClick: () => setEditing(!editing), className: "flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white", "aria-pressed": editing, children: [editing ? _jsx(BookOpen, { size: 14 }) : _jsx(PenLine, { size: 14 }), editing ? 'Done editing' : 'Edit'] })] }));
     // Over whoever the cursor (or a first tap) is on: who they are, and three things to know.
     const shown = inRoom.find((m) => m.id === hovered);
     const seat = shown && seatById.get(shown.id);
@@ -553,12 +538,22 @@ export default function ClassroomPage() {
     /** The camp that came with an exported copy. */
     const camp = bandHost().exported()?.extra(EXPORT_CAMP_KEY);
     const pill = 'flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white';
-    /** (Their own class only: nobody else hears of it.) */
-    const toSky = !readOnly && view.constellation && (_jsxs(Link, { to: `${bandHost().base}/sky`, className: pill, children: [_jsx(Sparkles, { size: 14 }), " Search Constellation"] }));
-    const goElsewhere = (_jsxs(_Fragment, { children: [_jsxs(Link, { to: `${bandHost().base}/camp`, className: pill, children: [_jsx(Tent, { size: 14 }), " Band Camp"] }), toSky, _jsxs(Link, { to: `${bandHost().base}/people`, className: pill, children: [_jsx(Users, { size: 14 }), " People"] })] }));
-    const exportButton = ExportButton && _jsx(ExportButton, { className: "rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white disabled:opacity-70" });
-    const header = (_jsxs("header", { ref: headRef, className: `absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 bg-black/55 px-4 backdrop-blur-sm sm:px-8 ${narrow ? 'py-2' : 'py-2.5'}`, children: [_jsxs("div", { className: "min-w-0 flex-1", children: [!narrow && _jsx("p", { className: "text-[10px] uppercase tracking-[0.25em] text-stone-400", children: theirs ? (view.owner?.name ? `${view.owner.name}’s class` : 'A band class') : bandHost().eyebrow }), _jsx("h1", { className: `truncate font-semibold text-stone-50 ${narrow ? 'text-base' : 'text-lg sm:text-2xl'}`, children: title }), !narrow && view.state.subtitle && (_jsx("p", { className: "truncate text-xs sm:text-sm text-stone-300", style: { fontFamily: STORY }, children: view.state.subtitle }))] }), _jsxs("div", { className: "flex items-center gap-2", children: [_jsx(SoundControl, { engine: audio, onChange: setListening, grows: "left" }), camp && (_jsxs(Link, { to: `${bandHost().base}/camp/${EXPORTED_CAMP}`, className: pill, title: camp, "aria-label": "Band Camp", onClick: () => track('Band Camp opened', { from: 'the classroom' }), children: [_jsx(Tent, { size: 14 }), " ", _jsx("span", { className: "hidden sm:inline", children: "Band Camp" })] })), theirs && view.access === 'visitor' && (_jsxs(_Fragment, { children: [_jsx(Link, { to: bandHost().base, className: pill, children: "My class" }), goElsewhere] })), !readOnly &&
-                        (narrow ? (_jsxs("div", { className: "relative", children: [_jsx("button", { type: "button", onClick: () => setMenuOpen(!menuOpen), "aria-label": "More: camp, people, write, edit, export", "aria-expanded": menuOpen, className: "flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-black/30 text-stone-300 hover:text-white", children: _jsx(MoreHorizontal, { size: 16 }) }), menuOpen && _jsx("button", { type: "button", "aria-hidden": true, tabIndex: -1, className: "fixed inset-0 z-30 cursor-default", onClick: () => setMenuOpen(false) }), _jsxs("div", { className: "absolute right-0 top-full z-40 mt-2 flex flex-col items-stretch gap-2 rounded-xl border border-white/10 bg-[#15131b]/95 p-2 shadow-lg", style: menuOpen ? undefined : { display: 'none' }, children: [_jsxs("div", { className: "flex flex-col items-stretch gap-2", onClickCapture: () => setTimeout(() => setMenuOpen(false), 0), children: [goElsewhere, writeAndEdit] }), exportButton] })] })) : (_jsxs(_Fragment, { children: [goElsewhere, writeAndEdit, exportButton] })))] }), isExported() && !hasIntro(view.state.intro ?? null) && (_jsxs("p", { className: "basis-full text-xs leading-snug text-stone-300 sm:text-sm", style: { fontFamily: STORY }, children: ["Everyone here is a chapter of ", view.owner?.name ? `${view.owner.name}’s` : 'one person’s', " life in music, reimagined as a student in a band class. Turn the sound on, listen in on them, and open one to read their story."] })), _jsx("div", { className: "basis-full empty:hidden", children: _jsx(JobStatusLine, {}) })] }));
+    const mayGo = view.access !== 'link' && !isExported();
+    const shutMenu = () => setMenuOpen(false);
+    /** Other places, by a picture of them; and their names, where there's room. */
+    const elsewhere = [
+        ...(camp ? [{ to: `${bandHost().base}/camp/${EXPORTED_CAMP}`, label: 'Band Camp', icon: _jsx(Tent, { size: 15 }) }] : mayGo ? [{ to: `${bandHost().base}/camp`, label: 'Band Camp', icon: _jsx(Tent, { size: 15 }) }] : []),
+        { to: `${homeOf(source)}/sky`, label: 'Search Constellation', icon: _jsx(Sparkles, { size: 15 }) },
+    ];
+    const go = (where) => track(`${where} opened`, { from: 'the classroom' });
+    /** On a phone there isn't room for them beside the three dots. */
+    const tucked = narrow && mayGo;
+    const header = (_jsxs("header", { ref: headRef, className: `absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 bg-black/55 px-4 backdrop-blur-sm sm:px-8 ${narrow ? 'py-2' : 'py-2.5'}`, children: [_jsxs("div", { className: "min-w-0 flex-1", children: [!narrow && _jsx("p", { className: "text-[10px] uppercase tracking-[0.25em] text-stone-400", children: theirs ? (view.owner?.name ? `${view.owner.name}’s class` : 'A band class') : bandHost().eyebrow }), _jsx("h1", { className: `truncate font-semibold text-stone-50 ${narrow ? 'text-base' : 'text-lg sm:text-2xl'}`, children: title }), !narrow && view.state.subtitle && (_jsx("p", { className: "truncate text-xs sm:text-sm text-stone-300", style: { fontFamily: STORY }, children: view.state.subtitle }))] }), _jsxs("div", { className: "flex items-center gap-2", children: [_jsx(SoundControl, { engine: audio, onChange: setListening, grows: "left" }), exporting && (_jsxs("span", { role: "status", className: "flex max-w-[180px] items-center gap-1.5 truncate text-xs text-stone-300", children: [!/failed/i.test(exporting) && _jsx(Loader2, { size: 13, className: "shrink-0 animate-spin" }), " ", _jsx("span", { className: "truncate", title: exporting, children: exporting })] })), theirs && view.access === 'visitor' && !narrow && (_jsx(Link, { to: bandHost().base, className: pill, children: "My class" })), !tucked &&
+                        elsewhere.map((p) => (_jsxs(Link, { to: p.to, className: pill, title: p.label, "aria-label": p.label, onClick: () => go(p.label), children: [p.icon, " ", _jsx("span", { className: "hidden lg:inline", children: p.label })] }, p.label))), !readOnly && !narrow && (!view.llm_configured || unwrittenIn(view.members)) && _jsx(WriteButton, {}), mayGo && (_jsxs(Overflow, { open: menuOpen, onOpen: setMenuOpen, children: [_jsxs(Link, { to: `${bandHost().base}/people`, className: ROW, onClick: shutMenu, children: [_jsx(Users, { size: 15 }), " People"] }), !readOnly && (_jsxs(_Fragment, { children: [view.llm_configured ? _jsx(WriteButton, { onDone: shutMenu }) : narrow && _jsx("span", { className: "block px-3 py-2", children: _jsx(WriteButton, {}) }), _jsx(RoomsButton, { onDone: shutMenu }), ExportButton && _jsx(ExportButton, { className: ROW, onBusy: (what) => {
+                                            setExporting(what);
+                                            if (what)
+                                                shutMenu();
+                                        } })] })), tucked && (_jsxs("div", { className: "mt-1.5 border-t border-white/10 pt-1.5", children: [theirs && (_jsxs(Link, { to: bandHost().base, className: ROW, onClick: shutMenu, children: [_jsx(House, { size: 15 }), " My class"] })), elsewhere.map((p) => (_jsxs(Link, { to: p.to, className: ROW, onClick: () => go(p.label), children: [p.icon, " ", p.label] }, p.label)))] }))] }))] }), isExported() && !hasIntro(view.state.intro ?? null) && (_jsxs("p", { className: "basis-full text-xs leading-snug text-stone-300 sm:text-sm", style: { fontFamily: STORY }, children: ["Everyone here is a chapter of ", view.owner?.name ? `${view.owner.name}’s` : 'one person’s', " life in music, reimagined as a student in a band class. Turn the sound on, listen in on them, and open one to read their story."] })), _jsx("div", { className: "basis-full empty:hidden", children: _jsx(JobStatusLine, {}) })] }));
     return (_jsxs("div", { children: [_jsxs("div", { className: "flex flex-col", style: { height: 'calc(100dvh - var(--toy-top))' }, children: [_jsxs("div", { ref: outerRef, className: "relative min-h-0 flex-1", style: { overflow: 'hidden', background: '#3a2f3f' }, children: [_jsx("div", { ref: boxRef, "aria-hidden": true, className: "pointer-events-none invisible absolute inset-0" }), header, listening && boardGone && (_jsx("div", { className: "pointer-events-none absolute inset-x-0 z-20", style: { top: headH }, children: _jsx(PixelCanvas, { width: stripW, height: STRIP_H, draw: drawStrip, fps: 24, label: "The song playing", className: "block w-full", style: { height: STRIP_H * ((box?.w ?? stripW * 3) / stripW) } }) })), _jsxs("div", { ref: roomRef, className: "absolute select-none", style: {
                                     width: stage ? stage.w * zoom.z : '100%',
                                     height: stage ? stage.h * zoom.z : '100%',
@@ -591,19 +586,12 @@ export default function ClassroomPage() {
                                     }), listening && ear && (_jsx("span", { "aria-hidden": true, className: "pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-200/70 bg-black/60 p-1 text-amber-200 shadow", style: { left: pct(ear.x, frame.w), top: pct(ear.y, frame.h) }, children: _jsx(Headphones, { size: 14 }) }))] }), card] }), _jsxs("div", { className: "shrink-0 space-y-1 bg-[#15131b] px-2 py-1", children: [_jsx(OthersLine, { others: view.others }), _jsxs("div", { className: "flex items-center", children: [_jsx("div", { className: "flex w-24 shrink-0 text-stone-200", children: _jsxs("button", { type: "button", onClick: () => {
                                                 track('Settings opened');
                                                 setSettings(true);
-                                            }, "aria-label": "Settings", title: "Settings", className: "flex h-8 items-center gap-1.5 rounded-lg px-2 text-[11px] hover:bg-white/10 hover:text-white", children: [_jsx(Settings, { size: 15 }), " ", _jsx("span", { className: "hidden sm:inline", children: "Settings" })] }) }), _jsx("div", { className: "flex min-w-0 flex-1 justify-center", children: (editing || guests.length > 0 || hallway.length > 0 || book.open || hasUniverse(view)) && (_jsxs("button", { type: "button", onClick: () => {
+                                            }, "aria-label": "Settings", title: "Settings", className: "flex h-8 items-center gap-1.5 rounded-lg px-2 text-[11px] hover:bg-white/10 hover:text-white", children: [_jsx(Settings, { size: 15 }), " ", _jsx("span", { className: "hidden sm:inline", children: "Settings" })] }) }), _jsx("div", { className: "flex min-w-0 flex-1 justify-center", children: (guests.length > 0 || hallway.length > 0 || book.open || hasUniverse(view)) && (_jsxs("button", { type: "button", onClick: () => {
                                                 track(`${below} opened`);
                                                 belowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                                             }, className: "flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] text-stone-200 hover:bg-white/10 hover:text-white", children: [below, " ", _jsx(ChevronDown, { size: 13 })] })) }), _jsx("div", { className: "flex w-24 shrink-0 text-stone-200", children: [
                                             { label: 'Zoom out', icon: _jsx(Minus, { size: 15 }), on: () => zoomBy(1 / 1.5), off: zoom.z <= 1.001 },
                                             { label: 'Zoom in', icon: _jsx(Plus, { size: 15 }), on: () => zoomBy(1.5), off: zoom.z >= MAX_ZOOM - 0.01 },
                                             { label: 'The whole room', icon: _jsx(Maximize, { size: 14 }), on: () => stage && setZoom(homeView(stage)), off: zoom.z <= 1.001 },
-                                        ].map((b) => (_jsx("button", { type: "button", onClick: b.on, disabled: b.off, "aria-label": b.label, title: b.label, className: "flex h-8 w-8 items-center justify-center rounded-lg hover:bg-white/10 hover:text-white disabled:opacity-35", children: b.icon }, b.label))) })] })] })] }), _jsxs("div", { ref: belowRef, className: "mx-auto max-w-6xl px-4 sm:px-8 py-6 space-y-5", children: [editing && _jsx(TitleFields, {}), editing && _jsx(RestyleButton, {}), editing && _jsx(ClassTools, {}), editing && !view.state.cast_only && _jsx(EraBar, {}), editing &&
-                        (addingGuest ? (_jsxs("section", { className: "space-y-2", "aria-label": "Add a guest performer", children: [_jsx("h2", { className: "text-[11px] uppercase tracking-[0.25em] text-stone-500", children: "A guest performer" }), _jsxs("p", { className: "text-xs text-stone-500", style: { fontFamily: STORY }, children: ["Pick the songs or artists they stand for, and when. They get a page, a look and a room of their own", view.llm_configured ? ', and the LLM writes them' : '', "."] }), _jsx(GuestForm, { members: view.members, submitLabel: "Add guest", onCancel: () => setAddingGuest(false), onSubmit: async (g) => {
-                                        const r = await bandApi.addGuest(g);
-                                        setView(r.view);
-                                        setAddingGuest(false);
-                                        if (view.llm_configured)
-                                            await startDraft({ ids: [r.id] });
-                                    } })] })) : (_jsxs("button", { type: "button", onClick: () => setAddingGuest(true), className: "flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white", children: [_jsx(UserPlus, { size: 14 }), " Add a guest performer"] }))), editing && _jsx(KitsPanel, {}), _jsx(Universe, { view: view }), guests.length > 0 && (_jsxs("section", { className: "space-y-2", children: [_jsx("h2", { className: "text-[11px] uppercase tracking-[0.25em] text-stone-500", children: "Guest performers" }), _jsx("ul", { className: "flex flex-wrap gap-2", children: guests.map((m) => (_jsx("li", { children: _jsxs(Link, { to: m.id, onClick: () => opened(m.id, 'the guests'), className: "block rounded border border-amber-300/20 bg-black/20 px-3 py-2 text-xs hover:border-amber-300/50", children: [_jsxs("span", { className: "text-amber-100", children: ["\u2605 ", displayName(m, 0)] }), _jsxs("span", { className: "ml-2 text-stone-500", children: [shortSpan(m.from, m.to), " \u00B7 ", n(m.stats.plays), " plays"] })] }) }, m.id))) })] })), hallway.length > 0 && (_jsxs("section", { className: "space-y-2", children: [_jsx("h2", { className: "text-[11px] uppercase tracking-[0.25em] text-stone-500", children: "In the hallway" }), _jsx("ul", { className: "flex flex-wrap gap-2", children: hallway.map((m) => (_jsx("li", { children: _jsxs(Link, { to: m.id, onClick: () => opened(m.id, 'the hallway'), className: "block rounded border border-white/10 bg-black/20 px-3 py-2 text-xs hover:border-white/30", children: [_jsx("span", { className: "text-stone-200", children: displayName(m, 0) }), _jsxs("span", { className: "ml-2 text-stone-500", children: [shortSpan(m.from, m.to), " \u00B7 ", n(m.stats.plays), " plays"] })] }) }, m.id))) })] })), _jsx(Guestbook, { book: book, memberId: null, title: "On the chalkboard", placeholder: "Chalk something on the board" }), readOnly && contact?.url && (_jsx("a", { href: contactLink(contact), onClick: () => track('Let’s talk clicked', { from: 'the classroom' }), target: "_blank", rel: "noopener noreferrer", className: "inline-block text-sm underline underline-offset-4", style: { color: AMBER, fontFamily: STORY }, children: contact.label || LETS_TALK })), settings && _jsx(SettingsDialog, { debug: source.kind !== 'link' && !isExported(), onClose: () => setSettings(false) }), error && _jsx("p", { className: "pt-6 text-[11px] text-red-300", children: error })] })] }));
+                                        ].map((b) => (_jsx("button", { type: "button", onClick: b.on, disabled: b.off, "aria-label": b.label, title: b.label, className: "flex h-8 w-8 items-center justify-center rounded-lg hover:bg-white/10 hover:text-white disabled:opacity-35", children: b.icon }, b.label))) })] })] })] }), _jsxs("div", { ref: belowRef, className: "mx-auto max-w-6xl px-4 sm:px-8 py-6 space-y-5", children: [_jsx(Universe, { view: view }), guests.length > 0 && (_jsxs("section", { className: "space-y-2", children: [_jsx("h2", { className: "text-[11px] uppercase tracking-[0.25em] text-stone-500", children: "Guest performers" }), _jsx("ul", { className: "flex flex-wrap gap-2", children: guests.map((m) => (_jsx("li", { children: _jsxs(Link, { to: m.id, onClick: () => opened(m.id, 'the guests'), className: "block rounded border border-amber-300/20 bg-black/20 px-3 py-2 text-xs hover:border-amber-300/50", children: [_jsxs("span", { className: "text-amber-100", children: ["\u2605 ", displayName(m, 0)] }), _jsxs("span", { className: "ml-2 text-stone-500", children: [shortSpan(m.from, m.to), " \u00B7 ", n(m.stats.plays), " plays"] })] }) }, m.id))) })] })), hallway.length > 0 && (_jsxs("section", { className: "space-y-2", children: [_jsx("h2", { className: "text-[11px] uppercase tracking-[0.25em] text-stone-500", children: "In the hallway" }), _jsx("ul", { className: "flex flex-wrap gap-2", children: hallway.map((m) => (_jsx("li", { children: _jsxs(Link, { to: m.id, onClick: () => opened(m.id, 'the hallway'), className: "block rounded border border-white/10 bg-black/20 px-3 py-2 text-xs hover:border-white/30", children: [_jsx("span", { className: "text-stone-200", children: displayName(m, 0) }), _jsxs("span", { className: "ml-2 text-stone-500", children: [shortSpan(m.from, m.to), " \u00B7 ", n(m.stats.plays), " plays"] })] }) }, m.id))) })] })), _jsx(Guestbook, { book: book, memberId: null, title: "On the chalkboard", placeholder: "Chalk something on the board" }), readOnly && contact?.url && (_jsx("a", { href: contactLink(contact), onClick: () => track('Let’s talk clicked', { from: 'the classroom' }), target: "_blank", rel: "noopener noreferrer", className: "inline-block text-sm underline underline-offset-4", style: { color: AMBER, fontFamily: STORY }, children: contact.label || LETS_TALK })), settings && _jsx(SettingsDialog, { debug: source.kind !== 'link' && !isExported(), onClose: () => setSettings(false) }), error && _jsx("p", { className: "pt-6 text-[11px] text-red-300", children: error })] })] }));
 }

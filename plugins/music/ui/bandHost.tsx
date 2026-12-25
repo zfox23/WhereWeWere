@@ -58,7 +58,7 @@ configureBand({
     span: { to: (from, to) => `/?from=${from}&to=${to}`, label: 'Open these months in Home' },
   },
   eyebrow: 'Data Toys · Band Class',
-  setUp: { llm: '/data?tab=connection:llm', embeddings: '/data?tab=connection:embeddings', music: '/settings?tab=plugin:music', musicLabel: 'Settings › Music' },
+  setUp: { llm: '/data?tab=connection:llm', embeddings: '/data?tab=connection:embeddings', searches: '/data?tab=import:google_activity', music: '/settings?tab=plugin:music', musicLabel: 'Settings › Music' },
   signIn: { to: '/toys/band/people', label: 'Sign in' },
   exported: () => (isToyExport() ? { extra: (key) => toyExportExtra(key), workers: isToySite() } : null),
 });

@@ -45,7 +45,7 @@ const searches: ToyNeed[] = import.meta.env.VITE_TOY_EXPORT
         id: 'searches',
         tier: 'best',
         title: 'Google searches',
-        adds: 'Opens the Search Constellation: a night sky where everything you’ve searched for is a star, with one of your class beside you. Only you can go there; it’s never in exports, visits or links. (It also needs an LLM and an embedding model.)',
+        adds: 'Opens the Search Constellation: a night sky where everything you’ve searched for is a star, with one of your class beside you. Only you can go there; exports, visits and links have a made-up one instead. (It also needs an LLM and an embedding model.)',
         howTo: 'Google Takeout › My Activity › Search.',
         sources: ['import:google_activity/search'],
       },

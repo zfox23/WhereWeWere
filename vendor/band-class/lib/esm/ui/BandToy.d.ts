@@ -8,7 +8,8 @@
  *   <base>/:id                   one student's (interlude's, guest's) page
  *   <base>/people                who may visit, whom one may, and the open link
  *   <base>/visit/:person[/:id]   somebody else's class
- *   <base>/sky                   the Search Constellation: only one's own, never in an exported copy
+ *   <base>/sky                   the Search Constellation: one's own, or (in any class one's looking at, and an exported copy) a made-up one
+ *   <base>/setup                 how one's own class is put together
  *   <base>/debug[/:kit]          every room, and one by itself to try out; never in an exported copy
  *   <base>/camp                  the camps one is at
  *   <base>/camp/:campId          Band Camp
