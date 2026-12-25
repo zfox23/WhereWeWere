@@ -1283,7 +1283,7 @@ export interface ToySnapshotContext {
   /** Whether one of the toy's `exportChoices` was ticked. */
   choice(id: string): boolean;
   /** A picture of the toy (PNG, 1200 × 630), for where a link to a folder's page is shown. */
-  picture(png: Blob): void;
+  picture(png: { arrayBuffer(): Promise<ArrayBuffer> }): void;
   /** What's happening, for the Export button. */
   progress(message: string): void;
 }

@@ -49,7 +49,7 @@ describe('a toy as a folder', () => {
     const media = new SiteFiles();
     const fetcher = (async (u: string) =>
       u.endsWith('/kites') ? new Response('{"n":1}') : new Response(u.includes('song') ? 'la la' : 'pixels', { headers: { 'Content-Type': u.includes('song') ? 'audio/mp4' : 'image/webp' } })) as unknown as typeof fetch;
-    const pictures: Blob[] = [];
+    const pictures: unknown[] = [];
     const chosen: boolean[] = [];
     const bundle = await recordToy(
       { id: 'kites', path: '/toys/kites', title: 'Kites', snapshot: async (ctx: ToySnapshotContext) => {

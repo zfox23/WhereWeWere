@@ -40,7 +40,7 @@ export interface RecordOptions {
   /** Keeps a file somewhere other than in the bundle, and says where. */
   keep?: (bytes: Uint8Array<ArrayBuffer>, type: string) => string;
   /** Given a picture of the toy, if it has one to give. */
-  onPicture?: (png: Blob) => void;
+  onPicture?: (png: { arrayBuffer(): Promise<ArrayBuffer> }) => void;
 }
 
 export async function recordToy(

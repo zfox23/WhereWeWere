@@ -76,13 +76,13 @@ export function ToyExportButton({ className = '', iconSize = 14 }: { className?:
 
   const saveFolder = async ({ choices, ...about }: ExportAnswers) => {
     const media = new SiteFiles();
-    let picture: Blob | null = null;
+    let picture: { arrayBuffer(): Promise<ArrayBuffer> } | null = null;
     const [bundle, { runtime, code }] = await Promise.all([
       recordToy(toy, setBusy, undefined, { choices, keep: (bytes, type) => media.add(bytes, type), onPicture: (png) => void (picture = png) }),
       siteCode(),
     ]);
     setBusy('Saving…');
-    const png = picture as Blob | null;
+    const png = picture as { arrayBuffer(): Promise<ArrayBuffer> } | null;
     download(
       buildSiteZip({ bundle, media, code, runtime, about, plugin: (toy as { pluginId?: string }).pluginId, picture: png && new Uint8Array(await png.arrayBuffer()) }),
       exportFileName(toy.title, user?.username, bundle.exportedAt, 'zip'),
