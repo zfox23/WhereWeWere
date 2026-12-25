@@ -6,7 +6,7 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
  * do is noted.
  */
 import { useEffect, useRef, useState } from 'react';
-import { bubbleFor, filledIn, guideOf, introFor, momentFor, momentOf } from '../core/intro';
+import { bubbleFor, filledIn, foundLine, guideOf, introFor, momentFor, momentOf } from '../core/intro';
 import { requestSound, soundLive } from './audio';
 import { useBoxSize } from './fit';
 import { displayName } from './format';
@@ -30,7 +30,7 @@ const isHello = (s) => s?.kind === 'moment' && s.id === 'hello';
 const without = (list, x) => list.filter((y) => y !== x);
 /** `member`: whose page it is, if it's somebody's. */
 export function Introduction({ member }) {
-    const { view, source, palettes, editing } = useBandContext();
+    const { view, source, palettes, editing, seed } = useBandContext();
     const { key, intro: whole, progress } = useIntro(view, source);
     const members = view?.members ?? [];
     // (Its owner, trying it out, sees what anybody would, switched on or not.)
@@ -90,6 +90,8 @@ export function Introduction({ member }) {
             noteIntro(key, { read: [...p.read, id], ...(id === 'secret' ? { told: p.spent } : {}) });
     };
     const words = (show) => (intro ? filledIn(show.kind === 'puzzle' ? (intro.puzzles[show.member] ?? '') : intro.lines[show.id], members) : '');
+    /** What they're holding up as they say it. */
+    const findOf = (show) => (show.kind === 'puzzle' ? intro?.finds[show.member] : undefined);
     const tick = useRef(() => { });
     tick.current = () => {
         if (!intro || document.hidden)
@@ -100,6 +102,14 @@ export function Introduction({ member }) {
         // (Written down now and then; anything else that happens writes it, too.)
         noteIntro(key, { spent }, true);
         if (bubble) {
+            const find = findOf(bubble);
+            if (find && bubble.kind === 'puzzle') {
+                // There's more to take in: it stays till it's tapped, or till there's something else to say and it's been up for long enough.
+                const enough = now - since.current >= bubbleFor(`${words(bubble)} ${find.title} ${find.detail}`) + 3000;
+                if (!held.current && enough && momentFor(intro, { ...p, puzzled: [...p.puzzled, bubble.member] }, at))
+                    over(bubble);
+                return;
+            }
             const waiting = isHello(bubble) && !soundLive() && at.page === 'class';
             if (!held.current && now - since.current >= (waiting ? PATIENT : bubbleFor(words(bubble))))
                 over(bubble);
@@ -134,7 +144,7 @@ export function Introduction({ member }) {
     const who = bubble?.kind === 'puzzle' ? members.find((m) => m.id === bubble.member) : guide;
     const notes = progress.shown.filter((id) => momentOf(id).voice === 'owner' && id !== 'camp' && !progress.closed.includes(id) && intro.lines[id]);
     const hello = isHello(bubble) && !soundLive();
-    return (_jsxs(_Fragment, { children: [measure, bubble && who && (_jsx(Bubble, { who: who, palette: palettes.get(who.id), present: who.id === member, text: words(bubble), spot: spot, tapLabel: hello ? 'Listen' : undefined, onTap: () => {
+    return (_jsxs(_Fragment, { children: [measure, bubble && who && (_jsx(Bubble, { who: who, palette: palettes.get(who.id), present: who.id === member, text: words(bubble), found: bubble.kind === 'puzzle' && intro.finds[bubble.member] ? { how: foundLine(intro.finds[bubble.member].kind, bubble.member, seed), thing: intro.finds[bubble.member] } : undefined, spot: spot, tapLabel: hello ? 'Listen' : undefined, onTap: () => {
                     track('Bubble tapped', { said: bubble.kind === 'puzzle' ? 'puzzled' : bubble.id, by: displayName(who, 0) });
                     if (hello)
                         requestSound('bubble');

@@ -10,11 +10,13 @@
  * owner's own notes tell the truth. Which comes when: momentFor.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MUSIC_SERVICES = exports.bubbleFor = exports.PATIENCE = exports.newcomer = exports.INSERTS = exports.hasIntro = exports.noIntro = exports.PUZZLED = exports.BUBBLE_IDEAL = exports.INTRO = exports.momentOf = exports.INTRO_MOMENTS = void 0;
+exports.MUSIC_SERVICES = exports.bubbleFor = exports.PATIENCE = exports.newcomer = exports.INSERTS = exports.shownFinds = exports.hasIntro = exports.noIntro = exports.PUZZLED = exports.BUBBLE_IDEAL = exports.INTRO = exports.momentOf = exports.INTRO_MOMENTS = void 0;
 exports.cleanLink = cleanLink;
 exports.sanitizeIntro = sanitizeIntro;
 exports.changedIntro = changedIntro;
 exports.introFor = introFor;
+exports.foundAs = foundAs;
+exports.foundLine = foundLine;
 exports.guideOf = guideOf;
 exports.filledIn = filledIn;
 exports.givesAway = givesAway;
@@ -42,6 +44,7 @@ const noIntro = () => ({
     on: true,
     lines: { hello: '', secret: '', flicker: '', want: '', camp: '' },
     puzzles: {},
+    finds: {},
     contact: { url: '', label: '', message: '' },
     asks: { moments: {}, puzzles: {} },
     asked_at: null,
@@ -84,6 +87,11 @@ function sanitizeIntro(v) {
         if ((0, state_1.isSegmentId)(id) && line)
             out.puzzles[id] = line;
     }
+    for (const [id, f] of Object.entries(obj(r.finds)).slice(0, exports.INTRO.puzzles)) {
+        const thing = (0, margin_1.sanitizeExhibit)(f);
+        if ((0, state_1.isSegmentId)(id) && thing)
+            out.finds[id] = { ...thing, hidden: obj(f).hidden === true };
+    }
     for (const [id, a] of Object.entries(obj(obj(r.asks).puzzles)).slice(0, exports.INTRO.puzzles)) {
         const ask = sanitizeAsk(a);
         if ((0, state_1.isSegmentId)(id) && ask)
@@ -102,6 +110,7 @@ function changedIntro(now, patch) {
         ...(typeof patch.on === 'boolean' ? { on: patch.on } : {}),
         lines: { ...i.lines, ...obj(patch.lines) },
         puzzles: { ...i.puzzles, ...obj(patch.puzzles) },
+        finds: { ...i.finds, ...obj(patch.finds) },
         contact: { ...i.contact, ...obj(patch.contact) },
     });
 }
@@ -112,7 +121,35 @@ exports.hasIntro = hasIntro;
 function introFor(i, members) {
     if (!i?.on || !(0, exports.hasIntro)(i))
         return null;
-    return { ...(0, exports.noIntro)(), lines: i.lines, contact: i.contact, puzzles: Object.fromEntries(Object.entries(i.puzzles).filter(([id]) => members.has(id))) };
+    return { ...(0, exports.noIntro)(), lines: i.lines, contact: i.contact, puzzles: Object.fromEntries(Object.entries(i.puzzles).filter(([id]) => members.has(id))), finds: (0, exports.shownFinds)(i, members) };
+}
+/** What's held up in front of others: only with something to say about it, and never what's kept back. */
+const shownFinds = (i, members) => Object.fromEntries(Object.entries(i.finds ?? {}).filter(([id, f]) => !f.hidden && !!i.puzzles[id] && (!members || members.has(id))));
+exports.shownFinds = shownFinds;
+/** A thing as a stranger would find it: what's said of it to its owner is said to nobody. */
+function foundAs({ kind, title, detail, art_id, album }) {
+    const plain = detail.replace(/^You wrote at /, 'At ').replace(/^You wrote,? ?/, '');
+    return { kind, title, detail: /\byour?\b/i.test(plain) ? '' : plain, ...(art_id ? { art_id } : {}), ...(album ? { album } : {}), hidden: false };
+}
+/** How a student came by it. They have a box of a stranger's things, and none of these says any more than that. */
+const FOUND = {
+    quote: ['found this in an old journal', 'found this on a page torn from a notebook', 'found this folded up very small', 'keeps rereading this'],
+    song: ['can’t stop playing this', 'found this on a scratched CD', 'found this on an old mixtape', 'has had this stuck in their head all day'],
+    album: ['found this at the bottom of the box', 'has worn this one out', 'found this with the case cracked'],
+    artist: ['found a ticket stub for this', 'found this name on a worn-out T-shirt', 'found this name all over a mixtape'],
+    place: ['found this circled on an old map', 'found a receipt from here', 'found a matchbook from here'],
+    trip: ['found a postcard from here', 'found an old boarding pass', 'found this route drawn on a map'],
+    event: ['found this in an old calendar', 'found this written on a ticket', 'found this circled in a diary'],
+    media: ['found this with the corners worn', 'found this lent out and never given back', 'found this at the bottom of the box'],
+    person: ['found this name on the back of a photo', 'found this name in an address book', 'found this name at the end of a letter'],
+    activity: ['found this in an old logbook', 'found a page of tally marks for this', 'found this pinned to a training plan'],
+    habit: ['worked this out from the scribbles', 'found this in the margins of a planner', 'found this on a sticky note'],
+    season: ['found this month torn off a calendar', 'found this on a stack of old photos'],
+};
+/** "found this in an old journal": another for each student, and each visit (`seed`). */
+function foundLine(kind, member, seed) {
+    const lines = FOUND[kind];
+    return lines[((0, state_1.hashString)(member) + (seed >>> 0)) % lines.length];
 }
 /** Whoever shows newcomers around: the newest student there is, once they're somebody. */
 function guideOf(members) {

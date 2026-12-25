@@ -79,7 +79,8 @@ export function viewForExport(view, carried) {
 export async function snapshotBand(ctx) {
     ctx.progress('the class');
     const view = await ctx.get(bandHost().url(''));
-    const arts = [...new Set(view.members.flatMap(artIdsOf))];
+    const held = Object.values(introFor(view.state.intro, new Set(view.members.map((m) => m.id)))?.finds ?? {}).flatMap((f) => (f.art_id ? [f.art_id] : []));
+    const arts = [...new Set([...view.members.flatMap(artIdsOf), ...held])];
     const carried = new Set();
     await Promise.all([
         // Each student's first few that can be had (theirs in the classroom, songOf, among them).

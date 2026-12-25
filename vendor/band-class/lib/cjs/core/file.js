@@ -39,7 +39,7 @@ function toClassFile(view) {
     };
 }
 /** Without what was asked for it, which has real things in it. */
-const introOnly = ({ asks: _a, asked_at: _t, ...rest }) => rest;
+const introOnly = ({ asks: _a, asked_at: _t, ...rest }) => ({ ...rest, finds: (0, intro_1.shownFinds)({ ...rest }) });
 /** A class from a file, or why it isn't one. Nobody is left out quietly. */
 function readClassFile(raw) {
     const r = (raw && typeof raw === 'object' ? raw : {});

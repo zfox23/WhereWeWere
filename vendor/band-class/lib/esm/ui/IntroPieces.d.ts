@@ -5,7 +5,7 @@
  * (IntroWriter.tsx).
  */
 import { type ReactNode } from 'react';
-import { type Intro } from '../core/intro';
+import { type Intro, type IntroFind } from '../core/intro';
 import type { BandMember } from './api';
 import { type Palette } from './art/figure';
 export declare const LETS_TALK = "Let\u2019s talk.";
@@ -26,7 +26,7 @@ export declare function Portrait({ m, palette, scale }: {
     scale?: number;
 }): import("react").JSX.Element;
 /** Somebody says something, leaning in from the left (`present`: they're in the picture already). Only the bubble itself takes a touch. */
-export declare function Bubble({ who, palette, present, text, spot, onTap, tapLabel, onHold }: {
+export declare function Bubble({ who, palette, present, text, spot, onTap, tapLabel, onHold, found }: {
     who: BandMember;
     palette?: Palette;
     present?: boolean;
@@ -34,7 +34,11 @@ export declare function Bubble({ who, palette, present, text, spot, onTap, tapLa
     spot: Spot;
     onTap?: () => void;
     tapLabel?: string;
-    onHold?: (held: boolean) => void;
+    onHold?: (held: boolean) => void; /** What they're holding up, and how they came by it. */
+    found?: {
+        how: string;
+        thing: IntroFind;
+    };
 }): import("react").JSX.Element;
 /** Notes waiting to be read, or folded up again. `fresh`: not opened yet. */
 export declare function FoldedNotes({ notes, spot, onOpen }: {

@@ -53,7 +53,7 @@ To try the rooms out, open **Settings › Debug › All the rooms** (`/toys/band
 What people new to someone's class are told as they look around it. Its owner writes it, in **Settings › Debug**:
 
 - **Prepare the intro writer** has the LLM go through each student's era and decide who asks you what. It only asks. You can also skip this: there are questions without it.
-- **Write the intro** takes you to where each thing will be come upon, and shows it as you type. A student's line that seems to give away that they're all one person is pointed out, never changed.
+- **Write the intro** takes you to where each thing will be come upon, and shows it as you type. What a student found (a line from your journal, a song, a place, a person) is shown to visitors with their line unless you untick it, and you can reword it first. A student's line that seems to give away that they're all one person is pointed out, never changed.
 - **New visitor** shows it to you from the start, as somebody new would see it. In an exported copy it starts over for the next person on the same device.
 
 It's kept in the class itself (`music_band.state.intro`), so it's in backups and stays through redrafts. An exported copy has it as it was when it was exported. How it decides what comes when is in the Band Class repo's README.

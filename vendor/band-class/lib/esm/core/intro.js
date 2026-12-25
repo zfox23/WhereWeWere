@@ -9,7 +9,7 @@
  * owner's own notes tell the truth. Which comes when: momentFor.
  */
 import { sanitizeExhibit } from './margin';
-import { cleanText, isSegmentId } from './state';
+import { cleanText, hashString, isSegmentId } from './state';
 /** `voice`: a bubble the guide says, which goes by itself; or a note signed by the owner, which comes open and stays until it's folded up. */
 export const INTRO_MOMENTS = [
     { id: 'hello', voice: 'guide', label: 'Hello', when: 'When someone arrives', ask: 'Someone’s at the door and we’re all still tuning up. What do I say so they come in and turn the sound on?' },
@@ -28,6 +28,7 @@ export const noIntro = () => ({
     on: true,
     lines: { hello: '', secret: '', flicker: '', want: '', camp: '' },
     puzzles: {},
+    finds: {},
     contact: { url: '', label: '', message: '' },
     asks: { moments: {}, puzzles: {} },
     asked_at: null,
@@ -69,6 +70,11 @@ export function sanitizeIntro(v) {
         if (isSegmentId(id) && line)
             out.puzzles[id] = line;
     }
+    for (const [id, f] of Object.entries(obj(r.finds)).slice(0, INTRO.puzzles)) {
+        const thing = sanitizeExhibit(f);
+        if (isSegmentId(id) && thing)
+            out.finds[id] = { ...thing, hidden: obj(f).hidden === true };
+    }
     for (const [id, a] of Object.entries(obj(obj(r.asks).puzzles)).slice(0, INTRO.puzzles)) {
         const ask = sanitizeAsk(a);
         if (isSegmentId(id) && ask)
@@ -87,6 +93,7 @@ export function changedIntro(now, patch) {
         ...(typeof patch.on === 'boolean' ? { on: patch.on } : {}),
         lines: { ...i.lines, ...obj(patch.lines) },
         puzzles: { ...i.puzzles, ...obj(patch.puzzles) },
+        finds: { ...i.finds, ...obj(patch.finds) },
         contact: { ...i.contact, ...obj(patch.contact) },
     });
 }
@@ -96,7 +103,34 @@ export const hasIntro = (i) => !!i && (Object.values(i.lines).some(Boolean) || O
 export function introFor(i, members) {
     if (!i?.on || !hasIntro(i))
         return null;
-    return { ...noIntro(), lines: i.lines, contact: i.contact, puzzles: Object.fromEntries(Object.entries(i.puzzles).filter(([id]) => members.has(id))) };
+    return { ...noIntro(), lines: i.lines, contact: i.contact, puzzles: Object.fromEntries(Object.entries(i.puzzles).filter(([id]) => members.has(id))), finds: shownFinds(i, members) };
+}
+/** What's held up in front of others: only with something to say about it, and never what's kept back. */
+export const shownFinds = (i, members) => Object.fromEntries(Object.entries(i.finds ?? {}).filter(([id, f]) => !f.hidden && !!i.puzzles[id] && (!members || members.has(id))));
+/** A thing as a stranger would find it: what's said of it to its owner is said to nobody. */
+export function foundAs({ kind, title, detail, art_id, album }) {
+    const plain = detail.replace(/^You wrote at /, 'At ').replace(/^You wrote,? ?/, '');
+    return { kind, title, detail: /\byour?\b/i.test(plain) ? '' : plain, ...(art_id ? { art_id } : {}), ...(album ? { album } : {}), hidden: false };
+}
+/** How a student came by it. They have a box of a stranger's things, and none of these says any more than that. */
+const FOUND = {
+    quote: ['found this in an old journal', 'found this on a page torn from a notebook', 'found this folded up very small', 'keeps rereading this'],
+    song: ['can’t stop playing this', 'found this on a scratched CD', 'found this on an old mixtape', 'has had this stuck in their head all day'],
+    album: ['found this at the bottom of the box', 'has worn this one out', 'found this with the case cracked'],
+    artist: ['found a ticket stub for this', 'found this name on a worn-out T-shirt', 'found this name all over a mixtape'],
+    place: ['found this circled on an old map', 'found a receipt from here', 'found a matchbook from here'],
+    trip: ['found a postcard from here', 'found an old boarding pass', 'found this route drawn on a map'],
+    event: ['found this in an old calendar', 'found this written on a ticket', 'found this circled in a diary'],
+    media: ['found this with the corners worn', 'found this lent out and never given back', 'found this at the bottom of the box'],
+    person: ['found this name on the back of a photo', 'found this name in an address book', 'found this name at the end of a letter'],
+    activity: ['found this in an old logbook', 'found a page of tally marks for this', 'found this pinned to a training plan'],
+    habit: ['worked this out from the scribbles', 'found this in the margins of a planner', 'found this on a sticky note'],
+    season: ['found this month torn off a calendar', 'found this on a stack of old photos'],
+};
+/** "found this in an old journal": another for each student, and each visit (`seed`). */
+export function foundLine(kind, member, seed) {
+    const lines = FOUND[kind];
+    return lines[(hashString(member) + (seed >>> 0)) % lines.length];
 }
 /** Whoever shows newcomers around: the newest student there is, once they're somebody. */
 export function guideOf(members) {

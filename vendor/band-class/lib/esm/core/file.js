@@ -4,7 +4,7 @@
  * it; the plays themselves aren't.
  */
 import { CHARACTER_FIELDS, LIMITS, cleanText, defaultCharacter, isSegmentId, sanitizeCastMember, sanitizeCharacter, sanitizeGuest, } from './state';
-import { hasIntro, sanitizeIntro } from './intro';
+import { hasIntro, sanitizeIntro, shownFinds } from './intro';
 export const CLASS_FORMAT = 'band-class';
 /** One's own class as a file. What the page works out for itself is written in. */
 export function toClassFile(view) {
@@ -34,7 +34,7 @@ export function toClassFile(view) {
     };
 }
 /** Without what was asked for it, which has real things in it. */
-const introOnly = ({ asks: _a, asked_at: _t, ...rest }) => rest;
+const introOnly = ({ asks: _a, asked_at: _t, ...rest }) => ({ ...rest, finds: shownFinds({ ...rest }) });
 /** A class from a file, or why it isn't one. Nobody is left out quietly. */
 export function readClassFile(raw) {
     const r = (raw && typeof raw === 'object' ? raw : {});

@@ -8,7 +8,7 @@
  * something they've found in a box of a stranger's things (`puzzles`). The
  * owner's own notes tell the truth. Which comes when: momentFor.
  */
-import { type Exhibit } from './margin';
+import { type Exhibit, type ExhibitKind } from './margin';
 import type { BandMember } from './types';
 /** `voice`: a bubble the guide says, which goes by itself; or a note signed by the owner, which comes open and stays until it's folded up. */
 export declare const INTRO_MOMENTS: readonly [{
@@ -82,6 +82,11 @@ export interface IntroAsk {
     /** What they've found in their box. */
     thing: Exhibit | null;
 }
+/** What a student holds up as they say their line: a real thing, in the words its owner lets people see. */
+export interface IntroFind extends Exhibit {
+    /** Kept to its owner. */
+    hidden: boolean;
+}
 export interface Intro {
     /** Whether anybody's shown it. */
     on: boolean;
@@ -89,6 +94,8 @@ export interface Intro {
     lines: Record<IntroMoment, string>;
     /** What each student says of the thing in their box, by member id. */
     puzzles: Record<string, string>;
+    /** What each is talking about, by member id. A line without one is said empty-handed. */
+    finds: Record<string, IntroFind>;
     contact: {
         /** Where "Let's talk" goes. `{message}` in it becomes the message. */
         url: string;
@@ -126,6 +133,12 @@ export declare function changedIntro(now: Intro | null, patch: Record<string, un
 export declare const hasIntro: (i: Intro | null) => i is Intro;
 /** The intro for somebody who's shown these members: what's said, and nothing of how it came to be. */
 export declare function introFor(i: Intro | null, members: ReadonlySet<string>): Intro | null;
+/** What's held up in front of others: only with something to say about it, and never what's kept back. */
+export declare const shownFinds: (i: Intro, members?: ReadonlySet<string>) => Intro['finds'];
+/** A thing as a stranger would find it: what's said of it to its owner is said to nobody. */
+export declare function foundAs({ kind, title, detail, art_id, album }: Exhibit): IntroFind;
+/** "found this in an old journal": another for each student, and each visit (`seed`). */
+export declare function foundLine(kind: ExhibitKind, member: string, seed: number): string;
 /** Whoever shows newcomers around: the newest student there is, once they're somebody. */
 export declare function guideOf<M extends Pick<BandMember, 'id' | 'kind' | 'to'> & {
     character: {

@@ -33,6 +33,7 @@ export interface IntroPatch {
     on?: boolean;
     lines?: Partial<Intro['lines']>;
     puzzles?: Record<string, string>;
+    finds?: Intro['finds'];
     contact?: Partial<Intro['contact']>;
 }
 export interface DraftRequest {

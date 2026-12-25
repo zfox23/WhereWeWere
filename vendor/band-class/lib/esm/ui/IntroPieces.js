@@ -10,6 +10,7 @@ import { ExternalLink, X } from 'lucide-react';
 import { MUSIC_SERVICES, contactLink } from '../core/intro';
 import { FIG_X, FIG_Y, STILL, figureFrame } from './art/figure';
 import { firstName } from './format';
+import { Taped } from './Margin';
 import { fallbackPalette } from './palette';
 import { AMBER, HAND, STORY } from './theme';
 import { track } from './track';
@@ -46,11 +47,11 @@ function useArrival() {
 }
 const GLIDE = 'transition duration-500 ease-out motion-reduce:transition-none';
 /** Somebody says something, leaning in from the left (`present`: they're in the picture already). Only the bubble itself takes a touch. */
-export function Bubble({ who, palette, present, text, spot, onTap, tapLabel, onHold }) {
+export function Bubble({ who, palette, present, text, spot, onTap, tapLabel, onHold, found }) {
     const here = useArrival();
     const name = who.character.name ? firstName(who.character.name) : '';
-    const words = (_jsxs(_Fragment, { children: [name && _jsx("span", { className: "block text-[11px] font-semibold text-[#9a6a1c]", children: name }), _jsx("span", { className: "block text-[15px] leading-snug", style: { fontFamily: STORY }, children: text }), tapLabel && (_jsx("span", { className: "mt-1.5 inline-block rounded-full px-3 py-1 text-xs font-semibold text-stone-900", style: { background: AMBER }, children: tapLabel }))] }));
-    const box = `pointer-events-auto max-w-[min(300px,calc(100vw-150px))] rounded-2xl bg-[#fbf3df] px-3.5 py-2.5 text-left text-[#3b3226] shadow-[0_4px_18px_rgba(0,0,0,0.45)] ${present ? 'ml-3' : ''}`;
+    const words = (_jsxs(_Fragment, { children: [(name || found) && (_jsxs("span", { className: "flex items-start justify-between gap-3 text-[11px] leading-snug text-[#7a5a1c]", children: [_jsxs("span", { children: [_jsx("span", { className: "font-semibold", children: name || 'They' }), found && ` ${found.how}`] }), found && onTap && _jsx(X, { size: 13, "aria-hidden": true, className: "mt-px shrink-0 opacity-60" })] })), found && (_jsx("span", { className: "mb-2.5 mt-3 block", children: _jsx(Taped, { exhibit: found.thing }) })), _jsx("span", { className: "block text-[15px] leading-snug", style: { fontFamily: STORY }, children: text }), tapLabel && (_jsx("span", { className: "mt-1.5 inline-block rounded-full px-3 py-1 text-xs font-semibold text-stone-900", style: { background: AMBER }, children: tapLabel }))] }));
+    const box = `pointer-events-auto ${present ? 'max-w-[min(330px,calc(100vw-88px))]' : 'max-w-[min(300px,calc(100vw-150px))]'} rounded-2xl bg-[#fbf3df] px-3.5 py-2.5 text-left text-[#3b3226] shadow-[0_4px_18px_rgba(0,0,0,0.45)] ${present ? 'ml-3' : ''}`;
     return (_jsxs("div", { className: `pointer-events-none fixed z-40 flex items-end ${GLIDE} ${here ? 'translate-x-0 opacity-100' : '-translate-x-10 opacity-0'}`, style: bubbleAt(spot), role: "status", "aria-live": "polite", children: [!present && (_jsx("span", { "aria-hidden": true, className: "-ml-5 -mr-1 block rotate-[9deg]", children: _jsx(Portrait, { m: who, palette: palette }) })), onTap ? (_jsx("button", { type: "button", onClick: onTap, onPointerEnter: () => onHold?.(true), onPointerLeave: () => onHold?.(false), onFocus: () => onHold?.(true), onBlur: () => onHold?.(false), className: `${box} focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300`, children: words })) : (_jsx("div", { className: box, children: words }))] }));
 }
 /** Notes waiting to be read, or folded up again. `fresh`: not opened yet. */
