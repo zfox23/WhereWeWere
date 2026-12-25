@@ -1155,6 +1155,13 @@ export const server: CheckinTypeServerPlugin = {
     { name: 'session_gap_minutes', type: 'number', label: 'Session gap (minutes)', default: DEFAULT_SESSION_GAP_MINUTES },
     { name: 'min_session_tracks', type: 'number', label: 'Minimum tracks per timeline session', default: DEFAULT_MIN_SESSION_TRACKS },
     { name: 'timezone', type: 'string', label: 'Fallback timezone for plays before your first check-in', default: 'UTC' },
+    {
+      name: 'band_export_head',
+      type: 'string',
+      label: 'Data Toys › Band Class: code for the <head> of exported pages',
+      default: '',
+      validate: (v) => (v === null || (typeof v === 'string' && v.length <= 10_000) ? null : 'The code for the page’s <head> can have at most 10,000 characters'),
+    },
   ],
 
   buildTimelineSelect: () => ({

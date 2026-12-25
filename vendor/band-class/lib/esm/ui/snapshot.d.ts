@@ -16,6 +16,8 @@ export declare function artIdsOf(m: BandMember): string[];
  * are carried, no job to follow, and no draft errors (there's no LLM there).
  * Whoever has the file can read all of it, so nothing's in it that its pages
  * don't show: no account, no plans or hints, nobody left out of the class.
+ * Everyone's in their own room, always: somebody being shown the class wouldn't
+ * know what it is for a student to be out.
  */
 export declare function viewForExport(view: BandView, carried: Set<string>): BandView;
 /** Where the host app keeps what an exported page will need. */

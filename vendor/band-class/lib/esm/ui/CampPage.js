@@ -31,6 +31,7 @@ import { heardOf } from './shot';
 import { MAIN_BUTTON, PILL } from './Plain';
 import { SoundControl } from './SoundControl';
 import { AMBER, STORY } from './theme';
+import { SOMEONE_ELSES, UNRECORDED, track, useTrackOnce } from './track';
 import { useCamp } from './useCamp';
 /** The least of the camp shown across, in art px, however narrow the window. */
 const LEAST_W = 250;
@@ -54,6 +55,7 @@ export default function CampPage() {
     // A copy of it: to walk round, look at and listen to.
     const copy = isExported();
     usePageTitle(view?.name ?? 'Band Camp');
+    const trackOnce = useTrackOnce(campId);
     const people = useMemo(() => new Map((view?.people ?? []).map((p) => [p.id, p])), [view]);
     const mine = useMemo(() => cast.filter((c) => c.card.person_id === view?.me), [cast, view]);
     // Whom one is walking (remembered, for next time).
@@ -293,6 +295,7 @@ export default function CampPage() {
         walk(me.card.member_id, x, y).then((s) => steers.current.set(me.card.key, s), (e) => setNote(e.message));
     }, [walk, cast, steers]);
     const release = () => {
+        track('Let them wander');
         chase.current = null;
         void camp.release().catch(() => { });
     };
@@ -350,7 +353,26 @@ export default function CampPage() {
         return (_jsxs("div", { className: "mx-auto max-w-lg space-y-4 px-6 py-24 text-center", children: [_jsx("p", { style: { fontFamily: STORY }, children: camp.over ? 'You’re not at this camp any more.' : camp.error }), _jsx(Link, { to: `${base}/camp`, className: "underline", style: { color: AMBER }, children: "Your camps" })] }));
     if (!view)
         return _jsx("p", { className: "p-10 text-center text-stone-500", children: "Down the track to the lake\u2026" });
+    /** For their owner to know of: other people's go unnamed. */
+    const calledFor = (key) => {
+        const c = cast.find((x) => x.card.key === key)?.card;
+        return c?.person_id === view.me ? c.name || 'No name yet' : SOMEONE_ELSES;
+    };
+    const tap = (key) => {
+        track('Character tapped', { character: calledFor(key) });
+        setChosen(key);
+    };
+    const walkAs = (key) => {
+        if (key !== walkerKey)
+            track('Character chosen to walk', { character: calledFor(key) });
+        setActive(key);
+    };
     const chosenOne = cast.find((c) => c.card.key === chosen) ?? null;
+    const openTab = (tab) => {
+        if (tab === 'journal' && drawer !== tab)
+            track('Journal opened');
+        setDrawer(tab);
+    };
     const steered = walkerKey ? steers.current.get(walkerKey)?.until === null : false;
     const writing = talks.some((t) => t.status === 'writing');
     const all = [
@@ -369,6 +391,7 @@ export default function CampPage() {
                             d.moved = true;
                         if (d.moved) {
                             following.current = false;
+                            trackOnce('Looked around', { room: 'Band Camp' });
                             cam.current = d.cam - (e.clientX - d.x) / scale;
                         }
                         return;
@@ -383,11 +406,12 @@ export default function CampPage() {
                     const pt = toArt(e);
                     const who = camperAt(pt.x, pt.y);
                     if (who) {
-                        setChosen(who);
+                        tap(who);
                         return;
                     }
                     const thing = thingAt(pt.x, pt.y);
                     if (thing) {
+                        track('Object touched', { object: thing.id, room: 'Band Camp' });
                         touchThing(visit, thing, lit, performance.now() / 1000);
                         if (thing.kind !== 'poke')
                             setRev((v) => v + 1);
@@ -395,15 +419,17 @@ export default function CampPage() {
                     }
                     setChosen(null);
                     chase.current = null;
-                    if (walker)
+                    if (walker) {
+                        trackOnce('Walked a character', { character: calledFor(walker.card.key) });
                         walkTo(pt.x, pt.y);
+                    }
                 } }), _jsxs("div", { className: "pointer-events-none absolute inset-0 overflow-hidden", children: [cast.map(({ card }) => (_jsx("button", { type: "button", ref: (el) => {
                             if (el)
                                 labels.current.set(card.key, el);
                             else
                                 labels.current.delete(card.key);
-                        }, onClick: () => setChosen(card.key), onFocus: () => setHovered(card.key), onBlur: () => setHovered(null), "aria-label": `${card.name || 'A student with no name yet'}, ${people.get(card.person_id)?.name ?? 'someone'}’s`, className: "pointer-events-auto absolute left-0 top-0 max-w-[96px] truncate rounded px-1 text-[11px] font-semibold leading-tight text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 [text-shadow:0_1px_2px_rgba(10,8,26,0.95),0_0_4px_rgba(10,8,26,0.8)]", style: { color: card.person_id === view.me ? '#ffe9ae' : undefined }, children: card.name ? firstName(card.name) : '?' }, card.key))), speech && (_jsx("div", { ref: bubble, "aria-hidden": true, className: "absolute left-0 top-0 z-10 w-max max-w-[260px] rounded-xl bg-[#fbf3df] px-3 py-2 text-[13px] leading-snug text-[#3b3226] shadow-lg", style: { fontFamily: STORY, transform: 'translate(-9999px, 0)' }, children: speech.text }))] }), _jsx("p", { className: "sr-only", "aria-live": "polite", children: speech && speech.text !== '…' ? `${speech.name}: ${speech.text}` : '' }), _jsxs("header", { className: "absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 bg-black/50 px-4 py-2 backdrop-blur-sm sm:px-6", children: [_jsx(Link, { to: copy ? base : `${base}/camp`, "aria-label": copy ? 'The classroom' : 'Your camps', className: "text-stone-300 hover:text-white", children: _jsx(ArrowLeft, { size: 16 }) }), _jsx("h1", { className: "min-w-0 flex-1 truncate text-base font-semibold text-stone-50", children: view.name }), _jsx(SoundControl, { engine: audio, onChange: setListening, grows: "left" }), _jsx("div", { className: "flex gap-2", children: tabs.map((t) => (_jsxs("button", { type: "button", className: PILL, "aria-pressed": drawer === t.id, "aria-label": t.label, onClick: () => setDrawer(drawer === t.id ? null : t.id), children: [t.icon, " ", _jsx("span", { className: "hidden sm:inline", children: t.label })] }, t.id))) }), copy && (_jsxs("p", { className: "basis-full text-xs leading-snug text-stone-300", style: { fontFamily: STORY }, children: [!campNote() && 'Band Camp is where characters from different people’s lives in music meet. ', mine.length > 0 && 'Tap the ground to walk one of them about, or', " ", mine.length > 0 ? 'tap' : 'Tap', " anyone to see who they are."] }))] }), _jsxs("div", { className: "pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 px-3 pb-3", children: [note && (_jsx("p", { role: "alert", className: "pointer-events-auto rounded bg-black/75 px-3 py-1.5 text-center text-xs text-amber-100", children: note })), listening && heard && (_jsxs("p", { className: "max-w-full truncate rounded bg-black/55 px-3 py-1 text-xs text-stone-200", children: ["\u266A ", heard.title, " \u00B7 ", heard.artist, " ", _jsxs("span", { className: "text-stone-400", children: ["(", heard.whose, "\u2019s)"] })] })), mine.length > 0 && (_jsxs("div", { className: "pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-full bg-black/55 p-1.5", role: "group", "aria-label": "Whom you\u2019re walking", children: [mine.map(({ card }) => (_jsx("button", { type: "button", "aria-pressed": card.key === walkerKey, onClick: () => setActive(card.key), className: `shrink-0 rounded-full px-3 py-1 text-xs ${card.key === walkerKey ? 'bg-amber-300 font-semibold text-stone-900' : 'text-stone-200 hover:bg-white/10'}`, children: card.name ? firstName(card.name) : 'No name yet' }, card.key))), steered && (_jsxs("button", { type: "button", onClick: release, title: "Back to wandering by themselves", className: "flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs text-stone-300 hover:bg-white/10", children: [_jsx(Footprints, { size: 13 }), " Let them wander"] }))] }))] }), copy && _jsx(CampIntroduction, {}), chosenOne && (_jsx(CampCard, { camp: view, who: chosenOne.card, person: people.get(chosenOne.card.person_id) ?? null, mine: walker?.card ?? null, onClose: () => {
+                        }, onClick: () => tap(card.key), onFocus: () => setHovered(card.key), onBlur: () => setHovered(null), "aria-label": `${card.name || 'A student with no name yet'}, ${people.get(card.person_id)?.name ?? 'someone'}’s`, className: `${UNRECORDED} pointer-events-auto absolute left-0 top-0 max-w-[96px] truncate rounded px-1 text-[11px] font-semibold leading-tight text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 [text-shadow:0_1px_2px_rgba(10,8,26,0.95),0_0_4px_rgba(10,8,26,0.8)]`, style: { color: card.person_id === view.me ? '#ffe9ae' : undefined }, children: card.name ? firstName(card.name) : '?' }, card.key))), speech && (_jsx("div", { ref: bubble, "aria-hidden": true, className: `${UNRECORDED} absolute left-0 top-0 z-10 w-max max-w-[260px] rounded-xl bg-[#fbf3df] px-3 py-2 text-[13px] leading-snug text-[#3b3226] shadow-lg`, style: { fontFamily: STORY, transform: 'translate(-9999px, 0)' }, children: speech.text }))] }), _jsx("p", { className: `sr-only ${UNRECORDED}`, "aria-live": "polite", children: speech && speech.text !== '…' ? `${speech.name}: ${speech.text}` : '' }), _jsxs("header", { className: "absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 bg-black/50 px-4 py-2 backdrop-blur-sm sm:px-6", children: [_jsx(Link, { to: copy ? base : `${base}/camp`, "aria-label": copy ? 'The classroom' : 'Your camps', onClick: () => copy && track('Classroom opened', { from: 'Band Camp' }), className: "text-stone-300 hover:text-white", children: _jsx(ArrowLeft, { size: 16 }) }), _jsx("h1", { className: "min-w-0 flex-1 truncate text-base font-semibold text-stone-50", children: view.name }), _jsx(SoundControl, { engine: audio, onChange: setListening, grows: "left" }), _jsx("div", { className: "flex gap-2", children: tabs.map((t) => (_jsxs("button", { type: "button", className: PILL, "aria-pressed": drawer === t.id, "aria-label": t.label, onClick: () => openTab(drawer === t.id ? null : t.id), children: [t.icon, " ", _jsx("span", { className: "hidden sm:inline", children: t.label })] }, t.id))) }), copy && (_jsxs("p", { className: "basis-full text-xs leading-snug text-stone-300", style: { fontFamily: STORY }, children: [!campNote() && 'Band Camp is where characters from different people’s lives in music meet. ', mine.length > 0 && 'Tap the ground to walk one of them about, or', " ", mine.length > 0 ? 'tap' : 'Tap', " anyone to see who they are."] }))] }), _jsxs("div", { className: "pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 px-3 pb-3", children: [note && (_jsx("p", { role: "alert", className: "pointer-events-auto rounded bg-black/75 px-3 py-1.5 text-center text-xs text-amber-100", children: note })), listening && heard && (_jsxs("p", { className: `${UNRECORDED} max-w-full truncate rounded bg-black/55 px-3 py-1 text-xs text-stone-200`, children: ["\u266A ", heard.title, " \u00B7 ", heard.artist, " ", _jsxs("span", { className: "text-stone-400", children: ["(", heard.whose, "\u2019s)"] })] })), mine.length > 0 && (_jsxs("div", { className: "pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-full bg-black/55 p-1.5", role: "group", "aria-label": "Whom you\u2019re walking", children: [mine.map(({ card }) => (_jsx("button", { type: "button", "aria-pressed": card.key === walkerKey, onClick: () => walkAs(card.key), className: `shrink-0 rounded-full px-3 py-1 text-xs ${card.key === walkerKey ? 'bg-amber-300 font-semibold text-stone-900' : 'text-stone-200 hover:bg-white/10'}`, children: card.name ? firstName(card.name) : 'No name yet' }, card.key))), steered && (_jsxs("button", { type: "button", onClick: release, title: "Back to wandering by themselves", className: "flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs text-stone-300 hover:bg-white/10", children: [_jsx(Footprints, { size: 13 }), " Let them wander"] }))] }))] }), copy && _jsx(CampIntroduction, {}), chosenOne && (_jsx(CampCard, { camp: view, who: chosenOne.card, person: people.get(chosenOne.card.person_id) ?? null, mine: walker?.card ?? null, onClose: () => {
                     setChosen(null);
                     chase.current = null;
-                }, actions: _jsxs(_Fragment, { children: [chosenOne.card.person_id === view.me && (_jsxs("button", { type: "button", className: MAIN_BUTTON, disabled: chosen === walkerKey, onClick: () => setActive(chosenOne.card.key), children: [_jsx(Footprints, { size: 14 }), " ", chosen === walkerKey ? 'You’re walking them' : 'Walk them'] })), walker && view.can_talk && chosen !== walkerKey && (_jsxs("button", { type: "button", className: MAIN_BUTTON, disabled: writing || walkingUp, onClick: () => talkTo(chosenOne.card.key), children: [_jsx(MessageCircle, { size: 14 }), " ", walkingUp ? 'Walking over…' : writing ? 'Somebody’s talking' : `Talk, as ${walker.card.name ? firstName(walker.card.name) : 'yours'}`] }))] }) })), drawer && (_jsxs("aside", { className: "absolute bottom-0 right-0 top-0 z-30 flex w-full max-w-[400px] flex-col border-l border-white/10 bg-[#15131b]/95 backdrop-blur-md", "aria-label": tabs.find((t) => t.id === drawer)?.label, children: [_jsxs("div", { className: "flex items-center gap-2 border-b border-white/10 px-3 py-2", children: [tabs.map((t) => (_jsxs("button", { type: "button", "aria-pressed": drawer === t.id, onClick: () => setDrawer(t.id), className: `flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ${drawer === t.id ? 'bg-white/15 text-white' : 'text-stone-400 hover:text-white'}`, children: [t.icon, " ", t.label] }, t.id))), _jsx("span", { className: "flex-1" }), _jsx("button", { type: "button", onClick: () => setDrawer(null), "aria-label": "Close", className: "p-1 text-stone-400 hover:text-white", children: _jsx(X, { size: 16 }) })] }), _jsx("div", { className: "flex-1 overflow-y-auto px-4 py-4", children: _jsx(CampDrawer, { tab: drawer, camp: view, here: here, talks: talks, onChanged: camp.reload, onDone: () => setDrawer(null) }) })] }))] }));
+                }, actions: _jsxs(_Fragment, { children: [chosenOne.card.person_id === view.me && (_jsxs("button", { type: "button", className: MAIN_BUTTON, disabled: chosen === walkerKey, onClick: () => walkAs(chosenOne.card.key), children: [_jsx(Footprints, { size: 14 }), " ", chosen === walkerKey ? 'You’re walking them' : 'Walk them'] })), walker && view.can_talk && chosen !== walkerKey && (_jsxs("button", { type: "button", className: MAIN_BUTTON, disabled: writing || walkingUp, onClick: () => talkTo(chosenOne.card.key), children: [_jsx(MessageCircle, { size: 14 }), " ", walkingUp ? 'Walking over…' : writing ? 'Somebody’s talking' : `Talk, as ${walker.card.name ? firstName(walker.card.name) : 'yours'}`] }))] }) })), drawer && (_jsxs("aside", { className: `${UNRECORDED} absolute bottom-0 right-0 top-0 z-30 flex w-full max-w-[400px] flex-col border-l border-white/10 bg-[#15131b]/95 backdrop-blur-md`, "aria-label": tabs.find((t) => t.id === drawer)?.label, children: [_jsxs("div", { className: "flex items-center gap-2 border-b border-white/10 px-3 py-2", children: [tabs.map((t) => (_jsxs("button", { type: "button", "aria-pressed": drawer === t.id, onClick: () => openTab(t.id), className: `flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ${drawer === t.id ? 'bg-white/15 text-white' : 'text-stone-400 hover:text-white'}`, children: [t.icon, " ", t.label] }, t.id))), _jsx("span", { className: "flex-1" }), _jsx("button", { type: "button", onClick: () => setDrawer(null), "aria-label": "Close", className: "p-1 text-stone-400 hover:text-white", children: _jsx(X, { size: 16 }) })] }), _jsx("div", { className: "flex-1 overflow-y-auto px-4 py-4", children: _jsx(CampDrawer, { tab: drawer, camp: view, here: here, talks: talks, onChanged: camp.reload, onDone: () => setDrawer(null) }) })] }))] }));
 }

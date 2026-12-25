@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Volume1, Volume2, VolumeX } from 'lucide-react';
 import { getVolume, onSoundRequest, onVolume, rememberSound, setSoundLive, setVolume, soundLive, soundTried, soundWanted } from './audio';
 import { AMBER } from './theme';
+import { track } from './track';
 /** How long the slider stays out after a finger last touched it (ms). */
 const STAYS = 3000;
 /** Something swelling out from behind a button and fading, over and over. (By itself, so that a host's styles needn't know of it.) */
@@ -104,6 +105,7 @@ export function SoundControl({ engine, onChange, listeningLabel = 'Listening · 
         if (!armed)
             return;
         const start = () => {
+            track('Sound on', { by: 'first click' });
             engine.start();
             setSoundLive(true);
             turn(true);
@@ -113,19 +115,21 @@ export function SoundControl({ engine, onChange, listeningLabel = 'Listening · 
         return () => document.removeEventListener('pointerdown', start);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [armed, engine]);
-    const toggle = (e) => {
+    const toggle = (by, e) => {
         e?.stopPropagation();
         // (Waiting for the first click isn't being on: this may be that click.)
         if (on) {
+            track('Sound off', { by });
             engine.stop();
             setSoundLive(false);
             rememberSound(false);
             turn(false);
         }
         else
-            startSound();
+            startSound(by);
     };
-    const startSound = () => {
+    const startSound = (by) => {
+        track('Sound on', { by });
         engine.start();
         setSoundLive(true);
         rememberSound(true);
@@ -135,9 +139,9 @@ export function SoundControl({ engine, onChange, listeningLabel = 'Listening · 
     // A play button pressed with the sound off turns it on (the engine already knows where to start).
     const onRef = useRef(on);
     onRef.current = on;
-    useEffect(() => onSoundRequest(() => {
+    useEffect(() => onSoundRequest((by) => {
         if (!onRef.current)
-            startRef.current();
+            startRef.current(by);
     }), []);
     // "m" mutes and unmutes (not while typing, nor with a modifier held).
     const toggleRef = useRef(toggle);
@@ -154,7 +158,7 @@ export function SoundControl({ engine, onChange, listeningLabel = 'Listening · 
             if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))
                 return;
             e.preventDefault();
-            toggleRef.current();
+            toggleRef.current('M key');
         };
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
@@ -171,7 +175,7 @@ export function SoundControl({ engine, onChange, listeningLabel = 'Listening · 
                             if (opens.current)
                                 touch();
                             else
-                                toggle(e);
+                                toggle('button', e);
                             opens.current = false;
                         }, "aria-pressed": on, "aria-label": on ? listeningLabel : armed ? 'Click anywhere to listen' : 'Click to listen', "aria-keyshortcuts": "M", className: `flex h-8 items-center gap-1.5 rounded-full px-2 font-semibold sm:h-9 sm:px-2.5 ${on ? 'hover:bg-amber-300/15' : inviting ? 'text-stone-900 hover:brightness-110' : 'bg-white/10 hover:bg-white/20'}`, style: inviting ? { background: AMBER } : undefined, children: [_jsx(Icon, { className: "h-[18px] w-[18px] sm:h-[22px] sm:w-[22px]" }), !on && _jsx("span", { children: "Listen" })] })] }), _jsx("div", { className: `flex h-8 items-center overflow-hidden transition-[width,opacity] duration-300 motion-reduce:transition-none ${slider ? 'w-[84px] sm:w-[138px]' : 'w-0 opacity-0'}`, children: _jsx("input", { type: "range", min: 0, max: 100, step: 1, value: pct, onPointerDown: (e) => {
                         if (e.pointerType !== 'mouse')

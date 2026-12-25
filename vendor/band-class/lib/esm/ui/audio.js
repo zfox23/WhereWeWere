@@ -118,9 +118,10 @@ export function onSoundRequest(f) {
     soundRequests.add(f);
     return () => soundRequests.delete(f);
 }
-export const requestSound = () => {
+/** `by`: what was pressed. */
+export const requestSound = (by = 'play button') => {
     for (const f of soundRequests)
-        f();
+        f(by);
 };
 let handoff = null;
 let handoffTimer = null;

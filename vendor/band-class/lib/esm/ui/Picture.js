@@ -10,6 +10,7 @@ import { devicePixelRatio } from './fit';
 import { graphics, QUALITY, useGraphics } from './graphics';
 import { PixelCanvas } from './PixelCanvas';
 import { Stack, drop } from './stack';
+import { UNRECORDED } from './track';
 const wantsStill = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 export function Picture({ scenes, ...props }) {
     const { quality } = useGraphics();
@@ -44,7 +45,7 @@ function Whole({ scenes, width, height, ...rest }) {
     };
     return _jsx(PixelCanvas, { width: width, height: height, draw: draw, fps: QUALITY.basic.paints, ...rest });
 }
-function Layered({ scenes, width: _w, height: _h, label, style, ...rest }) {
+function Layered({ scenes, width: _w, height: _h, label, style, className = '', ...rest }) {
     const host = useRef(null);
     const now = useRef(scenes);
     now.current = scenes;
@@ -154,7 +155,7 @@ function Layered({ scenes, width: _w, height: _h, label, style, ...rest }) {
             stack.clear();
         };
     }, []);
-    return _jsx("div", { ref: host, role: "img", "aria-label": label, style: { overflow: 'hidden', isolation: 'isolate', ...style }, ...rest });
+    return _jsx("div", { ref: host, role: "img", "aria-label": label, style: { overflow: 'hidden', isolation: 'isolate', ...style }, className: `${UNRECORDED} ${className}`, ...rest });
 }
 /** How it's doing, in a corner (?fps=1 in the address). */
 export function GraphicsMeter() {

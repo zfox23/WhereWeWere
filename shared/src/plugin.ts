@@ -1202,6 +1202,12 @@ export interface PluginToy {
   /** Things to decide before a folder's exported; `snapshot` reads them with `ctx.choice(id)`. `on`: ticked to begin with. */
   exportChoices?: { id: string; label: string; hint?: string; on?: boolean }[];
   /**
+   * The plugin's setting (a string, in `settingsKeys`) that holds code of the
+   * user's own for the `<head>` of an exported folder's page, such as a
+   * visitor counter's. Asked for when exporting; without this, it isn't.
+   */
+  exportHeadSetting?: string;
+  /**
    * The data the toy is made from, so someone new can see what to bring in.
    * Shown on the toy when a Required need isn't met (with a drop zone), on
    * its gallery card, and on the Data page's importers and connections.

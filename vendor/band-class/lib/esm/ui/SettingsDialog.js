@@ -14,6 +14,7 @@ import { forgetSound } from './audio';
 import { bandHost } from './host';
 import { hasIntro } from '../core/intro';
 import { beginIntro, introKey, writeIntro } from './introStore';
+import { track } from './track';
 import { BandContext, useBandContext } from './useBand';
 const PRESETS = [
     { id: 'high', label: 'High', about: 'Everything, painted up to 60 times a second.' },
@@ -38,6 +39,10 @@ function Rate() {
     }, []);
     return fps ? _jsxs("span", { className: "tabular-nums text-stone-400", children: ["Now running at ", fps, " frames a second."] }) : null;
 }
+const chose = (preset, custom) => {
+    graphics.choose(preset, custom);
+    track('Graphics changed', { to: preset });
+};
 function GraphicsSettings() {
     const { level, preset, quality, chosen, forced } = useGraphics();
     if (level === 'basic')
@@ -45,8 +50,11 @@ function GraphicsSettings() {
     const { layers: _, ...mine } = quality;
     return (_jsxs(_Fragment, { children: [_jsx("div", { role: "radiogroup", "aria-label": "Graphics", className: "space-y-2", children: PRESETS.map((p) => {
                     const on = preset === p.id;
-                    return (_jsxs("label", { className: `flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 ${on ? 'border-amber-300 bg-amber-300/10' : 'border-white/10 hover:border-white/30'}`, children: [_jsx("input", { type: "radio", name: "band-graphics", checked: on, onChange: () => graphics.choose(p.id), className: "mt-0.5 accent-amber-300" }), _jsxs("span", { className: "min-w-0 flex-1", children: [_jsxs("span", { className: "flex flex-wrap items-center gap-x-2", children: [_jsx("span", { className: "text-sm text-stone-50", children: p.label }), on && !chosen && !forced && _jsx("span", { className: "rounded-full bg-amber-300/20 px-2 py-0.5 text-[11px] text-amber-100", children: "Picked for this device" })] }), _jsx("span", { className: "block text-stone-400", children: p.about })] })] }, p.id));
-                }) }), preset === 'custom' && (_jsxs("div", { className: "space-y-3 rounded-lg border border-white/10 p-3", children: [_jsxs("label", { className: "flex items-center justify-between gap-3", children: [_jsx("span", { className: "text-stone-200", children: "Paint what moves, at most" }), _jsx("select", { value: quality.paints, onChange: (e) => graphics.choose('custom', { ...mine, paints: Number(e.target.value) }), className: "rounded border border-white/10 bg-black/40 px-2 py-1 text-stone-100 focus:border-amber-300/60 focus:outline-none", children: PAINTS.map((n) => (_jsxs("option", { value: n, children: [n, " times a second"] }, n))) })] }), EFFECTS.map((f) => (_jsxs("label", { className: "flex cursor-pointer items-start gap-3", children: [_jsx("input", { type: "checkbox", checked: quality[f.id], onChange: (e) => graphics.choose('custom', { ...mine, [f.id]: e.target.checked }), className: "mt-0.5 accent-amber-300" }), _jsxs("span", { children: [_jsx("span", { className: "block text-stone-200", children: f.label }), _jsx("span", { className: "block text-stone-400", children: f.about })] })] }, f.id)))] })), _jsxs("p", { className: "flex flex-wrap items-center gap-x-3 gap-y-1 text-stone-400", children: [chosen || forced ? (_jsx("button", { type: "button", onClick: () => graphics.letGo(), className: "underline decoration-stone-600 underline-offset-2 hover:text-stone-100", children: "Pick for me" })) : (_jsx("span", { children: "It changes by itself if frames come late. Choose one and it stays." })), _jsx(Rate, {})] })] }));
+                    return (_jsxs("label", { className: `flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 ${on ? 'border-amber-300 bg-amber-300/10' : 'border-white/10 hover:border-white/30'}`, children: [_jsx("input", { type: "radio", name: "band-graphics", checked: on, onChange: () => chose(p.id), className: "mt-0.5 accent-amber-300" }), _jsxs("span", { className: "min-w-0 flex-1", children: [_jsxs("span", { className: "flex flex-wrap items-center gap-x-2", children: [_jsx("span", { className: "text-sm text-stone-50", children: p.label }), on && !chosen && !forced && _jsx("span", { className: "rounded-full bg-amber-300/20 px-2 py-0.5 text-[11px] text-amber-100", children: "Picked for this device" })] }), _jsx("span", { className: "block text-stone-400", children: p.about })] })] }, p.id));
+                }) }), preset === 'custom' && (_jsxs("div", { className: "space-y-3 rounded-lg border border-white/10 p-3", children: [_jsxs("label", { className: "flex items-center justify-between gap-3", children: [_jsx("span", { className: "text-stone-200", children: "Paint what moves, at most" }), _jsx("select", { value: quality.paints, onChange: (e) => chose('custom', { ...mine, paints: Number(e.target.value) }), className: "rounded border border-white/10 bg-black/40 px-2 py-1 text-stone-100 focus:border-amber-300/60 focus:outline-none", children: PAINTS.map((n) => (_jsxs("option", { value: n, children: [n, " times a second"] }, n))) })] }), EFFECTS.map((f) => (_jsxs("label", { className: "flex cursor-pointer items-start gap-3", children: [_jsx("input", { type: "checkbox", checked: quality[f.id], onChange: (e) => chose('custom', { ...mine, [f.id]: e.target.checked }), className: "mt-0.5 accent-amber-300" }), _jsxs("span", { children: [_jsx("span", { className: "block text-stone-200", children: f.label }), _jsx("span", { className: "block text-stone-400", children: f.about })] })] }, f.id)))] })), _jsxs("p", { className: "flex flex-wrap items-center gap-x-3 gap-y-1 text-stone-400", children: [chosen || forced ? (_jsx("button", { type: "button", onClick: () => {
+                            graphics.letGo();
+                            track('Graphics changed', { to: 'auto' });
+                        }, className: "underline decoration-stone-600 underline-offset-2 hover:text-stone-100", children: "Pick for me" })) : (_jsx("span", { children: "It changes by itself if frames come late. Choose one and it stays." })), _jsx(Rate, {})] })] }));
 }
 const ROW = 'flex w-full items-center gap-3 rounded-lg border border-white/10 px-3 py-2.5 text-left hover:border-white/30 disabled:opacity-50 disabled:hover:border-white/10';
 function Row({ icon, title, about, onClick, disabled }) {
@@ -63,6 +71,7 @@ function IntroSettings({ onClose }) {
     const intro = view.state.intro ?? null;
     const running = !!job && ['pending', 'running'].includes(job.status);
     return (_jsxs(_Fragment, { children: [hasIntro(intro) && (_jsx(Row, { icon: _jsx(UserPlus, { size: 16 }), title: "New visitor", about: readOnly ? 'Forget who’s been here, and introduce the class again from the start.' : 'See your introduction as somebody new would, from the start.', onClick: () => {
+                    track('Introduction started over');
                     beginIntro(introKey(source));
                     forgetSound();
                     onClose();

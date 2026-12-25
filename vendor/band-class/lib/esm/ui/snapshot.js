@@ -10,6 +10,7 @@ import { albumArtUrl, previewAudioUrl } from './media';
 import { EMPTY_STATE, filledIn, introFor } from '../core';
 import { signature } from './IntroPieces';
 import { EXPORT_CAMP_NOTE_KEY } from './introStore';
+import { noRounds } from '../core/state';
 import { bandHost } from './host';
 import { hasUniverse } from './Universe';
 import { snapshotCamp } from './campSnapshot';
@@ -44,6 +45,8 @@ function universeForExport(view) {
  * are carried, no job to follow, and no draft errors (there's no LLM there).
  * Whoever has the file can read all of it, so nothing's in it that its pages
  * don't show: no account, no plans or hints, nobody left out of the class.
+ * Everyone's in their own room, always: somebody being shown the class wouldn't
+ * know what it is for a student to be out.
  */
 export function viewForExport(view, carried) {
     // Not that there's a Search Constellation, either.
@@ -67,7 +70,7 @@ export function viewForExport(view, carried) {
         members: view.members.map((m) => ({
             ...m,
             // Notes and the write-up of the data are the owner's, unless visitors may read them.
-            character: { ...m.character, mix: [], draft_error: null, told: [], interview: null, ...(view.state.open_notes ? {} : { data: '' }) },
+            character: { ...m.character, mix: [], rounds: noRounds(), draft_error: null, told: [], interview: null, ...(view.state.open_notes ? {} : { data: '' }) },
             ...(m.auto ? { auto: { highlights: m.auto.highlights, data: view.state.open_notes ? m.auto.data : '' } } : {}),
             stats: { ...m.stats, first_play: null, last_play: null, top_albums: m.stats.top_albums.map((a) => ({ ...a, album_ref: null })), top_songs: m.stats.top_songs.map((s) => ({ ...s, album_ref: null, preview: s.preview && carried.has(s.song_key) })) },
         })),

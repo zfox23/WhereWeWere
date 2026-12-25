@@ -95,6 +95,8 @@ describe('unpacking an export', () => {
     const missing = x.answer('/api/v1/other') as Response;
     expect(missing.status).toBe(404);
     expect(x.answer('https://elsewhere.example.org/x.js')).toBe('pass');
+    // Not even another site's API.
+    expect(x.answer('https://stats.example.org/api/send')).toBe('pass');
     expect(x.answer('blob:fake/1')).toBe('pass');
   });
 
@@ -120,7 +122,8 @@ describe('unpacking an export', () => {
 
   it('keys requests by path and query only', () => {
     expect(requestKey('/a/b?c=d', PAGE)).toBe('/a/b?c=d');
-    expect(requestKey('https://x.example/a/b?c=d', PAGE)).toBe('/a/b?c=d');
+    expect(requestKey('https://someone.example.io/a/b?c=d', PAGE)).toBe('/a/b?c=d');
+    expect(requestKey('https://x.example/a/b?c=d', PAGE)).toBeNull();
     expect(requestKey('data:text/plain,hi', PAGE)).toBeNull();
   });
 });

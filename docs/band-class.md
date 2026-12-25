@@ -64,6 +64,8 @@ It's kept in the class itself (`music_band.state.intro`), so it's in backups and
 
 - To update it, replace the whole folder. The address stays the same, and since files are named after what's in them, nobody is shown an old one.
 - It asks for the address so that a link to it can show a picture of the class in messages. Search engines are asked not to list it.
+- **Counting visitors:** the code a counter such as [Umami](https://umami.is) gives you for a page's `<head>` goes in the box for it. It's saved to your account, and goes into your exports only. With Umami, the page also tells it what visitors do: whom they listen in on, which songs they play, what they open and touch, and so on (`src/ui/track.tsx` in the Band Class repo). Other people's characters at Band Camp are never named. Umami's session replays show the page's words and buttons, but not the pictures.
+- Everyone is always in their own room: students don't go about in an exported copy.
 - Each student has five songs to hear. Margin notes are in it, and so is the introduction. Other people's characters at Band Camp are too, unless that's unticked.
 - What goes in is decided by `src/ui/snapshot.ts` and `campSnapshot.ts` in the Band Class repo. The folder is made by `client/src/toyExport/site.ts`, from code built by `client/vite.toy-site.config.ts`. Other toys are still exported as one HTML file (`html.ts`).
 

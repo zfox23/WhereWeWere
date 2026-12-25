@@ -8,9 +8,10 @@ import { Link } from 'react-router-dom';
 import { blocks, linkNames } from '../core/markup';
 import { displayName, eraOf, highlightsOf } from './format';
 import { AMBER } from './theme';
+import { track } from './track';
 const DOTTED = 'cursor-pointer underline decoration-dotted decoration-1 underline-offset-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-300';
 /** Words with a card over them, by hover, focus or a first tap. */
-function Card({ children, card, to }) {
+function Card({ children, card, to, onGo }) {
     const [at, setAt] = useState(null);
     const id = useId();
     const tapped = useRef(false);
@@ -36,6 +37,8 @@ function Card({ children, card, to }) {
                     // A finger's first tap shows who they are; the next goes to them.
                     if (tapped.current)
                         e.preventDefault();
+                    else
+                        onGo?.();
                     tapped.current = false;
                 }, children: children })) : (_jsx("span", { tabIndex: 0, ...on, children: children })), at && (_jsx("span", { role: "tooltip", id: id, className: "pointer-events-none fixed z-50 block rounded-lg border border-white/15 bg-[#15131b] px-3 py-2 text-left font-sans text-xs not-italic leading-snug text-stone-200 shadow-xl", style: { left: at.left, top: at.top, width: 'min(280px, calc(100vw - 16px))', transform: at.below ? undefined : 'translateY(-100%)', fontWeight: 400 }, children: card }))] }));
 }
@@ -54,7 +57,7 @@ function Pieces({ of, members, up = '../' }) {
             // Not in what's shown here (a link can leave people out): just the words.
             if (!m)
                 return x.text;
-            return (_jsx(Card, { to: `${up}${m.id}`, card: m.character.blurb || (_jsxs(_Fragment, { children: [_jsx("span", { className: "block font-semibold text-stone-50", children: displayName(m, 0) }), _jsx("span", { className: "block text-stone-400", children: [m.character.title, eraOf(m)].filter(Boolean).join(' · ') }), highlightsOf(m)[0] && _jsx("span", { className: "mt-1 block", children: highlightsOf(m)[0] })] })), children: x.text }, i));
+            return (_jsx(Card, { to: `${up}${m.id}`, onGo: () => track('Student opened', { student: displayName(m, 0), from: up ? 'a story' : 'their universe' }), card: m.character.blurb || (_jsxs(_Fragment, { children: [_jsx("span", { className: "block font-semibold text-stone-50", children: displayName(m, 0) }), _jsx("span", { className: "block text-stone-400", children: [m.character.title, eraOf(m)].filter(Boolean).join(' · ') }), highlightsOf(m)[0] && _jsx("span", { className: "mt-1 block", children: highlightsOf(m)[0] })] })), children: x.text }, i));
         }) }));
 }
 /** `self`: whose page it is, so they aren't linked to themselves. */

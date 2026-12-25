@@ -48,6 +48,7 @@ import { RoundsEditor, WhereLine, moversOf } from './Rounds';
 import { cursorLooks, glide, outlook, tiltLooks, useTilt, viewOf } from './look';
 import { fallbackPalette } from './palette';
 import { AMBER, STORY } from './theme';
+import { ReadToHere, UNRECORDED, track, useTrackOnce } from './track';
 import { useBandContext } from './useBand';
 import { campFor } from './campSnapshot';
 import { bandHost, isExported } from './host';
@@ -89,7 +90,7 @@ function ProgressRing({ mix, songKey }) {
         tick();
         return () => cancelAnimationFrame(raf);
     }, [mix, songKey]);
-    return (_jsxs("svg", { "aria-hidden": true, viewBox: "0 0 36 36", className: "pointer-events-none absolute inset-0 h-full w-full -rotate-90", children: [_jsx("circle", { cx: "18", cy: "18", r: RING_R, fill: "none", stroke: "rgba(255,255,255,0.12)", strokeWidth: "2" }), _jsx("circle", { ref: arc, cx: "18", cy: "18", r: RING_R, fill: "none", stroke: AMBER, strokeWidth: "2", strokeLinecap: "round", strokeDasharray: RING_C, strokeDashoffset: RING_C })] }));
+    return (_jsxs("svg", { "aria-hidden": true, viewBox: "0 0 36 36", className: `${UNRECORDED} pointer-events-none absolute inset-0 h-full w-full -rotate-90`, children: [_jsx("circle", { cx: "18", cy: "18", r: RING_R, fill: "none", stroke: "rgba(255,255,255,0.12)", strokeWidth: "2" }), _jsx("circle", { ref: arc, cx: "18", cy: "18", r: RING_R, fill: "none", stroke: AMBER, strokeWidth: "2", strokeLinecap: "round", strokeDasharray: RING_C, strokeDashoffset: RING_C })] }));
 }
 const RING_R = 16;
 const RING_C = 2 * Math.PI * RING_R;
@@ -232,6 +233,7 @@ export default function StudentPage() {
     const eras = members.filter((x) => x.kind === 'era');
     const name = m ? displayName(m, Math.max(0, eras.indexOf(m))) : 'Band Class';
     bandHost().usePageTitle(name);
+    const trackOnce = useTrackOnce(id);
     const character = m?.character;
     // --- where they are ---
     const [clock, setClock] = useState(() => new Date());
@@ -414,6 +416,8 @@ export default function StudentPage() {
             if (Math.abs(d.x - e.clientX) > 6)
                 d.moved = true;
             if (d.moved)
+                trackOnce('Looked around', { student: name, by: 'finger' });
+            if (d.moved)
                 l.drag = Math.max(-1, Math.min(1, d.from + by));
         }
         else if (e.pointerType === 'mouse') {
@@ -421,6 +425,9 @@ export default function StudentPage() {
             // (A drag before it, on a screen with both, is let go of.)
             l.drag = 0;
             l.cursor = cursorLooks((e.clientX - r.left) / ((out.free.to - out.free.from) * fit.scale), 1);
+            // (Any mouse that moves looks around a little.)
+            if (Math.abs(l.cursor) > 0.9)
+                trackOnce('Looked around', { student: name, by: 'mouse' });
         }
         else
             return;
@@ -448,10 +455,18 @@ export default function StudentPage() {
             return;
         const { thing, other } = thingAt(e);
         // Somebody else who's here: to their page, in the same room.
-        if (other)
+        if (other) {
+            const i = members.findIndex((x) => x.id === other);
+            if (i >= 0)
+                track('Student opened', { student: displayName(members[i], Math.max(0, eras.indexOf(members[i]))), from: 'the same room' });
             return void navigate(`../${other}`, { relative: 'path' });
+        }
         if (!thing)
             return;
+        if (thing.id === 'student')
+            track('Student tapped', { student: name });
+        else
+            track('Object touched', { object: thing.id, room: at?.kit, student: name });
         touch(visit, thing, visit.time ?? started, performance.now() / 1000);
         if (thing.kind !== 'poke')
             setRev((v) => v + 1);
@@ -473,6 +488,8 @@ export default function StudentPage() {
         if (e.target !== e.currentTarget)
             return;
         readHours();
+        if (!wide && e.currentTarget.scrollTop > sheetGap / 2)
+            trackOnce('Sheet slid up', { student: name });
     };
     const instrument = useMemo(() => (character ? effectiveItems('instruments', view.state.catalog).find((i) => i.id === character.instrument)?.label ?? INSTRUMENTS[0].label : ''), [character, view]);
     if (error && !view)
@@ -528,6 +545,8 @@ export default function StudentPage() {
     /** The mix's song: pause or carry on. Another: crossfade to it (turning the sound on, if it's off). */
     const toggleSong = (key) => {
         const cur = mix.now();
+        const song = m.stats.top_songs.find((s) => s.song_key === key);
+        track(cur?.key !== key ? 'Song played' : cur.paused ? 'Song carried on' : 'Song paused', { song: song?.title, artist: song?.artists.join(', '), student: name });
         if (cur?.key === key) {
             if (cur.paused)
                 mix.resume();
@@ -573,10 +592,17 @@ export default function StudentPage() {
                             }, onCancel: () => setConfirmRemove(false) })) : (_jsx("button", { type: "button", onClick: () => setConfirmRemove(true), className: "text-red-300/80 underline decoration-red-300/30 hover:text-red-200", children: "Remove guest" }))] })) })), !view.stories && _jsx("p", { className: "text-xs text-stone-500", children: "Their story isn\u2019t shared here." }), _jsx("article", { className: "space-y-5", style: { fontFamily: STORY }, children: (view.stories ? sections : []).map((part) => {
                     const sid = part.id;
                     return (_jsxs("section", { children: [_jsxs("h2", { className: "mb-1 flex items-center gap-2 text-[11px] uppercase tracking-[0.2em] text-stone-500", style: { fontFamily: 'inherit' }, children: [_jsx("span", { className: "font-sans", children: heading(part) }), editing && view.llm_configured && (_jsxs("button", { type: "button", disabled: running, onClick: () => redraft([sid]), title: "Ask the LLM for this part again (replaces it, even if you wrote it)", className: "flex items-center gap-1 normal-case tracking-normal text-stone-500 hover:text-amber-200 disabled:opacity-40", children: [_jsx(RefreshCw, { size: 11 }), " redraft"] }))] }), _jsx(EditableText, { value: character.sections[sid], editing: editing, multiline: true, placeholder: running ? 'Being written…' : 'Not written yet.', onSave: (v) => save({ sections: { [sid]: v } }), read: _jsx(Rich, { text: character.sections[sid], members: members, self: m.id, className: "text-[15px] leading-relaxed text-stone-200" }), className: "text-[15px] leading-relaxed text-stone-200" })] }, sid));
-                }) }), _jsx(Reveal, { m: m, note: readOnly && view.state.open_notes && hasMargin(character), members: members, mine: !readOnly && !view.state.open_notes, onReveal: () => introduction.intro && noteIntro(introduction.key, { revealed: true }) }, m.id), _jsx(Guestbook, { book: book, memberId: m.id, title: "Guestbook", placeholder: `Leave a note for ${displayName(m, Math.max(0, eras.indexOf(m)))}` }), _jsxs("aside", { className: "space-y-6 text-xs", children: [m.stats.top_songs.length > 0 && _jsxs("section", { children: [_jsxs("div", { className: "mb-2 flex items-center justify-between gap-3", children: [_jsx("h2", { className: "text-[11px] uppercase tracking-[0.2em] text-stone-500", children: m.stats.plays ? `${name}’s playlist` : 'Their song' }), editing && m.stats.songs > m.stats.top_songs.length && (_jsxs("button", { type: "button", disabled: rollingAll, onClick: () => {
+                }) }), view.stories && !editing && _jsx(ReadToHere, { letters: sections.reduce((sum, s) => sum + character.sections[s.id].length, 0), onRead: (seconds) => track('Story read to the end', { student: name, seconds }) }, `read-${m.id}`), _jsx(Reveal, { m: m, note: readOnly && view.state.open_notes && hasMargin(character), members: members, mine: !readOnly && !view.state.open_notes, onReveal: () => {
+                    track('Data revealed', { student: name });
+                    if (introduction.intro)
+                        noteIntro(introduction.key, { revealed: true });
+                } }, m.id), _jsx(Guestbook, { book: book, memberId: m.id, title: "Guestbook", placeholder: `Leave a note for ${displayName(m, Math.max(0, eras.indexOf(m)))}` }), _jsxs("aside", { className: "space-y-6 text-xs", children: [m.stats.top_songs.length > 0 && _jsxs("section", { children: [_jsxs("div", { className: "mb-2 flex items-center justify-between gap-3", children: [_jsx("h2", { className: "text-[11px] uppercase tracking-[0.2em] text-stone-500", children: m.stats.plays ? `${name}’s playlist` : 'Their song' }), editing && m.stats.songs > m.stats.top_songs.length && (_jsxs("button", { type: "button", disabled: rollingAll, onClick: () => {
                                             setRollingAll(true);
                                             void reroll().finally(() => setRollingAll(false));
-                                        }, title: "Draw a whole new playlist from their most-played songs", className: "flex shrink-0 items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 text-stone-300 hover:border-amber-300 hover:text-amber-200 disabled:opacity-50", children: [_jsx(Dices, { size: 14, className: rollingAll ? 'animate-spin' : '' }), " Reroll all"] }))] }), editing && rollError && (_jsx("p", { role: "alert", className: "mb-2 text-red-300", children: rollError })), _jsx("ul", { className: "space-y-2", children: m.stats.top_songs.map((song) => (_jsx(SongRow, { song: song, mix: mix, state: now?.key === song.song_key ? (now.paused ? 'paused' : 'playing') : null, onToggle: () => toggleSong(song.song_key), onReroll: editing && song.plays > 0 && m.stats.songs > m.stats.top_songs.length ? () => reroll(song.song_key) : undefined }, song.song_key))) })] }), m.stats.top_artists.length > 0 && (_jsxs("section", { children: [_jsx("h2", { className: "mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500", children: "Artists" }), _jsx("ol", { className: "space-y-0.5", children: m.stats.top_artists.map((a) => (_jsxs("li", { className: "flex justify-between gap-2", children: [_jsx(AppLink, { to: artistTo(a.name), className: "truncate text-stone-200", children: a.name }), _jsx("span", { className: "tabular-nums text-stone-500", children: n(a.plays) })] }, a.name))) })] })), m.stats.top_albums.length > 0 && (_jsxs("section", { children: [_jsx("h2", { className: "mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500", children: "Albums" }), _jsx("ul", { className: "grid grid-cols-3 gap-2", children: m.stats.top_albums.map((a) => (_jsx("li", { className: "space-y-1", children: _jsxs(AppLink, { to: albumTo(a.album_ref, a.art_id), title: a.title, className: "block space-y-1", children: [_jsx(Cover, { artId: a.art_id, album: a.title, size: "large", className: "aspect-square w-full rounded" }), _jsx("div", { className: "truncate text-stone-300", children: a.title })] }) }, `${a.title}|${a.artist}`))) })] }))] }), _jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [!readOnly && !editing && (_jsxs("button", { type: "button", onClick: () => setEditing(true), className: PLAIN, children: [_jsx(PenLine, { size: 14 }), " Edit"] })), !readOnly && _jsx(WriteButton, { ids: [m.id], label: character.drafted_at ? 'Redraft student' : 'Write student' }), _jsxs("button", { type: "button", onClick: () => setSettings(true), className: PLAIN, children: [_jsx(Settings, { size: 14 }), " Settings"] })] }), settings && _jsx(SettingsDialog, { debug: source.kind !== 'link' && !isExported(), onClose: () => setSettings(false) }), _jsx(JobStatusLine, {}), editing && (_jsx("div", { className: "sticky bottom-3 z-10 flex justify-center", children: _jsxs("button", { type: "button", onClick: () => setEditing(false), className: "flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-semibold text-stone-900 shadow-[0_4px_18px_rgba(0,0,0,0.55)]", style: { background: AMBER }, children: [_jsx(BookOpen, { size: 14 }), " Done editing"] }) }))] }));
+                                        }, title: "Draw a whole new playlist from their most-played songs", className: "flex shrink-0 items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 text-stone-300 hover:border-amber-300 hover:text-amber-200 disabled:opacity-50", children: [_jsx(Dices, { size: 14, className: rollingAll ? 'animate-spin' : '' }), " Reroll all"] }))] }), editing && rollError && (_jsx("p", { role: "alert", className: "mb-2 text-red-300", children: rollError })), _jsx("ul", { className: "space-y-2", children: m.stats.top_songs.map((song) => (_jsx(SongRow, { song: song, mix: mix, state: now?.key === song.song_key ? (now.paused ? 'paused' : 'playing') : null, onToggle: () => toggleSong(song.song_key), onReroll: editing && song.plays > 0 && m.stats.songs > m.stats.top_songs.length ? () => reroll(song.song_key) : undefined }, song.song_key))) })] }), m.stats.top_artists.length > 0 && (_jsxs("section", { children: [_jsx("h2", { className: "mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500", children: "Artists" }), _jsx("ol", { className: "space-y-0.5", children: m.stats.top_artists.map((a) => (_jsxs("li", { className: "flex justify-between gap-2", children: [_jsx(AppLink, { to: artistTo(a.name), className: "truncate text-stone-200", children: a.name }), _jsx("span", { className: "tabular-nums text-stone-500", children: n(a.plays) })] }, a.name))) })] })), m.stats.top_albums.length > 0 && (_jsxs("section", { children: [_jsx("h2", { className: "mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500", children: "Albums" }), _jsx("ul", { className: "grid grid-cols-3 gap-2", children: m.stats.top_albums.map((a) => (_jsx("li", { className: "space-y-1", children: _jsxs(AppLink, { to: albumTo(a.album_ref, a.art_id), title: a.title, className: "block space-y-1", children: [_jsx(Cover, { artId: a.art_id, album: a.title, size: "large", className: "aspect-square w-full rounded" }), _jsx("div", { className: "truncate text-stone-300", children: a.title })] }) }, `${a.title}|${a.artist}`))) })] }))] }), _jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [!readOnly && !editing && (_jsxs("button", { type: "button", onClick: () => setEditing(true), className: PLAIN, children: [_jsx(PenLine, { size: 14 }), " Edit"] })), !readOnly && _jsx(WriteButton, { ids: [m.id], label: character.drafted_at ? 'Redraft student' : 'Write student' }), _jsxs("button", { type: "button", onClick: () => {
+                            track('Settings opened');
+                            setSettings(true);
+                        }, className: PLAIN, children: [_jsx(Settings, { size: 14 }), " Settings"] })] }), settings && _jsx(SettingsDialog, { debug: source.kind !== 'link' && !isExported(), onClose: () => setSettings(false) }), _jsx(JobStatusLine, {}), editing && (_jsx("div", { className: "sticky bottom-3 z-10 flex justify-center", children: _jsxs("button", { type: "button", onClick: () => setEditing(false), className: "flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-semibold text-stone-900 shadow-[0_4px_18px_rgba(0,0,0,0.55)]", style: { background: AMBER }, children: [_jsx(BookOpen, { size: 14 }), " Done editing"] }) }))] }));
     /** On a narrow screen: the sheet up (to just under the student), or back down. */
     const toggleSheet = () => {
         const el = scrollRef.current;

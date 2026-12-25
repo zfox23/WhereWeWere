@@ -9,8 +9,10 @@ import { useEffect, useRef, useState } from 'react';
 import { bubbleFor, filledIn, guideOf, introFor, momentFor, momentOf } from '../core/intro';
 import { requestSound, soundLive } from './audio';
 import { useBoxSize } from './fit';
+import { displayName } from './format';
 import { Bubble, FoldedNotes, OfTheirOwn, OpenNote, signature } from './IntroPieces';
 import { campNote, introProgress, noteIntro, useIntro } from './introStore';
+import { track } from './track';
 import { useBandContext } from './useBand';
 /** Time to take in a page before anyone says anything, and between one thing and the next (ms). */
 export const SETTLE = 1600;
@@ -124,18 +126,22 @@ export function Introduction({ member }) {
     const notes = progress.shown.filter((id) => momentOf(id).voice === 'owner' && id !== 'camp' && !progress.closed.includes(id) && intro.lines[id]);
     const hello = isHello(bubble) && !soundLive();
     return (_jsxs(_Fragment, { children: [measure, bubble && who && (_jsx(Bubble, { who: who, palette: palettes.get(who.id), present: who.id === member, text: words(bubble), spot: spot, tapLabel: hello ? 'Listen' : undefined, onTap: () => {
+                    track('Bubble tapped', { said: bubble.kind === 'puzzle' ? 'puzzled' : bubble.id, by: displayName(who, 0) });
                     if (hello)
-                        requestSound();
+                        requestSound('bubble');
                     over(bubble);
                 }, onHold: (h) => void (held.current = h) }, JSON.stringify(bubble))), open ? (_jsx(OpenNote, { label: NOTE_LABEL(by, false), text: filledIn(intro.lines[open], members), by: by, spot: spot, onFold: () => {
+                    track('Note folded', { note: open });
                     setOpen(null);
                     quiet.current = Date.now() + SETTLE;
                 }, onClose: () => {
+                    track('Note put away', { note: open });
                     setOpen(null);
                     quiet.current = Date.now() + SETTLE;
                     noteIntro(key, { closed: [...without(progress.closed, open), open] });
                 }, children: open === 'want' && _jsx(OfTheirOwn, { contact: intro.contact }) }, open)) : (_jsx(FoldedNotes, { notes: notes.map((id) => ({ id, label: NOTE_LABEL(by, !progress.read.includes(id)), fresh: !progress.read.includes(id) })), spot: spot, onOpen: (id) => {
                     const m = id;
+                    track('Note opened', { note: m });
                     setBubble(null);
                     setOpen(m);
                     const p = introProgress(key);
@@ -162,11 +168,16 @@ export function CampIntroduction() {
     }, []);
     const p = introProgress(key);
     const spot = { page: 'camp', wide: (size?.w ?? 0) >= WIDE };
-    return (_jsxs(_Fragment, { children: [_jsx("div", { ref: sizeRef, "aria-hidden": true, className: "pointer-events-none invisible fixed inset-x-0 top-0 h-px" }), note && here && !p.closed.includes('camp') && (open ? (_jsx(OpenNote, { label: NOTE_LABEL(note.by, false), text: note.text, by: note.by, spot: spot, onFold: () => setOpen(false), onClose: () => {
+    return (_jsxs(_Fragment, { children: [_jsx("div", { ref: sizeRef, "aria-hidden": true, className: "pointer-events-none invisible fixed inset-x-0 top-0 h-px" }), note && here && !p.closed.includes('camp') && (open ? (_jsx(OpenNote, { label: NOTE_LABEL(note.by, false), text: note.text, by: note.by, spot: spot, onFold: () => {
+                    track('Note folded', { note: 'camp' });
+                    setOpen(false);
+                }, onClose: () => {
+                    track('Note put away', { note: 'camp' });
                     noteIntro(key, { closed: [...p.closed, 'camp'] });
                     setOpen(false);
                     again((n) => n + 1);
                 } })) : (_jsx(FoldedNotes, { notes: [{ id: 'camp', label: NOTE_LABEL(note.by, !p.read.includes('camp')), fresh: !p.read.includes('camp') }], spot: spot, onOpen: () => {
+                    track('Note opened', { note: 'camp' });
                     if (!p.read.includes('camp'))
                         noteIntro(key, { read: [...p.read, 'camp'] });
                     setOpen(true);

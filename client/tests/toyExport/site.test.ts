@@ -7,7 +7,7 @@ import type { ToySnapshotContext } from 'wwp-shared';
 import { exportFileName } from '../../src/toyExport/html';
 import { installToySite } from '../../src/toyExport/install';
 import { isToyExport, isToySite, toyAssetUrl, type ToyExportBundle } from '../../src/toyExport/mode';
-import { DATA_ELEMENT_ID, SiteFiles, buildSiteHtml, buildSiteZip, fileNameFor, siteAddress, type SiteRuntime } from '../../src/toyExport/site';
+import { DATA_ELEMENT_ID, SiteFiles, buildSiteHtml, buildSiteZip, fileNameFor, fitsInHead, siteAddress, type SiteRuntime } from '../../src/toyExport/site';
 import { recordToy } from '../../src/toyExport/snapshot';
 import { crc32, zip } from '../../src/toyExport/zip';
 
@@ -70,6 +70,7 @@ describe('a toy as a folder', () => {
     const html = readFileSync(at('index.html'), 'utf8');
     // Everything the page names is there.
     for (const [, f] of html.matchAll(/(?:href|src)="\.\/([^"]+)"/g)) expect(readFileSync(at(f)).length).toBeGreaterThan(0);
+    expect(html).toContain("replaceState(null,'','#/toys/kites')");
     expect(html).toContain('app/kites-3.js');
     expect(html).not.toContain('app/other-4.js');
 
@@ -106,6 +107,15 @@ describe('a toy as a folder', () => {
     expect(html).toContain('<meta property="og:description" content="Up &quot;high&quot;" />');
     expect(html).toContain('<meta name="robots" content="noindex" />');
     expect(page(null)).not.toContain('og:url');
+  });
+
+  it('has the owner’s own code in its head, after the page’s, or none', () => {
+    const code = '<script defer src="https://stats.example/script.js" data-website-id="w"></script>\n<script defer src="https://stats.example/recorder.js" data-website-id="w"></script>';
+    const page = (head?: string) => new DOMParser().parseFromString(buildSiteHtml({ about: { ...about, head }, runtime, data: 'data/x.json', picture: null }), 'text/html');
+    expect([...page(code).querySelectorAll('head script')].map((s) => s.getAttribute('src'))).toEqual(['./app/site-1.js', 'https://stats.example/script.js', 'https://stats.example/recorder.js']);
+    expect(page().querySelectorAll('[data-website-id]')).toHaveLength(0);
+    expect([code, '<!-- hi -->', '<meta name="a" content="b">', '<script>let a = "<p>"</script>'].map(fitsInHead)).toEqual([true, true, true, true]);
+    expect(['hello', '<script defer src="x">', '<p>hi</p>', '<style>a{}'].map(fitsInHead).filter(Boolean)).toHaveLength(0);
   });
 
   it('knows an address, however it’s typed', () => {

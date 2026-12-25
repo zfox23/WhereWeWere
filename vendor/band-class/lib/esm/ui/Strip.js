@@ -10,6 +10,7 @@ import { FIG_X, FIG_Y, STILL, figureFrame } from './art/figure';
 import { displayName, firstName } from './format';
 import { fallbackPalette } from './palette';
 import { AMBER } from './theme';
+import { track } from './track';
 const W = 60;
 const H = 84;
 const still = STILL;
@@ -58,9 +59,9 @@ export function Strip({ members, palettes, current, room, camp }) {
             row.scrollLeft = el.offsetLeft - row.clientWidth / 2 + el.clientWidth / 2;
     }, [current]);
     const eras = members.filter((m) => m.kind === 'era');
-    return (_jsxs("div", { className: "flex max-w-full rounded-lg bg-black/45", children: [_jsxs(Link, { to: "..", relative: "path", "aria-label": `Back to ${room}`, title: `Back to ${room}`, className: `${END} w-[76px] rounded-l-lg border-r border-r-white/15`, children: [_jsx(Picture, { of: DOOR }), _jsx("span", { className: "mt-px w-full truncate text-center text-[9px] text-stone-200", children: room })] }), _jsx("ul", { "aria-label": "Everyone in the class", className: "relative flex min-w-0 flex-1 overflow-x-auto px-1 [scrollbar-width:thin]", children: members.map((m) => {
+    return (_jsxs("div", { className: "flex max-w-full rounded-lg bg-black/45", children: [_jsxs(Link, { to: "..", relative: "path", "aria-label": `Back to ${room}`, title: `Back to ${room}`, onClick: () => track('Classroom opened', { from: 'a student’s page' }), className: `${END} w-[76px] rounded-l-lg border-r border-r-white/15`, children: [_jsx(Picture, { of: DOOR }), _jsx("span", { className: "mt-px w-full truncate text-center text-[9px] text-stone-200", children: room })] }), _jsx("ul", { "aria-label": "Everyone in the class", className: "relative flex min-w-0 flex-1 overflow-x-auto px-1 [scrollbar-width:thin]", children: members.map((m) => {
                     const name = displayName(m, eras.indexOf(m));
                     const on = m.id === current;
-                    return (_jsx("li", { className: "shrink-0", children: _jsxs(Link, { ref: on ? here : undefined, to: `../${m.id}`, relative: "path", "aria-label": name, "aria-current": on ? 'page' : undefined, title: name, className: `flex w-[48px] flex-col items-center border-b-2 pb-0.5 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-300 ${on ? '' : 'border-transparent opacity-75 hover:opacity-100'}`, style: on ? { borderColor: AMBER } : undefined, children: [_jsx(Small, { m: m, palette: palettes.get(m.id) ?? fallbackPalette(m.id) }), _jsx("span", { className: "w-full truncate text-center text-[9px] text-stone-300", children: firstName(name) })] }) }, m.id));
-                }) }), camp && (_jsxs(Link, { to: camp, title: "Band Camp", className: `${END} w-[64px] rounded-r-lg border-l border-l-white/15`, children: [_jsx(Picture, { of: CAMP }), _jsx("span", { className: "mt-px w-full truncate text-center text-[9px] text-stone-200", children: "Band Camp" })] }))] }));
+                    return (_jsx("li", { className: "shrink-0", children: _jsxs(Link, { ref: on ? here : undefined, to: `../${m.id}`, relative: "path", "aria-label": name, "aria-current": on ? 'page' : undefined, title: name, onClick: () => !on && track('Student opened', { student: name, from: 'the row of students' }), className: `flex w-[48px] flex-col items-center border-b-2 pb-0.5 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-300 ${on ? '' : 'border-transparent opacity-75 hover:opacity-100'}`, style: on ? { borderColor: AMBER } : undefined, children: [_jsx(Small, { m: m, palette: palettes.get(m.id) ?? fallbackPalette(m.id) }), _jsx("span", { className: "w-full truncate text-center text-[9px] text-stone-300", children: firstName(name) })] }) }, m.id));
+                }) }), camp && (_jsxs(Link, { to: camp, title: "Band Camp", onClick: () => track('Band Camp opened', { from: 'a student’s page' }), className: `${END} w-[64px] rounded-r-lg border-l border-l-white/15`, children: [_jsx(Picture, { of: CAMP }), _jsx("span", { className: "mt-px w-full truncate text-center text-[9px] text-stone-200", children: "Band Camp" })] }))] }));
 }

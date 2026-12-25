@@ -8,11 +8,12 @@ import { BUNDLE_ELEMENT_ID } from './html';
 import type { InstalledToyExport, ToyExportBundle } from './mode';
 import { DATA_ELEMENT_ID } from './site';
 
-/** A request's lookup key: path and query, whatever the page's own address. Null for blob:/data: URLs. */
+/** A request's lookup key: path and query, whatever the page's own address. Null for blob:/data: URLs, and for other sites (a visitor counter's, say): those go where they're going. */
 export function requestKey(url: string, base: string): string | null {
   if (/^(blob|data):/i.test(url)) return null;
   try {
     const u = new URL(url, base);
+    if (u.origin !== new URL(base).origin) return null;
     return u.pathname + u.search;
   } catch {
     return null;

@@ -12,6 +12,7 @@ import { FIG_X, FIG_Y, STILL, figureFrame } from './art/figure';
 import { firstName } from './format';
 import { fallbackPalette } from './palette';
 import { AMBER, HAND, STORY } from './theme';
+import { track } from './track';
 export const LETS_TALK = 'Let’s talk.';
 export const signature = (owner) => owner?.trim().split(/\s+/)[0] ?? '';
 const UNDER_TOP = 'calc(var(--toy-top, 0px) + 60px)';
@@ -89,5 +90,9 @@ export function OfTheirOwn({ contact }) {
     const [picked, setPicked] = useState(null);
     const service = MUSIC_SERVICES.find((s) => s.id === picked);
     const to = contactLink(contact, service?.name);
-    return (_jsxs("div", { className: "mt-3 space-y-3 font-sans text-[13px] leading-snug", children: [_jsxs("div", { children: [_jsx("p", { className: "mb-1.5 font-semibold", children: "Where do you listen to music?" }), _jsx("div", { className: "flex flex-wrap gap-1.5", children: MUSIC_SERVICES.map((s) => (_jsx("button", { type: "button", "aria-pressed": picked === s.id, onClick: () => setPicked(picked === s.id ? null : s.id), className: `rounded-full border px-2.5 py-1 text-xs ${picked === s.id ? 'border-[#3b3226] bg-[#3b3226] text-[#f3e7b9]' : 'border-[#b9a56a] hover:bg-[#e6d79f]'}`, children: s.name }, s.id))) })] }), service && (_jsxs("p", { children: [service.how, ' ', service.url && (_jsxs("a", { href: service.url, target: "_blank", rel: "noopener noreferrer", className: "inline-flex items-center gap-0.5 whitespace-nowrap font-semibold underline underline-offset-2", children: ["Go there ", _jsx(ExternalLink, { size: 11 })] }))] })), to && (_jsx("a", { href: to, target: "_blank", rel: "noopener noreferrer", className: "inline-block rounded-full bg-[#3b3226] px-4 py-2 text-sm font-semibold text-[#f3e7b9] hover:bg-[#54472f]", children: contact.label || LETS_TALK }))] }));
+    return (_jsxs("div", { className: "mt-3 space-y-3 font-sans text-[13px] leading-snug", children: [_jsxs("div", { children: [_jsx("p", { className: "mb-1.5 font-semibold", children: "Where do you listen to music?" }), _jsx("div", { className: "flex flex-wrap gap-1.5", children: MUSIC_SERVICES.map((s) => (_jsx("button", { type: "button", "aria-pressed": picked === s.id, onClick: () => {
+                                if (picked !== s.id)
+                                    track('Music service picked', { service: s.name });
+                                setPicked(picked === s.id ? null : s.id);
+                            }, className: `rounded-full border px-2.5 py-1 text-xs ${picked === s.id ? 'border-[#3b3226] bg-[#3b3226] text-[#f3e7b9]' : 'border-[#b9a56a] hover:bg-[#e6d79f]'}`, children: s.name }, s.id))) })] }), service && (_jsxs("p", { children: [service.how, ' ', service.url && (_jsxs("a", { href: service.url, onClick: () => track('Music service’s page opened', { service: service.name }), target: "_blank", rel: "noopener noreferrer", className: "inline-flex items-center gap-0.5 whitespace-nowrap font-semibold underline underline-offset-2", children: ["Go there ", _jsx(ExternalLink, { size: 11 })] }))] })), to && (_jsx("a", { href: to, onClick: () => track('Let’s talk clicked', { from: 'a note', service: service?.name }), target: "_blank", rel: "noopener noreferrer", className: "inline-block rounded-full bg-[#3b3226] px-4 py-2 text-sm font-semibold text-[#f3e7b9] hover:bg-[#54472f]", children: contact.label || LETS_TALK }))] }));
 }

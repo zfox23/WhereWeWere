@@ -1,14 +1,16 @@
 /**
  * What's asked before a toy is exported as a folder: what to leave in, how a
  * link to it is to look, and where it will be. What's typed is remembered on
- * this device; what's ticked starts afresh each time.
+ * this device; what's ticked starts afresh each time. Code for the page's
+ * <head> is kept with the account (PluginToy.exportHeadSetting).
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, X } from 'lucide-react';
 import type { PluginToy } from 'wwp-shared';
-import { siteAddress, type SiteAbout } from './site';
+import { plugins } from '../plugins/api';
+import { fitsInHead, siteAddress, type SiteAbout } from './site';
 
 export interface ExportAnswers extends SiteAbout {
   choices: Record<string, boolean>;
@@ -33,6 +35,38 @@ function remembered(toy: PluginToy): Typed {
 
 const FIELD = 'mt-1 w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-sm text-stone-50 placeholder:text-stone-500 focus:border-amber-300/60 focus:outline-none';
 
+/** The code for the page's <head>, as it's kept with the account. */
+function useHead(toy: PluginToy) {
+  const key = toy.exportHeadSetting;
+  const { pluginId } = toy as { pluginId?: string };
+  const asks = !!key && !!pluginId;
+  const [kept, setKept] = useState<string | null>(null);
+  const [head, setHead] = useState('');
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>(asks ? 'loading' : 'ready');
+  useEffect(() => {
+    if (!key || !pluginId) return;
+    let here = true;
+    plugins.settings.get(pluginId).then(
+      (s) => {
+        if (!here) return;
+        const was = typeof s[key] === 'string' ? s[key] : '';
+        setKept(was);
+        setHead(was);
+        setState('ready');
+      },
+      () => here && setState('failed'),
+    );
+    return () => void (here = false);
+  }, [key, pluginId]);
+  const save = async () => {
+    // (Left empty because it couldn't be read isn't emptied.)
+    if (!key || !pluginId || head === (kept ?? '')) return;
+    await plugins.settings.set(pluginId, { [key]: head });
+    setKept(head);
+  };
+  return { asks, head, setHead, state, save };
+}
+
 export function ExportDialog({ toy, onExport, onClose }: { toy: PluginToy; onExport: (a: ExportAnswers) => void; onClose: () => void }) {
   const [typed, setTyped] = useState(() => remembered(toy));
   const [choices, setChoices] = useState<Record<string, boolean>>(() => Object.fromEntries((toy.exportChoices ?? []).map((c) => [c.id, !!c.on])));
@@ -49,18 +83,34 @@ export function ExportDialog({ toy, onExport, onClose }: { toy: PluginToy; onExp
       before?.focus?.();
     };
   }, []);
+  const code = useHead(toy);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const unfit = useMemo(() => !!code.head.trim() && !fitsInHead(code.head), [code.head]);
   const address = siteAddress(typed.address);
   const wrong = !!typed.address.trim() && !address;
   const type = (k: keyof Typed) => (e: React.ChangeEvent<HTMLInputElement>) => setTyped({ ...typed, [k]: e.target.value });
-  const submit = (e: React.FormEvent) => {
+  const stuck = wrong || unfit || saving || code.state === 'loading';
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (wrong) return;
+    if (stuck) return;
     try {
       localStorage.setItem(keyOf(toy), JSON.stringify(typed));
     } catch {
       /* private mode */
     }
-    onExport({ title: typed.title.trim() || toy.title, description: typed.description.trim(), address, choices });
+    if (code.asks) {
+      setSaving(true);
+      setFailed(null);
+      try {
+        await code.save();
+      } catch (err) {
+        return setFailed(`The code couldn’t be saved: ${err instanceof Error ? err.message : 'something went wrong'}`);
+      } finally {
+        setSaving(false);
+      }
+    }
+    onExport({ title: typed.title.trim() || toy.title, description: typed.description.trim(), address, choices, ...(code.head.trim() ? { head: code.head } : {}) });
   };
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 font-sans sm:items-center sm:p-6" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -101,7 +151,28 @@ export function ExportDialog({ toy, onExport, onClose }: { toy: PluginToy; onExp
             </p>
           )}
         </fieldset>
-        <button type="submit" disabled={wrong} className="flex w-full items-center justify-center gap-2 rounded-lg bg-amber-300 px-4 py-2.5 text-sm font-semibold text-stone-900 hover:bg-amber-200 disabled:opacity-50">
+        {code.asks && (
+          <label className="block">
+            Code for the page’s &lt;head&gt;, such as a visitor counter’s (optional; saved to your account)
+            <textarea value={code.head} onChange={(e) => code.setHead(e.target.value)} disabled={code.state === 'loading'} rows={4} maxLength={10_000} spellCheck={false} autoCapitalize="none" autoCorrect="off" aria-invalid={unfit} placeholder={'<script defer src="…"></script>'} className={`${FIELD} font-mono text-xs`} />
+          </label>
+        )}
+        {code.state === 'failed' && (
+          <p role="alert" className="text-amber-200">
+            The code you saved couldn’t be loaded. If you export now, only what’s typed here goes in.
+          </p>
+        )}
+        {unfit && (
+          <p role="alert" className="text-red-300">
+            That can’t go in a page’s &lt;head&gt;. Is a tag missing its end?
+          </p>
+        )}
+        {failed && (
+          <p role="alert" className="text-red-300">
+            {failed}
+          </p>
+        )}
+        <button type="submit" disabled={stuck} className="flex w-full items-center justify-center gap-2 rounded-lg bg-amber-300 px-4 py-2.5 text-sm font-semibold text-stone-900 hover:bg-amber-200 disabled:opacity-50">
           <Download size={16} /> Export
         </button>
       </form>

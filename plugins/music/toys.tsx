@@ -68,6 +68,7 @@ export const toys: PluginToy[] = [
     snapshot: (ctx) => import('./ui/bandHost').then((m) => m.snapshot(ctx)),
     // Dozens of songs and covers, and rooms painted by web workers.
     exportAs: 'folder',
+    exportHeadSetting: 'band_export_head',
     exportChoices: [
       {
         id: 'others',

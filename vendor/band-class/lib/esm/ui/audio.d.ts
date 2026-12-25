@@ -37,8 +37,9 @@ export declare function setVolume(v: number): void;
 export declare function onVolume(f: (v: number) => void): () => void;
 export declare const soundLive: () => boolean;
 export declare const setSoundLive: (on: boolean) => void;
-export declare function onSoundRequest(f: () => void): () => void;
-export declare const requestSound: () => void;
+export declare function onSoundRequest(f: (by: string) => void): () => void;
+/** `by`: what was pressed. */
+export declare const requestSound: (by?: string) => void;
 export interface Handoff {
     id: string;
     el: HTMLAudioElement;
