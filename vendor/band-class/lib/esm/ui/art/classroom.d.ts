@@ -1,9 +1,7 @@
 /**
- * Band Class art — the band room, with everyone in it: chalkboard,
- * instrument lockers, shelves, posters and amps, lit by the hour it really is
- * where the viewer is, always. The wall fills up with
- * more of the room as it widens; the students stand on the floor in rows,
- * guests at the front.
+ * Band Class art — the classroom, as far as a page needs to know it: how big
+ * the room is, what's where along its wall, where everybody stands, and the
+ * lettering on the board. The room itself is painted in bandroom.ts.
  *
  * A ceiling band (`top`) sits above the wall, under the page's floating
  * header. Seats come back in canvas coordinates, so the page can put names
@@ -11,8 +9,8 @@
  */
 import type { Character } from '../../core/state';
 import { Px, type RGB } from '../pixel';
-import { type FigureLight, type Palette } from './figure';
-import { type Music, type Time, type Touchable, type Visit } from './stage';
+import { type Palette } from './figure';
+import type { Time } from './stage';
 /** The canvas: `w`×`h` art px, the room's wall starting `top` px down (a ceiling above it). */
 export interface ClassFrame {
     w: number;
@@ -44,8 +42,43 @@ export interface Seat {
 }
 /** The hour outside, by the viewer's own clock. */
 export declare function hourOf(d: Date): Time;
+/** What's where along the wall, by how wide the room is. */
+export interface ClassPlan {
+    /** Too narrow for windows: the board, and a doorway either side of it. */
+    tight: boolean;
+    board: {
+        x: number;
+        w: number;
+    };
+    /** The way out to Band Camp, and the stairs up to the stars. */
+    camp: {
+        x: number;
+        w: number;
+    };
+    stars: {
+        x: number;
+        w: number;
+    };
+    windows: number[];
+    /** On top of the board's frame. */
+    clock: number;
+    bell: number;
+}
+export declare const WINDOW_W = 70;
+export declare function planOf(W: number): ClassPlan;
 /** The chalkboard's frame, in canvas coordinates (so a page can tell when it's out of view). */
 export declare function boardRect(f: ClassFrame): {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+};
+/** The doorways, by the id each is touched by; and as much of them as shows over people's heads. */
+export declare const DOORS: {
+    readonly camp: 'door-camp';
+    readonly stars: 'door-stars';
+};
+export declare function doorRect(f: ClassFrame, which: keyof typeof DOORS): {
     x: number;
     y: number;
     w: number;
@@ -96,26 +129,6 @@ export declare function chalkMarquee(p: Px, x: number, y: number, w: number, s: 
 /** The slim strip a phone shows under its header once the board has scrolled away. */
 export declare const STRIP_H = 9;
 export declare function drawSongStrip(song: BoardSong | null, w: number, tick: number): Px;
-/** The room's still layers, painted once for a size, an hour, and what's been switched. */
-export interface ClassRoom {
-    still: Px;
-    frame: ClassFrame;
-    time: Time;
-    lamps: {
-        x: number;
-        on: boolean;
-    }[];
-    windows: number[];
-    board: {
-        x: number;
-        w: number;
-    };
-    /** Things to touch (canvas coordinates). */
-    touch: Touchable[];
-    live: ((p: Px, m: Music) => void)[];
-    figure: FigureLight;
-}
-export declare function buildClassroom(f: ClassFrame, time: Time, accents: RGB[], visit?: Visit): ClassRoom;
 export interface ClassStudent {
     id: string;
     character: Character;
@@ -123,10 +136,3 @@ export interface ClassStudent {
 }
 /** A figure's outline, for one that's pointed at (kept with it). */
 export declare function outlineOf(p: Px): Px;
-/** One frame of the classroom: everyone dances together to `m`, and the board shows `song`. */
-export declare function drawClassroom(r: ClassRoom, title: string, song: BoardSong | null, students: ClassStudent[], seats: Seat[], m: Music, hovered?: string | null, 
-/** Where the cursor is (canvas px): they glance at it. */
-cursor?: {
-    x: number;
-    y: number;
-} | null): Px;

@@ -34,7 +34,8 @@ export type Setting =
     flipped: Flipped;
     title: string;
     students: ClassStudent[];
-    seats: Seat[];
+    seats: Seat[]; /** Whether there's a camp to go to (there is, if it's not said). */
+    camp?: boolean;
 } | {
     kind: 'camp';
     hour: Time;

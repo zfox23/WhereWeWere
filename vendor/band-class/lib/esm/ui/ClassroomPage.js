@@ -8,13 +8,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronDown, Headphones, Loader2, MapPin, Maximize, Minus, Plus, Settings, Shirt, Sparkles, Tent, Users, House } from 'lucide-react';
 import { clampView, homeView, pinch, shownFraction, zoomAt, MAX_ZOOM } from './zoom';
-import { EXPORTED_CAMP, EXPORT_CAMP_KEY } from './campSnapshot';
+import { campFor } from './campSnapshot';
 import { ClassAudio, mixWeights } from './audio';
 import { SoundControl } from './SoundControl';
 import { SettingsDialog } from './SettingsDialog';
 import { LETS_TALK } from './IntroPieces';
 import { contactLink, hasIntro } from '../core/intro';
-import { CORE_FRAME, STRIP_H, boardRect, drawSongStrip, fitClass, hourOf, layoutClass, } from './art/classroom';
+import { CORE_FRAME, DOORS, STRIP_H, boardRect, doorRect, drawSongStrip, fitClass, hourOf, layoutClass, } from './art/classroom';
 import { musicOf, newVisit, touch as touchThing } from './art/stage';
 import { accentsOf } from './palette';
 import { devicePixelRatio, useBoxSize } from './fit';
@@ -227,6 +227,15 @@ export default function ClassroomPage() {
     }, []);
     const [rev, setRev] = useState(classVisit.rev);
     const accents = useMemo(() => accentsOf(classStudents.map((s) => s.palette)), [classStudents]);
+    /** The doorways in the wall: where each goes. (No camp for somebody who only has a link: that door's shut.) */
+    const doors = useMemo(() => {
+        const camp = campFor(view?.access ?? 'owner');
+        return [
+            ...(camp ? [{ id: DOORS.camp, which: 'camp', to: camp, label: 'Band Camp', about: 'Out the back, to Band Camp' }] : []),
+            { id: DOORS.stars, which: 'stars', to: `${homeOf(source)}/sky`, label: 'Search Constellation', about: 'Up to the roof, and the Search Constellation' },
+        ];
+    }, [view?.access, source]);
+    const campOpen = doors.length > 1;
     // It's painted off the page, and again when something's been switched, or anyone changes.
     const painter = useRef(null);
     useEffect(() => {
@@ -237,19 +246,29 @@ export default function ClassroomPage() {
     useEffect(() => {
         void rev;
         const size = `${frame.w}|${frame.h}|${frame.top}`;
-        void painter.current?.set({ kind: 'class', frame, hour, accents, flipped: { ...classVisit.flipped }, title, students: classStudents, seats }, 0, paintedFor.current !== size);
+        void painter.current?.set({ kind: 'class', frame, hour, accents, flipped: { ...classVisit.flipped }, title, students: classStudents, seats, camp: campOpen }, 0, paintedFor.current !== size);
         paintedFor.current = size;
-    }, [frame, hour, accents, rev, title, classStudents, seats]);
+    }, [frame, hour, accents, rev, title, classStudents, seats, campOpen]);
     const lastChalk = book.notes.find((x) => x.member_id === null);
     const chalked = useMemo(() => (lastChalk ? { title: lastChalk.text.replace(/\s+/g, ' '), artist: `- ${firstName(lastChalk.author.name)}` } : null), [lastChalk]);
     const cursorRef = useRef(null);
     const [onThing, setOnThing] = useState(false);
+    /** The doorway somebody's at. */
+    const [atDoor, setAtDoor] = useState(null);
+    const atDoorRef = useRef(null);
+    atDoorRef.current = atDoor;
     const things = useRef([]);
     const thingAt = (x, y) => things.current.filter((z) => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h).sort((a, b) => a.w * a.h - b.w * b.h)[0] ?? null;
     const touchRoom = (x, y) => {
         const z = thingAt(x, y);
         if (!z)
             return;
+        const door = doors.find((d) => d.id === z.id);
+        if (door) {
+            track(`${door.label} opened`, { from: 'its door' });
+            navigate(door.to);
+            return;
+        }
         track('Object touched', { object: z.id, room: 'the classroom' });
         touchThing(classVisit, z, hour, performance.now() / 1000);
         setRev(classVisit.rev);
@@ -258,7 +277,7 @@ export default function ClassroomPage() {
         const now = audio.nowPlaying();
         const m = still ? musicOf(null, 0) : musicOf(audio.hearing(), performance.now() / 1000, classVisit.poked, classVisit.flow);
         // With nothing playing, the board shows what a visitor last chalked on it.
-        return { kind: 'class', music: heardOf(m), poked: { ...classVisit.poked }, song: now ? (songInfo.get(now.key) ?? null) : chalked, hovered: hoveredRef.current, cursor: cursorRef.current };
+        return { kind: 'class', music: heardOf(m), poked: { ...classVisit.poked }, song: now ? (songInfo.get(now.key) ?? null) : chalked, hovered: hoveredRef.current ?? atDoorRef.current, cursor: cursorRef.current };
     }, [audio, songInfo, chalked]);
     const scale = fit?.scale ?? 1;
     const scenes = useMemo(() => ({
@@ -471,7 +490,9 @@ export default function ClassroomPage() {
             return;
         setEar(null); // the cursor is the listener now
         cursorRef.current = pt;
-        setOnThing(!seat && !!thingAt(pt.x, pt.y));
+        const thing = seat ? null : thingAt(pt.x, pt.y);
+        setOnThing(!!thing);
+        setAtDoor(doors.find((d) => d.id === thing?.id)?.id ?? null);
         setHovered(seat?.id ?? null);
         listenAt(pt, seat?.id ?? null);
     };
@@ -482,6 +503,7 @@ export default function ClassroomPage() {
         setHovered(null);
         cursorRef.current = null;
         setOnThing(false);
+        setAtDoor(null);
         setSolo(null);
         audio.setTargets(new Map());
     };
@@ -535,25 +557,16 @@ export default function ClassroomPage() {
         card = (_jsxs("div", { role: "tooltip", className: "pointer-events-none absolute z-20 rounded-lg border border-white/15 bg-[#15131b]/95 px-3 py-2 text-xs leading-snug text-stone-200 shadow-xl", style: { left, width: w, ...(above ? { bottom: box.h - head + 6 } : { top: Math.min(zoom.y + seat.labelY * k + 34, box.h - 170) }) }, children: [_jsx("p", { className: "text-sm font-semibold text-stone-50", children: displayName(shown, students.indexOf(shown)) }), c.title && _jsx("p", { className: "italic text-amber-200/90", children: c.title }), _jsxs("p", { className: "mt-0.5 text-stone-400", children: [eraOf(shown), eraOf(shown) && plays && ' · ', _jsx(RichLine, { text: plays, members: [] })] }), highlightsOf(shown).length > 0 && (_jsx("ul", { className: "mt-1.5 list-disc space-y-0.5 pl-4", children: highlightsOf(shown).slice(0, 3).map((h) => (_jsx("li", { children: h }, h))) }))] }));
     }
     const { ExportButton } = bandHost();
-    /** The camp that came with an exported copy. */
-    const camp = bandHost().exported()?.extra(EXPORT_CAMP_KEY);
     const pill = 'flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white';
     const mayGo = view.access !== 'link' && !isExported();
     const shutMenu = () => setMenuOpen(false);
-    /** Other places, by a picture of them; and their names, where there's room. */
-    const elsewhere = [
-        ...(camp ? [{ to: `${bandHost().base}/camp/${EXPORTED_CAMP}`, label: 'Band Camp', icon: _jsx(Tent, { size: 15 }) }] : mayGo ? [{ to: `${bandHost().base}/camp`, label: 'Band Camp', icon: _jsx(Tent, { size: 15 }) }] : []),
-        { to: `${homeOf(source)}/sky`, label: 'Search Constellation', icon: _jsx(Sparkles, { size: 15 }) },
-    ];
-    const go = (where) => track(`${where} opened`, { from: 'the classroom' });
-    /** On a phone there isn't room for them beside the three dots. */
-    const tucked = narrow && mayGo;
-    const header = (_jsxs("header", { ref: headRef, className: `absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 bg-black/55 px-4 backdrop-blur-sm sm:px-8 ${narrow ? 'py-2' : 'py-2.5'}`, children: [_jsxs("div", { className: "min-w-0 flex-1", children: [!narrow && _jsx("p", { className: "text-[10px] uppercase tracking-[0.25em] text-stone-400", children: theirs ? (view.owner?.name ? `${view.owner.name}’s class` : 'A band class') : bandHost().eyebrow }), _jsx("h1", { className: `truncate font-semibold text-stone-50 ${narrow ? 'text-base' : 'text-lg sm:text-2xl'}`, children: title }), !narrow && view.state.subtitle && (_jsx("p", { className: "truncate text-xs sm:text-sm text-stone-300", style: { fontFamily: STORY }, children: view.state.subtitle }))] }), _jsxs("div", { className: "flex items-center gap-2", children: [_jsx(SoundControl, { engine: audio, onChange: setListening, grows: "left" }), exporting && (_jsxs("span", { role: "status", className: "flex max-w-[180px] items-center gap-1.5 truncate text-xs text-stone-300", children: [!/failed/i.test(exporting) && _jsx(Loader2, { size: 13, className: "shrink-0 animate-spin" }), " ", _jsx("span", { className: "truncate", title: exporting, children: exporting })] })), theirs && view.access === 'visitor' && !narrow && (_jsx(Link, { to: bandHost().base, className: pill, children: "My class" })), !tucked &&
-                        elsewhere.map((p) => (_jsxs(Link, { to: p.to, className: pill, title: p.label, "aria-label": p.label, onClick: () => go(p.label), children: [p.icon, " ", _jsx("span", { className: "hidden lg:inline", children: p.label })] }, p.label))), !readOnly && !narrow && (!view.llm_configured || unwrittenIn(view.members)) && _jsx(WriteButton, {}), mayGo && (_jsxs(Overflow, { open: menuOpen, onOpen: setMenuOpen, children: [_jsxs(Link, { to: `${bandHost().base}/people`, className: ROW, onClick: shutMenu, children: [_jsx(Users, { size: 15 }), " People"] }), !readOnly && (_jsxs(_Fragment, { children: [view.llm_configured ? _jsx(WriteButton, { onDone: shutMenu }) : narrow && _jsx("span", { className: "block px-3 py-2", children: _jsx(WriteButton, {}) }), _jsx(RoomsButton, { onDone: shutMenu }), ExportButton && _jsx(ExportButton, { className: ROW, onBusy: (what) => {
+    /** On a phone the doors are small: where they go is in the menu, too. */
+    const tucked = narrow;
+    const header = (_jsxs("header", { ref: headRef, className: `absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 bg-black/55 px-4 backdrop-blur-sm sm:px-8 ${narrow ? 'py-2' : 'py-2.5'}`, children: [_jsxs("div", { className: "min-w-0 flex-1", children: [!narrow && _jsx("p", { className: "text-[10px] uppercase tracking-[0.25em] text-stone-400", children: theirs ? (view.owner?.name ? `${view.owner.name}’s class` : 'A band class') : bandHost().eyebrow }), _jsx("h1", { className: `truncate font-semibold text-stone-50 ${narrow ? 'text-base' : 'text-lg sm:text-2xl'}`, children: title }), !narrow && view.state.subtitle && (_jsx("p", { className: "truncate text-xs sm:text-sm text-stone-300", style: { fontFamily: STORY }, children: view.state.subtitle }))] }), _jsxs("div", { className: "flex items-center gap-2", children: [_jsx(SoundControl, { engine: audio, onChange: setListening, grows: "left" }), exporting && (_jsxs("span", { role: "status", className: "flex max-w-[180px] items-center gap-1.5 truncate text-xs text-stone-300", children: [!/failed/i.test(exporting) && _jsx(Loader2, { size: 13, className: "shrink-0 animate-spin" }), " ", _jsx("span", { className: "truncate", title: exporting, children: exporting })] })), theirs && view.access === 'visitor' && !narrow && (_jsx(Link, { to: bandHost().base, className: pill, children: "My class" })), !readOnly && !narrow && (!view.llm_configured || unwrittenIn(view.members)) && _jsx(WriteButton, {}), mayGo && (_jsxs(Overflow, { open: menuOpen, onOpen: setMenuOpen, children: [_jsxs(Link, { to: `${bandHost().base}/people`, className: ROW, onClick: shutMenu, children: [_jsx(Users, { size: 15 }), " People"] }), !readOnly && (_jsxs(_Fragment, { children: [view.llm_configured ? _jsx(WriteButton, { onDone: shutMenu }) : narrow && _jsx("span", { className: "block px-3 py-2", children: _jsx(WriteButton, {}) }), _jsx(RoomsButton, { onDone: shutMenu }), ExportButton && _jsx(ExportButton, { className: ROW, onBusy: (what) => {
                                             setExporting(what);
                                             if (what)
                                                 shutMenu();
-                                        } })] })), tucked && (_jsxs("div", { className: "mt-1.5 border-t border-white/10 pt-1.5", children: [theirs && (_jsxs(Link, { to: bandHost().base, className: ROW, onClick: shutMenu, children: [_jsx(House, { size: 15 }), " My class"] })), elsewhere.map((p) => (_jsxs(Link, { to: p.to, className: ROW, onClick: () => go(p.label), children: [p.icon, " ", p.label] }, p.label)))] }))] }))] }), isExported() && !hasIntro(view.state.intro ?? null) && (_jsxs("p", { className: "basis-full text-xs leading-snug text-stone-300 sm:text-sm", style: { fontFamily: STORY }, children: ["Everyone here is a chapter of ", view.owner?.name ? `${view.owner.name}’s` : 'one person’s', " life in music, reimagined as a student in a band class. Turn the sound on, listen in on them, and open one to read their story."] })), _jsx("div", { className: "basis-full empty:hidden", children: _jsx(JobStatusLine, {}) })] }));
+                                        } })] })), tucked && (_jsxs("div", { className: "mt-1.5 border-t border-white/10 pt-1.5", children: [theirs && (_jsxs(Link, { to: bandHost().base, className: ROW, onClick: shutMenu, children: [_jsx(House, { size: 15 }), " My class"] })), doors.map((d) => (_jsxs(Link, { to: d.to, className: ROW, onClick: () => track(`${d.label} opened`, { from: 'the menu' }), children: [d.which === 'camp' ? _jsx(Tent, { size: 15 }) : _jsx(Sparkles, { size: 15 }), " ", d.label] }, d.id)))] }))] }))] }), isExported() && !hasIntro(view.state.intro ?? null) && (_jsxs("p", { className: "basis-full text-xs leading-snug text-stone-300 sm:text-sm", style: { fontFamily: STORY }, children: ["Everyone here is a chapter of ", view.owner?.name ? `${view.owner.name}’s` : 'one person’s', " life in music, reimagined as a student in a band class. Turn the sound on, listen in on them, and open one to read their story."] })), _jsx("div", { className: "basis-full empty:hidden", children: _jsx(JobStatusLine, {}) })] }));
     return (_jsxs("div", { children: [_jsxs("div", { className: "flex flex-col", style: { height: 'calc(100dvh - var(--toy-top))' }, children: [_jsxs("div", { ref: outerRef, className: "relative min-h-0 flex-1", style: { overflow: 'hidden', background: '#3a2f3f' }, children: [_jsx("div", { ref: boxRef, "aria-hidden": true, className: "pointer-events-none invisible absolute inset-0" }), header, listening && boardGone && (_jsx("div", { className: "pointer-events-none absolute inset-x-0 z-20", style: { top: headH }, children: _jsx(PixelCanvas, { width: stripW, height: STRIP_H, draw: drawStrip, fps: 24, label: "The song playing", className: "block w-full", style: { height: STRIP_H * ((box?.w ?? stripW * 3) / stripW) } }) })), _jsxs("div", { ref: roomRef, className: "absolute select-none", style: {
                                     width: stage ? stage.w * zoom.z : '100%',
                                     height: stage ? stage.h * zoom.z : '100%',
@@ -579,7 +592,10 @@ export default function ClassroomPage() {
                                                 if (!tap?.moved)
                                                     touchRoom(pt.x, pt.y); // a lamp, the globe, the sky...
                                             }
-                                        } }), seats.map((seat) => {
+                                        } }), doors.map((d) => {
+                                        const r = doorRect(frame, d.which);
+                                        return (_jsx(Link, { to: d.to, "aria-label": d.label, onFocus: () => setAtDoor(d.id), onBlur: () => setAtDoor(null), onClick: () => track(`${d.label} opened`, { from: 'its door' }), className: "pointer-events-none absolute rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300", style: { left: pct(r.x, frame.w), top: pct(r.y, frame.h), width: pct(r.w, frame.w), height: pct(r.h, frame.h) }, children: atDoor === d.id && (_jsx("span", { className: `absolute top-[24%] z-10 w-max max-w-[180px] rounded-lg bg-black/80 px-2.5 py-1.5 text-xs leading-snug text-stone-50 shadow-lg ${d.which === 'camp' ? 'left-0' : 'right-0'}`, children: d.about })) }, d.id));
+                                    }), seats.map((seat) => {
                                         const m = inRoom.find((s) => s.id === seat.id);
                                         const full = displayName(m, seat.guest ? 0 : students.indexOf(m));
                                         return (_jsxs(Link, { to: seat.id, onFocus: () => setHovered(seat.id), onBlur: () => setHovered(null), onPointerEnter: hoverIfMouse(seat.id), onClick: labelClick(seat.id), "aria-label": [`${full}${seat.guest ? ' (guest)' : ''}`, m.cast?.era || shortSpan(m.from, m.to)].filter(Boolean).join(', '), className: `absolute -translate-x-1/2 rounded text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${seat.guest ? 'bg-black/60 px-1.5 py-0.5' : ''}`, style: { left: pct(seat.cx, frame.w), top: pct(seat.labelY, frame.h), width: seat.guest ? undefined : labelW, maxWidth: labelW }, children: [_jsxs("span", { className: `block truncate text-[11px] font-semibold ${seat.guest ? 'text-amber-100' : 'text-white [text-shadow:0_1px_2px_rgba(20,8,16,0.95),0_0_4px_rgba(20,8,16,0.7)]'}`, children: [seat.guest && '★ ', firstName(full)] }), _jsx("span", { className: `block truncate text-[10px] tabular-nums ${seat.guest ? 'text-stone-300' : 'text-stone-100 [text-shadow:0_1px_2px_rgba(20,8,16,0.95)]'}`, children: numSpan(m.from, m.to) })] }, seat.id));

@@ -5,7 +5,7 @@
  * Pure: it runs in a worker (room.worker.ts), or on the page (painter.ts).
  */
 import { buildCamp, campPieces, campTouch, drawCamp, farPieces } from './art/camp';
-import { buildClassroom, drawClassroom } from './art/classroom';
+import { buildClassroom, drawClassroom } from './art/bandroom';
 import { roomFor } from './art/rooms';
 import { Pace, SPARE, TIMES, airOf, drawRoom, fade, glimmer, lightAt, livePieces, newVisit, onlyAir, rayPieces, raysKey, shadePiece, stillPieces, sunPiece, touchable } from './art/stage';
 import { timesAt } from './shot';
@@ -174,11 +174,11 @@ class ClassShow extends WholeShow {
     constructor(s) {
         super();
         this.s = s;
-        this.room = buildClassroom(s.frame, s.hour, s.accents, { ...newVisit(), flipped: s.flipped });
+        this.room = buildClassroom(s.frame, s.hour, s.accents, { ...newVisit(), flipped: s.flipped }, { camp: s.camp });
     }
     shoot(shot) {
         const { music, poked, song, hovered, cursor } = shot;
-        return { px: drawClassroom(this.room, this.s.title, song, this.s.students, this.s.seats, musicFrom(music, poked), hovered, cursor), touch: this.room.touch };
+        return { px: drawClassroom(this.room, this.s.title, song, this.s.students, this.s.seats, musicFrom(music, poked), hovered, cursor), touch: this.room.touch, secrets: this.room.secrets };
     }
 }
 class CampShow {
