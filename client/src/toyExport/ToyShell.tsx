@@ -1,9 +1,9 @@
 /**
- * The frame of a Data Toy's page: it fills the window below the app header
- * (all of it in an exported file, which has no header) and scrolls on its
- * own. The CSS variable --toy-top is the header's height, for full-height
- * sections: `calc(100vh - var(--toy-top))`. An exported file adds its
- * "made with" line at the end, with the toy's own credit after it.
+ * The frame of a Data Toy's page: it fills the window (Layout leaves out the
+ * app's header) and scrolls on its own. The CSS variable --toy-top is the
+ * height of whatever is above it, for full-height sections:
+ * `calc(100vh - var(--toy-top))`; there's nothing now. An exported file adds
+ * its "made with" line at the end, with the toy's own credit after it.
  */
 
 import { isToyExport, toyExportedAt } from './mode';
@@ -23,8 +23,8 @@ export function ToyShell({ className = '', style, credit, children }: Props) {
   const at = toyExportedAt();
   return (
     <div
-      className={`fixed inset-x-0 bottom-0 overflow-y-auto ${exported ? 'top-0' : 'top-14'} ${className}`}
-      style={{ ...style, ['--toy-top' as string]: exported ? '0px' : '3.5rem' }}
+      className={`fixed inset-0 overflow-y-auto ${className}`}
+      style={{ ...style, ['--toy-top' as string]: '0px' }}
     >
       {children}
       {exported && (

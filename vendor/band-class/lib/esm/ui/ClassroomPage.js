@@ -1,15 +1,17 @@
 import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 /**
  * Band Class — the classroom: every student in the band room, their names and
- * months under them. Things on its walls answer a touch (art/classroom.ts). With sound on, where the cursor (or a finger) is sets
- * whose songs are heard; click (on a touch screen, tap twice) for a page.
+ * months under them. Things on its walls answer a touch (art/classroom.ts).
+ * A click or a tap on somebody opens their page. With sound on, whoever's
+ * nearest to the cursor (on a touch screen, to where a finger has dragged the
+ * listening spot) is heard, and nobody else.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronDown, Headphones, Loader2, MapPin, Maximize, Minus, Plus, Settings, Shirt, Sparkles, Tent, Users, House } from 'lucide-react';
 import { clampView, homeView, pinch, shownFraction, zoomAt, MAX_ZOOM } from './zoom';
 import { campFor } from './campSnapshot';
-import { ClassAudio, mixWeights } from './audio';
+import { ClassAudio, nearestTo } from './audio';
 import { SoundControl } from './SoundControl';
 import { SettingsDialog } from './SettingsDialog';
 import { LETS_TALK } from './IntroPieces';
@@ -18,10 +20,8 @@ import { CORE_FRAME, DOORS, STRIP_H, boardRect, doorRect, drawSongStrip, fitClas
 import { musicOf, newVisit, touch as touchThing } from './art/stage';
 import { accentsOf } from './palette';
 import { devicePixelRatio, useBoxSize } from './fit';
-import { displayName, eraOf, firstName, highlightsOf, n, numSpan, playlistOf, shortSpan } from './format';
-import { INSTRUMENTS } from '../core/catalog';
+import { displayName, firstName, n, numSpan, playlistOf, shortSpan } from './format';
 import { inClassRedraft } from '../core/state';
-import { RichLine } from './Rich';
 import { InlineConfirm } from './InlineConfirm';
 import { Picture } from './Picture';
 import { Painter } from './painter';
@@ -218,7 +218,7 @@ export default function ClassroomPage() {
                 out.set(t.song_key, { title: t.title, artist: t.artists.join(', ') });
         return out;
     }, [inRoom]);
-    // The whole class dances to the loudest song heard, and the board says what it is.
+    // The whole class dances to the song heard, and the board says what it is.
     // The room is lit by the hour it is here; posters and books take the class's album colours.
     const [hour, setHour] = useState(() => hourOf(new Date()));
     useEffect(() => {
@@ -292,7 +292,13 @@ export default function ClassroomPage() {
         const now = audio.nowPlaying();
         return drawSongStrip(now ? (songInfo.get(now.key) ?? null) : null, stripW, tick);
     }, [audio, songInfo, stripW]);
-    const seatAt = (x, y) => seats.find((s) => x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h) ?? null;
+    /** Who's at (x, y): them, or the name under them. */
+    const seatAt = (x, y) => {
+        const k = scale * zoom.z;
+        return (seats.find((s) => x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h) ??
+            seats.find((s) => Math.abs(x - s.cx) < Math.min(labelW / k, s.w * 1.4) / 2 && y >= s.labelY && y < s.labelY + LABEL.h / k) ??
+            null);
+    };
     const roomRef = useRef(null);
     const toRoom = (e) => {
         const r = roomRef.current.getBoundingClientRect();
@@ -301,17 +307,16 @@ export default function ClassroomPage() {
     const points = useMemo(() => seats.map((s) => ({ id: s.id, x: s.cx, y: s.cy })), [seats]);
     // Bigger characters stand further apart: each carries further.
     const reach = 130 * (seats[0]?.k ?? 1);
-    /** Listen from `pt` (the student there alone, when on one). */
+    /** Listen from `pt` (`solo`: the student right there). */
     const listenAt = (pt, solo) => {
         setSolo(solo);
-        audio.setTargets(mixWeights(points, pt, solo, reach));
+        audio.listenTo(nearestTo(points, pt, solo, reach, audio.listeningTo));
     };
-    /** The student somebody's listening to by themselves, for having gone to them. */
+    /** The student somebody's listening to for having gone right up to them. */
     const [solo, setSolo] = useState(null);
     const belowRef = useRef(null);
-    // A touch screen has no hover: a finger moves the listening spot (it stays
-    // where it's lifted), the first tap on a student plays them alone and shows
-    // their card, and a second tap opens their page.
+    // A touch screen has no hover: dragging a finger moves the listening spot,
+    // which stays where it's lifted. A tap opens whoever it's on.
     const [listening, setListening] = useState(false);
     const [ear, setEar] = useState(null);
     const touch = useRef(null);
@@ -328,11 +333,7 @@ export default function ClassroomPage() {
         // (New class data isn't listening in again.)
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [listening, solo]);
-    const soloOn = (seat) => {
-        setEar({ x: seat.cx, y: seat.cy });
-        listenAt({ x: seat.cx, y: seat.cy }, seat.id);
-    };
-    // Sound starts with the first student alone (not a crowd at once).
+    // Sound starts with the first student.
     useEffect(() => {
         if (!listening)
             return;
@@ -430,13 +431,10 @@ export default function ClassroomPage() {
                 return;
             }
             afterPinch.current = false;
-            touch.current = { before: hoveredRef.current, x: e.clientX, y: e.clientY, moved: false };
-            const pt = toRoom(e);
-            const seat = seatAt(pt.x, pt.y);
-            setEar(pt);
-            listenAt(pt, seat?.id ?? null);
+            touch.current = { x: e.clientX, y: e.clientY, moved: false };
             return;
         }
+        touch.current = null;
         if (e.button === 2 || (e.button === 0 && spaceHeld.current)) {
             e.preventDefault();
             e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -479,8 +477,10 @@ export default function ClassroomPage() {
             const t = touch.current;
             if (!t || afterPinch.current)
                 return;
-            if (Math.hypot(e.clientX - t.x, e.clientY - t.y) > 10)
-                t.moved = true;
+            // (Until it's gone a little way, it may yet be a tap.)
+            if (!t.moved && Math.hypot(e.clientX - t.x, e.clientY - t.y) <= 10)
+                return;
+            t.moved = true;
             setEar(pt);
             setHovered(seat?.id ?? null);
             listenAt(pt, seat?.id ?? null);
@@ -505,31 +505,19 @@ export default function ClassroomPage() {
         setOnThing(false);
         setAtDoor(null);
         setSolo(null);
-        audio.setTargets(new Map());
+        audio.listenTo(null);
     };
-    /** Whether a click on student `id` should open them (on touch: only a second tap, never a drag). */
-    const opens = (id) => {
+    /** Whether a click is one: not the end of a drag. */
+    const clicked = () => {
         const t = touch.current;
-        if (!t)
-            return true;
         touch.current = null;
-        if (t.moved)
-            return false;
-        if (t.before === id)
-            return true;
-        setHovered(id);
-        return false;
+        return !t?.moved;
     };
-    const hoverIfMouse = (id) => (e) => e.pointerType !== 'touch' && setHovered(id);
     const labelClick = (id) => (e) => {
-        if (opens(id)) {
-            opened(id, 'their name');
-            return audio.handOff(id);
-        }
-        e.preventDefault();
-        const seat = seatById.get(id);
-        if (seat)
-            soloOn(seat);
+        if (!clicked())
+            return e.preventDefault();
+        opened(id, 'their name');
+        audio.handOff(id);
     };
     if (error && !view)
         return _jsx("p", { className: "p-10 text-center text-red-300", children: error });
@@ -542,20 +530,6 @@ export default function ClassroomPage() {
     /** What there is under the room. */
     const below = hasUniverse(view) ? 'Their universe' : hallway.length ? 'Guests & the hallway' : guests.length ? 'Guest performers' : 'Guestbook';
     const pct = (v, of) => `${(v / of) * 100}%`;
-    // Over whoever the cursor (or a first tap) is on: who they are, and three things to know.
-    const shown = inRoom.find((m) => m.id === hovered);
-    const seat = shown && seatById.get(shown.id);
-    let card = null;
-    if (shown && seat && fit && box) {
-        const w = Math.min(290, box.w - 16);
-        const k = fit.scale * zoom.z;
-        const left = Math.max(8, Math.min(box.w - w - 8, zoom.x + seat.cx * k - w / 2));
-        const head = zoom.y + seat.y * k;
-        const above = head - headH > 190;
-        const c = shown.character;
-        const plays = c.details.find(([l]) => l === 'Instrument')?.[1] ?? INSTRUMENTS.find((i) => i.id === c.instrument)?.label ?? '';
-        card = (_jsxs("div", { role: "tooltip", className: "pointer-events-none absolute z-20 rounded-lg border border-white/15 bg-[#15131b]/95 px-3 py-2 text-xs leading-snug text-stone-200 shadow-xl", style: { left, width: w, ...(above ? { bottom: box.h - head + 6 } : { top: Math.min(zoom.y + seat.labelY * k + 34, box.h - 170) }) }, children: [_jsx("p", { className: "text-sm font-semibold text-stone-50", children: displayName(shown, students.indexOf(shown)) }), c.title && _jsx("p", { className: "italic text-amber-200/90", children: c.title }), _jsxs("p", { className: "mt-0.5 text-stone-400", children: [eraOf(shown), eraOf(shown) && plays && ' · ', _jsx(RichLine, { text: plays, members: [] })] }), highlightsOf(shown).length > 0 && (_jsx("ul", { className: "mt-1.5 list-disc space-y-0.5 pl-4", children: highlightsOf(shown).slice(0, 3).map((h) => (_jsx("li", { children: h }, h))) }))] }));
-    }
     const { ExportButton } = bandHost();
     const pill = 'flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-stone-300 hover:text-white';
     const mayGo = view.access !== 'link' && !isExported();
@@ -576,30 +550,25 @@ export default function ClassroomPage() {
                                     touchAction: 'none',
                                     cursor: grab ? 'grab' : undefined,
                                 }, onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp, onPointerLeave: onLeave, onContextMenu: (e) => e.preventDefault(), children: [_jsx(Picture, { width: frame.w, height: frame.h, scenes: scenes, label: `A classroom of ${students.length} students, one for each era of ${theirs ? 'their' : 'your'} listening${guests.length ? `, with ${guests.length} guest${guests.length === 1 ? '' : 's'} at the front` : ''}`, className: "block h-full w-full", style: { cursor: grab ? 'grab' : hovered || onThing ? 'pointer' : 'default' }, onClick: (e) => {
+                                            if (!clicked())
+                                                return;
                                             const pt = toRoom(e);
                                             const seat = seatAt(pt.x, pt.y);
-                                            const tap = touch.current;
-                                            if (seat && opens(seat.id)) {
-                                                opened(seat.id, 'the classroom');
-                                                audio.handOff(seat.id); // their song plays on, on their page
-                                                navigate(seat.id);
-                                            }
-                                            else if (seat && tap && !tap.moved)
-                                                soloOn(seat); // first tap: hear them alone
-                                            else if (!seat) {
-                                                touch.current = null;
+                                            if (!seat) {
                                                 setHovered(null);
-                                                if (!tap?.moved)
-                                                    touchRoom(pt.x, pt.y); // a lamp, the globe, the sky...
+                                                return touchRoom(pt.x, pt.y); // a lamp, the globe, the sky...
                                             }
+                                            opened(seat.id, 'the classroom');
+                                            audio.handOff(seat.id); // their song plays on, on their page
+                                            navigate(seat.id);
                                         } }), doors.map((d) => {
                                         const r = doorRect(frame, d.which);
                                         return (_jsx(Link, { to: d.to, "aria-label": d.label, onFocus: () => setAtDoor(d.id), onBlur: () => setAtDoor(null), onClick: () => track(`${d.label} opened`, { from: 'its door' }), className: "pointer-events-none absolute rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300", style: { left: pct(r.x, frame.w), top: pct(r.y, frame.h), width: pct(r.w, frame.w), height: pct(r.h, frame.h) }, children: atDoor === d.id && (_jsx("span", { className: `absolute top-[24%] z-10 w-max max-w-[180px] rounded-lg bg-black/80 px-2.5 py-1.5 text-xs leading-snug text-stone-50 shadow-lg ${d.which === 'camp' ? 'left-0' : 'right-0'}`, children: d.about })) }, d.id));
                                     }), seats.map((seat) => {
                                         const m = inRoom.find((s) => s.id === seat.id);
                                         const full = displayName(m, seat.guest ? 0 : students.indexOf(m));
-                                        return (_jsxs(Link, { to: seat.id, onFocus: () => setHovered(seat.id), onBlur: () => setHovered(null), onPointerEnter: hoverIfMouse(seat.id), onClick: labelClick(seat.id), "aria-label": [`${full}${seat.guest ? ' (guest)' : ''}`, m.cast?.era || shortSpan(m.from, m.to)].filter(Boolean).join(', '), className: `absolute -translate-x-1/2 rounded text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${seat.guest ? 'bg-black/60 px-1.5 py-0.5' : ''}`, style: { left: pct(seat.cx, frame.w), top: pct(seat.labelY, frame.h), width: seat.guest ? undefined : labelW, maxWidth: labelW }, children: [_jsxs("span", { className: `block truncate text-[11px] font-semibold ${seat.guest ? 'text-amber-100' : 'text-white [text-shadow:0_1px_2px_rgba(20,8,16,0.95),0_0_4px_rgba(20,8,16,0.7)]'}`, children: [seat.guest && '★ ', firstName(full)] }), _jsx("span", { className: `block truncate text-[10px] tabular-nums ${seat.guest ? 'text-stone-300' : 'text-stone-100 [text-shadow:0_1px_2px_rgba(20,8,16,0.95)]'}`, children: numSpan(m.from, m.to) })] }, seat.id));
-                                    }), listening && ear && (_jsx("span", { "aria-hidden": true, className: "pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-200/70 bg-black/60 p-1 text-amber-200 shadow", style: { left: pct(ear.x, frame.w), top: pct(ear.y, frame.h) }, children: _jsx(Headphones, { size: 14 }) }))] }), card] }), _jsxs("div", { className: "shrink-0 space-y-1 bg-[#15131b] px-2 py-1", children: [_jsx(OthersLine, { others: view.others }), _jsxs("div", { className: "flex items-center", children: [_jsx("div", { className: "flex w-24 shrink-0 text-stone-200", children: _jsxs("button", { type: "button", onClick: () => {
+                                        return (_jsxs(Link, { to: seat.id, onFocus: () => setHovered(seat.id), onBlur: () => setHovered(null), draggable: false, onClick: labelClick(seat.id), "aria-label": [`${full}${seat.guest ? ' (guest)' : ''}`, m.cast?.era || shortSpan(m.from, m.to)].filter(Boolean).join(', '), className: `absolute -translate-x-1/2 rounded text-center leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${seat.guest ? 'bg-black/60 px-1.5 py-0.5' : ''}`, style: { left: pct(seat.cx, frame.w), top: pct(seat.labelY, frame.h), width: seat.guest ? undefined : labelW, maxWidth: labelW }, children: [_jsxs("span", { className: `block truncate text-[11px] font-semibold ${seat.guest ? 'text-amber-100' : 'text-white [text-shadow:0_1px_2px_rgba(20,8,16,0.95),0_0_4px_rgba(20,8,16,0.7)]'}`, children: [seat.guest && '★ ', firstName(full)] }), _jsx("span", { className: `block truncate text-[10px] tabular-nums ${seat.guest ? 'text-stone-300' : 'text-stone-100 [text-shadow:0_1px_2px_rgba(20,8,16,0.95)]'}`, children: numSpan(m.from, m.to) })] }, seat.id));
+                                    }), listening && ear && (_jsx("span", { "aria-hidden": true, className: "pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-200/70 bg-black/60 p-1 text-amber-200 shadow", style: { left: pct(ear.x, frame.w), top: pct(ear.y, frame.h) }, children: _jsx(Headphones, { size: 14 }) }))] })] }), _jsxs("div", { className: "shrink-0 space-y-1 bg-[#15131b] px-2 py-1", children: [_jsx(OthersLine, { others: view.others }), _jsxs("div", { className: "flex items-center", children: [_jsx("div", { className: "flex w-24 shrink-0 text-stone-200", children: _jsxs("button", { type: "button", onClick: () => {
                                                 track('Settings opened');
                                                 setSettings(true);
                                             }, "aria-label": "Settings", title: "Settings", className: "flex h-8 items-center gap-1.5 rounded-lg px-2 text-[11px] hover:bg-white/10 hover:text-white", children: [_jsx(Settings, { size: 15 }), " ", _jsx("span", { className: "hidden sm:inline", children: "Settings" })] }) }), _jsx("div", { className: "flex min-w-0 flex-1 justify-center", children: (guests.length > 0 || hallway.length > 0 || book.open || hasUniverse(view)) && (_jsxs("button", { type: "button", onClick: () => {

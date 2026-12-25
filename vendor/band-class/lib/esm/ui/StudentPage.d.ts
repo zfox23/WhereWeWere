@@ -11,7 +11,8 @@
  * room starts at the time of day it is; scrolling their page
  * moves it on (and nobody anywhere), through night and day, the sun and moon crossing the sky.
  * The room is wider than the picture: the cursor, a dragging finger or a
- * tilted phone looks around it (look.ts).
+ * tilted phone looks around it (look.ts). The wheel, or two fingers, zoom in on
+ * it; then a drag moves about in it, and past its edge looks further round.
  */
 import { type Character } from '../core/state';
 /** A room that's nobody's home, just as it is. */

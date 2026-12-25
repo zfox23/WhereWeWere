@@ -1,7 +1,8 @@
 /**
  * Data Toys: a portfolio of visualizations and interactive pieces made from
  * the data stored across WhereWeWere's plugins. Each toy comes from a plugin
- * (`client.toys`) and has its own page.
+ * (`client.toys`) and has its own page, which fills the window, so it opens in
+ * a new tab.
  */
 
 import { Link } from 'react-router-dom';
@@ -34,6 +35,8 @@ function ToyCard({ toy }: { toy: PluginToy }) {
     <li>
       <Link
         to={toy.path}
+        target="_blank"
+        rel="noopener"
         className="group block h-full rounded-2xl overflow-hidden border border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/5 hover:shadow-lg transition-shadow"
       >
         <div className="h-36 relative" style={{ background: toy.cardBackground ?? 'linear-gradient(135deg, #1e293b, #0f172a)' }}>

@@ -46,11 +46,21 @@ The rooms, the classroom and Band Camp aim for 60 frames a second or more, and p
 
 In all but basic, looking around runs at the screen's own rate.
 
+A toy fills the window, without WhereWeWere's header, and links to one open in a new tab.
+
 To try the rooms out, open **Settings › Debug › All the rooms** (`/toys/band/debug`). It lists every room, and each opens by itself with sliders for the bass, mids, highs, energy, tempo and hour, up to four people, outlines of what can be clicked, and a button that shows what's hidden. Nothing done there is saved.
 
 ## The classroom
 
 It's lit by the hour it really is where you are. The **Camp** door goes to Band Camp (it's shut for someone who only has your link), and the **Stars** door to the Search Constellation. Most things on the wall answer a touch, and there's something hidden: the clue is on the chalkboard. People, redrafting and Export are under the three dots; the class's name, eras, guests and the rest are in **Settings › Set up your class**.
+
+A click or a tap on somebody opens their page. With sound on, you hear whoever's nearest to the cursor, one song at a time; on a touch screen, drag to move where you're listening from.
+
+## A student's page
+
+- **Edit** and **Settings** are the two icons in the corner of their story. Redrafting them is under those, in edit mode.
+- **Show their spaces** lists where they go, when and why. Click one and they're there, until they'd next have gone somewhere anyway (or for good, if they're locked in a room).
+- Scroll or pinch to zoom in on their room, and drag to move about in it.
 
 ## The introduction
 

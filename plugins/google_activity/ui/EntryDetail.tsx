@@ -138,7 +138,7 @@ export default function EntryDetail({ id }: CheckInDetailProps) {
               <ExternalLink size={14} /> Open in Google Flights
             </a>
           )}
-          <Link to="/toys/flights" className="inline-flex items-center gap-1 text-primary-600 dark:text-primary-400 hover:underline">
+          <Link to="/toys/flights" target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-primary-600 dark:text-primary-400 hover:underline">
             <Sparkles size={14} /> Data Toys › Flights
           </Link>
           <div className="ml-auto">

@@ -180,6 +180,7 @@ describe('Data Toys gallery and Data page', () => {
   it('says which toys a Data section feeds', () => {
     render(<MemoryRouter><ToyFeeds tab="connection:calendars" /></MemoryRouter>);
     expect(screen.getByRole('link', { name: 'Flights' })).toHaveAttribute('href', '/toys/flights');
+    expect(screen.getByRole('link', { name: 'Flights' })).toHaveAttribute('target', '_blank');
     expect(screen.getByRole('link', { name: 'Band Class' })).toHaveAttribute('href', '/toys/band');
   });
 });

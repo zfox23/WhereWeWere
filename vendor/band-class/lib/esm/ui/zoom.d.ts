@@ -1,5 +1,5 @@
 /**
- * Band Class — zooming and panning the classroom. The room's art covers its
+ * Band Class — zooming and panning the classroom, and a student's room. The art covers its
  * box at zoom 1; zoomed in, it's `z` times that, and (x, y) is where its
  * top-left sits in the box (CSS px, never letting the box show past the art).
  */
@@ -38,6 +38,11 @@ export declare function pinch(from: {
     x: number;
     y: number;
 }, spread: number, s: Stage): View;
+/** Drag a view along by (dx, dy). `over`: how much of dx was past the art's edge, and not taken. */
+export declare function dragBy(v: View, dx: number, dy: number, s: Stage): {
+    view: View;
+    over: number;
+};
 /** Is any of the art rectangle (art px at `scale`) in view, below `top` (CSS px)? How much of its height, 0–1. */
 export declare function shownFraction(rect: {
     x: number;

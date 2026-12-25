@@ -3,7 +3,7 @@
  * real ones: it's put together from the user's photographs of several.
  *
  * It's about the far peak, on the right, where the gondola comes in from the
- * near one and a torchlight parade winds down at night under the northern
+ * near one and skiers with lamps wind down at night under the northern
  * lights. The run and its chairlift come down toward us on the left
  * (riders.ts has who's on it); the lodge, and the party on its deck, are at
  * our side on the right. People are half as big here as in other rooms.
@@ -51,6 +51,17 @@ function onRoute(u) {
     }
     return ROUTE[0];
 }
+/** White, from candle-warm to the blue of an LED lamp. */
+const WHITES = tones('#ffb870', '#ffcb94', '#ffdeb8', '#fff0dc', '#fffcf8', '#e8f0ff', '#cadcff', '#aecbff');
+/** Everyone in it: how long they take to come down (seconds), where they were to begin with, their line, and their lamp. */
+const PARADE = Array.from({ length: 19 }, (_, k) => ({
+    k,
+    takes: 75 + 150 * speck(k, 1, 171) ** 1.3,
+    from: speck(k, 2, 171),
+    aside: (speck(k, 3, 171) - 0.5) * 5,
+    bright: 0.65 + 0.35 * speck(k, 4, 171),
+    col: WHITES[floor(speck(k, 5, 171) * WHITES.length)],
+}));
 /** The chairlift, beside the run: how far across, and its towers down it. */
 const LIFT = -1.3;
 const TOWERS = [0.4, 3.4, 6, 8.2, 10, 11.4];
@@ -196,27 +207,32 @@ export function tahoe(c) {
     if (dark)
         within(c, (p, m) => {
             glowAt(p, ARRIVE[0] + 2, 70, 13, 9, [255, 206, 120], 0.7);
-            // The parade: flares coming down in a line. They set off as the sun goes, and by midnight reach the trees.
+            // The parade: lamps coming down, each at its own pace, so that they catch each other up and go by. They set off
+            // as the sun goes, and by midnight reach the trees.
             const gone = c.now.kind === 'moon' ? 0.2 + 1.7 * clamp01((1 - c.now.lean) / 2) : 0.2 * clamp01((-0.5 - c.now.lean) / 0.5);
-            for (let k = 0; k < 46; k++) {
-                const u = mod(k / 46 + m.clock * 0.0085, 1);
-                if (u > gone)
+            for (const o of PARADE) {
+                // (Not quite steadily.)
+                const u = mod(m.clock / o.takes + o.from, 1);
+                const v = u + 0.012 * sin(u * 2 * PI * 7 + o.k);
+                if (v > gone)
                     continue;
-                const [x, y] = onRoute(u);
-                const flick = 0.75 + 0.25 * sin(m.clock * 7 + k * 2.3);
-                const col = k % 9 === 0 ? [255, 232, 190] : [255, 96, 60];
-                const a = min(1, u * 22, (1 - u) * 22);
-                glowAt(p, x, y, 9, 6, col, 0.62 * a * flick);
-                p.set(x, y + 1, [40, 24, 48], 0.8 * a);
-                p.set(x, y, [255, 236, 200], a);
-                p.set(x + (k % 2 ? 1 : -1), y, col, a);
+                const [rx, ry] = onRoute(v);
+                // Each keeps their own line down it.
+                const [x, y] = [rx + o.aside, ry + o.aside * 0.25];
+                const a = min(1, u * 18, (1 - u) * 18) * (0.9 + 0.1 * sin(m.clock * 5 + o.k * 2.3)) * o.bright;
+                glowAt(p, x, y, 9, 7, o.col, 0.72 * a);
+                p.set(x, y + 1, [40, 34, 62], 0.7 * a);
+                p.set(x, y, mix(o.col, [255, 255, 255], 0.15), min(1, a * 1.25));
+                if (o.bright > 0.85)
+                    p.set(x + 1, y, o.col, 0.6 * a);
             }
             // Those still waiting for their turn at the top.
             if (gone < 0.9)
-                for (let k = 0; k < 9; k++) {
-                    p.set(325 + k * 1.6, 74 + (k % 3), [255, 170, 110], 0.7 + 0.3 * sin(m.clock * 6 + k));
-                    if (k % 3 === 0)
-                        glowAt(p, 325 + k * 1.6, 75, 8, 6, [255, 100, 60], 0.6);
+                for (const o of PARADE.slice(0, 7)) {
+                    const x = 325 + o.k * 2.1;
+                    p.set(x, 74 + (o.k % 3), o.col, 0.8 + 0.2 * sin(m.clock * 4 + o.k));
+                    if (o.k % 3 === 0)
+                        glowAt(p, x, 75, 8, 6, o.col, 0.5);
                 }
         });
     distance(c, PEAK_RATE);

@@ -1,26 +1,42 @@
-import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
+import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 /**
  * Band Class — where somebody goes: the line on their page that says where
- * they are and who with, and (edit mode) their list of rooms, with a lock to
- * keep them in one, and sending them somewhere for now.
+ * they are and why, their spaces under it (each to be sent to at a click), and
+ * (edit mode) the same list to change, with a lock to keep them in one, and
+ * sending them somewhere else for now.
  */
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Lock, LockOpen, MapPin, Plus, RefreshCw, Send, X } from 'lucide-react';
+import { ChevronDown, Lock, LockOpen, MapPin, Plus, RefreshCw, Send, X } from 'lucide-react';
 import { ROOMFUL, isFull } from '../core/rounds';
 import { LIMITS, effectiveItems } from '../core/state';
 import { hourLabel } from './format';
 const labelOf = (kit, catalog) => effectiveItems('kits', catalog).find((k) => k.id === kit)?.label ?? 'somewhere';
 /** What everyone's comings and goings are worked out from. */
 export const moversOf = (members) => members.map((m) => ({ id: m.id, home: m.character.scene.kit, rounds: m.character.rounds }));
-/** `others`: who else is there. Nothing, for somebody alone at home who never goes anywhere. */
-export function WhereLine({ m, at, others, nameOf, catalog, stories }) {
+/** Nothing, for somebody at home who never goes anywhere. (Who's with them can be seen.) */
+export function WhereLine({ m, at, nameOf, catalog, stories }) {
     const { haunts, held } = m.character.rounds;
     const home = at.kit === m.character.scene.kit;
-    if (home && !others.length && !haunts.length && !held)
+    if (home && !haunts.length && !held)
         return null;
     const why = !stories ? '' : at.how === 'visit' && at.host ? `Came to see ${nameOf(at.host)}.` : at.why;
-    return (_jsxs("div", { className: "mt-3 flex gap-2 text-xs leading-snug", children: [_jsx(MapPin, { size: 14, "aria-hidden": true, className: "mt-px shrink-0 text-amber-200/80" }), _jsxs("p", { className: "text-stone-200", children: [_jsx("span", { className: "text-stone-400", children: home ? 'At home: ' : 'Out: ' }), labelOf(at.kit, catalog), others.length > 0 && (_jsxs(_Fragment, { children: [_jsx("span", { className: "text-stone-400", children: ", with " }), others.map((id, i) => (_jsxs("span", { children: [i > 0 && (i === others.length - 1 ? ' and ' : ', '), _jsx(Link, { to: `../${id}`, relative: "path", className: "underline decoration-stone-600 decoration-dotted underline-offset-4 hover:text-amber-100", children: nameOf(id) })] }, id)))] })), why && _jsx("span", { className: "mt-0.5 block italic text-stone-400", children: why })] })] }));
+    return (_jsxs("div", { className: "mt-3 flex gap-2 text-xs leading-snug", children: [_jsx(MapPin, { size: 14, "aria-hidden": true, className: "mt-px shrink-0 text-amber-200/80" }), _jsxs("p", { className: "text-stone-200", children: [_jsx("span", { className: "text-stone-400", children: home ? 'At home: ' : 'Out: ' }), labelOf(at.kit, catalog), why && _jsx("span", { className: "mt-0.5 block italic text-stone-400", children: why })] })] }));
+}
+/** Everywhere they go, when and why, behind a button. `onGo`: have them there at once (not for somebody who's only visiting the class). */
+export function Spaces({ m, here, movers, catalog, stories, onGo }) {
+    const [open, setOpen] = useState(false);
+    const { haunts } = m.character.rounds;
+    const home = m.character.scene.kit;
+    if (!haunts.length)
+        return null;
+    const now = new Date();
+    const rows = [{ kit: home, when: 'home, whenever they’re not out', why: '' }, ...haunts.filter((h) => h.kit !== home).map((h) => ({ kit: h.kit, when: `${hourLabel(h.from)} – ${hourLabel(h.to)}`, why: stories ? h.why : '' }))];
+    return (_jsxs("div", { className: "mt-1.5 pl-[22px] text-xs leading-snug", children: [_jsxs("button", { type: "button", "aria-expanded": open, onClick: () => setOpen(!open), className: "-ml-1 flex items-center gap-1 rounded px-1 py-1 text-stone-400 hover:text-stone-100", children: [_jsx(ChevronDown, { size: 13, className: `transition-transform ${open ? 'rotate-180' : ''}` }), " ", open ? 'Hide their spaces' : 'Show their spaces'] }), open && (_jsx("ul", { "aria-label": "Their spaces", className: "mt-1 space-y-2.5", children: rows.map(({ kit, when, why }) => {
+                    const label = labelOf(kit, catalog);
+                    const there = kit === here;
+                    const full = !there && !!onGo && isFull(movers, m.id, kit, now);
+                    return (_jsxs("li", { children: [onGo && !there && !full ? (_jsx("button", { type: "button", onClick: () => onGo(kit), title: "Have them go there now", className: "text-left text-stone-100 underline decoration-stone-500 decoration-dotted underline-offset-4 hover:text-amber-100 hover:decoration-amber-200", children: label })) : (_jsx("span", { className: "text-stone-100", children: label })), _jsxs("span", { className: "text-stone-400", children: [" \u00B7 ", when] }), there && _jsx("span", { className: "text-amber-200/90", children: " \u00B7 here now" }), full && _jsx("span", { className: "text-stone-500", children: " \u00B7 full just now" }), why && _jsx("span", { className: "mt-0.5 block italic text-stone-400", children: why })] }, kit));
+                }) }))] }));
 }
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const field = 'rounded border border-white/10 bg-black/40 px-1.5 py-1 text-stone-100 focus:border-amber-300/60 focus:outline-none';

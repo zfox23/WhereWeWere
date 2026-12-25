@@ -68,7 +68,7 @@ function ImportedSummary({ summary }: { summary: ActivitySummary | null }) {
         {flights.views > 0 && ` · ${plural(flights.views, 'viewed flight', 'viewed flights')}`}
         {first && ` · ${first === last ? first : `${first}–${last}`}`}
       </span>
-      <Link to="/toys/flights" className="inline-flex items-center gap-1 text-sm text-primary-600 dark:text-primary-400 hover:underline">
+      <Link to="/toys/flights" target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-sm text-primary-600 dark:text-primary-400 hover:underline">
         <Sparkles size={14} /> See them in Data Toys › Flights
       </Link>
     </div>
@@ -180,7 +180,7 @@ export function GoogleActivitySettings({ files, onImported }: PluginImporterProp
         <p className="text-sm text-gray-600 dark:text-gray-400">
           Activity Google kept about you, from a Google Takeout export: your Google Flights searches, and your Google Search
           history (further down). Every flight you searched for becomes a check-in, and they all feed{' '}
-          <Link to="/toys/flights" className="text-primary-600 dark:text-primary-400 hover:underline">Data Toys › Flights</Link>.
+          <Link to="/toys/flights" target="_blank" rel="noopener" className="text-primary-600 dark:text-primary-400 hover:underline">Data Toys › Flights</Link>.
         </p>
         <ImportedSummary summary={summary} />
       </section>
@@ -210,7 +210,7 @@ export function GoogleActivitySettings({ files, onImported }: PluginImporterProp
                   </div>
                 )}
                 <div className="mt-1">
-                  <Link to="/toys/flights" className="underline">Open Data Toys › Flights</Link>
+                  <Link to="/toys/flights" target="_blank" rel="noopener" className="underline">Open Data Toys › Flights</Link>
                 </div>
               </div>
             </div>

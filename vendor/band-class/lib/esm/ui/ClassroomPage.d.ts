@@ -1,7 +1,9 @@
 /**
  * Band Class — the classroom: every student in the band room, their names and
- * months under them. Things on its walls answer a touch (art/classroom.ts). With sound on, where the cursor (or a finger) is sets
- * whose songs are heard; click (on a touch screen, tap twice) for a page.
+ * months under them. Things on its walls answer a touch (art/classroom.ts).
+ * A click or a tap on somebody opens their page. With sound on, whoever's
+ * nearest to the cursor (on a touch screen, to where a finger has dragged the
+ * listening spot) is heard, and nobody else.
  */
 export declare function JobStatusLine(): import("react").JSX.Element | null;
 /** `onDone`: it's a row of a menu, which can shut. */

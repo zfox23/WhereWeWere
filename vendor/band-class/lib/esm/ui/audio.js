@@ -1,12 +1,11 @@
 /**
  * Band Class — the toy's sound.
  *
- * The classroom: each student plays through their songs' previews, in an
- * order shuffled afresh on every visit; where the
- * cursor (or, on a touch screen, the finger) is sets the mix: the nearest few
- * students, louder the closer they are, and only one student when it's right
- * on them. Volumes glide, so moving around crossfades; and each student's
- * songs fade into one another as they do on their page.
+ * The classroom: one song at a time, never two. It's that of whoever's nearest
+ * to where the cursor (or, on a touch screen, a dragged finger) is, louder the
+ * closer it is. Going over to somebody else fades the one out before the other
+ * starts. Each student plays through their songs' previews, in an order
+ * shuffled afresh on every visit.
  *
  * A student's page: their previews one after another, each fading into the
  * next (SongMix). A play button crossfades to its song, and the list carries
@@ -19,7 +18,7 @@
  * the classroom and a student's page carries on without another click. One
  * volume, remembered, sets the loudness of everything here.
  *
- * The students dance: the whole classroom together to the loudest song heard,
+ * The students dance: the whole classroom together to the song heard,
  * and a student on their page to whichever of their songs is playing. Each
  * engine says where in that song's beat it is, from the audio's own clock,
  * so the bounce stays on the music.
@@ -33,8 +32,6 @@ function grooveOf(el, key, level) {
     const grid = beatOf(key);
     return grid ? { phase: beatPhase(grid, playhead(el)), amount: level } : null;
 }
-/** How much louder another song must get to take the lead (so a crossfade doesn't make the class stumble back and forth). */
-const LEAD_MARGIN = 0.1;
 const SOUND_KEY = 'wwp.band.sound';
 export const soundWanted = () => {
     try {
@@ -147,53 +144,49 @@ export function takeHandoff(id) {
     handoff.claimed = true;
     return handoff;
 }
+/** Somebody else has to be this much nearer (of the distance) to be heard instead, so that half way between two it doesn't go back and forth. */
+const NEARER = 0.85;
 /**
- * How loud each student is with the cursor at `cursor` (null: off the room).
- * `solo`: the student right under the cursor, heard alone. `radius`: how far
- * a student carries (same units as the points).
+ * Whom somebody at `cursor` hears (null: off the room, nobody): the nearest,
+ * quieter further off. `on`: the student right under the cursor. `held`: who's
+ * being heard now. `radius`: how far a student carries (same units as the points).
  */
-export function mixWeights(points, cursor, solo, radius, voices = 3) {
-    const out = new Map();
-    if (solo) {
-        out.set(solo, 1);
-        return out;
-    }
-    if (!cursor || points.length === 0)
-        return out;
-    const near = points
-        .map((p) => ({ id: p.id, d: Math.hypot(p.x - cursor.x, p.y - cursor.y) }))
-        .sort((a, b) => a.d - b.d)
-        .slice(0, voices);
-    const raw = near.map((n) => ({ id: n.id, w: 1 / (1 + (n.d / radius) ** 2) }));
-    const sum = raw.reduce((s, r) => s + r.w, 0);
-    // The loudest is at most full volume; together they never clip past 1.
-    const scale = sum > 1 ? 1 / sum : 1;
-    for (const r of raw)
-        if (r.w * scale > 0.02)
-            out.set(r.id, Math.min(1, r.w * scale));
-    return out;
+export function nearestTo(points, cursor, on, radius, held = null) {
+    if (on)
+        return { id: on, level: 1 };
+    if (!cursor || !points.length)
+        return null;
+    const far = (p) => Math.hypot(p.x - cursor.x, p.y - cursor.y);
+    let best = points.reduce((a, b) => (far(b) < far(a) ? b : a));
+    const was = points.find((p) => p.id === held);
+    if (was && far(best) > far(was) * NEARER)
+        best = was;
+    return { id: best.id, level: 1 / (1 + (far(best) / radius) ** 2) };
 }
+/** In the classroom a song fades out over its last seconds, and the next comes in, once it's over, as quickly. */
+const ROOM_FADE = 1.2;
+/** How much louder or quieter in a step (50 ms): going to somebody takes most of a second, leaving them less. */
+const UP = 0.06;
+const DOWN = 0.12;
 const fadeInOf = (v) => (v.fadeIn > 0 ? clamp01(v.el.currentTime / v.fadeIn) : 1);
 /** How far a song is faded up, within how loud its student is heard. (A lone song loops, so it doesn't fade.) */
-const fadeOf = (v) => (v.el.loop ? 1 : Math.min(fadeInOf(v), fadeOutOf(v.el.currentTime, v.el.duration)));
+const fadeOf = (v) => (v.el.loop ? 1 : Math.min(fadeInOf(v), fadeOutOf(v.el.currentTime, v.el.duration, ROOM_FADE)));
 export class ClassAudio {
-    /** The song each student is on. */
+    /** The song each student is on: all of them held but one. */
     voices = new Map();
-    /** The one before it, while it fades out. */
-    leaving = new Map();
-    target = new Map();
-    level = new Map();
+    target = null;
+    /** Who's being heard, and how loud. */
+    current = null;
     /** Each student's playlist (song_keys; students without one stay silent). */
     songs = new Map();
     /** Previews in a row that wouldn't load, per student (all of them: that student goes quiet). */
     failures = new Map();
     timer = null;
     on = false;
-    leader = null;
     /**
      * Each student's playlist, played in this order, each song once through
-     * and fading into the next, round and round. A student whose song is still
-     * in the new list carries on with it.
+     * and then the next, round and round. A student whose song is still in the
+     * new list carries on with it.
      */
     setSongs(songs) {
         for (const id of this.failures.keys())
@@ -203,9 +196,9 @@ export class ClassAudio {
         for (const [id, v] of this.voices) {
             const list = songs.get(id) ?? [];
             if (!list.includes(v.key)) {
-                this.silence(this.voices, id);
-                this.silence(this.leaving, id);
-                this.level.delete(id);
+                this.silence(id);
+                if (this.current?.id === id)
+                    this.current = null;
             }
             else {
                 v.el.loop = list.length === 1;
@@ -222,102 +215,74 @@ export class ClassAudio {
     }
     stop() {
         this.on = false;
-        this.leader = null;
+        this.current = null;
         for (const v of this.voices.values())
             v.el.pause();
-        for (const id of [...this.leaving.keys()])
-            this.silence(this.leaving, id);
-        this.level.clear();
         if (this.timer)
             clearInterval(this.timer);
         this.timer = null;
     }
-    setTargets(weights) {
-        this.target = weights;
+    /** Whom to hear from now on; null: nobody. */
+    listenTo(whom) {
+        this.target = whom;
+    }
+    /** Whom it's on its way to, or on. */
+    get listeningTo() {
+        return this.target?.id ?? null;
     }
     /**
-     * The beat the whole class dances to: the loudest song heard, as strongly
-     * as it's heard. Nobody dances while that song has no steady beat (or it's
-     * still being found).
+     * The beat the whole class dances to: the song heard, as strongly as it's
+     * heard. Nobody dances while that song has no steady beat (or it's still
+     * being found).
      */
     groove() {
-        const id = this.lead();
-        const v = this.front(id);
-        return v ? grooveOf(v.el, v.key, this.heard(id)) : null;
+        const v = this.heard();
+        return v ? grooveOf(v.el, v.key, this.current.level) : null;
     }
-    /** The song the class is following as it sounds now (its beat, its levels), for the room to move to. */
+    /** The song heard as it sounds now (its beat, its levels), for the room to move to. */
     hearing() {
-        const id = this.lead();
-        const v = this.front(id);
-        return v ? hearingOf(v.el, v.key, this.heard(id)) : null;
+        const v = this.heard();
+        return v ? hearingOf(v.el, v.key, this.current.level) : null;
     }
-    /** The song the class is following (the loudest heard; the chalkboard shows it), or null when nothing is heard. */
+    /** The song heard (the chalkboard shows it), or null when none is. */
     nowPlaying() {
-        const id = this.lead();
-        const v = this.front(id);
-        return id && v && this.heard(id) > 0.001 ? { id, key: v.key } : null;
+        const v = this.heard();
+        return v ? { id: this.current.id, key: v.key } : null;
     }
     /**
      * Give up student `id`'s song, still playing, for their page to carry on
-     * (see takeHandoff). Nothing to give when they aren't being heard. Between
-     * two songs it's the louder; if that's the one ending, the page fades into
-     * the next itself.
+     * (see takeHandoff). Nothing to give when they aren't being heard.
      */
     handOff(id) {
-        const v = this.front(id);
-        const level = this.heard(id);
-        if (!v || level <= 0.001)
+        const v = this.heard();
+        if (!v || this.current.id !== id)
             return;
-        for (const from of [this.voices, this.leaving]) {
-            if (from.get(id) === v)
-                from.delete(id);
-            else
-                this.silence(from, id);
-        }
-        this.level.delete(id);
-        this.target = new Map([...this.target].filter(([k]) => k !== id));
+        const { level } = this.current;
+        this.voices.delete(id);
+        this.current = null;
+        this.target = null;
         v.el.loop = false;
         // (The page works out the fade at the song's end for itself.)
         setHandoff({ id, el: v.el, key: v.key, level: level * fadeInOf(v), list: this.songs.get(id) ?? [v.key] });
     }
-    /** The song mostly heard from a student: the one they're on or, early in a crossfade, the one before. */
-    front(id) {
-        if (!id)
-            return undefined;
-        const now = this.voices.get(id);
-        const last = this.leaving.get(id);
-        return last && (!now || fadeOf(last) > fadeOf(now)) ? last : now;
-    }
-    /** How loud a student is heard (steady through a crossfade, so the lead doesn't change for one). */
-    heard(id) {
-        const v = this.front(id);
-        return v && !v.el.paused ? (this.level.get(id) ?? 0) : 0;
-    }
-    /** Who leads: the loudest heard, changing only when another is clearly louder. */
-    lead() {
-        if (!this.on)
+    heard() {
+        if (!this.on || !this.current || this.current.level <= 0.001)
             return null;
-        let loudest = null;
-        for (const id of this.level.keys())
-            if (this.heard(id) > this.heard(loudest))
-                loudest = id;
-        const held = this.heard(this.leader);
-        if (held <= 0.001 || (loudest && this.heard(loudest) > held + LEAD_MARGIN))
-            this.leader = loudest;
-        return this.leader;
+        const v = this.voices.get(this.current.id);
+        return v && !v.el.paused ? v : null;
     }
     destroy() {
         this.stop();
         for (const id of [...this.voices.keys()])
-            this.silence(this.voices, id);
+            this.silence(id);
     }
     /** Stop a student's song and let it go. */
-    silence(from, id) {
-        const v = from.get(id);
+    silence(id) {
+        const v = this.voices.get(id);
         if (!v)
             return;
         // (Let go first: emptying it can raise an error, which mustn't count as a song failing.)
-        from.delete(id);
+        this.voices.delete(id);
         v.el.pause();
         v.el.src = '';
     }
@@ -336,67 +301,52 @@ export class ClassAudio {
         el.volume = 0;
         el.addEventListener('playing', () => this.failures.delete(id));
         el.addEventListener('ended', () => {
-            if (this.leaving.get(id) === v)
-                this.silence(this.leaving, id);
-            // (Its length was never known, so nothing had started to follow it.)
-            else if (this.voices.get(id) === v)
-                this.advance(id, FADE);
+            if (this.voices.get(id) === v)
+                this.advance(id, ROOM_FADE);
         });
         el.addEventListener('error', () => {
-            if (this.leaving.get(id) === v)
-                this.silence(this.leaving, id);
             if (this.voices.get(id) !== v)
                 return;
             this.failures.set(id, (this.failures.get(id) ?? 0) + 1);
-            this.silence(this.voices, id);
-            this.advance(id, v.fadeIn, key);
+            this.advance(id, v.fadeIn);
         });
         this.voices.set(id, v);
         return v;
     }
-    /** On to the student's next song after `from`, fading in while the one they were on fades out. */
-    advance(id, fadeIn, from = this.voices.get(id)?.key) {
+    /** On to the student's next song: the one they were on is over. */
+    advance(id, fadeIn) {
         const list = this.songs.get(id) ?? [];
-        const last = this.voices.get(id);
-        if (last) {
-            this.silence(this.leaving, id);
-            this.voices.delete(id);
-            if (!last.el.ended)
-                this.leaving.set(id, last);
-        }
-        const v = this.begin(id, list[(list.indexOf(from ?? '') + 1) % list.length], fadeIn);
-        if (v && this.on && (this.level.get(id) ?? 0) > 0.001)
+        const from = this.voices.get(id)?.key ?? '';
+        this.silence(id);
+        const v = this.begin(id, list[(list.indexOf(from) + 1) % list.length], fadeIn);
+        if (v && this.on && this.current?.id === id)
             v.el.play().catch(() => { });
     }
     step() {
         if (!this.on)
             return;
-        const ids = new Set([...this.target.keys(), ...this.level.keys()]);
-        for (const id of ids) {
-            const goal = this.target.get(id) ?? 0;
-            const now = this.level.get(id) ?? 0;
-            const next = now + Math.sign(goal - now) * Math.min(Math.abs(goal - now), 0.06);
-            if (next <= 0.001) {
-                this.level.delete(id);
-                this.silence(this.leaving, id);
-                this.voices.get(id)?.el.pause();
-                continue;
-            }
-            const v = this.voice(id);
-            if (!v)
-                continue;
-            this.level.set(id, next);
-            const { currentTime: t, duration: d } = v.el;
-            if (!v.el.loop && Number.isFinite(d) && d > 0 && d - t <= FADE)
-                this.advance(id, FADE);
-            for (const x of [this.voices.get(id), this.leaving.get(id)]) {
-                if (!x)
-                    continue;
-                x.el.volume = clamp01(next * fadeOf(x) * volume);
-                if (x.el.paused && !x.el.ended)
-                    x.el.play().catch(() => { });
-            }
+        if (this.current && this.current.id !== this.target?.id) {
+            // Out with the one first. (Whoever's passed on the way to somebody is never started.)
+            this.current.level -= DOWN;
+            if (this.current.level > 0.001)
+                return this.sound(this.current);
+            this.voices.get(this.current.id)?.el.pause();
+            this.current = null;
         }
+        if (!this.target)
+            return;
+        this.current ??= { id: this.target.id, level: 0 };
+        const to = this.target.level - this.current.level;
+        this.current.level += Math.max(-UP, Math.min(UP, to));
+        this.sound(this.current);
+    }
+    sound({ id, level }) {
+        const v = this.voice(id);
+        if (!v)
+            return;
+        v.el.volume = clamp01(level * fadeOf(v) * volume);
+        if (v.el.paused && !v.el.ended)
+            v.el.play().catch(() => { });
     }
 }
 // --- a student's page --------------------------------------------------------------
@@ -416,7 +366,7 @@ function voiceLevel(v) {
     const fadeIn = v.fadeIn > 0 ? Math.min(1, Math.max(0, t / v.fadeIn)) : 1;
     return Math.min(fadeIn, fadeOutOf(t, d)) * v.gain;
 }
-const fadeOutOf = (t, d) => (Number.isFinite(d) && d > 0 ? Math.min(1, Math.max(0, (d - t) / FADE)) : 1);
+const fadeOutOf = (t, d, fade = FADE) => (Number.isFinite(d) && d > 0 ? Math.min(1, Math.max(0, (d - t) / fade)) : 1);
 /** A student's songs, one after another, each crossfading into the next, round and round. */
 export class SongMix {
     loud;

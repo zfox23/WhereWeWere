@@ -13,7 +13,7 @@ export function ToyFeeds({ tab }: { tab: string }) {
       Used by {toys.length === 1 ? 'the Data Toy' : 'Data Toys'}
       {toys.map((toy, i) => (
         <span key={toy.id}>
-          <Link to={toy.path} className="font-medium text-primary-600 dark:text-primary-400 hover:underline">{toy.title}</Link>
+          <Link to={toy.path} target="_blank" rel="noopener" className="font-medium text-primary-600 dark:text-primary-400 hover:underline">{toy.title}</Link>
           {i < toys.length - 1 ? ',' : ''}
         </span>
       ))}

@@ -100,11 +100,12 @@ export default function Layout({ children }: { children: ReactNode }) {
   const userId = user?.id;
   // The 3D timeline fills the viewport below the header: no page-enter
   // transform (it would pin the fixed canvas to the wrapper).
-  // Data Toys' own pages too: each fills the window below the header.
-  const immersive = pathname === '/timeline-3d' || pathname.startsWith('/toys/');
+  // Data Toys' own pages too: each has the whole window, with no header.
+  const inToy = pathname.startsWith('/toys/');
+  const immersive = pathname === '/timeline-3d' || inToy;
   // A new page starts fresh, but a toy's own pages (/toys/band/<student>) are
   // one page to it: it keeps its data and its sound playing between them.
-  const pageKey = pathname.startsWith('/toys/') ? pathname.split('/').slice(0, 3).join('/') : pathname;
+  const pageKey = inToy ? pathname.split('/').slice(0, 3).join('/') : pathname;
 
   // Plugin background work for the signed-in account (e.g. uploading audio
   // recordings that were saved on this device but not yet sent).
@@ -114,7 +115,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     <div className="app-shell min-h-screen flex flex-col">
       <AppBackdrop />
       {/* Top nav — glass header */}
-      <header className="sticky top-0 z-60 bg-white/70 dark:bg-gray-900/70 border-b backdrop-blur-sm border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3">
+      {!inToy && <header className="sticky top-0 z-60 bg-white/70 dark:bg-gray-900/70 border-b backdrop-blur-sm border-white/40 dark:border-gray-700/40 shadow-sm shadow-black/3">
         <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between">
           <Link to="/" className="font-display text-2xl tracking-wide text-[#ea580c]">
             WhereWeWere
@@ -125,7 +126,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                 to="/toys"
                 aria-label="Data Toys"
                 className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-sm font-medium transition-all ${
-                  pathname === '/toys' || pathname.startsWith('/toys/')
+                  pathname === '/toys'
                     ? 'text-gray-900 dark:text-gray-100 bg-gray-100/60 dark:bg-gray-800/60'
                     : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100/60 dark:hover:bg-gray-800/60 hover:text-gray-900 dark:hover:text-gray-200'
                 }`}
@@ -137,7 +138,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             <UserMenu />
           </div>
         </div>
-      </header>
+      </header>}
 
       {/* Main */}
       <main className="max-w-5xl mx-auto px-2 md:px-4 py-6 flex-1 w-full">

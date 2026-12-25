@@ -12,11 +12,12 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
  * room starts at the time of day it is; scrolling their page
  * moves it on (and nobody anywhere), through night and day, the sun and moon crossing the sky.
  * The room is wider than the picture: the cursor, a dragging finger or a
- * tilted phone looks around it (look.ts).
+ * tilted phone looks around it (look.ts). The wheel, or two fingers, zoom in on
+ * it; then a drag moves about in it, and past its edge looks further round.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { BookOpen, ChevronUp, Dices, MessageCircleQuestion, Pause, PenLine, Pencil, Play, RefreshCw, Search, Settings } from 'lucide-react';
+import { BookOpen, ChevronUp, Dices, Maximize, MessageCircleQuestion, Pause, PenLine, Pencil, Play, RefreshCw, Search, Settings } from 'lucide-react';
 import { Cover } from './Cover';
 import { INSTRUMENTS, STORY_SECTIONS, sizeIn } from '../core/catalog';
 import { defaultCharacter, effectiveItems, hashString } from '../core/state';
@@ -44,7 +45,8 @@ import { Painter } from './painter';
 import { heardOf } from './shot';
 import { devicePixelRatio, fitArt, useBoxSize } from './fit';
 import { Crowd } from './crowd';
-import { RoundsEditor, WhereLine, moversOf } from './Rounds';
+import { dragBy, pinch, zoomAt } from './zoom';
+import { RoundsEditor, Spaces, WhereLine, moversOf } from './Rounds';
 import { cursorLooks, glide, outlook, tiltLooks, useTilt, viewOf } from './look';
 import { fallbackPalette } from './palette';
 import { AMBER, STORY } from './theme';
@@ -56,9 +58,11 @@ import { Guestbook, useGuestbook } from './Guestbook';
 /** Wide enough for the side panel (CSS px), and the panel's width. */
 const WIDE = 900;
 const PANEL_W = 420;
-const PLAIN = 'flex items-center gap-1.5 rounded-full border border-white/15 bg-black/30 px-3 py-1.5 text-xs text-stone-200 hover:border-white/30 hover:text-white';
+const ICON = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border bg-black/30 hover:border-white/30 hover:text-white';
 /** On a narrow screen: the share of the height kept for the room above the sheet. */
 const ROOM_SHARE = 0.42;
+/** Not zoomed in. */
+const WHOLE = { z: 1, x: 0, y: 0 };
 /** How much of the sheet is up at first, of a screen this high (CSS px): everyone in the class, and enough of the student's page to see that there's more. */
 const peekOf = (h) => Math.round(Math.max(210, Math.min(290, h * 0.34)));
 /** What's been switched or touched in each room, for as long as the app is open. */
@@ -247,17 +251,21 @@ export default function StudentPage() {
     // The room that's shown is the one they were in, until they've walked out of it.
     const [shown, setShown] = useState(null);
     const crowd = useRef(new Crowd());
+    /** They've just been sent somewhere: they're there at once, with no walking out first. */
+    const sent = useRef(false);
     const at = shown && shown.id === id && actual && shown.at.place !== actual.place ? shown.at : actual;
     const leaving = !!at && !!actual && at.place !== actual.place;
     const walked = shown?.id === id && shown.walked && shown.at.place === at?.place;
     useEffect(() => {
         if (!actual)
             return;
+        const atOnce = sent.current;
+        sent.current = false;
         const go = (onFoot) => setShown((s) => (s && s.id === id && s.at.place === actual.place ? s : { id, at: actual, walked: onFoot }));
         const still = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
         // (Given another room of their own, they haven't gone anywhere.)
         const moved = shown && shown.id === id && shown.at.place !== actual.place && !(residentOf(shown.at.place) === id && residentOf(actual.place) === id);
-        if (!moved || still || document.hidden)
+        if (!moved || still || atOnce || document.hidden)
             return go(false);
         const from = Date.now();
         const t = setInterval(() => {
@@ -355,6 +363,42 @@ export default function StudentPage() {
     });
     // They dance, and the room moves, to whatever of theirs is playing (a play button's song, else their mix).
     const lookRef = useRef(0);
+    // Zoomed in: `zoomRef` says how far and where (CSS px); it's set straight on the picture's box, not through React.
+    const [sceneEl, setSceneEl] = useState(null);
+    const zoomRef = useRef(WHOLE);
+    const [zoomed, setZoomed] = useState(false);
+    const stage = useMemo(() => (fit && box ? { w: fit.w * fit.scale, h: fit.h * fit.scale, boxW: box.w, boxH: box.h } : null), [fit, box]);
+    const zoomTo = useCallback((v) => {
+        if (!stage || !sceneEl)
+            return;
+        const to = v.z > 1.001 ? v : WHOLE;
+        const l = looking.current;
+        if (to.z > 1 && zoomRef.current.z === 1 && out) {
+            // From here on the cursor doesn't look around, or nothing would keep still under it.
+            l.drag = l.aimed / Math.max(1, out.reach);
+            l.cursor = 0;
+        }
+        zoomRef.current = to;
+        Object.assign(sceneEl.style, { left: `${to.x}px`, top: `${to.y}px`, width: `${stage.w * to.z}px`, height: `${stage.h * to.z}px` });
+        setZoomed(to.z > 1);
+    }, [stage, sceneEl, out]);
+    // The whole room to begin with, and whenever it's another or the window changes shape.
+    useLayoutEffect(() => zoomTo(WHOLE), [zoomTo, place]);
+    useEffect(() => {
+        if (!sceneEl || !stage)
+            return;
+        const onWheel = (e) => {
+            e.preventDefault();
+            const r = sceneEl.parentElement.getBoundingClientRect();
+            const v = zoomRef.current;
+            trackOnce('Zoomed in on the room', { student: name, by: 'wheel' });
+            // (A trackpad's pinch comes as a wheel with ctrl held, in small steps.)
+            const by = e.deltaY * (e.deltaMode === 1 ? 0.05 : e.ctrlKey ? 0.01 : 0.002);
+            zoomTo(zoomAt(v, v.z * Math.exp(-by), e.clientX - r.left, e.clientY - r.top, stage));
+        };
+        sceneEl.addEventListener('wheel', onWheel, { passive: false });
+        return () => sceneEl.removeEventListener('wheel', onWheel);
+    }, [sceneEl, stage, zoomTo, trackOnce, name]);
     /** The moment being shown, for what's painted next. */
     const moment = useRef({ hour: 0, people: [] });
     /** Where we're looking, and what time it is there: gliding after the cursor and the page, however often it's asked. */
@@ -370,12 +414,12 @@ export default function StudentPage() {
         const l = looking.current;
         const aim = Math.max(-1, Math.min(1, l.cursor + l.drag));
         l.aimed = still ? aim * out.reach : glide(l.aimed, aim * out.reach, dt, l.held ? 0.05 : 0.16);
-        l.lean = still ? 0 : l.lean + (l.tilt * out.reach - l.lean) * (1 - Math.exp(-dt / 0.3));
+        l.lean = still ? 0 : l.lean + ((l.tilt * out.reach) / zoomRef.current.z - l.lean) * (1 - Math.exp(-dt / 0.3));
         l.pan = Math.max(-out.reach, Math.min(out.reach, l.aimed + l.lean));
         crowd.current.step(out, l.aimed, dt, still);
         moment.current = { hour, people: crowd.current.here };
         const { from, to, k } = lightAt(TIMES[0], hour);
-        return { camera: { ox: out.view.ox, oy: out.view.oy, pan: l.pan, scale: fit.scale }, from, to: k > 0 ? to : null, k };
+        return { camera: { ox: out.view.ox, oy: out.view.oy, pan: l.pan, scale: fit.scale * zoomRef.current.z }, from, to: k > 0 ? to : null, k };
     }, [place, started, visit, out, fit]);
     const shot = useCallback((still) => {
         if (!out || !fit)
@@ -383,7 +427,7 @@ export default function StudentPage() {
         const m = still ? musicOf(null, 0) : musicOf(mix.hearing(), performance.now() / 1000, visit.poked, visit.flow);
         const { hour, people } = moment.current;
         const view = viewOf(out, looking.current.pan);
-        view.h = Math.max(1, Math.min(view.h, Math.ceil(clearRef.current / fit.scale)));
+        view.h = Math.max(1, Math.min(view.h, Math.ceil((clearRef.current - zoomRef.current.y) / (fit.scale * zoomRef.current.z))));
         return { kind: 'room', hour, music: heardOf(m), poked: { ...visit.poked }, who: people.map(({ id: key, along, back, walk, stride }) => ({ key, along, back, walk, stride, ...(key === id ? { look: still ? 0 : lookRef.current } : { other: true }) })), view };
     }, [mix, visit, out, fit, id]);
     const scenes = useMemo(() => ({ painter, look, shot, touch: (z) => void (touchRef.current = z) }), [look, shot]);
@@ -410,7 +454,25 @@ export default function StudentPage() {
             return;
         const l = looking.current;
         const d = dragging.current;
-        if (d?.id === e.pointerId) {
+        if (fingers.current.has(e.pointerId))
+            fingers.current.set(e.pointerId, inBox(e));
+        if (pinching.current && fingers.current.size >= 2 && stage) {
+            const { mid, spread } = twoFingers();
+            trackOnce('Zoomed in on the room', { student: name, by: 'fingers' });
+            zoomTo(pinch(pinching.current, mid, spread, stage));
+        }
+        else if (d?.id === e.pointerId && zoomRef.current.z > 1 && stage) {
+            if (Math.hypot(d.x - e.clientX, d.y - e.clientY) > 6)
+                d.moved = true;
+            if (!d.moved)
+                return;
+            const { view: to, over } = dragBy(zoomRef.current, e.clientX - d.at.x, e.clientY - d.at.y, stage);
+            d.at = { x: e.clientX, y: e.clientY };
+            zoomTo(to);
+            // As far as the picture goes: there's more of the room to either side.
+            l.drag = Math.max(-1, Math.min(1, l.drag - over / (fit.scale * to.z * Math.max(1, out.reach))));
+        }
+        else if (d?.id === e.pointerId) {
             // The room comes with the finger, and stays where it's let go.
             const by = (d.x - e.clientX) / (fit.scale * out.reach);
             if (Math.abs(d.x - e.clientX) > 6)
@@ -420,7 +482,7 @@ export default function StudentPage() {
             if (d.moved)
                 l.drag = Math.max(-1, Math.min(1, d.from + by));
         }
-        else if (e.pointerType === 'mouse') {
+        else if (e.pointerType === 'mouse' && zoomRef.current.z === 1) {
             const r = e.currentTarget.getBoundingClientRect();
             // (A drag before it, on a screen with both, is let go of.)
             l.drag = 0;
@@ -432,17 +494,57 @@ export default function StudentPage() {
         else
             return;
     };
+    /** `at`: where it's got to, zoomed in. */
     const dragging = useRef(null);
     const dragged = useRef(false);
-    const onRoomDown = (e) => {
-        dragged.current = false;
-        if (e.pointerType === 'mouse' || dragging.current)
-            return;
-        dragging.current = { id: e.pointerId, x: e.clientX, from: looking.current.drag, moved: false };
+    const fingers = useRef(new Map());
+    const pinching = useRef(null);
+    const inBox = (e) => {
+        const r = sceneEl?.parentElement?.getBoundingClientRect();
+        return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) };
+    };
+    const twoFingers = () => {
+        const [a, b] = [...fingers.current.values()];
+        return { mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, spread: Math.hypot(a.x - b.x, a.y - b.y) };
+    };
+    const beginDrag = (pointerId, x, y, moved) => {
+        dragging.current = { id: pointerId, x, y, at: { x, y }, from: looking.current.drag, moved };
         looking.current.held = true;
+    };
+    const onRoomDown = (e) => {
+        const mouse = e.pointerType === 'mouse';
+        if (mouse) {
+            dragged.current = false;
+            // (The mouse looks around by itself, unless we're zoomed in.)
+            if (zoomRef.current.z === 1 || e.button !== 0)
+                return;
+        }
+        else {
+            fingers.current.set(e.pointerId, inBox(e));
+            if (fingers.current.size === 1)
+                dragged.current = false;
+            if (fingers.current.size === 2) {
+                // Zooming: whatever the first finger was at, it isn't a tap.
+                dragging.current = null;
+                dragged.current = true;
+                looking.current.held = false;
+                pinching.current = { view: zoomRef.current, ...twoFingers() };
+            }
+        }
+        if (fingers.current.size < 2 && !dragging.current)
+            beginDrag(e.pointerId, e.clientX, e.clientY, false);
         e.currentTarget.setPointerCapture?.(e.pointerId);
     };
     const onRoomUp = (e) => {
+        fingers.current.delete(e.pointerId);
+        if (pinching.current && fingers.current.size < 2) {
+            pinching.current = null;
+            // The finger that's left carries on moving about.
+            const r = sceneEl?.parentElement?.getBoundingClientRect();
+            for (const [key, p] of fingers.current)
+                beginDrag(key, p.x + (r?.left ?? 0), p.y + (r?.top ?? 0), true);
+            return;
+        }
         if (dragging.current?.id !== e.pointerId)
             return;
         dragged.current = dragging.current.moved;
@@ -525,14 +627,18 @@ export default function StudentPage() {
         : choosing === 'send'
             ? effectiveItems('kits', view.state.catalog).flatMap((k) => (where.get(id)?.kit === k.id ? [[k.id, 'They’re here now']] : isFull(movers, id, k.id, clock) ? [[k.id, 'Full just now']] : []))
             : []);
+    /** Off to another room, now: until they'd next have moved anyway; or, when they're locked in, to stay there. */
+    const sendTo = (kit) => {
+        const now = new Date();
+        sent.current = true;
+        void save({ rounds: { held: { kit, at: now.getTime(), until: character.rounds.held?.until === null ? null : sentUntil(movers, id, now) } } });
+    };
     const choose = (kit) => {
         setChoosing(null);
         if (choosing === 'go')
             return void save({ rounds: { haunts: [...haunts, { kit, why: '', from: 18, to: 21 }] } });
-        if (choosing === 'send') {
-            const now = new Date();
-            return void save({ rounds: { held: { kit, at: now.getTime(), until: sentUntil(movers, id, now) } } });
-        }
+        if (choosing === 'send')
+            return sendTo(kit);
         if (kit !== character.scene.kit)
             void save({ scene: { kit } });
     };
@@ -568,6 +674,7 @@ export default function StudentPage() {
     const strip = _jsx(Strip, { members: members, palettes: palettes, current: m.id, room: view.state.title || view.default_title, camp: campFor(view.access) });
     /** Floating in their room. */
     const sound = _jsx(SoundControl, { engine: mix, onChange: readNow, listeningLabel: "Their mix \u00B7 mute" });
+    const wholeRoom = (_jsx("button", { type: "button", onClick: () => zoomTo(WHOLE), "aria-label": "The whole room", title: "The whole room", className: `${ICON} border-white/15 bg-black/60 text-stone-200`, children: _jsx(Maximize, { size: 15 }) }));
     const panel = asking ? (_jsx(Interview, { memberId: m.id, name: character.drafted_at ? name : 'the new kid', interview: asking, shared: view.state.open_notes, canRedraft: view.llm_configured && !running, written: !!character.drafted_at, playing: now && !now.paused ? now.key : null, canHear: (key) => mixKeys.split('\n').includes(key), onSong: (key) => {
             if (mix.playing)
                 mix.playNow(key);
@@ -580,7 +687,10 @@ export default function StudentPage() {
         }, onRedraft: () => {
             setAsking(null);
             void draft({ ids: [m.id], ...(character.drafted_at ? { fresh: true } : {}) });
-        }, onLeave: () => setAsking(null) }, asking.id)) : (_jsxs("div", { className: "space-y-6 px-5 py-5 sm:px-6", children: [_jsxs("div", { children: [_jsxs("p", { className: "text-[13px] tracking-wide text-stone-300", children: [part, part && eraOf(m) && ' · ', links && !readOnly && m.from && m.to && eraOf(m) ? (_jsx("a", { href: links.span.to(m.from, m.to), target: "_blank", rel: "noopener noreferrer", title: `${links.span.label} (a new tab)`, className: "underline decoration-stone-600 decoration-dotted underline-offset-4 hover:text-amber-100 hover:decoration-amber-200", children: eraOf(m) })) : (eraOf(m))] }), _jsx(EditableText, { value: character.name, editing: editing, placeholder: running ? 'Being written…' : 'No name yet', onSave: (v) => save({ name: v }), className: "mt-1 text-2xl font-semibold leading-tight text-stone-50 sm:text-3xl sm:leading-tight" }), _jsx(EditableText, { value: character.title, editing: editing, placeholder: "A title, like \u201Cthe one with the borrowed headphones\u201D", onSave: (v) => save({ title: v }), className: `${editing ? 'mt-1' : '-mt-0.5'} italic leading-snug text-stone-400`, style: { fontFamily: STORY } }), !small && !character.details.some(([k]) => k === 'Instrument') && _jsxs("p", { className: "mt-2 text-xs text-stone-400", children: ["Plays the ", instrument.toLowerCase()] }), at && !leaving && _jsx(WhereLine, { m: m, at: at, others: present.filter((x) => x !== id), nameOf: nameOf, catalog: view.state.catalog, stories: view.stories }), character.details.length > 0 && !editing && (_jsx("dl", { className: "mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs leading-snug", children: character.details.map(([k, v]) => (_jsxs("div", { className: "contents", children: [_jsx("dt", { className: "text-stone-500", children: k }), _jsx("dd", { className: "text-stone-200", children: _jsx(RichLine, { text: v, members: members, self: m.id }) })] }, k))) })), editing && (_jsxs("div", { className: "mt-3 space-y-2", children: [_jsx(LinesField, { label: "Details, one to a line", hint: 'Familiar: a phone with opinions\nAlignment: Restless, brave', value: character.details.map(([k, v]) => `${k}: ${v}`).join('\n'), onSave: (v) => save({ details: lines(v).map((l) => l.match(/^([^:]{1,40}):\s*(.+)$/)).filter((x) => !!x).map((x) => [x[1].trim(), x[2].trim()]) }) }), _jsx(LinesField, { label: "In a line, for the card over their name elsewhere", hint: "Mends bells, and rings them for a light across the water.", value: character.blurb, onSave: (v) => save({ blurb: v.replace(/\s*\n\s*/g, ' ') }) }), _jsx(LinesField, { label: "Highlights for their card in the classroom, one to a line (empty: from the music)", hint: m.auto?.highlights.join('\n') ?? '', value: character.highlights.join('\n'), onSave: (v) => save({ highlights: lines(v) }) }), _jsx(LinesField, { label: "The data that made it fit (empty: written from the music)", hint: m.auto?.data ?? '', value: character.data, onSave: (v) => save({ data: v }) })] })), editing && m.kind === 'junior' && (_jsx("div", { className: "mt-2 flex flex-wrap items-center gap-3 text-xs", children: confirmRemove ? (_jsx(InlineConfirm, { message: "Remove them and their story?", confirmLabel: "Remove", onConfirm: async () => {
+        }, onLeave: () => setAsking(null) }, asking.id)) : (_jsxs("div", { className: "space-y-6 px-5 py-5 sm:px-6", children: [_jsx(JobStatusLine, {}), _jsxs("div", { children: [_jsxs("div", { className: "float-right mb-2 ml-3 flex max-w-full flex-col items-end gap-2", children: [_jsxs("div", { className: "flex gap-2", children: [!readOnly && (_jsx("button", { type: "button", onClick: () => setEditing(!editing), "aria-label": "Edit", "aria-pressed": editing, title: editing ? 'Done editing' : 'Edit', className: `${ICON} ${editing ? 'border-amber-300 text-amber-200' : 'border-white/15 text-stone-300'}`, children: _jsx(PenLine, { size: 16 }) })), _jsx("button", { type: "button", onClick: () => {
+                                            track('Settings opened');
+                                            setSettings(true);
+                                        }, "aria-label": "Settings", title: "Settings", className: `${ICON} border-white/15 text-stone-300`, children: _jsx(Settings, { size: 16 }) })] }), !readOnly && (editing || !character.drafted_at) && _jsx(WriteButton, { ids: [m.id], label: character.drafted_at ? 'Redraft this student' : 'Write this student' })] }), _jsxs("p", { className: "text-[13px] tracking-wide text-stone-300", children: [part, part && eraOf(m) && ' · ', links && !readOnly && m.from && m.to && eraOf(m) ? (_jsx("a", { href: links.span.to(m.from, m.to), target: "_blank", rel: "noopener noreferrer", title: `${links.span.label} (a new tab)`, className: "underline decoration-stone-600 decoration-dotted underline-offset-4 hover:text-amber-100 hover:decoration-amber-200", children: eraOf(m) })) : (eraOf(m))] }), _jsx(EditableText, { value: character.name, editing: editing, placeholder: running ? 'Being written…' : 'No name yet', onSave: (v) => save({ name: v }), className: "mt-1 text-2xl font-semibold leading-tight text-stone-50 sm:text-3xl sm:leading-tight" }), _jsx(EditableText, { value: character.title, editing: editing, placeholder: "A title, like \u201Cthe one with the borrowed headphones\u201D", onSave: (v) => save({ title: v }), className: `${editing ? 'mt-1' : '-mt-0.5'} italic leading-snug text-stone-400`, style: { fontFamily: STORY } }), !small && !character.details.some(([k]) => k === 'Instrument') && _jsxs("p", { className: "mt-2 text-xs text-stone-400", children: ["Plays the ", instrument.toLowerCase()] }), at && !leaving && _jsx(WhereLine, { m: m, at: at, nameOf: nameOf, catalog: view.state.catalog, stories: view.stories }), actual && !editing && _jsx(Spaces, { m: m, here: actual.kit, movers: movers, catalog: view.state.catalog, stories: view.stories, onGo: readOnly ? undefined : sendTo }), character.details.length > 0 && !editing && (_jsx("dl", { className: "mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs leading-snug", children: character.details.map(([k, v]) => (_jsxs("div", { className: "contents", children: [_jsx("dt", { className: "text-stone-500", children: k }), _jsx("dd", { className: "text-stone-200", children: _jsx(RichLine, { text: v, members: members, self: m.id }) })] }, k))) })), editing && (_jsxs("div", { className: "mt-3 space-y-2", children: [_jsx(LinesField, { label: "Details, one to a line", hint: 'Familiar: a phone with opinions\nAlignment: Restless, brave', value: character.details.map(([k, v]) => `${k}: ${v}`).join('\n'), onSave: (v) => save({ details: lines(v).map((l) => l.match(/^([^:]{1,40}):\s*(.+)$/)).filter((x) => !!x).map((x) => [x[1].trim(), x[2].trim()]) }) }), _jsx(LinesField, { label: "In a line, for the card over their name elsewhere", hint: "Mends bells, and rings them for a light across the water.", value: character.blurb, onSave: (v) => save({ blurb: v.replace(/\s*\n\s*/g, ' ') }) }), _jsx(LinesField, { label: "Highlights, one to a line: the first is on that card when there\u2019s no line for it (empty: from the music)", hint: m.auto?.highlights.join('\n') ?? '', value: character.highlights.join('\n'), onSave: (v) => save({ highlights: lines(v) }) }), _jsx(LinesField, { label: "The data that made it fit (empty: written from the music)", hint: m.auto?.data ?? '', value: character.data, onSave: (v) => save({ data: v }) })] })), editing && m.kind === 'junior' && (_jsx("div", { className: "mt-2 flex flex-wrap items-center gap-3 text-xs", children: confirmRemove ? (_jsx(InlineConfirm, { message: "Remove them and their story?", confirmLabel: "Remove", onConfirm: async () => {
                                 setView(await bandApi.removeCast(m.id));
                                 navigate('..', { relative: 'path' });
                             }, onCancel: () => setConfirmRemove(false) })) : (_jsx("button", { type: "button", onClick: () => setConfirmRemove(true), className: "text-red-300/80 underline decoration-red-300/30 hover:text-red-200", children: "Remove this junior" })) })), editing && m.cast && _jsx(LinesField, { label: "Their era, in words", hint: "born one spring", value: m.cast.era, onSave: async (v) => setView(await bandApi.setEra(m.id, v.replace(/\s*\n\s*/g, ' '))) })] }), editing ? (_jsx(MoodsEditor, { moods: character.moods, onSave: (moods) => save({ moods }) })) : (character.moods.length > 0 && (_jsx("ul", { className: "flex flex-wrap gap-1.5 text-xs", children: character.moods.map(([w, k]) => (_jsxs("li", { className: "rounded-full border border-white/10 px-2 py-0.5 text-stone-300 first-letter:uppercase", children: [w, " ", _jsx("span", { className: "text-amber-200/80", children: '●'.repeat(k) })] }, w))) }))), character.draft_error && _jsx("p", { className: "text-xs text-red-300", children: character.draft_error }), readOnly ? (!view.state.open_notes && hasMargin(character) && _jsx(MarginNote, { note: character.note, captions: character.captions })) : (_jsx(MarginEditor, { character: character, onPatch: save, children: interviewButton })), editing && (_jsx(RoundsEditor, { m: m, movers: movers, name: name, catalog: view.state.catalog, canDraft: view.llm_configured && !running && !!character.drafted_at, onPatch: save, onChoose: setChoosing, onRedraft: () => draft({ ids: [m.id], rooms: true }) })), editing && _jsx(Pickers, { character: character, catalog: view.state.catalog, taken: taken, onPatch: save }), editing && m.kind === 'guest' && m.guest && (_jsx("div", { className: "space-y-2 pt-2", children: editingGuest ? (_jsx(GuestForm, { initial: m.guest, members: members, submitLabel: "Save guest", onCancel: () => setEditingGuest(false), onSubmit: async (g) => {
@@ -599,10 +709,7 @@ export default function StudentPage() {
                 } }, m.id), _jsx(Guestbook, { book: book, memberId: m.id, title: "Guestbook", placeholder: `Leave a note for ${displayName(m, Math.max(0, eras.indexOf(m)))}` }), _jsxs("aside", { className: "space-y-6 text-xs", children: [m.stats.top_songs.length > 0 && _jsxs("section", { children: [_jsxs("div", { className: "mb-2 flex items-center justify-between gap-3", children: [_jsx("h2", { className: "text-[11px] uppercase tracking-[0.2em] text-stone-500", children: m.stats.plays ? `${name}’s playlist` : 'Their song' }), editing && m.stats.songs > m.stats.top_songs.length && (_jsxs("button", { type: "button", disabled: rollingAll, onClick: () => {
                                             setRollingAll(true);
                                             void reroll().finally(() => setRollingAll(false));
-                                        }, title: "Draw a whole new playlist from their most-played songs", className: "flex shrink-0 items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 text-stone-300 hover:border-amber-300 hover:text-amber-200 disabled:opacity-50", children: [_jsx(Dices, { size: 14, className: rollingAll ? 'animate-spin' : '' }), " Reroll all"] }))] }), editing && rollError && (_jsx("p", { role: "alert", className: "mb-2 text-red-300", children: rollError })), _jsx("ul", { className: "space-y-2", children: m.stats.top_songs.map((song) => (_jsx(SongRow, { song: song, mix: mix, state: now?.key === song.song_key ? (now.paused ? 'paused' : 'playing') : null, onToggle: () => toggleSong(song.song_key), onReroll: editing && song.plays > 0 && m.stats.songs > m.stats.top_songs.length ? () => reroll(song.song_key) : undefined }, song.song_key))) })] }), m.stats.top_artists.length > 0 && (_jsxs("section", { children: [_jsx("h2", { className: "mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500", children: "Artists" }), _jsx("ol", { className: "space-y-0.5", children: m.stats.top_artists.map((a) => (_jsxs("li", { className: "flex justify-between gap-2", children: [_jsx(AppLink, { to: artistTo(a.name), className: "truncate text-stone-200", children: a.name }), _jsx("span", { className: "tabular-nums text-stone-500", children: n(a.plays) })] }, a.name))) })] })), m.stats.top_albums.length > 0 && (_jsxs("section", { children: [_jsx("h2", { className: "mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500", children: "Albums" }), _jsx("ul", { className: "grid grid-cols-3 gap-2", children: m.stats.top_albums.map((a) => (_jsx("li", { className: "space-y-1", children: _jsxs(AppLink, { to: albumTo(a.album_ref, a.art_id), title: a.title, className: "block space-y-1", children: [_jsx(Cover, { artId: a.art_id, album: a.title, size: "large", className: "aspect-square w-full rounded" }), _jsx("div", { className: "truncate text-stone-300", children: a.title })] }) }, `${a.title}|${a.artist}`))) })] }))] }), _jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [!readOnly && !editing && (_jsxs("button", { type: "button", onClick: () => setEditing(true), className: PLAIN, children: [_jsx(PenLine, { size: 14 }), " Edit"] })), !readOnly && _jsx(WriteButton, { ids: [m.id], label: character.drafted_at ? 'Redraft student' : 'Write student' }), _jsxs("button", { type: "button", onClick: () => {
-                            track('Settings opened');
-                            setSettings(true);
-                        }, className: PLAIN, children: [_jsx(Settings, { size: 14 }), " Settings"] })] }), settings && _jsx(SettingsDialog, { debug: source.kind !== 'link' && !isExported(), onClose: () => setSettings(false) }), _jsx(JobStatusLine, {}), editing && (_jsx("div", { className: "sticky bottom-3 z-10 flex justify-center", children: _jsxs("button", { type: "button", onClick: () => setEditing(false), className: "flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-semibold text-stone-900 shadow-[0_4px_18px_rgba(0,0,0,0.55)]", style: { background: AMBER }, children: [_jsx(BookOpen, { size: 14 }), " Done editing"] }) }))] }));
+                                        }, title: "Draw a whole new playlist from their most-played songs", className: "flex shrink-0 items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 text-stone-300 hover:border-amber-300 hover:text-amber-200 disabled:opacity-50", children: [_jsx(Dices, { size: 14, className: rollingAll ? 'animate-spin' : '' }), " Reroll all"] }))] }), editing && rollError && (_jsx("p", { role: "alert", className: "mb-2 text-red-300", children: rollError })), _jsx("ul", { className: "space-y-2", children: m.stats.top_songs.map((song) => (_jsx(SongRow, { song: song, mix: mix, state: now?.key === song.song_key ? (now.paused ? 'paused' : 'playing') : null, onToggle: () => toggleSong(song.song_key), onReroll: editing && song.plays > 0 && m.stats.songs > m.stats.top_songs.length ? () => reroll(song.song_key) : undefined }, song.song_key))) })] }), m.stats.top_artists.length > 0 && (_jsxs("section", { children: [_jsx("h2", { className: "mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500", children: "Artists" }), _jsx("ol", { className: "space-y-0.5", children: m.stats.top_artists.map((a) => (_jsxs("li", { className: "flex justify-between gap-2", children: [_jsx(AppLink, { to: artistTo(a.name), className: "truncate text-stone-200", children: a.name }), _jsx("span", { className: "tabular-nums text-stone-500", children: n(a.plays) })] }, a.name))) })] })), m.stats.top_albums.length > 0 && (_jsxs("section", { children: [_jsx("h2", { className: "mb-2 text-[11px] uppercase tracking-[0.2em] text-stone-500", children: "Albums" }), _jsx("ul", { className: "grid grid-cols-3 gap-2", children: m.stats.top_albums.map((a) => (_jsx("li", { className: "space-y-1", children: _jsxs(AppLink, { to: albumTo(a.album_ref, a.art_id), title: a.title, className: "block space-y-1", children: [_jsx(Cover, { artId: a.art_id, album: a.title, size: "large", className: "aspect-square w-full rounded" }), _jsx("div", { className: "truncate text-stone-300", children: a.title })] }) }, `${a.title}|${a.artist}`))) })] }))] }), settings && _jsx(SettingsDialog, { debug: source.kind !== 'link' && !isExported(), onClose: () => setSettings(false) }), editing && (_jsx("div", { className: "sticky bottom-3 z-10 flex justify-center", children: _jsxs("button", { type: "button", onClick: () => setEditing(false), className: "flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-semibold text-stone-900 shadow-[0_4px_18px_rgba(0,0,0,0.55)]", style: { background: AMBER }, children: [_jsx(BookOpen, { size: 14 }), " Done editing"] }) }))] }));
     /** On a narrow screen: the sheet up (to just under the student), or back down. */
     const toggleSheet = () => {
         const el = scrollRef.current;
@@ -612,9 +719,11 @@ export default function StudentPage() {
     };
     return (_jsxs("div", { ref: boxRef, className: "relative overflow-hidden", style: { height: 'calc(100dvh - var(--toy-top))', background: '#1b1822' }, children: [picking ? (_jsx(RoomPicker, { value: choosing === 'home' ? character.scene.kit : null, catalog: view.state.catalog, taken: taken, shut: shut, title: choosing === 'go' ? `Somewhere ${name} goes` : choosing === 'send' ? `Send ${name} somewhere` : `A room for ${name}`, 
                 // Where the room was; on a phone, that's too little of the screen for a list.
-                style: { top: wide ? (nav?.h ?? 0) : 0, left: 0, bottom: 0, right: wide ? PANEL_W : 0 }, onClose: () => setChoosing(null), onPick: choose })) : (_jsx(Picture, { width: out?.view.w ?? CORE_W, height: out?.view.h ?? CORE_H, scenes: scenes, onPointerMove: onRoomMove, onPointerLeave: () => {
-                    lookRef.current = 0;
-                    setOnThing(false);
-                    looking.current.cursor = 0;
-                }, onPointerDown: onRoomDown, onPointerUp: onRoomUp, onPointerCancel: onRoomUp, onClick: onRoomClick, label: at && at.kit !== character.scene.kit ? `${name}, out: ${effectiveItems('kits', view.state.catalog).find((k) => k.id === at.kit)?.label}` : `${name} in their room`, className: "absolute left-0 top-0", style: { touchAction: 'pan-y', cursor: onThing ? 'pointer' : 'default', ...(fit ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : { width: '100%', height: '100%' }) } })), _jsx("nav", { ref: navRef, className: "pointer-events-none absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 [&>a]:pointer-events-auto [&>button]:pointer-events-auto [&>div]:pointer-events-auto gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6", style: { right: wide ? PANEL_W : 0 }, children: wide ? _jsx("div", { className: "min-w-0 basis-full", children: strip }) : sound }), wide && !picking && (_jsx("div", { className: "pointer-events-none absolute bottom-0 left-0 z-20 flex items-center gap-2 p-4 text-xs sm:p-6 [&>*]:pointer-events-auto", children: sound })), editing && !choosing && (_jsx("button", { type: "button", onClick: () => setChoosing('home'), "aria-label": "Choose their room", title: "Choose their room", className: "absolute z-20 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/60 text-stone-50 shadow-lg backdrop-blur-sm hover:border-amber-300 hover:text-amber-200", style: { left: box ? (wide ? box.w - PANEL_W : box.w) / 2 : '50%', top: box ? (nav?.h ?? 0) + (roomH - (nav?.h ?? 0)) * 0.3 : '30%' }, children: _jsx(Pencil, { size: 20 }) })), wide ? (_jsx("aside", { ref: scrollRef, onScroll: onScroll, className: "absolute bottom-0 right-0 top-0 z-10 overflow-y-auto border-l border-white/10 bg-[#15131b]/80 backdrop-blur-md", style: { width: PANEL_W }, children: panel }, m.id)) : (_jsxs("div", { ref: scrollRef, onScroll: onScroll, className: "absolute inset-x-0 bottom-0 z-10 overflow-y-auto overscroll-contain", style: { top: roomH }, children: [_jsx("div", { "aria-hidden": true, style: { height: sheetGap } }), _jsxs("div", { className: "rounded-t-2xl border-t border-white/10 bg-[#15131b]/90 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md", style: { minHeight: box ? box.h - roomH : undefined }, children: [_jsxs("div", { className: "sticky top-0 z-10 rounded-t-2xl bg-[#15131b]", children: [_jsx("button", { type: "button", onClick: toggleSheet, "aria-label": "Slide the page up or down", className: "flex w-full justify-center pb-2 pt-2.5", children: _jsx("span", { className: "h-1 w-10 rounded-full bg-white/30" }) }), _jsx("div", { className: "px-3 pb-2", children: strip })] }), panel] })] }, m.id))] }));
+                style: { top: wide ? (nav?.h ?? 0) : 0, left: 0, bottom: 0, right: wide ? PANEL_W : 0 }, onClose: () => setChoosing(null), onPick: choose })) : (_jsx("div", { ref: setSceneEl, className: "absolute left-0 top-0", style: fit ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : { width: '100%', height: '100%' }, children: _jsx(Picture, { width: out?.view.w ?? CORE_W, height: out?.view.h ?? CORE_H, scenes: scenes, onPointerMove: onRoomMove, onPointerLeave: () => {
+                        lookRef.current = 0;
+                        setOnThing(false);
+                        looking.current.cursor = 0;
+                    }, onPointerDown: onRoomDown, onPointerUp: onRoomUp, onPointerCancel: onRoomUp, onClick: onRoomClick, label: at && at.kit !== character.scene.kit ? `${name}, out: ${effectiveItems('kits', view.state.catalog).find((k) => k.id === at.kit)?.label}` : `${name} in their room`, className: "block h-full w-full", 
+                    // (Fingers are ours here: one looks around, two zoom.)
+                    style: { touchAction: 'none', cursor: onThing ? 'pointer' : zoomed ? 'grab' : 'default' } }) })), _jsx("nav", { ref: navRef, className: "pointer-events-none absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 [&>a]:pointer-events-auto [&>button]:pointer-events-auto [&>div]:pointer-events-auto gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6", style: { right: wide ? PANEL_W : 0 }, children: wide ? _jsx("div", { className: "min-w-0 basis-full", children: strip }) : _jsxs(_Fragment, { children: [sound, zoomed && !picking && wholeRoom] }) }), wide && !picking && (_jsxs("div", { className: "pointer-events-none absolute bottom-0 left-0 z-20 flex items-center gap-2 p-4 text-xs sm:p-6 [&>*]:pointer-events-auto", children: [sound, zoomed && wholeRoom] })), editing && !choosing && (_jsx("button", { type: "button", onClick: () => setChoosing('home'), "aria-label": "Choose their room", title: "Choose their room", className: "absolute z-20 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/60 text-stone-50 shadow-lg backdrop-blur-sm hover:border-amber-300 hover:text-amber-200", style: { left: box ? (wide ? box.w - PANEL_W : box.w) / 2 : '50%', top: box ? (nav?.h ?? 0) + (roomH - (nav?.h ?? 0)) * 0.3 : '30%' }, children: _jsx(Pencil, { size: 20 }) })), wide ? (_jsx("aside", { ref: scrollRef, onScroll: onScroll, className: "absolute bottom-0 right-0 top-0 z-10 overflow-y-auto border-l border-white/10 bg-[#15131b]/80 backdrop-blur-md", style: { width: PANEL_W }, children: panel }, m.id)) : (_jsxs("div", { ref: scrollRef, onScroll: onScroll, className: "pointer-events-none absolute inset-x-0 bottom-0 z-10 overflow-y-auto overscroll-contain", style: { top: roomH }, children: [_jsx("div", { "aria-hidden": true, style: { height: sheetGap } }), _jsxs("div", { className: "pointer-events-auto rounded-t-2xl border-t border-white/10 bg-[#15131b]/90 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md", style: { minHeight: box ? box.h - roomH : undefined }, children: [_jsxs("div", { className: "sticky top-0 z-10 rounded-t-2xl bg-[#15131b]", children: [_jsx("button", { type: "button", onClick: toggleSheet, "aria-label": "Slide the page up or down", className: "flex w-full justify-center pb-2 pt-2.5", children: _jsx("span", { className: "h-1 w-10 rounded-full bg-white/30" }) }), _jsx("div", { className: "px-3 pb-2", children: strip })] }), panel] })] }, m.id))] }));
 }

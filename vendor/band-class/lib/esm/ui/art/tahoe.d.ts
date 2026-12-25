@@ -3,7 +3,7 @@
  * real ones: it's put together from the user's photographs of several.
  *
  * It's about the far peak, on the right, where the gondola comes in from the
- * near one and a torchlight parade winds down at night under the northern
+ * near one and skiers with lamps wind down at night under the northern
  * lights. The run and its chairlift come down toward us on the left
  * (riders.ts has who's on it); the lodge, and the party on its deck, are at
  * our side on the right. People are half as big here as in other rooms.

@@ -54,7 +54,7 @@ export default function BandSharing() {
         </p>
       )}
       {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
-      <Link to="/toys/band/people" className="inline-flex items-center gap-1 text-sm text-primary-600 dark:text-primary-400 hover:underline">
+      <Link to="/toys/band/people" target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-sm text-primary-600 dark:text-primary-400 hover:underline">
         Invites and the link <ArrowRight size={14} />
       </Link>
     </section>
