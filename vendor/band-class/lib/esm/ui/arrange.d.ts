@@ -8,8 +8,11 @@ import { type Pt, type Thing } from './art/stage';
 import type { Standing } from './crowd';
 import type { Outlook } from './look';
 import type { Present } from './shot';
-/** What can be put in a room. */
-export declare const OBJECTS: import("../core").CatalogItem[];
+/** What can be put in a room: students' props, and some that are only for this. */
+export declare const OBJECTS: readonly {
+    id: string;
+    label: string;
+}[];
 export interface PutThing extends Thing {
     key: string;
 }
@@ -31,9 +34,9 @@ export declare const FRAME_Y: readonly [10, 60];
 /** Where it starts: the core in the middle, but for rooms with their sights elsewhere. */
 export declare const FRAME: Pt;
 export declare const plainRoom: (kit: string) => Arrangement;
-/** The most cycles an hour (a day in half a minute), and how many there are when they're first switched on (ten minutes). */
+/** The most cycles an hour (a day in half a minute), and how many there are when they're first switched on (four minutes). */
 export declare const MOST_CYCLES = 120;
-export declare const USUAL_CYCLES = 6;
+export declare const USUAL_CYCLES = 15;
 /** How much further round the day it is, `seconds` on (0 dawn ... 4 dawn again). */
 export declare const cycled: (cycles: number, seconds: number) => number;
 /** So many seconds, said shortly. */

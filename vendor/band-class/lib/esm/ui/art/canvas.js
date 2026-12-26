@@ -399,6 +399,9 @@ export function ditherSky(p, x, y, w, h, stops, bands = 14) {
     }
 }
 const STEPS = 6;
+/** Lights that are drawn live go in finer steps than that, and are put down to the nearest quarter of a pixel, so that they don't crawl as they move. */
+const LIVE_STEPS = 24;
+const PLACES = 4;
 /** Falloff in dithered steps, like shading by hand. */
 function falloff(l, x, y) {
     const d = Math.sqrt(((x - l.x) / l.rx) ** 2 + ((y - l.y) / l.ry) ** 2);
@@ -437,20 +440,20 @@ export function relight(p, ambient, lights) {
 }
 const masks = new Map();
 /** A glow's falloff over its box, before dithering (kept: glows repeat every frame). */
-function maskOf(rx, ry) {
-    const key = `${rx}|${ry}`;
+function maskOf(rx, ry, fx, fy) {
+    const key = (((rx * 1024 + ry) * PLACES + fx) * PLACES) + fy;
     let m = masks.get(key);
     if (!m) {
         const w = rx * 2 + 1;
         m = new Float32Array(w * (ry * 2 + 1));
         for (let j = -ry; j <= ry; j++) {
             for (let i = -rx; i <= rx; i++) {
-                const d = Math.sqrt((i / rx) ** 2 + (j / ry) ** 2);
+                const d = Math.sqrt(((i - fx / PLACES) / rx) ** 2 + ((j - fy / PLACES) / ry) ** 2);
                 if (d < 1)
-                    m[(j + ry) * w + i + rx] = (1 - d) * (1 - d) * (0.6 + 0.4 * (1 - d)) * STEPS;
+                    m[(j + ry) * w + i + rx] = (1 - d) * (1 - d) * (0.6 + 0.4 * (1 - d)) * LIVE_STEPS;
             }
         }
-        if (masks.size > 200)
+        if (masks.size > 700)
             masks.clear();
         masks.set(key, m);
     }
@@ -462,10 +465,13 @@ export function glow(p, l) {
         return;
     const rx = Math.max(1, Math.round(l.rx));
     const ry = Math.max(1, Math.round(l.ry));
-    const m = maskOf(rx, ry);
+    // (Its middle, in quarters of a pixel.)
+    const [cx, cy] = [Math.round((l.x + p.ox) * PLACES), Math.round((l.y + p.oy) * PLACES)];
+    const [ix, iy] = [Math.floor(cx / PLACES), Math.floor(cy / PLACES)];
+    const m = maskOf(rx, ry, cx - ix * PLACES, cy - iy * PLACES);
     const w = rx * 2 + 1;
-    const x0 = Math.round(l.x + p.ox) - rx;
-    const y0 = Math.round(l.y + p.oy) - ry;
+    const x0 = ix - rx;
+    const y0 = iy - ry;
     const d = p.data;
     const [r, g, b] = l.col;
     for (let j = Math.max(0, -y0); j <= ry * 2 && y0 + j < p.h; j++) {
@@ -476,7 +482,7 @@ export function glow(p, l) {
             const x = x0 + i;
             const y = y0 + j;
             const n = Math.floor(v);
-            const f = ((v - n > BAYER[(y & 3) * 4 + (x & 3)] ? n + 1 : n) / STEPS) * l.a;
+            const f = ((v - n > BAYER[(y & 3) * 4 + (x & 3)] ? n + 1 : n) / LIVE_STEPS) * l.a;
             if (!f)
                 continue;
             const k = (y * p.w + x) * 4;

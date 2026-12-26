@@ -21,6 +21,8 @@ export declare class DesktopEar {
     private was;
     /** Bass, middle and highs: as last told, as shown, and the most there's been lately. */
     private parts;
+    /** The same, without the jitter from one time it's told to the next. */
+    private steady;
     private shown;
     private tops;
     private topAll;

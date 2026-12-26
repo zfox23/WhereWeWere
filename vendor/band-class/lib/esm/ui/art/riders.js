@@ -11,7 +11,7 @@
  * edge), `d` down it, both in halves of its width (HALF metres).
  */
 import { mix, rng } from '../pixel';
-import { bayer, speck } from './canvas';
+import { speck } from './canvas';
 import { INK, mod } from './stage';
 const { sin, cos, max, min, abs, round, sqrt, hypot, floor, PI } = Math;
 // --- the slope, as it's seen ----------------------------------------------------------
@@ -142,13 +142,17 @@ export const coloursOf = ({ k, style }) => ({
 });
 /** A line `w` px thick. */
 function bar(p, x0, y0, x1, y1, w, col) {
-    const n = max(1, Math.ceil(max(abs(x1 - x0), abs(y1 - y0))));
+    const n = max(1, Math.ceil(max(abs(x1 - x0), abs(y1 - y0)) * p.fine));
     const o = (w - 1) / 2;
+    const at = p.fine > 1 ? (v) => v : round;
     for (let i = 0; i <= n; i++)
-        p.rect(round(x0 + ((x1 - x0) * i) / n - o), round(y0 + ((y1 - y0) * i) / n - o), w, w, col);
+        p.rect(at(x0 + ((x1 - x0) * i) / n - o), at(y0 + ((y1 - y0) * i) / n - o), w, w, col);
 }
 /** Somebody coming down, `h` px tall, their feet at (x, y). `lit`: what the light makes of a colour. `spray` 0..1. */
 export function drawRider(p, x, y, h, r, a, lit, clock, spray) {
+    // (Drawn finely, nothing's rounded: nobody's parts move in jumps, or get bigger in them.)
+    const round = p.fine > 1 ? (v) => v : Math.round;
+    const floor = p.fine > 1 ? (v) => v : Math.floor;
     const [k, board] = [r.k, onBoard(r.style)];
     const has = coloursOf(r);
     const [jacket, legs, hat, plank] = [lit(has.jacket), lit(has.legs), lit(has.hat), lit(has.plank)];
@@ -163,11 +167,11 @@ export function drawRider(p, x, y, h, r, a, lit, clock, spray) {
     const len = hypot(a.way, 1);
     const [fx, fy] = [a.way / len, 0.42 / len];
     if (h < 7) {
-        const w = h < 5 ? 1 : 2;
+        const w = p.fine > 1 ? max(1, h * 0.27) : h < 5 ? 1 : 2;
         p.line(x - fx * h * 0.45, y - fy * h * 0.45, x + fx * h * 0.45, y + fy * h * 0.45, plank);
         const top = h * (1 - 0.45 * a.sat) * (r.style === 'tuck' ? 0.75 : 1);
         p.rect(x - w / 2, y - top * 0.42, w, top * 0.42, legs);
-        p.rect(x - w / 2 + a.lean * h * 0.14, y - top * 0.8, w + 1, top * 0.45, jacket);
+        p.rect(x - w / 2 + a.lean * h * 0.14 - (p.fine > 1 ? 0.3 : 0), y - top * 0.8, w + (p.fine > 1 ? 0.6 : 1), top * 0.45, jacket);
         p.rect(x - w / 2 + a.lean * h * 0.26, y - top - 0.5, w, max(1, top * 0.25), hat);
         return;
     }
@@ -209,22 +213,22 @@ export function drawRider(p, x, y, h, r, a, lit, clock, spray) {
     bar(p, hip[0], hip[1], neck[0], neck[1], w + 1, jacket);
     p.line(neck[0] + w * 0.6, neck[1], hip[0] + w * 0.6, hip[1], mix(jacket, INK, 0.3));
     const hw = max(2, round(h * 0.2));
-    p.rect(round(head[0] - hw / 2), round(head[1] - hw * 0.6), hw + (hw % 2 ? 0 : 1), hw, hat);
+    const headW = p.fine > 1 ? hw + 0.5 : hw + (hw % 2 ? 0 : 1);
+    p.rect(round(head[0] - hw / 2), round(head[1] - hw * 0.6), headW, hw, hat);
     if (h > 9) {
-        p.rect(round(head[0] - hw / 2), round(head[1] - hw * 0.6) + floor(hw * 0.45), hw + (hw % 2 ? 0 : 1), max(1, round(hw * 0.3)), lit([250, 190, 80]));
+        p.rect(round(head[0] - hw / 2), round(head[1] - hw * 0.6) + floor(hw * 0.45), headW, max(1, round(hw * 0.3)), lit([250, 190, 80]));
         p.rect(round(head[0] - hw / 2) + 1, round(head[1] - hw * 0.6) + hw - 1, max(1, hw - 1), 1, lit([226, 176, 146]));
     }
     // Snow thrown to the outside of the turn, by those who are quick enough.
     const v = STYLES[r.style].v;
     if (v > 5 && spray > 0) {
-        const n = round(18 * abs(a.lean) * spray);
+        const n = 18 * abs(a.lean) * spray;
         const side = a.lean > 0 ? -1 : 1;
         for (let i = 0; i < n; i++) {
             const q = mod(clock * 2.6 + speck(i, k, 41), 1);
             const sx = x + side * h * (0.12 + q * (0.35 + 0.6 * speck(i, k, 42)));
             const sy = y + h * 0.05 - h * 0.62 * speck(i, k, 43) * 4 * q * (1 - q) * 0.8 - q * h * 0.08;
-            if ((1 - q) * 1.4 > bayer(round(sx), round(sy)))
-                p.set(sx, sy, lit(i % 3 ? [255, 255, 255] : [190, 208, 240]));
+            p.set(sx, sy, lit(i % 3 ? [255, 255, 255] : [190, 208, 240]), min(1, (1 - q) * 1.2, q * 8, n - i));
         }
     }
 }

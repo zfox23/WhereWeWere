@@ -112,9 +112,23 @@ export function lightAir(o) {
                         v = 0;
                         break;
                     }
-                    const cx = left[k] + dx * r;
-                    const t = maps[k][(cy | 0) * wide[k] + (cx <= 0 ? 0 : cx >= wide[k] ? wide[k] - 1 : cx | 0)];
-                    if (t === 255)
+                    // (Between the cells round it, not whichever's nearest: as the sun goes over, that would jump.)
+                    const map = maps[k];
+                    const row = wide[k];
+                    let px = left[k] + dx * r - 0.5;
+                    px = px <= 0 ? 0 : px >= row - 1 ? row - 1 : px;
+                    const py = cy <= 0.5 ? 0 : cy - 0.5;
+                    const ix = px | 0;
+                    const iy = py | 0;
+                    const fx = px - ix;
+                    const fy = py - iy;
+                    const at0 = iy * row + ix;
+                    const right = ix + 1 < row ? 1 : 0;
+                    const upper = map[at0] + (map[at0 + right] - map[at0]) * fx;
+                    const on = at0 + row;
+                    const lower = iy + 1 >= tall[k] ? (open[k] ? 255 : 0) : map[on] + (map[on + right] - map[on]) * fx;
+                    const t = upper + (lower - upper) * fy;
+                    if (t >= 254.9)
                         continue;
                     v *= t / 255;
                     if (v < 0.02) {
@@ -162,14 +176,19 @@ const LEAST = 0.34;
  * straight from there. Haze sends light on, mostly: rays are plainest looking
  * nearly at the sun.
  */
-function comb(f, { sides, near }) {
+function comb(f, { sides, part, near, w }) {
     const out = new Float32Array(f.length);
     for (let i = 0, at = 0; i < f.length; i++, at += ASIDE.length) {
         if (!near[i])
             continue;
         let sum = 0;
-        for (let k = at; k < at + ASIDE.length; k++)
-            sum += f[sides[k]];
+        for (let k = at; k < at + ASIDE.length; k++) {
+            const s = sides[k];
+            const fx = part[k * 2];
+            const fy = part[k * 2 + 1];
+            const upper = f[s] + (fx ? (f[s + 1] - f[s]) * fx : 0);
+            sum += fy ? upper + (f[s + w] + (fx ? (f[s + w + 1] - f[s + w]) * fx : 0) - upper) * fy : upper;
+        }
         const v = (f[i] - (sum / ASIDE.length) * EVEN) * near[i];
         if (v === 0)
             continue;
@@ -181,6 +200,8 @@ function comb(f, { sides, near }) {
 /** For each cell: those to either side of it, as far from the sun; and how plain rays are there (0: too far to see). */
 function arcs(w, h, cx, cy) {
     const sides = new Int32Array(w * h * ASIDE.length);
+    /** How far on from there to the next cell, across and down. */
+    const part = new Float32Array(w * h * ASIDE.length * 2);
     const near = new Float32Array(w * h);
     for (let y = 0, i = 0, at = 0; y < h; y++)
         for (let x = 0; x < w; x++, i++, at += ASIDE.length) {
@@ -191,13 +212,17 @@ function arcs(w, h, cx, cy) {
             near[i] = (MORE * (1 - away) ** 1.6) / (0.5 + 1.3 * away);
             for (let k = 0; k < ASIDE.length; k++) {
                 const [c, s] = ASIDE[k];
-                const u = Math.round(cx + dx * c - dy * s);
-                const v = Math.round(cy + dx * s + dy * c);
-                // (Off the picture: as it is here.)
-                sides[at + k] = u < 0 || v < 0 || u >= w || v >= h ? i : v * w + u;
+                const u = cx + dx * c - dy * s;
+                const v = cy + dx * s + dy * c;
+                // (Off the picture: as it is at its edge.)
+                const [a, b] = [Math.max(0, Math.min(w - 1, u)), Math.max(0, Math.min(h - 1, v))];
+                const [p, q] = [Math.floor(a), Math.floor(b)];
+                sides[at + k] = q * w + p;
+                part[(at + k) * 2] = a - p;
+                part[(at + k) * 2 + 1] = b - q;
             }
         }
-    return { sides, near };
+    return { sides, part, near, w };
 }
 /** The colour of the light just now, and how strongly it shows on the haze. */
 export function raysOf(n, copper = false, own, moonless = false) {
@@ -209,8 +234,8 @@ export function raysOf(n, copper = false, own, moonless = false) {
     // (Low, it comes through more air, and all but level.)
     return { col: own ?? mix([255, 206, 138], [255, 250, 226], up), a: n.a * (1 - 0.45 * up) };
 }
-/** Brightness goes in steps of this much, dithered. */
-const STEP = 0.045;
+/** Brightness goes in steps of this much, dithered: too small to see, or they'd crawl as the sun goes over. */
+const STEP = 0.008;
 /** The colour of air in the shade. */
 const SHADE = [34, 24, 66];
 /**

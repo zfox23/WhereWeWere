@@ -15,14 +15,13 @@ import { type Ctx, type Music, type Pt } from './stage';
 export declare class Stood {
     private readonly bg;
     private readonly foot;
-    private readonly q;
     constructor(bg: Px);
     /** Paint something `h` tall that stands at (x, y). (Furthest first.) */
     paint(x: number, y: number, h: number, draw: () => void): void;
     /** Nothing nearer than this covers it. */
     clear(x: number, y: number): boolean;
-    /** Draw somebody at (x, y), behind what's nearer than they are; `keep`: and only where it says. */
-    among(p: Px, x: number, y: number, draw: (q: Px) => void, keep?: (x: number, y: number) => boolean): void;
+    /** Draw somebody `h` tall at (x, y), finely, behind what's nearer than they are; `keep`: and only where it says. */
+    among(p: Px, x: number, y: number, h: number, draw: (q: Px) => void, keep?: (x: number, y: number) => boolean): void;
 }
 /** Beside the run: how far across; how far either cable is from the middle; how high they are, along it and at its ends (units). */
 export declare const LIFT = -1.3;

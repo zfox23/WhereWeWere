@@ -56,13 +56,14 @@ On a room's debug page:
 
 - **People:** choose from your own students or the stand-ins under **Put somebody in**, then drag them in the picture to stand them anywhere. **Back to the middle** undoes that.
 - **Objects:** click one to put it in, then drag it. Click it and press Delete, or use its ×, to take it out. What's painted as part of the room (Tahoe's lodge, its snowman) can't be moved or taken out.
+- **Skis and snowboards:** click one in the picture, or in the list, to choose its skin and four colors. **Reroll skin** and **Reroll colors** each pick at random and leave the other alone.
 - Whoever stands lower in the picture is in front. Where things are is kept in that browser, for each room.
 
 ### A room as a wallpaper
 
 **Export to Wallpaper Engine**, on the same page, saves the room as it is there: its hour, people, objects, and what's switched on. Tick **Show what will be in it** to see and shift the frame. It's the room running live, not a video, so it moves to whatever the computer is playing.
 
-**Day and night go by** has the hour move on by itself, from the one it's at. **Per hour** says how many whole days go by in one: 0 is off, 6 (where it starts) is a whole day in ten minutes, and 120, the most, in half a minute. The page runs at the same pace, so what you see is what you get.
+**Day and night go by** has the hour move on by itself, from the one it's at. **Per hour** says how many whole days go by in one: 0 is off, 15 (where it starts) is a whole day in four minutes, and 120, the most, in half a minute. The page runs at the same pace, so what you see is what you get.
 
 1. Unzip it into `wallpaper_engine\projects\myprojects`, so that there's `myprojects\band-class-<room>\project.json`. (Wallpaper Engine doesn't say that it can open a ZIP itself.)
 2. Restart Wallpaper Engine. The wallpaper is under **Installed**.

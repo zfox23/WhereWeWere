@@ -182,7 +182,10 @@ export function starlight(p, m, o) {
         const y = o.top + speck(n, 2, o.seed) * 118;
         if (y > o.below(x) - 3)
             continue;
-        const v = m.on ? (mod(n + m.near, 5) === 0 ? m.dip : 0) + 0.3 * m.highs * speck(n, floor(m.clock * 3), o.seed + 1) : max(0, sin(m.clock * 1.1 + n * 2)) ** 4;
+        // (From one brightness to another, three a second.)
+        const f = m.clock * 3 + speck(n, 3, o.seed);
+        const twinkle = speck(n, floor(f), o.seed + 1) + (speck(n, floor(f) + 1, o.seed + 1) - speck(n, floor(f), o.seed + 1)) * (f - floor(f));
+        const v = m.on ? (mod(n + m.near, 5) === 0 ? m.dip : 0) + 0.3 * m.highs * twinkle : max(0, sin(m.clock * 1.1 + n * 2)) ** 4;
         if (v < 0.08)
             continue;
         p.set(x, y, [255, 255, 255], v);

@@ -370,12 +370,16 @@ export function steam(p, x, y, m, a) {
     for (let q = 0; q < 6; q++) {
         const age = mod(m.clock * 0.35 + q / 6, 1);
         const r = 1.5 + age * 5;
-        const cx = Math.round(x + Math.sin(age * 5 + q) * 4 * age + age * 7);
-        const cy = Math.round(y - age * 28);
-        for (let j = -r; j <= r; j++)
-            for (let i = -r; i <= r; i++)
-                if (i * i + j * j <= r * r && (1 - age) * 0.8 > bayer(Math.round(cx + i), Math.round(cy + j)))
-                    p.set(cx + i, cy + j, [236, 232, 244], a);
+        const cx = x + Math.sin(age * 5 + q) * 4 * age + age * 7;
+        const cy = y - age * 28;
+        // (Thinner as it goes, and soft at its edges: in a pattern of whole pixels it would sparkle.)
+        const thick = a * Math.min(1, (1 - age) * 0.8 + 0.06) * Math.min(1, age * 8);
+        for (let j = Math.floor(cy - r); j <= cy + r + 1; j++)
+            for (let i = Math.floor(cx - r); i <= cx + r + 1; i++) {
+                const edge = r + 0.5 - Math.hypot(i - cx, j - cy);
+                if (edge > 0)
+                    p.set(i, j, [236, 232, 244], thick * Math.min(1, edge));
+            }
     }
 }
 /** A sleeper's Z, floating up and away. */

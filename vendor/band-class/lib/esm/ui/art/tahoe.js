@@ -9,8 +9,9 @@
  * the gondola, and where everybody comes from); the lodge, and the party on its deck, are at
  * our side on the right. People are half as big here as in other rooms.
  */
-import { hex, mix, rng } from '../pixel';
+import { drift, hex, mix, rng, smoothly } from '../pixel';
 import { sizeIn } from '../../core/catalog';
+import { standBoard } from './boards';
 import { bayer, noise, patch, rough, speck, tone, vivid } from './canvas';
 import { bar as level, curtains, heard, starlight } from './lights';
 import { along, campfire, clouds, dye, fir, range, sea, soil, tinter, tones } from './land';
@@ -445,16 +446,18 @@ export function tahoe(c) {
     c.live.push((p, m) => {
         // The bass shakes it down out of all of them; a hand, all at once.
         const s = m.since('fir');
-        const own = m.on ? m.bass : 0.15;
+        // (How many goes by how much is going on, not each beat: they'd come and go in mid-air.)
+        const own = m.on ? 0.25 + 0.75 * m.energy : 0.15;
         const white = t([250, 252, 255]);
         for (const [n, [x, y, size]] of [[TREE.x, TREE.y, TREE.s], [592, 262, 96], [-128, 264, 92], [574, 252, 74], [-112, 258, 74]].entries()) {
             for (let k = 0; k < 34; k++) {
                 const a = mod(m.clock * (0.34 + speck(k, n, 92) * 0.2) + speck(k, n, 93), 1);
-                if (speck(k, n, 94) > own * 1.1)
+                const some = clamp01((own * 1.1 - speck(k, n, 94)) * 6);
+                if (!some)
                     continue;
                 const v = 0.15 + 0.8 * speck(k, n, 95);
                 const fall = y - size * (1 - v) + a * size * (1 - v);
-                p.rect(x + (speck(k, n, 96) - 0.5) * size * 0.4 * (0.3 + v) + 2 * sin(a * 5 + k), fall, k % 3 ? 1 : 2, k % 4 ? 1 : 2, white, 1 - a * 0.5);
+                drift(p, x + (speck(k, n, 96) - 0.5) * size * 0.4 * (0.3 + v) + 2 * sin(a * 5 + k), fall, white, (1 - a * 0.5) * some * min(1, a * 12, (1 - a) * 6), k % 3 ? 1 : 2, k % 4 ? 1 : 2);
             }
         }
         if (s < 1.6)
@@ -470,6 +473,7 @@ export function tahoe(c) {
     trailMap(c, mapOn);
     firePit(c, fire);
     snowman(c, t);
+    boardRack(c);
     hotTub(c, t, dark);
     c.live.push((p, m) => {
         // Glitter: every crystal its own part of the highs.
@@ -488,14 +492,22 @@ export function tahoe(c) {
                     p.set(x + i, y + j, mix(col, [90, 140, 230], dark ? 0.3 : 0.55), v);
         }
         // Loose snow running along the ground, further with more going on.
-        const n = round(12 + 70 * (m.on ? m.energy : 0.1));
+        const n = 12 + 70 * (m.on ? m.energy : 0.1);
+        const [white, blue] = [t([255, 255, 255]), t([148, 172, 220])];
         for (let k = 0; k < n; k++) {
-            const x = L + mod(speck(k, 1, 99) * 1200 + m.clock * (34 + (k % 4) * 9), R - L);
-            if (x < c.from - 12 || x > c.to)
+            const long = 20 + (k % 3) * 5;
+            const x = L + mod(speck(k, 1, 99) * 1200 + m.clock * (24 + (k % 4) * 7), R - L);
+            if (x < c.from - long || x > c.to)
                 continue;
             const y = edge(x) + 6 + speck(k, 2, 99) * 46;
-            for (let i = 0; i < 12; i++)
-                p.set(x + i, y + sin(x * 0.05 + i * 0.2) * 1.4, k % 2 ? t([255, 255, 255]) : t([148, 172, 220]), 0.75 * sin((i / 12) * PI));
+            // (Soft at both ends, so that it goes by like a breath of it, and nothing on its way blinks.)
+            for (let i = Math.ceil(x); i < x + long; i++) {
+                const at = y + sin(x * 0.03 + (i - x) * 0.14) * 1.4;
+                const a = 0.5 * sin(((i - x) / long) * PI) ** 2 * min(1, n - k);
+                const f = at - floor(at);
+                p.set(i, floor(at), k % 2 ? white : blue, a * (1 - f));
+                p.set(i, floor(at) + 1, k % 2 ? white : blue, a * f);
+            }
         }
     });
     nearUs(c);
@@ -666,7 +678,8 @@ function onTheRun(c, h, all, dark, power) {
             const v = dark ? lamplight(a.u, a.d) * power : 0;
             const amb = h.amb.map((q, i) => (min(255, q) * (1 - v) + [255, 250, 236][i] * v) / 255);
             const lit = (q) => [q[0] * amb[0], q[1] * amb[1], q[2] * amb[2]];
-            drawRider(p, x, y, tallAt(a.d), r, a, lit, m.clock, m.on ? 0.55 + 0.45 * m.highs : 0.6);
+            const tall = tallAt(a.d);
+            smoothly(p, x, y - tall * 0.4, tall + 3, (q) => drawRider(q, x, y, tall, r, a, lit, m.clock, m.on ? 0.55 + 0.45 * m.energy : 0.6));
         }
     });
 }
@@ -680,21 +693,23 @@ function snowcat(c, t) {
         const [x, y] = onSlope(0.1, d);
         const [w, hh] = [k * 0.36, k * 0.25];
         const red = ramp(t([226, 62, 46]));
+        smoothly(p, x, y - hh * 0.4, w * 0.65 + 3, (q) => {
+            for (const e of [-1, 1])
+                q.rect(x + e * w * 0.36 - w * 0.13, y - hh * 0.36, w * 0.26, hh * 0.4, t([34, 34, 46]));
+            q.rect(x - w * 0.4, y - hh * 0.62, w * 0.8, hh * 0.4, red[2]);
+            q.rect(x - w * 0.3, y - hh, w * 0.6, hh * 0.42, red[1]);
+            q.rect(x - w * 0.24, y - hh * 0.92, w * 0.48, hh * 0.28, t([150, 206, 230]));
+            q.rect(x - w * 0.62, y - hh * 0.12, w * 1.24, hh * 0.24, t([246, 190, 50]));
+            for (let i = -w * 0.6; i < w * 0.6; i += 2)
+                q.set(x + i, y + hh * 0.14 + mod(i * 7, 3), [255, 255, 255]);
+            for (const e of [-1, 1])
+                q.rect(x + e * w * 0.3 - 1, y - hh * 0.5, 2, 2, [255, 250, 214]);
+            q.rect(x - 1, y - hh * 1.12, 2, 2, [255, 176, 50]);
+        });
         for (const e of [-1, 1])
-            p.rect(x + e * w * 0.36 - w * 0.13, y - hh * 0.36, w * 0.26, hh * 0.4, t([34, 34, 46]));
-        p.rect(x - w * 0.4, y - hh * 0.62, w * 0.8, hh * 0.4, red[2]);
-        p.rect(x - w * 0.3, y - hh, w * 0.6, hh * 0.42, red[1]);
-        p.rect(x - w * 0.24, y - hh * 0.92, w * 0.48, hh * 0.28, t([150, 206, 230]));
-        p.rect(x - w * 0.62, y - hh * 0.12, w * 1.24, hh * 0.24, t([246, 190, 50]));
-        for (let i = -w * 0.6; i < w * 0.6; i += 2)
-            p.set(x + i, y + hh * 0.14 + mod(i * 7, 3), [255, 255, 255]);
-        for (const e of [-1, 1]) {
-            p.rect(x + e * w * 0.3 - 1, y - hh * 0.5, 2, 2, [255, 250, 214]);
             glowAt(p, x + e * w * 0.3, y - hh * 0.3, 12 + k * 0.1, 10, [255, 240, 190], 0.55);
-        }
         // (Its lamp goes round in time.)
         const v = m.on ? 0.5 * m.bass + 0.5 * m.dip : 0.5 + 0.5 * sin(m.clock * 5);
-        p.rect(x - 1, y - hh * 1.12, 2, 2, [255, 176, 50]);
         glowAt(p, x, y - hh * 1.1, 26, 18, [255, 160, 40], 0.2 + 0.7 * v);
     });
 }
@@ -767,10 +782,10 @@ function smoke(p, m, x, y, dark, big) {
         const [sx, sy] = [x + a * a * 26 + 4 * sin(a * 7 + m.clock * 0.5), y - a * 52 * big];
         const col = dark ? [122, 130, 168] : [226, 230, 242];
         const e = v * (1 - a) * 0.6;
-        for (let j = -r; j <= r; j++)
-            for (let i = -r; i <= r; i++)
-                if (hypot(i, j) < r * (0.75 + 0.3 * bayer(round(sx + i), round(sy + j))))
-                    p.set(sx + i, sy + j, col, e * 0.6);
+        // (Soft at its edges: it's never the same pixels twice.)
+        for (let j = floor(sy - r); j <= sy + r + 1; j++)
+            for (let i = floor(sx - r); i <= sx + r + 1; i++)
+                p.set(i, j, col, e * 0.6 * clamp01((r * 0.95 - hypot(i - sx, j - sy)) / 1.6 + 0.5));
     }
 }
 const PARTY = [
@@ -916,8 +931,10 @@ function lodge(c, shade, bulbs, time, dark) {
             const top = 208 - 22 * v;
             p.line(x, 208, x, top, t([90, 70, 70]));
             const col = t(NEON[k % 5]);
-            for (let i = 0; i < 9; i++)
-                p.rect(x + 1 + i, top + 1.3 * sin(m.clock * 5 - i * 0.7 + k), 1, 6 - i * 0.35, mix(col, INK, 0.12 * (1 + sin(m.clock * 5 - i * 0.7 + k))));
+            smoothly(p, x + 5, top + 3, 8, (q) => {
+                for (let i = 0; i < 9; i += 0.34)
+                    q.rect(x + 1 + i, top + 1.3 * sin(m.clock * 5 - i * 0.7 + k), 0.34, 6 - i * 0.35, mix(col, INK, 0.12 * (1 + sin(m.clock * 5 - i * 0.7 + k))));
+            });
         }
         if (bulbs)
             for (const [k, [x, y]] of strung.entries()) {
@@ -948,7 +965,7 @@ function lodge(c, shade, bulbs, time, dark) {
                 }
                 if (m.on && m.bass > 0.25)
                     for (let g = 0; g < 26; g++)
-                        p.set(x + cos((g / 13) * PI) * (10 + 7 * mod(m.roll, 1)), 240 + sin((g / 13) * PI) * (13 + 7 * mod(m.roll, 1)), NEON[1], 0.6 * m.bass * (1 - mod(m.roll, 1)));
+                        drift(p, x + cos((g / 13) * PI) * (10 + 7 * mod(m.roll, 1)), 240 + sin((g / 13) * PI) * (13 + 7 * mod(m.roll, 1)), NEON[1], 0.6 * m.bass * (1 - mod(m.roll, 1)));
             }
             extra(p, X, DY - 2, { top: dark ? '#f0f0f8' : '#d8323e', bottom: '#2c3048', skin: '#8d5636', hair: '#2b2333', hairStyle: 'cap', arms: drop > 0.1 ? 'up' : 'one', shade }, m.t, 0.5 + 0.5 * m.energy, m.pace, 0.62);
             p.rect(X - 17, 238, 35, 14, [34, 30, 46]);
@@ -1122,10 +1139,42 @@ function snowman(c, t) {
             p.rect(x - 2, y - 34 + nod, 5, 1, t(SNOW[4]));
     });
 }
-/** Somebody has the right idea: by the last cabin, out of the way. */
+/** Below the lift: a rail to stand skis and boards against, a sign that says which way it is, and what somebody's dropped on the way to the tub. */
+function boardRack(c) {
+    const { fg } = c;
+    const [x, y] = [-39, 274];
+    shadow(fg, x, y, 17, 0.2);
+    for (const e of [-15, 14])
+        fg.rect(x + e, y - 17, 2, 18, LOG[1]);
+    fg.rect(x - 16, y - 17, 33, 2, LOG[3]);
+    fg.rect(x - 16, y - 15, 33, 1, LOG[0]);
+    for (const [i, [kind, skin, colours]] of [
+        ['snowboard', 'sunset', ['#2b2150', '#e8508a', '#ffc850', '#171226']],
+        ['skis', 'chevrons', ['#f4f1e8', '#d8403c', '#2f6fc4', '#26263a']],
+        ['snowboard', 'waves', ['#e9f6f2', '#1f9a8a', '#f29a38', '#16323a']],
+    ].entries())
+        standBoard(fg, kind, x - 13 + i * 11, y + 2 + (i % 2), 0.5, { skin, colours }, 0.06);
+    for (let i = -18; i <= 19; i++)
+        for (let j = 0; j < 2 + 2 * noise(i / 5, 1, 213); j++)
+            fg.set(x + i, y + 3 - j, SNOW[j ? 5 : 4]);
+    // This way up.
+    const [sx, sy] = [28, 262];
+    fg.rect(sx, sy - 25, 2, 26, LOG[1]);
+    paint(fg, poly([[sx - 9, sy - 25], [sx + 10, sy - 25], [sx + 10, sy - 16], [sx - 9, sy - 16], [sx - 14, sy - 20.5]]), ramp(hex('#2f8460')), { sh: 1, hi: 1 });
+    fg.text(sx - 8, sy - 23, 'LIFT', [244, 246, 236]);
+    fg.rect(sx - 9, sy - 27, 19, 2, SNOW[5]);
+    shadow(fg, sx + 1, sy + 1, 5, 0.2);
+    // Two pairs of boots, by the tub.
+    for (const [k, col] of [[27, '#2f6fc4'], [34, '#d8403c']])
+        for (const e of [0, 3]) {
+            fg.rect(k + e - 1, 278, 2, 4, hex(col));
+            fg.rect(k + e - 1, 281, 3, 2, hex('#26263a'));
+        }
+}
+/** Somebody has the right idea. */
 function hotTub(c, t, dark) {
     const { fg } = c;
-    const [x, y] = [640, 288];
+    const [x, y] = [0, 268];
     shadow(fg, x, y + 1, 21, 0.24);
     for (let i = -19; i <= 19; i++)
         for (let j = 0; j < 14; j++)

@@ -52,10 +52,94 @@ function fill(el, { image, w, h }) {
  * (They aren't slid along with the sun meanwhile: what cuts them stays where it
  * is, so they turn about that, and sliding only puts them further out.)
  */
-const BLEND = 600;
+const BLEND = 1000;
 const BLEND_FIRST = 60;
 /** After longer than this they aren't keeping up with anything: it's the first of some new ones. */
-const BLEND_GAP = 900;
+const BLEND_GAP = 1200;
+/** How strongly rays show follows the song over about this long (ms): quicker, and the whole sky flickers with it. */
+const GLOW = 900;
+/** Something to draw a sheet from again and again. */
+function source(doc, s) {
+    if (!s.image)
+        return null;
+    if ('close' in s.image)
+        return s.image;
+    const el = doc.createElement('canvas');
+    fill(el, s);
+    return el;
+}
+/**
+ * The rays between one layer and the next. New ones take the place of the last
+ * by being mixed with them, so much of one and the rest of the other: laid one
+ * over the other and faded, the two would never quite add up to either.
+ */
+class Shaft {
+    shown;
+    now;
+    was = null;
+    drawn = '';
+    turn = 0;
+    constructor(shown, s) {
+        this.shown = shown;
+        this.now = { s, from: source(shown.el.ownerDocument, s) };
+    }
+    next(s) {
+        const { shown, was } = this;
+        if (was && shown.at) {
+            // Still on their way from the last ones: on from just as they are.
+            const el = shown.el.ownerDocument.createElement('canvas');
+            [el.width, el.height] = [shown.el.width, shown.el.height];
+            el.getContext('2d')?.drawImage(shown.el, 0, 0);
+            drop(was.s);
+            drop(this.now.s);
+            this.was = { s: { ...shown.at, image: null }, from: el };
+        }
+        else
+            this.was = this.now;
+        this.now = { s, from: source(this.shown.el.ownerDocument, s) };
+        this.turn++;
+    }
+    /** Show them `k` of the way from the last to the newest. */
+    blend(k) {
+        const what = `${this.turn}|${this.was ? k.toFixed(3) : 1}`;
+        if (what === this.drawn)
+            return;
+        this.drawn = what;
+        const { shown, now, was } = this;
+        const mix = [...(was && k < 1 ? [{ ...was, a: 1 - k }] : []), { ...now, a: was ? k : 1 }].filter((q) => q.from);
+        shown.el.style.display = mix.length ? '' : 'none';
+        if (!mix.length)
+            return void (shown.at = null);
+        // Room for both, wherever each is.
+        const [x, y] = [Math.min(...mix.map((q) => q.s.x)), Math.min(...mix.map((q) => q.s.y))];
+        const [w, h] = [Math.max(...mix.map((q) => q.s.x + q.s.w)) - x, Math.max(...mix.map((q) => q.s.y + q.s.h)) - y];
+        const { el } = shown;
+        const g = el.getContext('2d');
+        if (el.width !== w || el.height !== h)
+            [el.width, el.height] = [w, h];
+        else
+            g?.clearRect(0, 0, w, h);
+        shown.at = { ...now.s, x, y, w, h };
+        if (!g)
+            return;
+        g.imageSmoothingEnabled = false;
+        g.globalCompositeOperation = 'lighter';
+        for (const q of mix) {
+            g.globalAlpha = q.a;
+            g.drawImage(q.from, q.s.x - x, q.s.y - y);
+        }
+        if (was && k >= 1) {
+            drop(was.s);
+            this.was = null;
+            this.drawn = `${this.turn}|1`;
+        }
+    }
+    end() {
+        drop(this.now.s);
+        if (this.was)
+            drop(this.was.s);
+    }
+}
 /** Everything that makes up one time of day in one room, as painted for one setting. */
 class Group {
     el;
@@ -65,6 +149,8 @@ class Group {
     /** When the newest came, and how long they take to come in. */
     blend = { at: -Infinity, for: 0 };
     glow = 1;
+    /** How strongly they show just now: it follows, slowly, what the song makes of it. */
+    glowing = null;
     constructor(host) {
         this.el = host.ownerDocument.createElement('div');
         this.el.style.cssText = 'position:absolute;inset:0;overflow:hidden;visibility:hidden;pointer-events:none';
@@ -88,9 +174,10 @@ class Group {
         this.blend = { at: t, for: this.rays.size ? (gap > BLEND_GAP ? BLEND_FIRST : Math.min(gap, BLEND)) : 0 };
         for (const s of sheets) {
             const r = this.rays.get(s.slot);
-            const next = r?.was ?? this.canvas(s.z, 'transform, opacity');
-            this.lay(next, s);
-            this.rays.set(s.slot, { now: next, was: r?.now ?? null });
+            if (r)
+                r.next(s);
+            else
+                this.rays.set(s.slot, new Shaft(this.canvas(s.z, 'transform, opacity'), s));
         }
     }
     lay(l, s) {
@@ -136,19 +223,15 @@ class Group {
             put(l);
         }
         const k = this.blend.for ? Math.min(1, Math.max(0, (t - this.blend.at) / this.blend.for)) : 1;
-        const fade = (l, a) => {
-            const o = (wanted.rays ? a : 0).toFixed(3);
-            if (l.el.style.opacity !== o)
-                l.el.style.opacity = o;
-        };
-        for (const { now, was } of this.rays.values()) {
-            put(now);
-            fade(now, this.glow * k);
-            if (!was)
-                continue;
-            if (k < 1)
-                put(was);
-            fade(was, this.glow * (1 - k));
+        const had = this.glowing;
+        this.glowing = { a: had ? had.a + (this.glow - had.a) * (1 - Math.exp(-Math.max(0, t - had.t) / GLOW)) : this.glow, t };
+        const o = (wanted.rays ? this.glowing.a : 0).toFixed(3);
+        for (const r of this.rays.values()) {
+            if (wanted.rays)
+                r.blend(k);
+            put(r.shown);
+            if (r.shown.el.style.opacity !== o)
+                r.shown.el.style.opacity = o;
         }
     }
     show(on, opacity = 1, z = 0) {
@@ -161,6 +244,8 @@ class Group {
             this.el.style.zIndex = String(z);
     }
     remove() {
+        for (const r of this.rays.values())
+            r.end();
         this.el.remove();
     }
 }

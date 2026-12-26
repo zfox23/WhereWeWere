@@ -36,6 +36,8 @@ export declare class Px {
     behind?: Px;
     /** Of a finished layer: which rows have nothing on them (0), and which are solid all along (2). */
     rows?: Uint8Array;
+    /** How many places to each pixel there are to draw at, each way (see `Fine`). */
+    readonly fine: number;
     constructor(w: number, h: number);
     /** One made of pixels there already. */
     static of(w: number, h: number, data: Uint8ClampedArray<ArrayBuffer>): Px;
@@ -57,3 +59,10 @@ export declare class Px {
     /** A 1-px outline around everything drawn (for hover highlights). */
     outline(c: RGB): Px;
 }
+/**
+ * Draw something at (x, y) that reaches no further than `r` from there, finely
+ * (see `Fine`). `shows`: only on pixels it says (for what's behind something).
+ */
+export declare function smoothly(p: Px, x: number, y: number, r: number, draw: (q: Px) => void, shows?: (x: number, y: number) => boolean): void;
+/** A speck of something, `w`×`h`, wherever it is: shared by the pixels it's over. */
+export declare function drift(p: Px, x: number, y: number, c: RGB, a?: number, w?: number, h?: number): void;

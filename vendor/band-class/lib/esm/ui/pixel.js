@@ -131,6 +131,8 @@ export class Px {
     behind;
     /** Of a finished layer: which rows have nothing on them (0), and which are solid all along (2). */
     rows;
+    /** How many places to each pixel there are to draw at, each way (see `Fine`). */
+    fine = 1;
     constructor(w, h) {
         this.w = w;
         this.h = h;
@@ -333,5 +335,135 @@ export class Px {
             }
         }
         return out;
+    }
+}
+/** Places to a pixel, each way, for what's drawn finely. */
+const FINE = 3;
+/**
+ * Somewhere to draw something small that moves, FINE times as finely as the
+ * picture, and lay it down with as much of it on each pixel as falls there: it
+ * glides, where it would hop from pixel to pixel, each part of it when it
+ * suited. Whatever draws on it goes by the same coordinates as ever; what's
+ * rounded for the pixels' sake can be left as it is where `p.fine` is more than 1.
+ */
+class Fine extends Px {
+    size;
+    fine = FINE;
+    /** How far there's anything on it (left, top, right, bottom), so that the rest needn't be looked at. */
+    used = [Infinity, Infinity, 0, 0];
+    /** `size`: across and down, in the picture's own px. */
+    constructor(size) {
+        super(size * FINE, size * FINE);
+        this.size = size;
+        this.glass = true;
+    }
+    block(x0, y0, w, h, c, a) {
+        const d = this.data;
+        const x1 = Math.min(this.w, x0 + w);
+        const y1 = Math.min(this.h, y0 + h);
+        x0 = Math.max(0, x0);
+        y0 = Math.max(0, y0);
+        if (x1 <= x0 || y1 <= y0)
+            return;
+        const { used } = this;
+        if (x0 < used[0])
+            used[0] = x0;
+        if (y0 < used[1])
+            used[1] = y0;
+        if (x1 > used[2])
+            used[2] = x1;
+        if (y1 > used[3])
+            used[3] = y1;
+        for (let y = y0; y < y1; y++)
+            for (let x = x0, i = (y * this.w + x) * 4; x < x1; x++, i += 4) {
+                if (a < 1) {
+                    lay(d, i, c[0], c[1], c[2], a);
+                    continue;
+                }
+                d[i] = c[0];
+                d[i + 1] = c[1];
+                d[i + 2] = c[2];
+                d[i + 3] = 255;
+            }
+    }
+    set(x, y, c, a = 1) {
+        if (a > 0)
+            this.block(Math.round((x + this.ox) * FINE), Math.round((y + this.oy) * FINE), FINE, FINE, c, a);
+    }
+    rect(x, y, w, h, c, a = 1) {
+        if (a > 0)
+            this.block(Math.round((x + this.ox) * FINE), Math.round((y + this.oy) * FINE), Math.max(1, Math.round(w * FINE)), Math.max(1, Math.round(h * FINE)), c, a);
+    }
+    line(x0, y0, x1, y1, c, a = 1) {
+        const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) * (a < 1 ? 1 : 2)));
+        for (let i = 0; i <= n; i++)
+            this.set(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, c, a);
+    }
+}
+const kept = new Map();
+/**
+ * Draw something at (x, y) that reaches no further than `r` from there, finely
+ * (see `Fine`). `shows`: only on pixels it says (for what's behind something).
+ */
+export function smoothly(p, x, y, r, draw, shows) {
+    // (Of a few sizes, to use again.)
+    const size = Math.ceil((r * 2 + 2) / 8) * 8;
+    let q = kept.get(size);
+    if (!q)
+        kept.set(size, (q = new Fine(size)));
+    const half = size / 2;
+    const [cx, cy] = [Math.round(x), Math.round(y)];
+    if (cx + p.ox < -half || cx + p.ox > p.w + half || cy + p.oy < -half || cy + p.oy > p.h + half)
+        return;
+    const d = q.data;
+    const { used } = q;
+    // (Only what was drawn on last time wants wiping.)
+    for (let y = used[1]; y < used[3]; y++)
+        d.fill(0, (y * q.w + used[0]) * 4, (y * q.w + used[2]) * 4);
+    used[0] = used[1] = Infinity;
+    used[2] = used[3] = 0;
+    [q.ox, q.oy] = [half - cx, half - cy];
+    draw(q);
+    const row = q.w * 4;
+    const all = 255 * FINE * FINE;
+    const ends = [Math.ceil(used[2] / FINE), Math.ceil(used[3] / FINE)];
+    const starts = [Math.floor(used[0] / FINE), Math.floor(used[1] / FINE)];
+    for (let j = starts[1]; j < ends[1]; j++)
+        for (let i = starts[0]; i < ends[0]; i++) {
+            let r0 = 0;
+            let g0 = 0;
+            let b0 = 0;
+            let a0 = 0;
+            for (let v = 0, o = j * FINE * row + i * FINE * 4; v < FINE; v++, o += row)
+                for (let u = 0; u < FINE * 4; u += 4) {
+                    const a = d[o + u + 3];
+                    if (!a)
+                        continue;
+                    r0 += d[o + u] * a;
+                    g0 += d[o + u + 1] * a;
+                    b0 += d[o + u + 2] * a;
+                    a0 += a;
+                }
+            if (!a0)
+                continue;
+            const px = i - q.ox;
+            const py = j - q.oy;
+            if (!shows || shows(px, py))
+                p.set(px, py, [r0 / a0, g0 / a0, b0 / a0], a0 / all);
+        }
+}
+/** A speck of something, `w`×`h`, wherever it is: shared by the pixels it's over. */
+export function drift(p, x, y, c, a = 1, w = 1, h = 1) {
+    if (a <= 0)
+        return;
+    const [x0, y0] = [Math.floor(x), Math.floor(y)];
+    for (let j = y0; j < y + h; j++) {
+        const v = Math.min(j + 1, y + h) - Math.max(j, y);
+        if (v > 0.02)
+            for (let i = x0; i < x + w; i++) {
+                const u = Math.min(i + 1, x + w) - Math.max(i, x);
+                if (u > 0.02)
+                    p.set(i, j, c, a * u * v);
+            }
     }
 }

@@ -44,6 +44,8 @@ export class DesktopEar {
     was = new Float64Array(BANDS);
     /** Bass, middle and highs: as last told, as shown, and the most there's been lately. */
     parts = [0, 0, 0];
+    /** The same, without the jitter from one time it's told to the next. */
+    steady = [0, 0, 0];
     shown = [0, 0, 0];
     tops = [0, 0, 0];
     topAll = 0;
@@ -206,12 +208,15 @@ export class DesktopEar {
     now(t) {
         const dt = Math.min(0.25, Math.max(0, t - this.last));
         this.last = t;
+        const near = 1 - Math.exp(-dt / 0.045);
+        this.steady = this.steady.map((v, k) => v + (this.parts[k] - v) * near);
         const on = t - this.told < DEAF && t - this.loudAt < SETTLES;
         this.amount += ((on ? 1 : 0) - this.amount) * (1 - Math.exp(-dt / (on ? 0.15 : 0.5)));
-        // Quick to come up, slower to fall.
+        // Quick to come up, slower to fall; the bass kicks, the rest flows. (Light that followed every note would only flicker.)
         this.shown = this.shown.map((v, k) => {
-            const to = on ? this.parts[k] : 0;
-            return v + (to - v) * (1 - Math.exp(-dt / (to > v ? 0.025 : 0.13)));
+            const to = on ? this.steady[k] : 0;
+            const [up, down] = k ? [0.07, 0.32] : [0.025, 0.19];
+            return v + (to - v) * (1 - Math.exp(-dt / (to > v ? up : down)));
         });
         // On with the beat: a little fast or slow until it's where it's been found to be.
         const rate = this.bpm / 60;

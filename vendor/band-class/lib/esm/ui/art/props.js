@@ -6,6 +6,7 @@
 import { WALL_PROPS, modifierGroupOf } from '../../core/catalog';
 import { Px, hex, mix, rng } from '../pixel';
 import { bayer, vivid } from './canvas';
+import { PLAIN, isBoard, standBoard } from './boards';
 import { dip } from './dance';
 import { INK, asBigAs, blob, box, ell, flat, glowAt, limb, mod, over, paint, plant, poly, ramp, shadow, wire } from './stage';
 import { bigText, cat, dog, isDark, lamp, steam } from './scenery';
@@ -35,7 +36,7 @@ export function dressRoom(c, who, things = []) {
     }
     asBigAs(c, c.gear[0], c.gear[1], () => gear(c, who.instrument));
     for (const t of things)
-        put(c, t);
+        put(c, t, who.scene.kit);
     lighting(c, pick('light') ?? 'natural');
     weather(c, pick('weather') ?? 'clear');
 }
@@ -46,6 +47,8 @@ function onEasel(c, id, x, y) {
         onWall(c, id, x, y - 54, c.near);
     });
 }
+/** Where the ground's deep in snow: skis are stuck in it. */
+const SNOWY = new Set(['tahoe']);
 /** Room for the largest of them, about its foot. */
 const [PUT_W, PUT_H, PUT_UP] = [260, 190, 140];
 /**
@@ -53,7 +56,7 @@ const [PUT_W, PUT_H, PUT_UP] = [260, 190, 140];
  * so that whoever stands behind it is behind it (see `Placed`). What hangs on
  * a wall is part of the wall.
  */
-function put(c, { id, ...at }) {
+function put(c, { id, finish, ...at }, kit) {
     const [x, y] = [Math.round(at.x), Math.round(at.y)];
     if (id === 'string-lights')
         return stringLights(c);
@@ -65,7 +68,11 @@ function put(c, { id, ...at }) {
     [px.ox, px.oy] = [PUT_W / 2 - x, PUT_UP - y];
     const [live, emit] = [c.live.length, c.emitNear.length];
     c.near = px;
-    if (hung)
+    if (isBoard(id)) {
+        shadow(px, x, y, Math.round(11 * c.size), 0.28);
+        standBoard(px, id, x, y, c.size, finish ?? PLAIN, c.outdoors && SNOWY.has(kit) ? 0.08 : 0);
+    }
+    else if (hung)
         onEasel(c, id, x, y);
     else
         asBigAs(c, x, y, () => onFloor(c, id, x, y));

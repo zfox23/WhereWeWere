@@ -7,7 +7,7 @@
  * Tones run dark to light. Things painted on the background are in their
  * final colours: `dye` gives a set of colours the hour's light first.
  */
-import { hex, mix } from '../pixel';
+import { drift, hex, mix } from '../pixel';
 import { skyPainted } from './heavens';
 import { bayer, noise, rough, speck, tone } from './canvas';
 import { laid, INK, blob, ell, glowAt, limb, mod, paint, ramp, shadow } from './stage';
@@ -444,12 +444,16 @@ export function campfire(p, x, y, m, s) {
             const v = j / (30 * s);
             const n = noise(i / 3.4, (j + m.clock * 34) / 8, 4);
             const f = (1 - (i / (9 * s)) ** 2 * (0.6 + v) - v * 1.15) * (0.85 + 0.35 * m.energy + 0.3 * m.bass * m.pulse) + (n - 0.5) * 1.3 - 0.12;
-            if (f > 0.05)
-                p.set(x + i, y - 3 * s - j, tone(cols, Math.min(0.99, f * 1.3), Math.round(x + i), j));
+            // (From one colour into the next, and thin at its edges: dithered, it would crackle.)
+            if (f > 0) {
+                const v = Math.min(cols.length - 1.001, f * 1.3 * cols.length - 0.5);
+                const k = Math.max(0, Math.floor(v));
+                p.set(x + i, y - 3 * s - j, mix(cols[k], cols[k + 1], Math.max(0, v - k)), Math.min(1, f * 9));
+            }
         }
     for (let q = 0; q < 10; q++) {
         const a = mod(m.clock * 0.6 + q * 0.37, 1);
-        p.set(x - 8 + ((q * 13) % 17) + Math.sin(a * 7 + q) * 6, y - 16 - a * 56, [255, 206, 110], (1 - a) * Math.min(1, 0.4 + m.energy));
+        drift(p, x - 8 + ((q * 13) % 17) + Math.sin(a * 7 + q) * 6, y - 16 - a * 56, [255, 206, 110], Math.min(1, a * 8) * (1 - a) * Math.min(1, 0.4 + m.energy));
     }
     glowAt(p, x, y - 8, 90 * s, 56 * s, [255, 150, 70], 0.42 + 0.2 * m.pulse);
 }

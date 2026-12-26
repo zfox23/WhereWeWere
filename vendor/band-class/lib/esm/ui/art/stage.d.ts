@@ -15,6 +15,7 @@ import { blob, box, ell, flat, limb, paint, poly, ramp, screen, type Light, type
 import type { Character } from '../../core/state';
 import type { Hearing } from '../tempo';
 import { type Ground, type Heaven, type Now } from './heavens';
+import type { Finish } from './boards';
 import { type Airspace, type Beam, type Depths, type Flyer } from './rays';
 import { type FigureLight, type Palette } from './figure';
 export declare const CORE_W = 480;
@@ -113,6 +114,8 @@ export interface Thing {
     id: string;
     x: number;
     y: number;
+    /** What skis and snowboards look like (boards.ts). */
+    finish?: Finish;
 }
 /** One that's been put there: its picture, once it's lit; what moves on it; and where its foot is, for who's in front of whom. */
 export interface Placed {

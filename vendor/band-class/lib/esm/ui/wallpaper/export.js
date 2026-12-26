@@ -17,7 +17,7 @@ export function wallpaperScene(o) {
     return {
         v: 1, title: o.title, kit: o.kit, hour: o.hour, cycles: o.cycles ?? 0, frame: o.frame,
         flipped: Object.fromEntries(Object.entries(o.flipped).filter(([, on]) => on)),
-        things: o.things.map(({ id, x, y }) => ({ id, x: Math.round(x), y: Math.round(y) })),
+        things: o.things.map(({ id, x, y, finish }) => ({ id, x: Math.round(x), y: Math.round(y), ...(finish ? { finish: { skin: finish.skin, colours: finish.colours } } : {}) })),
         cast: o.cast.map(({ character, pal, at }, i) => ({ key: `p${i}`, character: costume(character), pal, at: at && [Math.round(at[0]), Math.round(at[1])] })),
     };
 }

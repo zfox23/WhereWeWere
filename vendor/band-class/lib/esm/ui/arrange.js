@@ -5,9 +5,10 @@
  * room; it's nothing to do with anybody's class.
  */
 import { KITS, MODIFIER_GROUPS, WALL_PROPS, sizeIn } from '../core/catalog';
+import { BOARDS, BOARD_SIZE, PLAIN, anotherPalette, anotherSkin, isBoard, isColours, isSkin } from './art/boards';
 import { STAND, TIMES } from './art/stage';
-/** What can be put in a room. */
-export const OBJECTS = MODIFIER_GROUPS.find((g) => g.id === 'props').items;
+/** What can be put in a room: students' props, and some that are only for this. */
+export const OBJECTS = [...MODIFIER_GROUPS.find((g) => g.id === 'props').items, ...BOARDS];
 /** What a wallpaper shows of a room: at 6 screen px to each of these, all of a 4K screen. */
 export const WALL_W = 640;
 export const WALL_H = 360;
@@ -18,9 +19,9 @@ export const FRAME_Y = [10, 60];
 export const FRAME = [80, 40];
 const FRAMES = { tahoe: [60, 50] };
 export const plainRoom = (kit) => ({ things: [], pins: {}, frame: FRAMES[kit] ?? FRAME, cycles: 0 });
-/** The most cycles an hour (a day in half a minute), and how many there are when they're first switched on (ten minutes). */
+/** The most cycles an hour (a day in half a minute), and how many there are when they're first switched on (four minutes). */
 export const MOST_CYCLES = 120;
-export const USUAL_CYCLES = 6;
+export const USUAL_CYCLES = 15;
 /** How much further round the day it is, `seconds` on (0 dawn ... 4 dawn again). */
 export const cycled = (cycles, seconds) => (cycles / 3600) * seconds * TIMES.length;
 /** So many seconds, said shortly. */
@@ -29,6 +30,10 @@ export const MOST_THINGS = 40;
 const KEY = 'wwp.band.debug.arranged.v1';
 const num = (v, a, b) => typeof v === 'number' && v >= a && v <= b;
 const isPt = (v) => Array.isArray(v) && v.length === 2 && v.every((n) => num(n, -2000, 2000));
+const cleanFinish = (v) => {
+    const f = (v && typeof v === 'object' ? v : {});
+    return { skin: isSkin(f.skin) ? f.skin : PLAIN.skin, colours: isColours(f.colours) ? f.colours : PLAIN.colours };
+};
 /** Arrangements as they were kept, without whatever makes no sense. */
 export function cleanArranged(v) {
     const out = {};
@@ -40,7 +45,7 @@ export function cleanArranged(v) {
         const things = (Array.isArray(a.things) ? a.things : []).filter((t) => t && OBJECTS.some((o) => o.id === t.id) && isPt([t.x, t.y])).slice(0, MOST_THINGS);
         const pins = Object.fromEntries(Object.entries(a.pins ?? {}).filter(([, p]) => isPt(p)));
         const f = a.frame;
-        out[kit] = { things: things.map(({ id, x, y }, i) => ({ id, x, y, key: `k${i}` })), pins, frame: isPt(f) && num(f[0], ...FRAME_X) && num(f[1], ...FRAME_Y) ? f : plainRoom(kit).frame, cycles: num(a.cycles, 0, MOST_CYCLES) ? a.cycles : 0 };
+        out[kit] = { things: things.map((t, i) => ({ id: t.id, x: t.x, y: t.y, key: `k${i}`, ...(isBoard(t.id) ? { finish: cleanFinish(t.finish) } : {}) })), pins, frame: isPt(f) && num(f[0], ...FRAME_X) && num(f[1], ...FRAME_Y) ? f : plainRoom(kit).frame, cycles: num(a.cycles, 0, MOST_CYCLES) ? a.cycles : 0 };
     }
     return out;
 }
@@ -66,13 +71,13 @@ export function newThing(id, kit, there, middle) {
     const y = hangs(id, kit) ? 80 : 284;
     const steps = [44, -44, 88, -88, 132, -132, 176, -176, 0];
     const free = steps.map((dx) => middle + dx).find((x) => !there.some((t) => Math.abs(t.x - x) < 22 && Math.abs(t.y - y) < 30));
-    return { id, key: `n${++made}`, x: Math.round(free ?? middle + ((made * 37) % 260) - 130), y };
+    return { id, ...(isBoard(id) ? { finish: { skin: anotherSkin(), colours: anotherPalette() } } : {}), key: `n${++made}`, x: Math.round(free ?? middle + ((made * 37) % 260) - 130), y };
 }
 /** Whether an object hangs on the wall here, from (x, y), rather than standing there. */
 export const hangs = (id, kit) => WALL_PROPS.has(id) && !!KITS.find((k) => k.id === kit)?.indoor;
 /** How much room each takes up (px, where people are full size): across, and up. */
 const TAKES = {
-    lamp: [28, 82], balloons: [46, 82], bicycle: [58, 38], dog: [78, 38], telescope: [40, 50], plant: [48, 56], suitcase: [36, 34], turntable: [42, 36], camera: [26, 42], skateboard: [44, 14],
+    lamp: [28, 82], balloons: [46, 82], bicycle: [58, 38], dog: [78, 38], telescope: [40, 50], plant: [48, 56], suitcase: [36, 34], turntable: [42, 36], camera: [26, 42], skateboard: [44, 14], ...BOARD_SIZE,
 };
 const HUNG = { poster: [36, 48], map: [52, 36], 'neon-sign': [56, 24] };
 /** Where an object is, to take hold of. (The lights go right across: take them down from the list.) */
