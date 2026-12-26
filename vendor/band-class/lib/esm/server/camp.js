@@ -10,6 +10,7 @@ import { classHas, classOf } from './class';
 import { askForJson } from './draft';
 import { Refusal } from './http';
 import { CampHub } from './hub';
+import { Opinions } from './opinions';
 import { findOther, mayVisit, peopleById } from './people';
 import { TALK_SYSTEM, linesFromReply, talkMessage } from './talk';
 import { forgetDisguises, tellsOf } from './tells';
@@ -35,11 +36,14 @@ export class Camps {
     host;
     journal;
     hub = new CampHub();
+    /** What they make of each other. */
+    opinions;
     constructor(host, 
     /** Where each person's own copy of what's said goes. */
     journal) {
         this.host = host;
         this.journal = journal;
+        this.opinions = new Opinions(host, this);
     }
     get db() {
         return this.host.db;
@@ -290,6 +294,7 @@ export class Camps {
     writing = new Set();
     async settled() {
         await Promise.all(this.writing);
+        await this.opinions.settled();
     }
     write(camp, talk, a, b) {
         const work = this.compose(camp, talk, a, b)
@@ -359,6 +364,8 @@ export class Camps {
                 this.hub.steer(camp.id, p.key, { ...s, until });
         }
         this.hub.send(camp.id, { type: 'talk', talk: toTalk(row) });
+        if (row.status === 'done')
+            this.opinions.afterTalk(camp, a.key, b.key, row.alone === true);
     }
     // --- by themselves ------------------------------------------------------------------------
     /** Characters standing together get talking now and then, at camps someone still looks in on. */

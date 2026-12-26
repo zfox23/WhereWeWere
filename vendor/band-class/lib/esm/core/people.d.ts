@@ -54,13 +54,14 @@ export interface GuestNote {
     removable: boolean;
 }
 /**
- * What a character may draw on in conversation, beyond their card. Each is
+ * What a character may draw on in conversation, and in what they make of
+ * others (core/opinions.ts), beyond their card. Each is
  * ticked by their person, for each character at each camp; all off at first.
  * Hard subjects and margin notes are left out whatever is ticked.
  */
 export declare const SHARES: readonly [{
     readonly id: 'story';
-    readonly label: 'Their story may come up in conversation';
+    readonly label: 'Their story may come up';
     readonly hint: 'With their familiar, sidekick, room and the line that sums them up.';
 }, {
     readonly id: 'universe';

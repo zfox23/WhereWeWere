@@ -65,6 +65,15 @@ A click or a tap on somebody opens their page. With sound on, you hear whoever's
 - A talk at camp stays in your journal after the camp closes or somebody leaves. If you redraft a student, their old talks stay, marked "before the redraft", and the new version doesn't remember them.
 - Scroll or pinch to zoom in on their room, and drag to move about in it.
 
+## Who's who, at Band Camp
+
+**Who's who**, at the top of a camp, has what the characters there make of each other. Choose one of them, and whether to see everybody as they do, or them as everybody does. Tap a name for the whole of it. A character's card shows what they and whoever you're walking think of each other.
+
+- **Ask what they make of each other** says how many requests that is before it starts: one for each character, and one for every five who answer. Ten characters take 12. It only ever writes what's missing, so bringing somebody new costs less.
+- Whoever is guessing isn't told the other's story, only what anyone at camp can see and hear. The other's answer, under the guesses, says how near they came.
+- When two who've been asked talk, their opinions are looked at again: one request, or two if there's something new to answer. For talks they have by themselves, that's at most six times a day at each camp. Under each opinion is when they last thought about it, and **1 earlier** (or more) opens what they thought before.
+- Redrafted students start with no opinions, and nobody has any of them.
+
 ## The introduction
 
 What people new to someone's class are told as they look around it. Its owner writes it, in **Settings › Debug**:

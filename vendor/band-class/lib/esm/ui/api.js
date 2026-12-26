@@ -71,5 +71,9 @@ export const campApi = {
     common: (id, a, b) => ask(`/camps/${e(id)}/common?${new URLSearchParams({ a, b })}`),
     talks: (id) => ask(`/camps/${e(id)}/talks`),
     talk: (id, mine, other) => ask(`/camps/${e(id)}/talks`, 'POST', { mine, other }),
+    opinions: (id) => ask(`/camps/${e(id)}/opinions`),
+    askOpinions: (id) => ask(`/camps/${e(id)}/opinions`, 'POST'),
+    opinionHistory: (id, by, of) => ask(`/camps/${e(id)}/opinions/history?${new URLSearchParams({ by, of })}`),
+    removeOpinion: (id, opinion) => ask(`/camps/${e(id)}/opinions/${e(opinion)}`, 'DELETE'),
     removeTalk: (id, talk) => ask(`/camps/${e(id)}/talks/${e(talk)}`, 'DELETE'),
 };

@@ -122,6 +122,33 @@ CREATE INDEX IF NOT EXISTS idx_band_talks_camp ON band_talks (camp_id, created_a
 -- One conversation is written at a time.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_band_talks_writing ON band_talks (camp_id) WHERE status = 'writing';
 
+-- What the characters at a camp make of each other: one row each time one
+-- says what they think of another, the latest being what they think now. They
+-- go when either character's person leaves. `*_since`: which of the people
+-- they've been (Character.since).
+CREATE TABLE IF NOT EXISTS band_opinions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  camp_id UUID NOT NULL,
+  by_person TEXT NOT NULL,
+  by_member TEXT NOT NULL,
+  by_since TEXT,
+  of_person TEXT NOT NULL,
+  of_member TEXT NOT NULL,
+  of_since TEXT,
+  who TEXT NOT NULL,
+  think TEXT NOT NULL,
+  likes JSONB NOT NULL DEFAULT '[]'::jsonb,
+  dislikes JSONB NOT NULL DEFAULT '[]'::jsonb,
+  -- What the other says to the guesses.
+  answer TEXT NOT NULL DEFAULT '',
+  -- They were asked, or had just talked.
+  why TEXT NOT NULL DEFAULT 'asked' CHECK (why IN ('asked', 'talk')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  FOREIGN KEY (camp_id, by_person) REFERENCES band_camp_people (camp_id, person_id) ON DELETE CASCADE,
+  FOREIGN KEY (camp_id, of_person) REFERENCES band_camp_people (camp_id, person_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_band_opinions_pair ON band_opinions (camp_id, by_person, by_member, of_person, of_member, created_at DESC);
+
 -- A class's journal: what its students have said in their rooms (`kit`), and
 -- its person's own copy of what they've said at camps (`talk_id`, `camp_id`:
 -- either may be gone). `speakers`: each as they were then (JournalSpeaker in

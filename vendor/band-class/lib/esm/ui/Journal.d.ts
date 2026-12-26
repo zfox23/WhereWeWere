@@ -19,6 +19,11 @@ export interface Drawn {
 }
 /** What those in a conversation speak in: the liveliest of their own colours, and never two that look alike. */
 export declare function voices(palettes: readonly (Palette | null)[]): string[];
+/** Head and shoulders. */
+export declare function Face({ who, scale }: {
+    who: Drawn;
+    scale?: number;
+}): import("react").JSX.Element;
 export declare function JournalTab({ camp, cast, talks }: {
     camp: CampView;
     cast: readonly Drawn[];

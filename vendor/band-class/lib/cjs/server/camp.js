@@ -13,6 +13,7 @@ const class_1 = require("./class");
 const draft_1 = require("./draft");
 const http_1 = require("./http");
 const hub_1 = require("./hub");
+const opinions_1 = require("./opinions");
 const people_1 = require("./people");
 const talk_1 = require("./talk");
 const tells_1 = require("./tells");
@@ -38,11 +39,14 @@ class Camps {
     host;
     journal;
     hub = new hub_1.CampHub();
+    /** What they make of each other. */
+    opinions;
     constructor(host, 
     /** Where each person's own copy of what's said goes. */
     journal) {
         this.host = host;
         this.journal = journal;
+        this.opinions = new opinions_1.Opinions(host, this);
     }
     get db() {
         return this.host.db;
@@ -293,6 +297,7 @@ class Camps {
     writing = new Set();
     async settled() {
         await Promise.all(this.writing);
+        await this.opinions.settled();
     }
     write(camp, talk, a, b) {
         const work = this.compose(camp, talk, a, b)
@@ -362,6 +367,8 @@ class Camps {
                 this.hub.steer(camp.id, p.key, { ...s, until });
         }
         this.hub.send(camp.id, { type: 'talk', talk: toTalk(row) });
+        if (row.status === 'done')
+            this.opinions.afterTalk(camp, a.key, b.key, row.alone === true);
     }
     // --- by themselves ------------------------------------------------------------------------
     /** Characters standing together get talking now and then, at camps someone still looks in on. */

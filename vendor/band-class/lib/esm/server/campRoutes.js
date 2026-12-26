@@ -17,6 +17,10 @@
  *   GET    /camps/:id/talks              the journal
  *   POST   /camps/:id/talks              { mine, other } -> the conversation, not written yet
  *   DELETE /camps/:id/talks/:talk
+ *   GET    /camps/:id/opinions           what they make of each other, and what's missing
+ *   POST   /camps/:id/opinions           ask everyone who hasn't said
+ *   GET    /camps/:id/opinions/history   ?by&of: what one has made of another, newest first
+ *   DELETE /camps/:id/opinions/:opinion
  *   GET    /camps/:id/art/:person/:art, /camps/:id/preview/:person?song_key
  */
 import { bodyOf, ownId, param, route, sendMedia, sizeParam, songParam } from './http';
@@ -45,6 +49,10 @@ export function mountCampRoutes(router, host, camps) {
     router.get('/camps/:id/talks', route('loading the journal', (req) => camps.talks(me(req), id(req))));
     router.post('/camps/:id/talks', route('getting them talking', (req) => camps.talk(me(req), id(req), bodyOf(req))));
     router.delete('/camps/:id/talks/:talk', route('taking it out of the journal', (req) => camps.removeTalk(me(req), id(req), ownId(req, 'talk'))));
+    router.get('/camps/:id/opinions', route('loading what they think', (req) => camps.opinions.view(me(req), id(req))));
+    router.post('/camps/:id/opinions', route('asking them', (req) => camps.opinions.ask(me(req), id(req))));
+    router.get('/camps/:id/opinions/history', route('looking back', (req) => camps.opinions.history(me(req), id(req), req.query.by, req.query.of)));
+    router.delete('/camps/:id/opinions/:opinion', route('taking it out', (req) => camps.opinions.remove(me(req), id(req), ownId(req, 'opinion'))));
     router.get('/camps/:id/art/:person/:art', route('loading a cover', async (req, res) => {
         const [owner, art] = [param(req, 'person'), ownId(req, 'art')];
         sendMedia(res, (await camps.has(me(req), id(req), owner, { art })) ? await host.media.art(owner, art, sizeParam(req)) : null);

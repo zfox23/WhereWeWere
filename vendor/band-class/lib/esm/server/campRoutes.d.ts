@@ -17,6 +17,10 @@
  *   GET    /camps/:id/talks              the journal
  *   POST   /camps/:id/talks              { mine, other } -> the conversation, not written yet
  *   DELETE /camps/:id/talks/:talk
+ *   GET    /camps/:id/opinions           what they make of each other, and what's missing
+ *   POST   /camps/:id/opinions           ask everyone who hasn't said
+ *   GET    /camps/:id/opinions/history   ?by&of: what one has made of another, newest first
+ *   DELETE /camps/:id/opinions/:opinion
  *   GET    /camps/:id/art/:person/:art, /camps/:id/preview/:person?song_key
  */
 import type { Router } from 'express';

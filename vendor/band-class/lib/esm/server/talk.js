@@ -33,7 +33,8 @@ Write what these two say when they get talking.
 Reply with ONE JSON object and nothing else: {"lines": [{"by": "a" or "b", "text": "..."}, ...]}`;
 const month = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const list = (lead, items) => (items.length ? `${lead}\n${items.map((x) => `- ${x}`).join('\n')}` : '');
-function about(tag, s, classmates) {
+/** All the LLM is told of somebody whose words it writes. */
+export function about(tag, s, classmates) {
     const { character: c, stats, from, to } = s.member;
     const t = s.tells;
     const room = KITS.find((k) => k.id === c.scene.kit);
@@ -84,7 +85,7 @@ export function talkMessage(a, b, common, scene) {
     ].join('\n');
 }
 /** What someone is called: "Wren" for Wren Hollis. */
-const calledOf = (name) => name.trim().split(/\s+/)[0] ?? '';
+export const calledOf = (name) => name.trim().split(/\s+/)[0] ?? '';
 function sameClass(a, b, names, common, flicker) {
     const order = common.earlier ? ` ${names[common.earlier]}’s chapter came before ${names[common.earlier === 'a' ? 'b' : 'a']}’s.` : '';
     const tied = [a.tells.universe?.ties, b.tells.universe?.ties].some((t) => t && [names.a, names.b].some((n) => n.length > 1 && t.includes(n)));

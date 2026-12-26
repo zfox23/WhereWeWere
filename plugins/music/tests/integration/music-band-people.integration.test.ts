@@ -446,6 +446,125 @@ describe('music: band class with other people', () => {
       expect((await as(liv).get(c.at)).status).toBe(404);
     });
 
+    describe('what they make of each other', () => {
+      const view = (x: string, likes = ['early starts']) => ({ who: `${x} to me.`, think: `I think ${x}.`, likes, dislikes: ['hums'] });
+      /** What the LLM says of the first `n` others. */
+      const views = (n: number, x: string) => JSON.stringify({ opinions: Array.from({ length: n }, (_, i) => ({ of: `p${i + 1}`, ...view(`${x}${i + 1}`) })) });
+      const answers = (n: number, x = 'Answer') => JSON.stringify({ answers: Array.from({ length: n }, (_, i) => ({ to: `g${i + 1}`, says: `${x} ${i + 1}.` })) });
+      const opinions = async (c: { at: string }, who: TestUser | null = ME) => (await as(who).get(`${c.at}/opinions`).expect(200)).body;
+      const history = async (c: { at: string }, by: string, of: string, who: TestUser | null = ME) => as(who).get(`${c.at}/opinions/history?${new URLSearchParams({ by, of })}`);
+      /** Wren and Ash are Zach's; Otis is Liv's. */
+      async function named(story = { zach: true, liv: true }) {
+        const c = await camp(story);
+        for (const [who, key, name] of [[ME, c.mine[0], 'Wren'], [ME, c.mine[1], 'Ash'], [liv, c.hers[0], 'Otis']] as const)
+          await as(who).patch(`${B}/characters/${key.split(':')[1]}`, { name, note: 'PRIVATE', sections: { who: `${name.toUpperCase()}-STORY` } }).expect(200);
+        return c;
+      }
+      async function asked() {
+        const c = await named();
+        llm.replies = [views(2, 'A'), views(2, 'B'), views(2, 'C'), answers(6)];
+        await as(liv).post(`${c.at}/opinions`).expect(200);
+        await band.camps.settled();
+        llm.prompts = [];
+        return c;
+      }
+      async function talk(c: { at: string; mine: string[]; hers: string[] }, after: string[]) {
+        llm.replies = [conversation, ...after];
+        await as(ME).post(`${c.at}/talks`, { mine: c.mine[0], other: c.hers[0] }).expect(200);
+        await band.camps.settled();
+      }
+
+      it('asks each once about all the others, who are told of only as they’re seen; then has them answer', async () => {
+        const c = await named({ zach: true, liv: false });
+        expect(await opinions(c)).toMatchObject({ opinions: [], missing: 6, calls: 4, asking: null });
+        llm.replies = [views(2, 'A'), views(2, 'B'), views(2, 'C'), answers(6)];
+        const began = await as(liv).post(`${c.at}/opinions`).expect(200);
+        expect(began.body.asking).toMatchObject({ total: 4 });
+        await band.camps.settled();
+        expect(llm.prompts).toHaveLength(4);
+        for (const p of llm.prompts.slice(0, 3)) {
+          const [self, ...others] = p.split(/\n\nP\d: /);
+          expect(others).toHaveLength(2);
+          expect(others.join()).not.toContain('-STORY');
+          expect(self).toMatch(self.includes('Otis') ? /story is private/ : /(WREN|ASH)-STORY/);
+        }
+        expect(llm.prompts[3]).toMatch(/WREN-STORY/);
+        expect(llm.prompts.join()).not.toMatch(/PRIVATE|OTIS-STORY/);
+        const all = await opinions(c);
+        expect(all).toMatchObject({ missing: 0, unanswered: 0, calls: 0, asking: null, error: null });
+        expect(all.opinions).toHaveLength(6);
+        for (const o of all.opinions) expect(o).toMatchObject({ why: 'asked', versions: 1, old: false, removable: true, likes: ['early starts'], answer: expect.stringMatching(/^Answer \d\.$/) });
+        expect((await opinions(c, liv)).opinions.filter((o: any) => !o.removable)).toHaveLength(2); // Wren and Ash's of each other
+        // Nothing's left to ask; and it's for those at the camp.
+        expect((await as(ME).post(`${c.at}/opinions`)).status).toBe(409);
+        for (const p of ['', `/history?${new URLSearchParams({ by: c.mine[0], of: c.hers[0] })}`]) expect((await as(sam).get(`${c.at}/opinions${p}`)).status).toBe(404);
+      });
+
+      it('changes two minds when they’ve talked, without their stories, and keeps what they thought before', async () => {
+        const c = await asked();
+        await talk(c, [JSON.stringify({ a_of_b: view('Changed', ['late starts']), b_of_a: view('Still') }), answers(1, 'New')]);
+        expect(llm.prompts).toHaveLength(3);
+        expect(llm.prompts[1]).toContain('Wren: You again.');
+        expect(llm.prompts[1]).not.toMatch(/-STORY|PRIVATE/);
+        const { opinions: all } = await opinions(c);
+        expect(all).toHaveLength(6);
+        expect(all.find((o: any) => o.by === c.mine[0] && o.of === c.hers[0])).toMatchObject({ who: 'Changed to me.', why: 'talk', versions: 2, answer: 'New 1.' });
+        // The same guesses: what was said to them still goes.
+        expect(all.find((o: any) => o.by === c.hers[0] && o.of === c.mine[0])).toMatchObject({ who: 'Still to me.', versions: 2, answer: expect.stringMatching(/^Answer/) });
+        const past = (await history(c, c.mine[0], c.hers[0], liv)).body;
+        expect(past.map((o: any) => [o.who, o.why])).toEqual([['Changed to me.', 'talk'], [expect.stringMatching(/^[ABC]\d to me\.$/), 'asked']]);
+        expect(new Date(past[0].at) > new Date(past[1].at)).toBe(true);
+        // Taken out, what they thought before is what they think now.
+        await as(sam).del(`${c.at}/opinions/${past[0].id}`).expect(404);
+        await as(liv).del(`${c.at}/opinions/${past[0].id}`).expect(204);
+        expect((await opinions(c)).opinions.find((o: any) => o.by === c.mine[0] && o.of === c.hers[0])).toMatchObject({ why: 'asked', versions: 1 });
+      });
+
+      it('takes no more requests than it needs', async () => {
+        const c = await named();
+        // Nobody's been asked: a talk is only a talk.
+        await talk(c, []);
+        expect(llm.prompts).toHaveLength(1);
+        // Talks they have by themselves change minds only so often.
+        await query('DELETE FROM band_talks');
+        llm.replies = [views(2, 'A'), views(2, 'B'), views(2, 'C'), answers(6)];
+        await as(ME).post(`${c.at}/opinions`).expect(200);
+        await band.camps.settled();
+        await query(`INSERT INTO band_opinions (camp_id, by_person, by_member, of_person, of_member, who, think, why) SELECT $1, $2, 'x', $2, 'y', 'x', 'x', 'talk' FROM generate_series(1, 12)`, [c.id, zach]);
+        llm.prompts = [];
+        band.camps.opinions.afterTalk({ id: c.id, host_id: zach }, c.mine[0], c.hers[0], true);
+        await band.camps.settled();
+        expect(llm.prompts).toEqual([]);
+      });
+
+      it('writes the rest when asked again after something went wrong, and stops when nothing comes', async () => {
+        const c = await named();
+        llm.replies = [views(2, 'A'), ...Array(12).fill('nonsense')];
+        await as(ME).post(`${c.at}/opinions`).expect(200);
+        await band.camps.settled();
+        const some = await opinions(c);
+        expect(some).toMatchObject({ missing: 4, unanswered: 2, asking: null, error: expect.stringContaining('Ask again') });
+        llm.replies = [views(2, 'B'), views(2, 'C'), answers(6)];
+        await as(ME).post(`${c.at}/opinions`).expect(200);
+        await band.camps.settled();
+        expect(await opinions(c)).toMatchObject({ missing: 0, unanswered: 0, error: null });
+        llm.owners.clear();
+        expect((await as(ME).post(`${c.at}/opinions`)).status).toBe(400);
+      });
+
+      it('has somebody who’s been started over asked anew, and goes when their person does', async () => {
+        const c = await asked();
+        const id = c.mine[0].split(':')[1];
+        await query(`UPDATE music_band SET state = jsonb_set(state, ARRAY['characters', $2, 'since'], '"2026-12-25T00:00:00.000Z"') WHERE user_id = $1`, [zach, id]);
+        forgetBand(zach);
+        expect(await opinions(c)).toMatchObject({ missing: 4 });
+        expect((await history(c, c.mine[0], c.hers[0])).body).toMatchObject([{ old: true }]);
+        await as(liv).del(`${c.at}/people/${liv.id}`).expect(204);
+        expect((await query('SELECT 1 FROM band_opinions')).rowCount).toBe(2);
+        expect((await history(c, c.mine[0], c.hers[0])).status).toBe(404);
+      });
+    });
+
     it('tells everyone there what happens, as it happens', async () => {
       const c = await camp();
       const server = http.createServer(app).listen(0);

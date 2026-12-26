@@ -4,21 +4,37 @@
  * five of their characters. Everyone there sees the characters' cards; a
  * character's page opens only to those its person lets into their classroom.
  */
-import { type CampSummary, type CampView, type Common, type Steer, type Talk } from '../core';
+import { type BandMember, type CampSummary, type CampView, type Common, type Steer, type Talk, type ShareId } from '../core';
 import type { BandHost } from './host';
 import { CampHub } from './hub';
 import { Journal } from './journal';
+import { Opinions } from './opinions';
+interface CampRow {
+    id: string;
+    host_id: string;
+    name: string;
+    seed: number;
+}
+/** A character at camp whose member is still in their person's class. */
+interface Present {
+    key: string;
+    personId: string;
+    member: BandMember;
+    shares: ShareId[];
+}
 export declare class Camps {
     private readonly host;
     /** Where each person's own copy of what's said goes. */
     private readonly journal;
     readonly hub: CampHub;
+    /** What they make of each other. */
+    readonly opinions: Opinions;
     constructor(host: BandHost, 
     /** Where each person's own copy of what's said goes. */
     journal: Journal);
     private get db();
     /** The camp, for someone who has joined it. */
-    private at;
+    at(me: string, campId: string): Promise<CampRow>;
     private asHost;
     list(me: string): Promise<CampSummary[]>;
     create(me: string, name: unknown): Promise<{
@@ -31,7 +47,7 @@ export declare class Camps {
     /** Leave (oneself), or be sent home (by the host). Their characters and conversations go with them (each keeps their own copy of what was said: journal.ts). */
     leave(me: string, campId: string, personId: string): Promise<void>;
     bring(me: string, campId: string, raw: unknown): Promise<void>;
-    private present;
+    present(campId: string): Promise<Present[]>;
     view(me: string, campId: string): Promise<CampView>;
     live(me: string, campId: string): Promise<void>;
     /** Whether a cover or song belongs to a character someone has brought here. */
@@ -63,3 +79,4 @@ export declare class Camps {
     /** Look round every so often; returns how to stop. */
     start(): () => void;
 }
+export {};

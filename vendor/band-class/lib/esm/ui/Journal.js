@@ -55,7 +55,7 @@ export function voices(palettes) {
 }
 const FACE = { w: 52, h: 50 };
 /** Head and shoulders. */
-function Face({ who, scale = 1 }) {
+export function Face({ who, scale = 1 }) {
     const ref = useRef(null);
     const { character, palette } = who;
     useEffect(() => {

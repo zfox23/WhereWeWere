@@ -11,7 +11,8 @@
  * their stories.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ROOM_TALK_SYSTEM = exports.TAGS = exports.TALK_SYSTEM = exports.MAX_LINES = void 0;
+exports.ROOM_TALK_SYSTEM = exports.TAGS = exports.calledOf = exports.TALK_SYSTEM = exports.MAX_LINES = void 0;
+exports.about = about;
 exports.talkMessage = talkMessage;
 exports.roomTalkMessage = roomTalkMessage;
 exports.spokenIn = spokenIn;
@@ -40,6 +41,7 @@ Write what these two say when they get talking.
 Reply with ONE JSON object and nothing else: {"lines": [{"by": "a" or "b", "text": "..."}, ...]}`;
 const month = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const list = (lead, items) => (items.length ? `${lead}\n${items.map((x) => `- ${x}`).join('\n')}` : '');
+/** All the LLM is told of somebody whose words it writes. */
 function about(tag, s, classmates) {
     const { character: c, stats, from, to } = s.member;
     const t = s.tells;
@@ -72,7 +74,7 @@ function about(tag, s, classmates) {
 function talkMessage(a, b, common, scene) {
     const { classmates = false, flicker = false } = scene;
     // Classmates have the same person behind them: go by their own names.
-    const names = classmates ? { a: calledOf(a.member.character.name) || 'A', b: calledOf(b.member.character.name) || 'B' } : { a: a.person, b: b.person };
+    const names = classmates ? { a: (0, exports.calledOf)(a.member.character.name) || 'A', b: (0, exports.calledOf)(b.member.character.name) || 'B' } : { a: a.person, b: b.person };
     const shared = [
         ...common.artists.slice(0, 5).map((x) => `${x.name} (${(0, core_1.firstLine)(x, names)})`),
         ...common.songs.slice(0, 5).map((x) => `"${x.name}" by ${x.artist ?? 'someone'} (${(0, core_1.firstLine)(x, names)})`),
@@ -92,6 +94,7 @@ function talkMessage(a, b, common, scene) {
 }
 /** What someone is called: "Wren" for Wren Hollis. */
 const calledOf = (name) => name.trim().split(/\s+/)[0] ?? '';
+exports.calledOf = calledOf;
 function sameClass(a, b, names, common, flicker) {
     const order = common.earlier ? ` ${names[common.earlier]}’s chapter came before ${names[common.earlier === 'a' ? 'b' : 'a']}’s.` : '';
     const tied = [a.tells.universe?.ties, b.tells.universe?.ties].some((t) => t && [names.a, names.b].some((n) => n.length > 1 && t.includes(n)));
@@ -124,7 +127,7 @@ Some of them are in the same room just now. Write what they say when they get ta
 Reply with ONE JSON object and nothing else: {"lines": [{"by": "a", "text": "..."}, ...]}, where "by" is the small letter of whoever says it.`;
 const hourOf = (h) => (h < 5 ? 'the middle of the night' : h < 8 ? 'early morning' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : h < 21 ? 'evening' : 'late evening');
 function roomTalkMessage(speakers, pairs, scene, told) {
-    const called = speakers.map((s, i) => calledOf(s.member.character.name) || exports.TAGS[i].toUpperCase());
+    const called = speakers.map((s, i) => (0, exports.calledOf)(s.member.character.name) || exports.TAGS[i].toUpperCase());
     const nameBy = (id) => called[speakers.findIndex((s) => s.member.id === id)] ?? null;
     const room = core_1.KITS.find((k) => k.id === scene.kit);
     const brought = scene.here.map((h, i) => {
@@ -147,7 +150,7 @@ function roomTalkMessage(speakers, pairs, scene, told) {
         const order = common.earlier ? `${names[common.earlier]}’s chapter came before ${names[common.earlier === 'a' ? 'b' : 'a']}’s.` : '';
         return [`${x} and ${y}: ${[uneasy ? 'they’re UNEASY with each other.' : '', order, shared.length ? `Music both played: ${shared.join('; ')}.` : 'No music in common.'].filter(Boolean).join(' ')}`];
     });
-    const quoted = (lines) => lines.map((l) => `${calledOf(l.name) || l.name}: ${l.text}`).join('\n');
+    const quoted = (lines) => lines.map((l) => `${(0, exports.calledOf)(l.name) || l.name}: ${l.text}`).join('\n');
     return [
         ...speakers.flatMap((s, i) => [about(exports.TAGS[i], s, true), '']),
         `WHERE THEY ARE\n${room ? `${room.hint.split(';')[0]}. (If it’s somewhere real, don’t name it.)` : 'A room.'}\nIt’s ${hourOf(scene.hour)}.\n${brought.join('\n')}`,
@@ -158,7 +161,7 @@ function roomTalkMessage(speakers, pairs, scene, told) {
         told.before.length
             ? `\nTHEY’VE TALKED BEFORE (carry on from it; don’t repeat it)\n${told.before.map((t) => `${t.at === 'camp' ? 'At a camp by a lake:\n' : ''}${quoted(t.lines)}`).join('\n---\n')}`
             : '\nThey haven’t talked like this before.',
-        ...told.lately.filter((l) => l.lines.length).map((l) => `\n${(calledOf(l.name) || l.name).toUpperCase()} WAS AT A CAMP BY A LAKE LATELY, and said there, to somebody from another class (it may come up; it needn’t):\n${l.lines.map((x) => `- ${x}`).join('\n')}`),
+        ...told.lately.filter((l) => l.lines.length).map((l) => `\n${((0, exports.calledOf)(l.name) || l.name).toUpperCase()} WAS AT A CAMP BY A LAKE LATELY, and said there, to somebody from another class (it may come up; it needn’t):\n${l.lines.map((x) => `- ${x}`).join('\n')}`),
     ]
         .filter((x, i, all) => x || all[i - 1])
         .join('\n');

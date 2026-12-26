@@ -5,12 +5,13 @@
  */
 // --- camp ------------------------------------------------------------------------
 /**
- * What a character may draw on in conversation, beyond their card. Each is
+ * What a character may draw on in conversation, and in what they make of
+ * others (core/opinions.ts), beyond their card. Each is
  * ticked by their person, for each character at each camp; all off at first.
  * Hard subjects and margin notes are left out whatever is ticked.
  */
 export const SHARES = [
-    { id: 'story', label: 'Their story may come up in conversation', hint: 'With their familiar, sidekick, room and the line that sums them up.' },
+    { id: 'story', label: 'Their story may come up', hint: 'With their familiar, sidekick, room and the line that sums them up.' },
     { id: 'universe', label: 'Their place in your universe', hint: 'Where they live, what they do, and how they’re tied to their classmates. Never their secret.' },
     { id: 'essence', label: 'What the era felt like', hint: 'As the LLM summed it up for their story, with nothing real named.' },
     { id: 'listening', label: 'Listening habits', hint: 'New favourites, who they stopped playing, and the hour they play most.' },

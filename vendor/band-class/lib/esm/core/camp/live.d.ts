@@ -30,6 +30,10 @@ export type LiveEvent =
     type: 'untalk';
     id: string;
 }
+/** What they make of each other changed, or is being written: load it again. */
+ | {
+    type: 'opinions';
+}
 /** No longer at this camp (left, removed, or it closed). */
  | {
     type: 'bye';

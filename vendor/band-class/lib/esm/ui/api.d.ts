@@ -1,7 +1,7 @@
 /**
  * Band Class — asking the server. Paths are the band router's (server/*Routes.ts).
  */
-import type { Answer, BandGuest, BandSegment, BandView, CampSummary, CampView, CatalogOverrides, Character, CharacterField, ClassFile, Common, GuestNote, Intro, JournalEntry, JournalNow, JournalPage, OpenLink, PeopleView, PickCandidates, ShareId, Steer, Talk } from '../core';
+import type { Answer, BandGuest, BandSegment, BandView, CampOpinions, CampSummary, CampView, CatalogOverrides, Character, CharacterField, ClassFile, Common, GuestNote, Intro, JournalEntry, JournalNow, JournalPage, OpenLink, Opinion, PeopleView, PickCandidates, ShareId, Steer, Talk } from '../core';
 export type { BandView, BandMember, BandStats, BandSong, PickCandidates } from '../core/types';
 export type { BandGuest, BandSegment, CatalogOverrides, Character, CharacterField } from '../core/state';
 export type { JobStatus } from './host';
@@ -147,5 +147,9 @@ export declare const campApi: {
     common: (id: string, a: string, b: string) => Promise<Common>;
     talks: (id: string) => Promise<Talk[]>;
     talk: (id: string, mine: string, other: string) => Promise<Omit<Talk, "removable">>;
+    opinions: (id: string) => Promise<CampOpinions>;
+    askOpinions: (id: string) => Promise<CampOpinions>;
+    opinionHistory: (id: string, by: string, of: string) => Promise<Opinion[]>;
+    removeOpinion: (id: string, opinion: string) => Promise<void>;
     removeTalk: (id: string, talk: string) => Promise<void>;
 };

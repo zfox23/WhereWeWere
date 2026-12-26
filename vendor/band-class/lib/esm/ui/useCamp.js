@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { defaultCharacter } from '../core/state';
 import { LINE_MS } from '../core/people';
+import { NO_OPINIONS } from '../core/opinions';
 import { nearestStanding, wayBetween, wayLength } from '../core/camp/ground';
 import { SPEED, besides, charKey, whereIs } from '../core/camp/wander';
 import { campApi } from './api';
@@ -27,6 +28,7 @@ export function useCamp(id) {
     const [over, setOver] = useState(false);
     const [here, setHere] = useState([]);
     const [talks, setTalks] = useState([]);
+    const [opinions, setOpinions] = useState(NO_OPINIONS);
     const [palettes, setPalettes] = useState(new Map());
     const steers = useRef(new Map());
     const ahead = useRef(0);
@@ -61,10 +63,22 @@ export function useCamp(id) {
             /* the camp's own error says it */
         }
     }, [id]);
+    // (An exported copy goes without: they were said among those at the camp.)
+    const reloadOpinions = useCallback(async () => {
+        if (isExported())
+            return;
+        try {
+            setOpinions(await campApi.opinions(id));
+        }
+        catch {
+            /* the camp's own error says it */
+        }
+    }, [id]);
     useEffect(() => {
         void reload();
         void reloadTalks();
-    }, [reload, reloadTalks]);
+        void reloadOpinions();
+    }, [reload, reloadTalks, reloadOpinions]);
     const loaded = !!view;
     useEffect(() => {
         if (!loaded || over || isExported() || typeof EventSource === 'undefined')
@@ -78,6 +92,8 @@ export function useCamp(id) {
                 const e = JSON.parse(m.data);
                 switch (e.type) {
                     case 'hello':
+                        // (Again after a dropped connection: something may have been missed.)
+                        void reloadOpinions();
                         steers.current = new Map(Object.entries(e.steers));
                         setHere(e.here);
                         break;
@@ -89,6 +105,7 @@ export function useCamp(id) {
                         break;
                     case 'changed':
                         void reload();
+                        void reloadOpinions();
                         break;
                     case 'talk':
                         // (Whether it's mine to take down comes with the journal.)
@@ -97,6 +114,9 @@ export function useCamp(id) {
                         break;
                     case 'untalk':
                         setTalks((list) => list.filter((t) => t.id !== e.id));
+                        break;
+                    case 'opinions':
+                        void reloadOpinions();
                         break;
                     case 'bye':
                         done = true;
@@ -121,7 +141,7 @@ export function useCamp(id) {
                 clearTimeout(timer);
             source.close();
         };
-    }, [id, loaded, over, reload, reloadTalks]);
+    }, [id, loaded, over, reload, reloadTalks, reloadOpinions]);
     const characters = view?.characters;
     useEffect(() => {
         if (!characters)
@@ -191,5 +211,5 @@ export function useCamp(id) {
         wait(FIRST_TALK_MS, begin);
         return () => clearTimeout(timer);
     }, [view, keys, some, now]);
-    return { view, error, over, here, talks, cast, keys, steers, now, reload, setError, walk, release };
+    return { view, error, over, here, talks, opinions, setOpinions, cast, keys, steers, now, reload, setError, walk, release };
 }

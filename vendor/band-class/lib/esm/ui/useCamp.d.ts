@@ -5,6 +5,7 @@
  */
 import type { Character } from '../core/state';
 import { type CampCharacter, type CampView, type Talk } from '../core/people';
+import { type CampOpinions } from '../core/opinions';
 import { type Steer } from '../core/camp/wander';
 import type { Palette } from './art/figure';
 /** Enough of a character to draw them. */
@@ -15,6 +16,8 @@ export declare function useCamp(id: string): {
     over: boolean;
     here: string[];
     talks: Talk[];
+    opinions: CampOpinions;
+    setOpinions: import("react").Dispatch<import("react").SetStateAction<CampOpinions>>;
     cast: {
         card: CampCharacter;
         character: Character;
