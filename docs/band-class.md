@@ -82,6 +82,7 @@ The code it runs on is built by `client/vite.wallpaper.config.ts`; everything el
 - **Add a preview** has common sizes (widescreen, vertical, feed, square, link card, Workshop icon, 4K, ultrawide). Type any other size, from 64 to 3840 px a side.
 - **Photos:** at any hours you like. To add another, set **Hour** at the top of the panel, then **The hour it is now**. PNG, or JPEG where the file has to be small.
 - **Video:** 1 to 120 seconds at 24, 30 or 60 frames a second; the hour it starts at; how many days go by (or none); a slow pan (the dashed frames show where it begins and ends); quality, or a largest file size.
+- **Perfect loop:** the end runs straight on into the beginning. The length goes to the nearest whole bar at your tempo (15 seconds at 120 bpm becomes 16), days are whole, and a pan goes there and back, so dancing and light come round exactly. What never repeats (skiers, clouds, water) fades over in the last second. Whether it plays round and round is up to wherever you post it.
 - **Tempo** is for all the videos. They have no sound: set it to your track's, and when you add the track, line up one of its beats with the start of the video.
 - **Export** saves a ZIP of those that are ticked. **The same of all rooms** goes through every room, with a ZIP for each; the browser may ask whether to allow several downloads. A 30-second 1080p video takes under a minute, a 4K one about a minute. Keep the page open.
 

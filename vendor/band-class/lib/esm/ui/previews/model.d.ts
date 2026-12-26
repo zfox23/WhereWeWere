@@ -19,6 +19,8 @@ export interface Film {
     /** Which way the camera slowly looks, and how far, in hundredths of what's in the picture. */
     pan: Pan;
     far: number;
+    /** It goes round without a seam: see `timingOf`. */
+    loop: boolean;
 }
 export interface Preview {
     id: string;
@@ -110,13 +112,36 @@ export interface Framed {
 export declare function framedIn(p: Pick<Preview, 'w' | 'h' | 'video' | 'film'>, kit: string, crop?: Crop): Framed;
 /** That, as it's kept. */
 export declare const cropOf: (f: Framed) => Crop;
-/** How far along a slow look about is, `u` of the way through: it sets off gently, and comes to rest. */
-export declare function panned(u: number): number;
+/** How far along a slow look about is, `u` of the way through: it sets off gently, and comes to rest; there and back again, in a `loop`. */
+export declare function panned(u: number, loop?: boolean): number;
 /** Bits a second: enough for pixel art, which is all edges, or as many as fit. */
-export declare function bitrateOf({ w, h, film }: Pick<Preview, 'w' | 'h' | 'film'>): number;
-export declare const framesOf: ({ seconds, fps }: Pick<Film, 'seconds' | 'fps'>) => number;
+export declare function bitrateOf({ w, h, film }: Pick<Preview, 'w' | 'h' | 'film'>, bpm: number): number;
+/** How a film goes, to the frame. */
+export interface Timing {
+    frames: number;
+    seconds: number;
+    /** The song's tempo, and how many bars of four there are, if that's to come out even. */
+    bpm: number;
+    bars: number | null;
+    days: number;
+    /** For so many frames at the end, what comes before the beginning is blended in. */
+    blend: number;
+}
+/** The sun's rays are worked out ten times a second (once in so many frames), and blended between. */
+export declare const raysEvery: (fps: number) => number;
+/**
+ * One that loops has a whole number of bars and of days, so that everyone who
+ * dances, and the light, are at its end as they were at its beginning; and a pan
+ * goes there and back. What goes by a clock of its own (skiers, clouds, water)
+ * never comes round again, so the last second turns into what would have come
+ * just before the first frame. (The tempo gives, by less than anyone could
+ * hear, for the bars to come out at a whole frame.)
+ */
+export declare function timingOf({ seconds, fps, days, loop }: Pick<Film, 'seconds' | 'fps' | 'days' | 'loop'>, bpm: number): Timing;
+/** Frames to paint for it: those that are blended are painted twice. */
+export declare const paintedOf: (film: Film, bpm: number) => number;
 /** About how long they take to make, for one room (s), going by a desktop of 2026. */
-export declare const takes: (list: readonly Preview[]) => number;
+export declare const takes: (list: readonly Preview[], bpm: number) => number;
 /** An hour, in a file's name or a list. */
 export declare const hourName: (h: number) => string;
 /** A name for a file, that any computer will take. */

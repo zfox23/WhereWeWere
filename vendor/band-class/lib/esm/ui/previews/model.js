@@ -14,7 +14,7 @@ export const BPM = { least: 40, most: 240 };
 export const DAYS = { most: 3, step: 0.25 };
 export const FAR = { least: 5, most: 60 };
 export const MOST_PREVIEWS = 24;
-const FILM = { seconds: 30, fps: 60, from: 0, days: 1, quality: 'high', most: 0, pan: 'none', far: 20 };
+const FILM = { seconds: 30, fps: 60, from: 0, days: 1, quality: 'high', most: 0, pan: 'none', far: 20, loop: false };
 /** What there is to start from. (Sizes as of December 2026.) */
 export const PRESETS = [
     { id: 'wide', name: 'Widescreen', hint: 'Steam screenshots and trailer, YouTube, X', w: 1920, h: 1080 },
@@ -90,8 +90,10 @@ export function framedIn(p, kit, crop) {
 }
 /** That, as it's kept. */
 export const cropOf = (f) => ({ x: f.x + f.cols / 2, y: f.y + f.rows / 2, px: f.px });
-/** How far along a slow look about is, `u` of the way through: it sets off gently, and comes to rest. */
-export function panned(u) {
+/** How far along a slow look about is, `u` of the way through: it sets off gently, and comes to rest; there and back again, in a `loop`. */
+export function panned(u, loop = false) {
+    if (loop)
+        return (1 - Math.cos(2 * Math.PI * u)) / 2;
     const a = 0.12;
     const k = 2 * a * (1 - a);
     return u < a ? (u * u) / k : u > 1 - a ? 1 - (1 - u) ** 2 / k : (u - a / 2) / (1 - a);
@@ -99,13 +101,39 @@ export function panned(u) {
 // --- how large, how long --------------------------------------------------------------------
 const BITS = { good: 0.08, high: 0.13, best: 0.22 };
 /** Bits a second: enough for pixel art, which is all edges, or as many as fit. */
-export function bitrateOf({ w, h, film }) {
+export function bitrateOf({ w, h, film }, bpm) {
     const wanted = w * h * film.fps * BITS[film.quality];
-    return Math.round(film.most ? Math.min(wanted, (film.most * 8e6 * 0.92) / film.seconds) : wanted);
+    return Math.round(film.most ? Math.min(wanted, (film.most * 8e6 * 0.92) / timingOf(film, bpm).seconds) : wanted);
 }
-export const framesOf = ({ seconds, fps }) => Math.max(1, Math.round(seconds * fps));
+/** The sun's rays are worked out ten times a second (once in so many frames), and blended between. */
+export const raysEvery = (fps) => Math.max(1, Math.round(fps / 10));
+/** How long a blend is (s). */
+const BLEND = 1;
+/**
+ * One that loops has a whole number of bars and of days, so that everyone who
+ * dances, and the light, are at its end as they were at its beginning; and a pan
+ * goes there and back. What goes by a clock of its own (skiers, clouds, water)
+ * never comes round again, so the last second turns into what would have come
+ * just before the first frame. (The tempo gives, by less than anyone could
+ * hear, for the bars to come out at a whole frame.)
+ */
+export function timingOf({ seconds, fps, days, loop }, bpm) {
+    if (!loop) {
+        const frames = Math.max(1, Math.round(seconds * fps));
+        return { frames, seconds: frames / fps, bpm, bars: null, days, blend: 0 };
+    }
+    const bar = 240 / bpm;
+    const bars = Math.max(1, Math.min(Math.floor(SECONDS.most / bar), Math.round(seconds / bar)));
+    const frames = Math.round(bars * bar * fps);
+    return { frames, seconds: frames / fps, bpm: (bars * 240 * fps) / frames, bars, days: Math.round(days), blend: Math.floor(Math.min(BLEND * fps, frames / 3) / raysEvery(fps)) * raysEvery(fps) };
+}
+/** Frames to paint for it: those that are blended are painted twice. */
+export const paintedOf = (film, bpm) => {
+    const t = timingOf(film, bpm);
+    return t.frames + t.blend;
+};
 /** About how long they take to make, for one room (s), going by a desktop of 2026. */
-export const takes = (list) => list.reduce((sum, p) => sum + (p.photos ? p.hours.length * 0.6 : 0) + (p.video ? framesOf(p.film) * (0.0165 + (p.w * p.h * 1.7) / 1e9) : 0), 3);
+export const takes = (list, bpm) => list.reduce((sum, p) => sum + (p.photos ? p.hours.length * 0.6 : 0) + (p.video ? paintedOf(p.film, bpm) * (0.0165 + (p.w * p.h * 1.7) / 1e9) : 0), 3);
 const HOURS = ['dawn', 'day', 'dusk', 'night'];
 /** An hour, in a file's name or a list. */
 export const hourName = (h) => (Number.isInteger(h) ? HOURS[h] : `${HOURS[Math.floor(h)]}+${Math.round((h % 1) * 100)}`);
@@ -133,7 +161,7 @@ export function cleanPreviews(v) {
             format: one(p.format, ['png', 'jpeg'], 'png'),
             film: {
                 seconds: num(f.seconds, SECONDS.least, SECONDS.most, FILM.seconds), fps: one(f.fps, FPS, FILM.fps), from: num(f.from, 0, 3.99, 0), days: num(f.days, 0, DAYS.most, FILM.days),
-                quality: one(f.quality, ['good', 'high', 'best'], 'high'), most: num(f.most, 0, 4000, 0), pan: one(f.pan, ['none', 'right', 'left', 'up', 'down'], 'none'), far: num(f.far, FAR.least, FAR.most, FILM.far),
+                quality: one(f.quality, ['good', 'high', 'best'], 'high'), most: num(f.most, 0, 4000, 0), pan: one(f.pan, ['none', 'right', 'left', 'up', 'down'], 'none'), far: num(f.far, FAR.least, FAR.most, FILM.far), loop: f.loop === true,
             },
         };
     });

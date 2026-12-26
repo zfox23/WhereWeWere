@@ -351,8 +351,11 @@ export class Flat {
     rays = new Map();
     spare = null;
     blend = null;
-    constructor(doc = document) {
+    look;
+    /** `soft`: without the graphics chip, where it can't be relied on. */
+    constructor(doc = document, soft = false) {
         this.doc = doc;
+        this.look = { willReadFrequently: soft };
     }
     /** Some of an hour's layers, as they come from the worker. `still`: they stay. `slots`: all there are of the others. */
     take(key, still, sheets, slots) {
@@ -376,8 +379,8 @@ export class Flat {
                 g.delete(slot);
             }
     }
-    /** Draw it, all over `g`'s canvas. `rays`: by the time of day, and `glow`: how strongly they show. */
-    draw(g, s, c, rays, glow) {
+    /** Draw it, all over `g`'s canvas. `rays`: by the time of day, and `glow`: how strongly they show. `later`: others that will be wanted again. */
+    draw(g, s, c, rays, glow, later = []) {
         const { width, height } = g.canvas;
         g.globalAlpha = 1;
         g.fillStyle = '#000';
@@ -388,7 +391,7 @@ export class Flat {
             const over = (this.spare ??= this.doc.createElement('canvas'));
             if (over.width !== width || over.height !== height)
                 [over.width, over.height] = [width, height];
-            const o = over.getContext('2d');
+            const o = over.getContext('2d', this.look);
             o.clearRect(0, 0, width, height);
             this.group(o, s.to, c, rays.get(s.to), glow);
             g.globalAlpha = s.k;
@@ -396,7 +399,7 @@ export class Flat {
             g.globalAlpha = 1;
         }
         // Rays that have gone by aren't wanted again.
-        const kept = new Set([...rays.values()].flatMap((t) => [...t.was, ...t.next]));
+        const kept = new Set([...rays.values(), ...later].flatMap((t) => [...t.was, ...t.next]));
         for (const q of this.rays.keys())
             if (!kept.has(q)) {
                 drop(q);
@@ -449,7 +452,7 @@ export class Flat {
         const el = (this.blend ??= this.doc.createElement('canvas'));
         // (Setting its size wipes it.)
         [el.width, el.height] = [w, h];
-        const b = el.getContext('2d');
+        const b = el.getContext('2d', this.look);
         b.imageSmoothingEnabled = false;
         b.globalCompositeOperation = 'lighter';
         for (const q of mix) {

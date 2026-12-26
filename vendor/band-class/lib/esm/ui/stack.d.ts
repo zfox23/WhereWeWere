@@ -86,11 +86,13 @@ export declare class Flat {
     private rays;
     private spare;
     private blend;
-    constructor(doc?: Document);
+    private readonly look;
+    /** `soft`: without the graphics chip, where it can't be relied on. */
+    constructor(doc?: Document, soft?: boolean);
     /** Some of an hour's layers, as they come from the worker. `still`: they stay. `slots`: all there are of the others. */
     take(key: string, still: boolean, sheets: Sheet[], slots: string[]): void;
-    /** Draw it, all over `g`'s canvas. `rays`: by the time of day, and `glow`: how strongly they show. */
-    draw(g: CanvasRenderingContext2D, s: Showing, c: Camera, rays: ReadonlyMap<string, Turning>, glow: number): void;
+    /** Draw it, all over `g`'s canvas. `rays`: by the time of day, and `glow`: how strongly they show. `later`: others that will be wanted again. */
+    draw(g: CanvasRenderingContext2D, s: Showing, c: Camera, rays: ReadonlyMap<string, Turning>, glow: number, later?: Iterable<Turning>): void;
     private group;
     private lay;
     /** Rays, so much of what they were and the rest of what they'll be, mixed before they're laid over anything (see `Shaft`). */

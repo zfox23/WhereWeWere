@@ -290,6 +290,11 @@ export class Reel {
     async rays(shot) {
         return this.check(await this.sun.rays(shot));
     }
+    /** Whoever puts them together has nothing any more: send all of it again. */
+    anew() {
+        this.room.forget();
+        this.sun.forget();
+    }
     /** The next rays are another picture's: all of them are wanted, changed or not. */
     afresh() {
         this.sun.forget();

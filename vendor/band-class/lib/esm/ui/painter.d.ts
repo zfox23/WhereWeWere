@@ -100,6 +100,8 @@ export declare class Reel {
     frame(shot: Shot): Promise<LayerFrame>;
     /** The rays at a moment: of each hour there's any of then, those that have changed since the last that was asked for. (Ask for a frame first.) */
     rays(shot: Shot): Promise<RayFrame>;
+    /** Whoever puts them together has nothing any more: send all of it again. */
+    anew(): void;
     /** The next rays are another picture's: all of them are wanted, changed or not. */
     afresh(): void;
     private check;

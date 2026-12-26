@@ -13,7 +13,7 @@ import { Reel } from '../painter';
 import { heardOf } from '../shot';
 import { Flat } from '../stack';
 import { settingOf } from '../wallpaper/scene';
-import { bitrateOf, fileName, framedIn, framesOf, hourName, panned, stageOf } from './model';
+import { bitrateOf, fileName, framedIn, hourName, paintedOf, panned, raysEvery, stageOf, timingOf } from './model';
 import { mp4 } from './mp4';
 /** H.264's levels: the most there can be in a frame, and in a second, in blocks of 16×16. */
 const LEVELS = [[40, 8192, 245_760], [42, 8704, 522_240], [51, 36_864, 983_040], [52, 36_864, 2_073_600], [60, 139_264, 4_177_920], [62, 139_264, 16_711_680]];
@@ -24,7 +24,7 @@ export function codecsFor({ w, h, film }) {
     return ['6400', '4d00', '4200'].map((profile) => `avc1.${profile}${level.toString(16)}`);
 }
 /** How this browser can encode one; null if it can't. (Pages that aren't on https, or on this very computer, aren't let.) */
-export async function filmable(p, bitrate = bitrateOf(p)) {
+export async function filmable(p, bitrate) {
     if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined')
         return null;
     for (const codec of codecsFor(p)) {
@@ -42,9 +42,10 @@ export async function filmable(p, bitrate = bitrateOf(p)) {
 }
 /** How a drum sounds, 1 as it's hit (`f` 0, or 1 for the next): it comes up over a few frames, not in one, or the whole sky would flash with it. */
 const hit = (f) => (f > 0.8 ? ((f - 0.8) / 0.2) ** 2 * (3 - (2 * (f - 0.8)) / 0.2) : (1 - f / 0.8) ** 2);
-/** The song in a film, `t` seconds in: it starts on a beat, and swells and dies down a few times. */
+/** The song in a film, `t` seconds in (or, less than nothing, before it): it starts on a beat, and swells and dies down a few times. */
 export function songAt(t, seconds, { bpm, lively }) {
-    const beats = (t * bpm) / 60;
+    // (A few bars in already, so that there's something before the first.)
+    const beats = 16 + (t * bpm) / 60;
     // (About every seven seconds and every fifteen, so that it ends as it began.)
     const round = (every, from = 0) => Math.sin((2 * Math.PI * Math.max(1, Math.round(seconds / every)) * t) / seconds + from);
     const k = 0.25 + lively * 0.94;
@@ -71,14 +72,17 @@ export function sitting(s, p, crop, song) {
         aim: { ox: -f.x, oy: -y, pan, scale: f.px },
     });
     const { film } = p;
-    const n = framesOf(film);
+    const { frames: n, seconds, days, bpm } = timingOf(film, song.bpm);
+    const tune = { ...song, bpm };
     return {
         /** At an hour, in full swing. */
         still: (hour) => at(hour, { phase: 16.05, bpm: 120, amount: 1, bass: 0.75, mids: 0.7, highs: 0.7, energy: 0.8 }, 40),
-        /** At a frame of the film. */
+        /** At a frame of the film; or before it (from -1 down), or after, in one that loops. */
         frame: (i) => {
-            const along = (panned(n > 1 ? i / (n - 1) : 0.5) - 0.5) * (film.pan === 'left' || film.pan === 'up' ? -1 : 1);
-            return at((film.from + (i / n) * film.days * TIMES.length) % TIMES.length, songAt(i / film.fps, film.seconds, song), 40 + i / film.fps, along * f.panX || 0, f.y + along * f.panY);
+            const u = film.loop ? i / n : n > 1 ? i / (n - 1) : 0.5;
+            const along = (panned(u, film.loop) - 0.5) * (film.pan === 'left' || film.pan === 'up' ? -1 : 1);
+            const hour = (film.from + (i / n) * days * TIMES.length) % TIMES.length;
+            return at((hour + TIMES.length) % TIMES.length, songAt(i / film.fps, seconds, tune), 40 + i / film.fps, along * f.panX || 0, f.y + along * f.panY);
         },
     };
 }
@@ -161,13 +165,15 @@ function namer(kit) {
 export async function takePreviews(s, list, song, { signal, progress }) {
     // (One of the photos counts as 30 frames of film.)
     const PHOTO = 30;
-    const all = list.reduce((n, { preview: p }) => n + (p.photos ? p.hours.length * PHOTO : 0) + (p.video ? framesOf(p.film) : 0), 0);
+    const all = list.reduce((n, { preview: p }) => n + (p.photos ? p.hours.length * PHOTO : 0) + (p.video ? paintedOf(p.film, song.bpm) : 0), 0);
     let done = 0;
     const files = [];
     const notes = [];
     const nameOf = namer(s.kit);
     const reel = new Reel();
-    const flat = new Flat();
+    let flat = new Flat();
+    /** Without the graphics chip: once it has failed. */
+    let soft = false;
     let camera = null;
     try {
         // (Whatever's being waited for is let go of, too.)
@@ -181,22 +187,26 @@ export async function takePreviews(s, list, song, { signal, progress }) {
             asked.catch(() => { }); // (Whoever waits for it is told.)
             return { ...m, asked };
         };
-        const show = async (g, { shot, aim, asked }, rays) => {
+        const show = async (g, { shot, aim, asked }, rays, later = []) => {
             const { sets } = await asked;
             for (const q of sets)
                 flat.take(q.time, q.still, q.sheets, q.slots);
             const { from, to, k } = lightAt(TIMES[0], shot.hour);
-            flat.draw(g, { from, to: k > 0 ? to : null, k }, aim, rays, sets.find((q) => q.rays !== undefined)?.rays ?? 1);
+            flat.draw(g, { from, to: k > 0 ? to : null, k }, aim, rays, sets.find((q) => q.rays !== undefined)?.rays ?? 1, later);
         };
         /** The rays at a moment, in place of those before it: only those that have changed come. */
         const raysAt = async (m, before) => {
             const asked = reel.rays(m.shot);
             return new Map([...(await before), ...(await asked).sets.map((q) => [q.time, q.sheets])]);
         };
+        /** Something to put a picture together on. */
+        const easel = (w, h) => {
+            const el = document.createElement('canvas');
+            [el.width, el.height] = [w, h];
+            return [el, el.getContext('2d', { alpha: false, willReadFrequently: soft })];
+        };
         for (const { preview: p, crop } of list) {
-            const canvas = document.createElement('canvas');
-            [canvas.width, canvas.height] = [p.w, p.h];
-            const g = canvas.getContext('2d', { alpha: false });
+            let [canvas, g] = easel(p.w, p.h);
             if (p.photos)
                 for (const hour of p.hours) {
                     progress(done / all, `${p.name}, ${hourName(hour)}`);
@@ -213,49 +223,114 @@ export async function takePreviews(s, list, song, { signal, progress }) {
                 }
             if (!p.video)
                 continue;
-            const n = framesOf(p.film);
-            const roll = async (config) => {
-                reel.afresh();
-                camera = new Camera(config, p.film.fps);
+            const { frames: n, blend } = timingOf(p.film, song.bpm);
+            const every = raysEvery(p.film.fps);
+            /** The film from a frame on (`from`), one after another: each asked for, then shown. */
+            const running = (from) => {
                 // The rays are worked out ten times a second, ahead of when they're wanted, by a worker of their own, and blended between.
-                const every = Math.max(1, Math.round(p.film.fps / 10));
                 const [film, sun] = [sitting(s, p, crop, song), sitting(s, p, crop, song)];
-                let ahead = ask(film.frame(0));
+                const asked = new Map();
                 const light = (i, before) => {
-                    const asked = raysAt(sun.frame(i), before);
-                    asked.catch(() => { });
-                    return asked;
+                    // (All of them each time: what's changed is counted from the last that were asked for, and those may have been another's.)
+                    reel.afresh();
+                    const got = raysAt(sun.frame(i), before);
+                    got.catch(() => { });
+                    return got;
                 };
-                let was = await light(0, new Map());
-                let next = await light(every, was);
-                let coming = light(every * 2, next);
+                let was = new Map();
+                let next = new Map();
+                let coming = null;
+                const it = {
+                    /** What it has of rays just now, for whoever else draws meanwhile to leave be. */
+                    turning: [],
+                    /** It went by, but isn't to be painted. */
+                    skip(i) {
+                        film.frame(i);
+                        if (i % every === 0)
+                            sun.frame(i);
+                    },
+                    ask(i) {
+                        if (!asked.has(i))
+                            asked.set(i, ask(film.frame(i)));
+                    },
+                    async show(g, i, others = []) {
+                        const at = i - from;
+                        const now = asked.get(i);
+                        asked.delete(i);
+                        if (!coming) {
+                            was = await light(i, was);
+                            next = await light(i + every, was);
+                            coming = light(i + every * 2, next);
+                        }
+                        else if (at % every === 0) {
+                            [was, next] = [next, await coming];
+                            coming = light(i + every * 2, next);
+                        }
+                        // (An hour that's only just begun to show has them at one end only.)
+                        const turning = new Map([...next].map(([t, l]) => [t, { was: was.get(t) ?? l, next: l, u: (at % every) / every }]));
+                        it.turning = [...turning.values()];
+                        await show(g, now, turning, others);
+                    },
+                };
+                return it;
+            };
+            const roll = async (config) => {
+                camera = new Camera(config, p.film.fps);
+                const film = running(0);
+                // In one that loops, what comes before the beginning is filmed as well, while the end is, to end up as.
+                const lead = blend ? running(-blend) : null;
+                // (What flows had been flowing for as long, by the first frame.)
+                for (let i = -blend; i < 0; i++)
+                    film.skip(i);
+                const [under, b] = blend ? easel(p.w, p.h) : [null, null];
                 for (let i = 0; i < n; i++) {
-                    const now = ahead;
-                    // (The next one's painted while this one's put together.)
+                    const j = i - n;
+                    // (In the order they'll be drawn in; and the next one's painted while these are put together.)
+                    film.ask(i);
+                    if (j >= -blend)
+                        lead?.ask(j);
                     if (i + 1 < n)
-                        ahead = ask(film.frame(i + 1));
-                    if (i && i % every === 0) {
-                        [was, next] = [next, await coming];
-                        coming = light(i + every * 2, next);
+                        film.ask(i + 1);
+                    await film.show(g, i, lead?.turning);
+                    if (lead && b && under && j >= -blend) {
+                        await lead.show(b, j, film.turning);
+                        const k = (j + blend + 1) / (blend + 1);
+                        g.globalAlpha = k * k * (3 - 2 * k);
+                        g.drawImage(under, 0, 0);
+                        g.globalAlpha = 1;
                     }
-                    // (An hour that's only just begun to show has them at one end only.)
-                    await show(g, now, new Map([...next].map(([t, l]) => [t, { was: was.get(t) ?? l, next: l, u: (i % every) / every }])));
                     await camera.take(canvas, i);
                     signal.throwIfAborted();
-                    progress((done + i) / all, `${p.name}, the video`);
+                    progress((done + i + Math.max(0, j + blend)) / all, `${p.name}, the video`);
                 }
                 const bytes = await camera.develop(n);
                 camera.end();
                 return bytes;
             };
-            const bitrate = bitrateOf(p);
+            const bitrate = bitrateOf(p, song.bpm);
             const config = await filmable(p, bitrate);
             if (!config) {
                 notes.push(`This browser can’t make a video of ${p.w}×${p.h} at ${p.film.fps} frames a second (${p.name}).`);
-                done += n;
+                done += n + blend;
                 continue;
             }
-            let bytes = await roll(config);
+            let bytes;
+            try {
+                bytes = await roll(config);
+            }
+            catch (e) {
+                // A graphics chip with a lot to do now and then can't hand a frame over. Once more, from its beginning, without it.
+                signal.throwIfAborted();
+                if (soft)
+                    throw e;
+                soft = true;
+                camera?.end();
+                flat.clear();
+                flat = new Flat(document, soft);
+                reel.anew();
+                [canvas, g] = easel(p.w, p.h);
+                bytes = await roll({ ...config, hardwareAcceleration: 'prefer-software' });
+            }
             const most = p.film.most * 1e6;
             if (most && bytes.length > most) {
                 // Encoders don't keep to what they're told exactly: once more, with that much less.
@@ -266,7 +341,7 @@ export async function takePreviews(s, list, song, { signal, progress }) {
                     notes.push(`${p.name}’s video came out at ${(bytes.length / 1e6).toFixed(1)} MB, over the ${p.film.most} MB you asked for. A shorter or smaller one would fit.`);
             }
             files.push({ path: nameOf(p.name, 'mp4'), bytes });
-            done += n;
+            done += n + blend;
         }
         return { files, notes };
     }
