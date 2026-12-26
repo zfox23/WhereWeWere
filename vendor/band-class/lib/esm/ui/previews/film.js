@@ -52,10 +52,12 @@ export function songAt(t, seconds, { bpm, lively }) {
     return { phase: beats, bpm, amount: 1, bass: k * (0.4 + 0.35 * hit(beats % 1)), mids: k * (0.6 + 0.2 * round(7.5)), highs: k * (0.4 + 0.25 * hit((beats * 2) % 1)), energy: k * (0.72 + 0.12 * round(15, -1)) };
 }
 /** The whole of a room there is to frame, for people to stand in the middle of, wherever the camera is. */
-export function stageLook(kit) {
-    const s = stageOf(kit);
-    return { view: { w: s.w, h: s.h, ox: s.ox, oy: s.oy }, world: s, free: { from: -s.ox, to: s.w - s.ox }, reach: 0 };
+export function stageLook(kit, far = false) {
+    const [s, near] = [stageOf(kit, far), stageOf(kit)];
+    return { view: { w: s.w, h: s.h, ox: s.ox, oy: s.oy }, world: s, free: { from: -near.ox, to: near.w - near.ox }, reach: 0 };
 }
+/** How many times as large it's put together, and then made smaller: where there isn't a whole number of px to one of the room's, or some of those would come out larger than others. */
+const finerOf = (px) => (Number.isInteger(px) ? 1 : 2);
 /** A little more than is seen is painted, so that there's none missing at the edges between one of the room's px and the next. */
 const SPARE = 4;
 /** A preview of a room, and how it is at any moment. (What flows in it goes on from one moment to the next: ask for each once, in order.) */
@@ -66,7 +68,7 @@ export function sitting(s, p, crop, song) {
     crowd.step(stageLook(s.kit), 0, 0, true);
     const who = presentIn(crowd.here, s.cast.flatMap((q) => (q.at ? [[q.key, q.at]] : [])), null);
     const visit = newVisit();
-    const fine = placesFor(f.px);
+    const fine = placesFor(f.px * finerOf(f.px));
     const at = (hour, heard, clock, pan = 0, y = f.y) => ({
         shot: { kind: 'room', hour, music: heardOf(musicOf(heard, clock, {}, visit.flow)), poked: {}, who, view: { w: f.cols + SPARE * 2, h: f.rows + SPARE * 2, ox: SPARE - f.x, oy: SPARE - Math.round(y), pan: Math.round(pan), fine } },
         aim: { ox: -f.x, oy: -y, pan, scale: f.px },
@@ -179,8 +181,24 @@ export async function takePreviews(s, list, song, { signal, progress }) {
         // (Whatever's being waited for is let go of, too.)
         signal.addEventListener('abort', () => reel.end(), { once: true });
         signal.throwIfAborted();
-        // It's painted once for all of them: they're of the one room.
-        await reel.set(settingOf(s, stageLook(s.kit)));
+        /** It's painted once for all of them, they're of the one room; and again for those that are further out than that. */
+        let painted = null;
+        const paint = async (far) => {
+            if (painted === far)
+                return;
+            painted = far;
+            flat.clear();
+            await reel.set(settingOf(s, stageLook(s.kit, far)));
+        };
+        const ordered = list.map((q) => ({ ...q, framed: framedIn(q.preview, s.kit, q.crop) })).sort((a, b) => Number(a.framed.far) - Number(b.framed.far));
+        /** Something to put a picture together on. */
+        const easel = (w, h) => {
+            const el = document.createElement('canvas');
+            [el.width, el.height] = [w, h];
+            return [el, el.getContext('2d', { alpha: false, willReadFrequently: soft })];
+        };
+        /** One that's `finer`. */
+        let large = null;
         /** Ask for a moment, and put it together when it's come. */
         const ask = (m) => {
             const asked = reel.frame(m.shot);
@@ -192,20 +210,25 @@ export async function takePreviews(s, list, song, { signal, progress }) {
             for (const q of sets)
                 flat.take(q.time, q.still, q.sheets, q.slots);
             const { from, to, k } = lightAt(TIMES[0], shot.hour);
-            flat.draw(g, { from, to: k > 0 ? to : null, k }, aim, rays, sets.find((q) => q.rays !== undefined)?.rays ?? 1, later);
+            const finer = finerOf(aim.scale);
+            const { width, height } = g.canvas;
+            if (finer > 1 && (large?.canvas.width !== width * finer || large.canvas.height !== height * finer))
+                [, large] = easel(width * finer, height * finer);
+            const on = finer > 1 ? large : g;
+            flat.draw(on, { from, to: k > 0 ? to : null, k }, { ...aim, scale: aim.scale * finer }, rays, sets.find((q) => q.rays !== undefined)?.rays ?? 1, later);
+            if (on === g)
+                return;
+            // (Each px of it is the mean of four.)
+            g.imageSmoothingEnabled = true;
+            g.drawImage(on.canvas, 0, 0, width, height);
         };
         /** The rays at a moment, in place of those before it: only those that have changed come. */
         const raysAt = async (m, before) => {
             const asked = reel.rays(m.shot);
             return new Map([...(await before), ...(await asked).sets.map((q) => [q.time, q.sheets])]);
         };
-        /** Something to put a picture together on. */
-        const easel = (w, h) => {
-            const el = document.createElement('canvas');
-            [el.width, el.height] = [w, h];
-            return [el, el.getContext('2d', { alpha: false, willReadFrequently: soft })];
-        };
-        for (const { preview: p, crop } of list) {
+        for (const { preview: p, crop, framed } of ordered) {
+            await paint(framed.far);
             let [canvas, g] = easel(p.w, p.h);
             if (p.photos)
                 for (const hour of p.hours) {
@@ -329,6 +352,7 @@ export async function takePreviews(s, list, song, { signal, progress }) {
                 flat = new Flat(document, soft);
                 reel.anew();
                 [canvas, g] = easel(p.w, p.h);
+                large = null;
                 bytes = await roll({ ...config, hardwareAcceleration: 'prefer-software' });
             }
             const most = p.film.most * 1e6;

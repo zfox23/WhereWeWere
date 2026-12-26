@@ -995,8 +995,11 @@ export function festival(c) {
                     return;
                 const y = n < 5 ? 60 : 176;
                 const a = way(m, (x - 240) / 320, 1) * 0.62;
-                const [tx, ty] = [x + Math.sin(a) * 260, y - Math.cos(a) * 250];
-                beam(p, [[x - 2, y], [x + 2, y], [tx + 13, ty], [tx - 13, ty]], neon[mod(k + Math.floor(n / 5), 4)], s, 0.15);
+                // (On past the top of the picture, however much sky there is.)
+                const far = Math.max(1, (y - c.T + 10) / (Math.cos(a) * 250));
+                const [tx, ty] = [x + Math.sin(a) * 260 * far, y - Math.cos(a) * 250 * far];
+                const wide = 13 * far;
+                beam(p, [[x - 2, y], [x + 2, y], [tx + wide, ty], [tx - wide, ty]], neon[mod(k + Math.floor(n / 5), 4)], s, 0.15);
             });
         });
     // Two towers in the field, for more lights.

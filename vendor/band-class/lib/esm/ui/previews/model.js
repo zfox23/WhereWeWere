@@ -45,28 +45,46 @@ export const freshPreviews = () => {
 // --- framing ------------------------------------------------------------------------------
 /** How far a room may be looked along while it's filmed, either way (its px). */
 export const REACH = 120;
-/** How much of a room there is to frame, all of it painted for every preview, so that what's seen while framing is what's got. */
-export function stageOf(kit) {
+/**
+ * How much of a room there is to frame: all of it's painted for every preview,
+ * so that what's seen while framing is what's got. `far`: for those that are
+ * zoomed out past the usual, as far as every room still looks right. (Not for all
+ * of them: whoever stands right in front of us, at a concert, is at the bottom
+ * of what's painted, and that would take them out of the others.)
+ */
+export function stageOf(kit, far = false) {
     const rise = riseIn(kit);
+    if (far)
+        return { w: 1728, h: 720, ox: 624, oy: rise ? rise + 96 : 260, reach: REACH };
     return rise ? { w: 1200, h: rise + 346, ox: 360, oy: rise + 34, reach: REACH } : { w: 1200, h: 420, ox: 360, oy: 80, reach: REACH };
 }
-/** No more of it than this in one picture: further out, there's only ever more sky and floor. */
+/** As wide as one can be without that. */
 const COLS = 960;
 /** People's feet, and a little ground under them: a crop starts out with them in it. */
 const FEET = 302;
-/** How finely one can be framed: its px to one of the room's, from the furthest out to the closest. */
+/**
+ * How closely one can be framed. By whole numbers, so that every pixel of the
+ * art comes out as large as the next; and once by a half, if that's what it takes
+ * to have all of it in (that one's painted twice as large, and made smaller: see film.ts).
+ */
 export function zoomsOf({ w, h }, kit) {
-    const s = stageOf(kit);
-    const least = Math.max(1, Math.ceil(w / COLS), Math.ceil(h / s.h));
+    const [s, all] = [stageOf(kit), stageOf(kit, true)];
+    const near = Math.max(1, Math.ceil(w / COLS), Math.ceil(h / s.h));
     const wall = wallOf(kit);
-    const usual = Math.max(least, Math.ceil(h / (riseIn(kit) ? wall.h : 400) - 0.01), Math.ceil(w / (riseIn(kit) ? wall.w : 860) - 0.01));
-    return { least, usual, most: Math.max(usual, Math.floor(Math.min(w, h) / 48)) };
+    const usual = Math.max(near, Math.ceil(h / (riseIn(kit) ? wall.h : 400) - 0.01), Math.ceil(w / (riseIn(kit) ? wall.w : 860) - 0.01));
+    const least = Math.max(1, w / all.w, h / all.h);
+    const from = Math.ceil(least);
+    const most = Math.max(usual, Math.floor(Math.min(w, h) / 48));
+    return { steps: [...(from - 0.5 >= least ? [from - 0.5] : []), ...Array.from({ length: most - from + 1 }, (_, i) => from + i)], usual, near };
 }
+/** The step nearest to so close. */
+export const stepOf = (z, px) => z.steps.reduce((best, q) => (Math.abs(q - px) < Math.abs(best - px) ? q : best));
 const clamp = (v, a, b) => (a > b ? (a + b) / 2 : Math.max(a, Math.min(b, v)));
 export function framedIn(p, kit, crop) {
     const z = zoomsOf(p, kit);
-    const s = stageOf(kit);
-    const px = Math.round(clamp(crop?.px ?? z.usual, z.least, z.most));
+    const px = stepOf(z, crop?.px ?? z.usual);
+    const far = px < z.near;
+    const s = stageOf(kit, far);
     const [cols, rows] = [Math.ceil(p.w / px), Math.ceil(p.h / px)];
     // It moves no further than there's room for.
     const part = p.film.far / 100;
@@ -85,7 +103,7 @@ export function framedIn(p, kit, crop) {
     return {
         x: Math.round(clamp(x - cols / 2, panX / 2 - s.ox, s.w - s.ox - cols - panX / 2)),
         y: Math.round(clamp(y - rows / 2, panY / 2 - s.oy, s.h - s.oy - rows - panY / 2)),
-        cols, rows, px, panX, panY,
+        cols, rows, px, far, panX, panY,
     };
 }
 /** That, as it's kept. */

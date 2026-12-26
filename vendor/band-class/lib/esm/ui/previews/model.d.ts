@@ -88,17 +88,32 @@ export declare function fromPreset(id: string, there?: readonly Preview[]): Prev
 export declare const freshPreviews: () => Previews;
 /** How far a room may be looked along while it's filmed, either way (its px). */
 export declare const REACH = 120;
-/** How much of a room there is to frame, all of it painted for every preview, so that what's seen while framing is what's got. */
-export declare function stageOf(kit: string): Frame;
-/** How finely one can be framed: its px to one of the room's, from the furthest out to the closest. */
+/**
+ * How much of a room there is to frame: all of it's painted for every preview,
+ * so that what's seen while framing is what's got. `far`: for those that are
+ * zoomed out past the usual, as far as every room still looks right. (Not for all
+ * of them: whoever stands right in front of us, at a concert, is at the bottom
+ * of what's painted, and that would take them out of the others.)
+ */
+export declare function stageOf(kit: string, far?: boolean): Frame;
+export interface Zooms {
+    /** So many of its px to one of the room's: from the furthest out, with all there is from top to bottom or side to side, to the closest. */
+    steps: number[];
+    usual: number;
+    /** Less than this, and it's `far` out. */
+    near: number;
+}
+/**
+ * How closely one can be framed. By whole numbers, so that every pixel of the
+ * art comes out as large as the next; and once by a half, if that's what it takes
+ * to have all of it in (that one's painted twice as large, and made smaller: see film.ts).
+ */
 export declare function zoomsOf({ w, h }: {
     w: number;
     h: number;
-}, kit: string): {
-    least: number;
-    most: number;
-    usual: number;
-};
+}, kit: string): Zooms;
+/** The step nearest to so close. */
+export declare const stepOf: (z: Zooms, px: number) => number;
 /** What's in a preview: its left and top, and how much there is of it, in the room's px; how far it moves while it's filmed, to either side (`panX`) and up and down (`panY`), from one end to the other. */
 export interface Framed {
     x: number;
@@ -106,6 +121,8 @@ export interface Framed {
     cols: number;
     rows: number;
     px: number;
+    /** It's of all that can be painted of the room (`stageOf`). */
+    far: boolean;
     panX: number;
     panY: number;
 }

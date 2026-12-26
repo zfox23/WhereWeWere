@@ -26,7 +26,7 @@ export interface Song {
 /** The song in a film, `t` seconds in (or, less than nothing, before it): it starts on a beat, and swells and dies down a few times. */
 export declare function songAt(t: number, seconds: number, { bpm, lively }: Song): Hearing;
 /** The whole of a room there is to frame, for people to stand in the middle of, wherever the camera is. */
-export declare function stageLook(kit: string): Outlook;
+export declare function stageLook(kit: string, far?: boolean): Outlook;
 /** One moment: what's to be painted, and where the camera is. */
 export interface Moment {
     shot: Shot & {

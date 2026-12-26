@@ -78,7 +78,7 @@ The code it runs on is built by `client/vite.wallpaper.config.ts`; everything el
 
 **Previews**, on a room's debug page, makes pictures of it for social media, a store page or a link. The list of them is the same for every room; how each is framed is kept for each room. Both are kept in that browser.
 
-- **Open one** to frame it in the room itself: drag the room about, and scroll (or pinch) to zoom. It zooms in whole steps, so every pixel of the art comes out the same size. People, objects and what's switched on are as you've arranged them, in all of them.
+- **Open one** to frame it in the room itself: drag the room about, and scroll (or pinch) to zoom. It zooms in whole steps, so every pixel of the art comes out the same size, and out to the edges of what can be painted of the room (1728×720 of its own pixels; the last step may be a half, a little softer). A video that far out takes about two thirds longer to make. People, objects and what's switched on are as you've arranged them, in all of them.
 - **Add a preview** has common sizes (widescreen, vertical, feed, square, link card, Workshop icon, 4K, ultrawide). Type any other size, from 64 to 3840 px a side.
 - **Photos:** at any hours you like. To add another, set **Hour** at the top of the panel, then **The hour it is now**. PNG, or JPEG where the file has to be small.
 - **Video:** 1 to 120 seconds at 24, 30 or 60 frames a second; the hour it starts at; how many days go by (or none); a slow pan (the dashed frames show where it begins and ends); quality, or a largest file size.
