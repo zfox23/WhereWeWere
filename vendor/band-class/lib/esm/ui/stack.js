@@ -212,8 +212,6 @@ class Group {
             if (size !== l.size) {
                 [l.el.style.width, l.el.style.height] = size.split(' ');
                 l.size = size;
-                // (Smaller than the screen's own pixels, some would be left out.)
-                l.el.style.imageRendering = (c.scale * dpr) / k < 0.99 ? 'auto' : 'pixelated';
             }
             const left = snap((c.ox + x - c.pan * slide) * c.scale);
             let drawnOut = '';
@@ -227,7 +225,12 @@ class Group {
             if (moved !== l.moved)
                 l.el.style.transform = l.moved = moved;
         };
+        // A sharp layer's pixels mustn't be smaller than the screen's own, or some would be left out: there's another of it, as coarse as the rest, for
+        // that. (Having the browser smooth it instead turned what's see-through black on a phone.)
+        const coarse = c.scale * dpr < 1.99 && !!this.layers.get('blunt')?.at?.image;
         for (const [slot, l] of this.layers) {
+            if ((slot === 'sharp' || slot === 'blunt') && l.at?.image)
+                l.el.style.display = (slot === 'blunt') === coarse ? '' : 'none';
             if ((slot === 'close' || slot === 'shade') && l.at?.image)
                 l.el.style.display = (slot === 'close' ? wanted.close : wanted.shadows) ? '' : 'none';
             put(l);

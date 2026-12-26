@@ -7,7 +7,7 @@
 import { buildCamp, campPieces, campTouch, drawCamp, farPieces } from './art/camp';
 import { buildClassroom, drawClassroom } from './art/bandroom';
 import { roomFor } from './art/rooms';
-import { Pace, SPARE, TIMES, airOf, drawRoom, fade, glimmer, lightAt, livePieces, newVisit, onlyAir, rayPieces, raysKey, shadePiece, stillPieces, sunPiece, touchable } from './art/stage';
+import { Pace, SPARE, TIMES, airOf, bluntPiece, drawRoom, fade, glimmer, lightAt, livePieces, newVisit, onlyAir, rayPieces, raysKey, shadePiece, stillPieces, sunPiece, touchable } from './art/stage';
 import { timesAt } from './shot';
 export * from './shot';
 const musicFrom = (m, poked) => ({ ...m, since: (id) => (id in poked ? m.clock - poked[id] : Infinity) });
@@ -104,7 +104,8 @@ class RoomShow {
         const sets = [];
         const still = (time) => {
             this.sent.set(time, { sun: '', shade: '', shaded: -Infinity, rays: '' });
-            sets.push({ time, still: true, slots: [], pieces: stillPieces(this.room(time)) });
+            const blunt = bluntPiece(this.room(time));
+            sets.push({ time, still: true, slots: [], pieces: [...stillPieces(this.room(time)), ...(blunt ? [blunt] : [])] });
         };
         const live = (time) => {
             let pace = this.paces.get(time);

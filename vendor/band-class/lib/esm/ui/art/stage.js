@@ -570,7 +570,7 @@ function perform(room, who, m, hours, v, easel, o) {
     let p = at('main', 1, false);
     o.still?.(p, fg);
     if (c.sharp && o.still)
-        o.still(p, (room.blunt ??= byRows(blunted(c.sharp))));
+        o.still(p, bluntOf(room));
     // The sun's direction is the same wherever we look, and wherever they've walked to: only the hour changes it.
     const aside = now.x - STAND[0];
     // Everyone who's there, each dancing in their own way to the one song. Whoever's further back is drawn first.
@@ -664,6 +664,15 @@ export function stillPieces({ c, layers }) {
         ...(c.sharp ? [{ slot: 'sharp', z: 202, x: -c.sharp.ox / SHARP, y: -c.sharp.oy / SHARP, slide: 1, px: c.sharp, k: SHARP }] : []),
         ...(c.reach ? [piece('close', 203, c.close, CLOSE_RATE)] : []),
     ];
+}
+/** Its sharp layer, no finer than the rest. */
+function bluntOf(room) {
+    return room.c.sharp && (room.blunt ??= byRows(blunted(room.c.sharp)));
+}
+/** That, to show in place of the sharp one where the screen's too coarse for it (stack.ts). */
+export function bluntPiece(room) {
+    const px = bluntOf(room);
+    return px && { slot: 'blunt', z: 202, x: -px.ox, y: -px.oy, slide: 1, px };
 }
 /** The first rows of a picture (sharing its pixels). */
 const top = (px, h) => {

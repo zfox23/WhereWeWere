@@ -344,6 +344,8 @@ export interface Piece {
 }
 /** The pieces that never move of themselves: each layer, the ground, what's close. */
 export declare function stillPieces({ c, layers }: Room): Piece[];
+/** That, to show in place of the sharp one where the screen's too coarse for it (stack.ts). */
+export declare function bluntPiece(room: Room): Piece | null;
 /** How far past the picture's edges what moves is painted, so that there's some to spare while the next frame is on its way (px). */
 export declare const SPARE = 40;
 /** A slot whose picture hasn't been painted again: what it had stays. */
