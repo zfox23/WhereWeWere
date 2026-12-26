@@ -126,14 +126,8 @@ export interface Bearing {
     aside: number;
     y: number;
 }
-/** The part of the ground that's in the picture (canvas coordinates). */
-export interface Within {
-    from: number;
-    to: number;
-    end: number;
-}
-/** Lay one upright's shadow into `shade`, as dark as `a` (0..1) at its foot. `within`: no further than can be seen. */
-export declare function throwShadow(shade: Uint8Array, w: number, h: number, u: Upright, sun: Bearing, hz: number, a: number, each?: (i: number, was: number, is: number) => void, within?: Within): void;
+/** Lay one upright's shadow into `shade`, as dark as `a` (0..1) at its foot. */
+export declare function throwShadow(shade: Uint8Array, w: number, h: number, u: Upright, sun: Bearing, hz: number, a: number): void;
 /** What a picture carries while it's drawn, so that anyone drawn on it throws a shadow too. */
 export interface Casting {
     ground: Ground;

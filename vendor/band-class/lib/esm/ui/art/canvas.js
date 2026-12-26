@@ -4,7 +4,7 @@
  * would (a dark line, a band of shadow away from the light, a rim of light
  * toward it), ordered dithering, and a light map. Pure (no DOM).
  */
-import { Px, hex, mix, shine } from '../pixel';
+import { Px, hex, ink, lay, mix, shine } from '../pixel';
 // --- colour --------------------------------------------------------------------
 function toHsl([r, g, b]) {
     r /= 255;
@@ -99,6 +99,9 @@ export class Shape {
         return Shape.of(Math.min(this.x, o.x), Math.min(this.y, o.y), Math.max(this.x + this.w, o.x + o.w) - 1, Math.max(this.y + this.h, o.y + o.h) - 1, (x, y) => this.has(x, y) || o.has(x, y));
     }
 }
+/** Where each row of a polygon is crossed, in order, and how often (used again for the next). */
+let crossed = new Float64Array(4096);
+let crossings = new Int32Array(256);
 /** A polygon (straight sides). */
 export function poly(pts) {
     let x0 = Infinity;
@@ -116,22 +119,40 @@ export function poly(pts) {
     const w = Math.max(1, Math.ceil(x1) - x0 + 1);
     const h = Math.max(1, Math.ceil(y1) - y0 + 1);
     const bits = new Uint8Array(w * h);
-    const xs = [];
-    for (let j = 0; j < h; j++) {
-        const y = y0 + j + 0.01;
-        xs.length = 0;
-        for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) {
-            const [ax, ay] = pts[a];
-            const [bx, by] = pts[b];
-            if (ay > y !== by > y)
-                xs.push(ax + ((y - ay) / (by - ay)) * (bx - ax));
+    const most = pts.length;
+    if (crossed.length < h * most)
+        crossed = new Float64Array(h * most * 2);
+    if (crossings.length < h)
+        crossings = new Int32Array(h * 2);
+    else
+        crossings.fill(0, 0, h);
+    // Side by side: each only crosses the rows it's beside.
+    for (let a = 0, b = most - 1; a < most; b = a++) {
+        const [ax, ay] = pts[a];
+        const [bx, by] = pts[b];
+        const [top, end] = ay < by ? [ay, by] : [by, ay];
+        let j = Math.max(0, Math.floor(top - y0) - 1);
+        while (j < h && y0 + j + 0.01 < top)
+            j++;
+        for (; j < h; j++) {
+            const y = y0 + j + 0.01;
+            if (!(y < end))
+                break;
+            const x = ax + ((y - ay) / (by - ay)) * (bx - ax);
+            const row = j * most;
+            let k = row + crossings[j]++;
+            for (; k > row && crossed[k - 1] > x; k--)
+                crossed[k] = crossed[k - 1];
+            crossed[k] = x;
         }
-        xs.sort((m, n) => m - n);
-        for (let k = 0; k + 1 < xs.length; k += 2) {
-            const from = Math.max(0, Math.round(xs[k]) - x0);
-            const to = Math.min(w - 1, Math.round(xs[k + 1]) - x0);
-            for (let i = from; i <= to; i++)
-                bits[j * w + i] = 1;
+    }
+    for (let j = 0; j < h; j++) {
+        const row = j * most;
+        for (let k = row; k + 1 < row + crossings[j]; k += 2) {
+            const from = Math.max(0, Math.round(crossed[k]) - x0);
+            const to = Math.min(w - 1, Math.round(crossed[k + 1]) - x0);
+            for (let i = j * w + from; i <= j * w + to; i++)
+                bits[i] = 1;
         }
     }
     return new Shape(x0, y0, w, h, bits);
@@ -155,26 +176,57 @@ export function blob(pts, steps = 5) {
     }
     return poly(out);
 }
-export const ell = (cx, cy, rx, ry = rx) => Shape.of(cx - rx, cy - ry, cx + rx, cy + ry, (x, y) => ((x - cx) / (rx + 0.35)) ** 2 + ((y - cy) / (ry + 0.35)) ** 2 <= 1);
-export const box = (x, y, w, h) => Shape.of(x, y, x + w - 1, y + h - 1, () => true);
+/** An empty one, as big as `Shape.of` makes it. (What's drawn all the time fills it in by itself: asking of every pixel takes longer.) */
+function blank(x0, y0, x1, y1) {
+    x0 = Math.floor(x0);
+    y0 = Math.floor(y0);
+    const w = Math.max(1, Math.ceil(x1) - x0 + 1);
+    const h = Math.max(1, Math.ceil(y1) - y0 + 1);
+    return new Shape(x0, y0, w, h, new Uint8Array(w * h));
+}
+export function ell(cx, cy, rx, ry = rx) {
+    const s = blank(cx - rx, cy - ry, cx + rx, cy + ry);
+    for (let j = 0, k = 0; j < s.h; j++) {
+        const v = ((s.y + j - cy) / (ry + 0.35)) ** 2;
+        for (let i = 0; i < s.w; i++, k++)
+            if (((s.x + i - cx) / (rx + 0.35)) ** 2 + v <= 1)
+                s.bits[k] = 1;
+    }
+    return s;
+}
+export function box(x, y, w, h) {
+    const s = blank(x, y, x + w - 1, y + h - 1);
+    s.bits.fill(1);
+    return s;
+}
 /** A tube along points, with a radius at each (arms, legs, necks). */
 export function limb(pts, radii) {
     const pad = Math.max(...radii) + 1;
     const xs = pts.map((q) => q[0]);
     const ys = pts.map((q) => q[1]);
-    return Shape.of(Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad, (x, y) => {
-        for (let i = 0; i + 1 < pts.length; i++) {
-            const [ax, ay] = pts[i];
-            const [bx, by] = pts[i + 1];
-            const dx = bx - ax;
-            const dy = by - ay;
-            const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-            const r = radii[i] + (radii[i + 1] - radii[i]) * t;
-            if ((x - ax - dx * t) ** 2 + (y - ay - dy * t) ** 2 <= r * r + 0.2)
-                return true;
+    const s = blank(Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad);
+    const { bits, w, h } = s;
+    for (let q = 0; q + 1 < pts.length; q++) {
+        const [ax, ay] = pts[q];
+        const [bx, by] = pts[q + 1];
+        const dx = bx - ax;
+        const dy = by - ay;
+        const long = dx * dx + dy * dy || 1;
+        const [r0, more] = [radii[q], radii[q + 1] - radii[q]];
+        for (let j = 0, k = 0; j < h; j++) {
+            const y = s.y + j;
+            for (let i = 0; i < w; i++, k++) {
+                if (bits[k])
+                    continue;
+                const x = s.x + i;
+                const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / long));
+                const r = r0 + more * t;
+                if ((x - ax - dx * t) ** 2 + (y - ay - dy * t) ** 2 <= r * r + 0.2)
+                    bits[k] = 1;
+            }
         }
-        return false;
-    });
+    }
+    return s;
 }
 /** Fill a shape in a ramp, shaded by its own edges. */
 export function paint(p, s, r, { sh = 3, hi = 1, line = true, dx = 0.8, dy = 0.6 } = {}) {
@@ -182,29 +234,59 @@ export function paint(p, s, r, { sh = 3, hi = 1, line = true, dx = 0.8, dy = 0.6
     const sy = Math.round(sh * dy);
     const hx = Math.round((hi + (line ? 1 : 0)) * dx);
     const hy = Math.round((hi + (line ? 1 : 0)) * dy);
-    for (let j = 0; j < s.h; j++) {
-        for (let i = 0; i < s.w; i++) {
-            if (!s.bits[j * s.w + i])
+    const { bits, w, h } = s;
+    const on = (i, j) => i >= 0 && j >= 0 && i < w && j < h && bits[j * w + i] === 1;
+    // (Straight onto the picture, unless it's one that lays down its pixels in its own way.)
+    const plain = p.fine === 1;
+    const inks = plain ? r.map((c) => ink(c[0], c[1], c[2])) : [];
+    const [d, x0, y0] = [p.words, Math.round(s.x + p.ox), Math.round(s.y + p.oy)];
+    for (let j = 0; j < h; j++) {
+        if (plain && (y0 + j < 0 || y0 + j >= p.h))
+            continue;
+        for (let i = 0, k = j * w; i < w; i++, k++) {
+            if (!bits[k] || (plain && (x0 + i < 0 || x0 + i >= p.w)))
                 continue;
-            const x = s.x + i;
-            const y = s.y + j;
-            let c = r[2];
-            if (line && !(s.has(x - 1, y) && s.has(x + 1, y) && s.has(x, y - 1) && s.has(x, y + 1)))
-                c = r[0];
-            else if (sh > 0 && !s.has(x + sx, y + sy))
-                c = r[1];
-            else if (hi > 0 && !s.has(x - hx, y - hy))
-                c = r[3];
-            p.set(x, y, c);
+            let c = 2;
+            if (line && !(i > 0 && bits[k - 1] && i + 1 < w && bits[k + 1] && j > 0 && bits[k - w] && j + 1 < h && bits[k + w]))
+                c = 0;
+            else if (sh > 0 && !on(i + sx, j + sy))
+                c = 1;
+            else if (hi > 0 && !on(i - hx, j - hy))
+                c = 3;
+            if (plain)
+                d[(y0 + j) * p.w + x0 + i] = inks[c];
+            else
+                p.set(s.x + i, s.y + j, r[c]);
         }
     }
 }
 /** Fill a shape flat. */
 export function flat(p, s, c, a = 1) {
-    for (let j = 0; j < s.h; j++)
-        for (let i = 0; i < s.w; i++)
-            if (s.bits[j * s.w + i])
-                p.set(s.x + i, s.y + j, c, a);
+    const { bits, w, h } = s;
+    if (p.fine !== 1 || (a < 1 && !p.glass)) {
+        for (let j = 0; j < h; j++)
+            for (let i = 0; i < w; i++)
+                if (bits[j * w + i])
+                    p.set(s.x + i, s.y + j, c, a);
+        return;
+    }
+    if (a <= 0)
+        return;
+    const [x0, y0] = [Math.round(s.x + p.ox), Math.round(s.y + p.oy)];
+    const [from, to] = [Math.max(0, -x0), Math.min(w, p.w - x0)];
+    const [d, words] = [p.data, p.words];
+    // (What it comes to where there's nothing yet.)
+    const v = ink(c[0], c[1], c[2], a >= 1 ? 255 : a * 255);
+    for (let j = Math.max(0, -y0); j < h && y0 + j < p.h; j++) {
+        for (let i = from, k = j * w + from, o = (y0 + j) * p.w + x0 + from; i < to; i++, k++, o++) {
+            if (!bits[k])
+                continue;
+            if (a >= 1 || words[o] >>> 24 === 0)
+                words[o] = v;
+            else
+                lay(d, o * 4, c[0], c[1], c[2], a);
+        }
+    }
 }
 /** Small hand-placed pixels: each character is a colour in `key`; '.' and ' ' are clear. */
 export function dots(p, x, y, rows, key, flip = false) {
@@ -459,6 +541,8 @@ function maskOf(rx, ry, fx, fy) {
     }
     return m;
 }
+const stepF = new Float64Array(LIVE_STEPS + 1);
+const stepInk = new Uint32Array(LIVE_STEPS + 1);
 /** Add light on top of what's drawn (glows): screen blending, in dithered steps. */
 export function glow(p, l) {
     if (l.a <= 0.01)
@@ -479,32 +563,42 @@ export function glow(p, l) {
     const most = Math.max(r, g, b);
     const up = most ? 255 / most : 0;
     const [cr, cg, cb] = [r * up, g * up, b * up];
+    // Every step of it: how strong; and, where there's nothing yet, what it comes to.
+    for (let n = 0; n <= LIVE_STEPS; n++) {
+        const f = (stepF[n] = (n / LIVE_STEPS) * l.a);
+        const a = (most * f) / 255;
+        stepInk[n] = most * f < 0.5 ? 0 : ink(cr, cg, cb, a >= 1 ? 255 : a * 255);
+    }
+    const words = p.words;
     const from = Math.max(0, -x0);
     const to = Math.min(w, p.w - x0);
     for (let j = Math.max(0, -y0); j <= ry * 2 && y0 + j < p.h; j++) {
         const y = y0 + j;
         const row = (y & 3) * 4;
-        let k = (y * p.w + x0 + from) * 4;
-        for (let i = from, q = j * w + from; i < to; i++, q++, k += 4) {
+        let o = y * p.w + x0 + from;
+        for (let i = from, q = j * w + from; i < to; i++, q++, o++) {
             const v = m[q];
             if (v === 0)
                 continue;
             const n = v | 0;
-            const f = ((v - n > BAYER[row + ((x0 + i) & 3)] ? n + 1 : n) / LIVE_STEPS) * l.a;
-            if (f === 0)
+            const step = v - n > BAYER[row + ((x0 + i) & 3)] ? n + 1 : n;
+            if (step === 0)
                 continue;
-            if (glass && d[k + 3] !== 255) {
-                const a = (most * f) / 255;
-                if (most * f < 0.5)
+            const under = words[o] >>> 24;
+            if (glass && under !== 255) {
+                const all0 = stepInk[step];
+                if (all0 === 0)
                     continue;
-                const under = d[k + 3];
-                if (under === 0 || a >= 1) {
-                    d[k] = cr;
-                    d[k + 1] = cg;
-                    d[k + 2] = cb;
-                    d[k + 3] = a >= 1 ? 255 : a * 255;
+                if (under === 0) {
+                    words[o] = all0;
                     continue;
                 }
+                const a = (most * stepF[step]) / 255;
+                if (a >= 1) {
+                    words[o] = all0;
+                    continue;
+                }
+                const k = o * 4;
                 const rest = (under / 255) * (1 - a);
                 const all = a + rest;
                 d[k] = (cr * a + d[k] * rest) / all;
@@ -513,6 +607,8 @@ export function glow(p, l) {
                 d[k + 3] = all * 255;
                 continue;
             }
+            const f = stepF[step];
+            const k = o * 4;
             d[k] += (255 - d[k]) * (r / 255) * f;
             d[k + 1] += (255 - d[k + 1]) * (g / 255) * f;
             d[k + 2] += (255 - d[k + 2]) * (b / 255) * f;
@@ -531,6 +627,16 @@ export function screen(p, x, y, c, a) {
     for (let k = 0; k < 3; k++)
         d[i + k] = 255 - (255 - d[i + k]) * (1 - (c[k] / 255) * a);
 }
+/** What so much (`v`) of a light comes to on a see-through picture with nothing there yet, as `shine` has it; 0: too little to show. */
+function lit(c, v) {
+    const [r, g, b] = [c[0] * v, c[1] * v, c[2] * v];
+    const most = Math.max(r, g, b);
+    if (most < 0.5)
+        return 0;
+    const up = 255 / most;
+    const a = most / 255;
+    return ink(r * up, g * up, b * up, a >= 1 ? 255 : a * 255);
+}
 /** A beam of light: a dithered polygon, fading along it from `y0` to `y1`. */
 export function beam(p, pts, c, a, fade = 0.7) {
     if (a <= 0.01)
@@ -539,23 +645,37 @@ export function beam(p, pts, c, a, fade = 0.7) {
     const d = p.data;
     const x0 = s.x + Math.round(p.ox);
     const y0 = s.y + Math.round(p.oy);
+    const { bits } = s;
+    const { words } = p;
+    const [from, to] = [Math.max(0, -x0), Math.min(s.w, p.w - x0)];
     for (let j = Math.max(0, -y0); j < s.h && y0 + j < p.h; j++) {
         const f = a * (1 - (fade * j) / s.h) * 4;
         const n = Math.floor(f);
         const rest = f - n;
         const y = y0 + j;
-        for (let i = Math.max(0, -x0); i < s.w && x0 + i < p.w; i++) {
-            if (!s.bits[j * s.w + i])
+        const row = (y & 3) * 4;
+        // It's one of two strengths, all along a row: so is what each comes to where there's nothing yet.
+        const lo = n / 4;
+        const hi = (n + 1) / 4;
+        const [a0, a1] = p.glass ? [lit(c, lo), lit(c, hi)] : [0, 0];
+        for (let i = from, q = j * s.w + from, o = y * p.w + x0 + from; i < to; i++, q++, o++) {
+            if (!bits[q])
                 continue;
-            const x = x0 + i;
-            const v = (rest > BAYER[(y & 3) * 4 + (x & 3)] ? n + 1 : n) / 4;
+            const more = rest > BAYER[row + ((x0 + i) & 3)];
+            const v = more ? hi : lo;
             if (!v)
                 continue;
-            const k = (y * p.w + x) * 4;
             if (p.glass) {
-                shine(d, k, c[0] * v, c[1] * v, c[2] * v);
+                if (words[o] >>> 24 === 0) {
+                    const w = more ? a1 : a0;
+                    if (w)
+                        words[o] = w;
+                }
+                else
+                    shine(d, o * 4, c[0] * v, c[1] * v, c[2] * v);
                 continue;
             }
+            const k = o * 4;
             d[k] += (255 - d[k]) * (c[0] / 255) * v;
             d[k + 1] += (255 - d[k + 1]) * (c[1] / 255) * v;
             d[k + 2] += (255 - d[k + 2]) * (c[2] / 255) * v;

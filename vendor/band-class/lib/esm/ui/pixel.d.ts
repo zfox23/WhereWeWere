@@ -20,8 +20,11 @@ export declare function rng(seed: number): () => number;
 export declare function lay(d: Uint8ClampedArray, k: number, r: number, g: number, b: number, a: number): void;
 /** Shine a light on it: `r`, `g`, `b` is how much of each is added (0..255). It shows on whatever's behind, too. */
 export declare function shine(d: Uint8ClampedArray, k: number, r: number, g: number, b: number): void;
+/** A colour as a picture keeps it, whole: for laying down a pixel at once. `a`: 0..255. */
+export declare function ink(r: number, g: number, b: number, a?: number): number;
 export declare const textWidth: (s: string) => number;
 export declare class Px {
+    #private;
     readonly w: number;
     readonly h: number;
     data: Uint8ClampedArray<ArrayBuffer>;
@@ -55,6 +58,8 @@ export declare class Px {
     /** How many places to each pixel there are to draw at, each way (see `Fine`). */
     readonly fine: number;
     constructor(w: number, h: number);
+    /** Its pixels, whole (see `ink`). */
+    get words(): Uint32Array;
     /** One made of pixels there already. */
     static of(w: number, h: number, data: Uint8ClampedArray<ArrayBuffer>): Px;
     set(x: number, y: number, c: RGB, a?: number): void;

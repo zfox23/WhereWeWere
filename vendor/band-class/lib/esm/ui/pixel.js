@@ -115,6 +115,17 @@ export function shine(d, k, r, g, b) {
     const up = 255 / most;
     lay(d, k, r * up, g * up, b * up, most / 255);
 }
+const inks = [new Uint8ClampedArray(4)];
+const inkWord = new Uint32Array(inks[0].buffer);
+/** A colour as a picture keeps it, whole: for laying down a pixel at once. `a`: 0..255. */
+export function ink(r, g, b, a = 255) {
+    const [d] = inks;
+    d[0] = r;
+    d[1] = g;
+    d[2] = b;
+    d[3] = a;
+    return inkWord[0];
+}
 export const textWidth = (s) => Math.max(0, s.length * 4 - 1);
 export class Px {
     w;
@@ -146,6 +157,17 @@ export class Px {
         this.w = w;
         this.h = h;
         this.data = new Uint8ClampedArray(new ArrayBuffer(w * h * 4));
+    }
+    #words = null;
+    #of = null;
+    /** Its pixels, whole (see `ink`). */
+    get words() {
+        const { data } = this;
+        if (this.#of !== data || !this.#words) {
+            this.#of = data;
+            this.#words = new Uint32Array(data.buffer, data.byteOffset, data.length >> 2);
+        }
+        return this.#words;
     }
     /** One made of pixels there already. */
     static of(w, h, data) {
@@ -198,14 +220,18 @@ export class Px {
         const from = Math.max(0, x0);
         const to = Math.min(this.w, x0 + Math.ceil(w));
         const end = Math.min(this.h, y0 + Math.ceil(h));
-        const d = this.data;
+        if (from >= to)
+            return;
+        const d = this.words;
+        const v = ink(c[0], c[1], c[2]);
         for (let j = Math.max(0, y0); j < end; j++) {
-            for (let i = from, k = (j * this.w + from) * 4; i < to; i++, k += 4) {
-                d[k] = c[0];
-                d[k + 1] = c[1];
-                d[k + 2] = c[2];
-                d[k + 3] = 255;
-            }
+            const k = j * this.w;
+            // (For a few, asking for them to be filled takes longer than doing it.)
+            if (to - from > 24)
+                d.fill(v, k + from, k + to);
+            else
+                for (let i = k + from; i < k + to; i++)
+                    d[i] = v;
         }
     }
     /** A vertical gradient from `top` to `bottom`. */
@@ -272,20 +298,20 @@ export class Px {
             const y0 = Math.round(y + this.oy);
             const d = this.data;
             const s = src.data;
+            const [into, of] = [this.words, src.words];
+            const from = Math.max(0, -x0);
+            const to = Math.min(src.w, this.w - x0);
             for (let j = Math.max(0, -y0); j < src.h && y0 + j < this.h; j++) {
-                for (let i = Math.max(0, -x0); i < src.w && x0 + i < this.w; i++) {
-                    const k = (j * src.w + i) * 4;
-                    const a = s[k + 3];
+                for (let i = from, n = j * src.w + from, o = (y0 + j) * this.w + x0 + from; i < to; i++, n++, o++) {
+                    const v = of[n];
+                    const a = v >>> 24;
                     if (!a)
                         continue;
-                    const q = ((y0 + j) * this.w + x0 + i) * 4;
-                    if (a === 255 || d[q + 3] === 0) {
-                        d[q] = s[k];
-                        d[q + 1] = s[k + 1];
-                        d[q + 2] = s[k + 2];
-                        d[q + 3] = a;
-                    }
+                    if (a === 255 || into[o] >>> 24 === 0)
+                        into[o] = v;
                     else {
+                        const k = n * 4;
+                        const q = o * 4;
                         if (this.glass) {
                             lay(d, q, s[k], s[k + 1], s[k + 2], a / 255);
                             continue;

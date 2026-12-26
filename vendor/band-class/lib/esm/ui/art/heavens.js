@@ -266,33 +266,30 @@ export function findUprights(g, fg, near) {
     for (let i = 0; i < g.at.length; i++)
         g.at[i] = g.at[i] === 1 ? 2 : g.at[i] ? 1 : 0;
 }
-/** Lay one upright's shadow into `shade`, as dark as `a` (0..1) at its foot. `within`: no further than can be seen. */
-export function throwShadow(shade, w, h, u, sun, hz, a, each, within = { from: 0, to: w, end: h }) {
+/** Lay one upright's shadow into `shade`, as dark as `a` (0..1) at its foot. */
+export function throwShadow(shade, w, h, u, sun, hz, a) {
     const e = hz - sun.y;
     const d = u.foot - hz;
     const sunX = u.x + u.w / 2 + sun.aside;
     if (e < 1 || d < 4 || a <= 0)
         return;
-    for (let gy = u.foot; gy < Math.min(h, within.end); gy++) {
+    for (let gy = u.foot; gy < h; gy++) {
         // On this row falls the shadow of what stands `up` above the foot, `t` times as far from under the sun.
         const t = (gy - hz) / d;
         const up = e * (1 - 1 / t);
         if (up > u.h)
             break;
         const sy = Math.round(u.foot - up);
-        const from = Math.max(0, within.from, Math.floor(sunX + (u.x - sunX) * t));
-        const to = Math.min(w - 1, within.to - 1, Math.ceil(sunX + (u.x + u.w - sunX) * t));
+        const from = Math.max(0, Math.floor(sunX + (u.x - sunX) * t));
+        const to = Math.min(w - 1, Math.ceil(sunX + (u.x + u.w - sunX) * t));
         const dark = Math.round(255 * a * (1 - 0.5 * Math.min(1, up / 90)));
         for (let gx = from; gx <= to; gx++) {
             const sx = Math.round(sunX + (gx - sunX) / t);
             if (sx < u.x || sx >= u.x + u.w || !u.solid(sx, sy))
                 continue;
             const i = gy * w + gx;
-            const was = shade[i];
-            if (was >= dark)
-                continue;
-            shade[i] = dark;
-            each?.(i, was, dark);
+            if (shade[i] < dark)
+                shade[i] = dark;
         }
     }
 }
@@ -321,11 +318,11 @@ export function drawShadows(p, c, who = [], still = true) {
     if (!still) {
         // What stands still has its shadows elsewhere: only what `who` adds to them.
         for (const w of who)
-            throwOn(p, c, spriteOf(w.px, w.x + c.dx, w.y + c.dy, w.foot));
+            throwOn(p, c, w.px, w.x + c.dx, w.y + c.dy, w.foot);
         return;
     }
     for (const w of who)
-        throwShadow(g.shade, c.w, c.h, spriteOf(w.px, w.x + c.dx, w.y + c.dy, w.foot), c.sun, c.hz, c.a);
+        throwOn(null, c, w.px, w.x + c.dx, w.y + c.dy, w.foot);
     for (let y = Math.max(0, -c.dy); y < p.h && y + c.dy < c.h; y++)
         for (let x = Math.max(0, -c.dx); x < p.w && x + c.dx < c.w; x++) {
             const i = (y + c.dy) * c.w + x + c.dx;
@@ -339,10 +336,63 @@ export function drawStill(p, g) {
         if (g.still[i] && g.at[i] === 2)
             darken(p, i, g.still[i] / 255);
 }
-const spriteOf = (q, x, y, foot) => ({
-    x, y, w: q.w, h: Math.min(q.h, foot + 1), foot: y + foot,
-    solid: (u, v) => u >= x && v >= y && u < x + q.w && v < y + q.h && q.data[((v - y) * q.w + u - x) * 4 + 3] > 200,
-});
+/**
+ * Shadows of sprites as they were last worked out, by the picture that throws
+ * them (the poses of everyone who dances are kept, and few: see `figureFrame`)
+ * and then by its place and the light. Each is every stretch of ground in it:
+ * where it starts, how long it is, how dark.
+ */
+const thrown = new WeakMap();
+/** This many places or hours for each picture, and then from the start again. */
+const MOST_THROWN = 24;
+/** Where the shadow of `q` falls, with its top-left at (x, y) of the ground and its foot `foot` down. */
+function shadowOf(q, x, y, foot, { sun, hz, a, w, h }) {
+    let mine = thrown.get(q);
+    if (!mine)
+        thrown.set(q, (mine = new Map()));
+    const key = `${x}|${y}|${foot}|${sun.aside}|${sun.y}|${hz}|${a}|${w}|${h}`;
+    const had = mine.get(key);
+    if (had)
+        return had;
+    const out = [];
+    // (As in `throwShadow`, but for what's kept.)
+    const e = hz - sun.y;
+    const base = y + foot;
+    const d = base - hz;
+    const high = Math.min(q.h, foot + 1);
+    const sunX = x + q.w / 2 + sun.aside;
+    if (e >= 1 && d >= 4 && a > 0)
+        for (let gy = base; gy < h; gy++) {
+            const t = (gy - hz) / d;
+            const up = e * (1 - 1 / t);
+            if (up > high)
+                break;
+            const sy = Math.round(base - up) - y;
+            if (sy < 0 || sy >= q.h)
+                continue;
+            const from = Math.max(0, Math.floor(sunX + (x - sunX) * t));
+            const to = Math.min(w - 1, Math.ceil(sunX + (x + q.w - sunX) * t));
+            const dark = Math.round(255 * a * (1 - 0.5 * Math.min(1, up / 90)));
+            let start = -1;
+            for (let gx = from; gx <= to + 1; gx++) {
+                const sx = Math.round(sunX + (gx - sunX) / t) - x;
+                const solid = gx <= to && sx >= 0 && sx < q.w && q.data[(sy * q.w + sx) * 4 + 3] > 200;
+                if (solid === start >= 0)
+                    continue;
+                if (solid)
+                    start = gx;
+                else {
+                    out.push(gy * w + start, gx - start, dark);
+                    start = -1;
+                }
+            }
+        }
+    if (mine.size >= MOST_THROWN)
+        mine.clear();
+    const runs = Int32Array.from(out);
+    mine.set(key, runs);
+    return runs;
+}
 /** One more, drawn while the room is moving: a sprite about to be put at (x, y) of the canvas. */
 export function castSprite(p, q, x, y, foot) {
     const c = p.casting;
@@ -351,15 +401,27 @@ export function castSprite(p, q, x, y, foot) {
     const [u, v] = [x + c.dx, y + c.dy];
     if (!standing(c.ground, c.w, c.h, u + (q.w >> 1), v + foot))
         return;
-    throwOn(p, c, spriteOf(q, u, v, foot));
+    throwOn(p, c, q, u, v, foot);
 }
-/** One upright's shadow straight onto the picture, where there isn't one as dark already. */
-function throwOn(p, c, u) {
+/** A sprite's shadow on the ground, where there isn't one as dark already; and straight onto the picture, if there's one given: as much of it as that shows. */
+function throwOn(p, c, q, x, y, foot) {
     const { at, shade } = c.ground;
-    throwShadow(shade, c.w, c.h, u, c.sun, c.hz, c.a, (i, was, is) => {
-        if (at[i] !== 2)
-            return;
-        const x = i % c.w;
-        darken(p, ((i - x) / c.w - c.dy) * p.w + x - c.dx, 1 - (1 - is / 255) / (1 - was / 255));
-    }, { from: c.dx, to: c.dx + p.w, end: c.dy + p.h });
+    const runs = shadowOf(q, x, y, foot, c);
+    const [from, to, end] = p ? [Math.max(0, c.dx), Math.min(c.w, c.dx + p.w), Math.min(c.h, c.dy + p.h)] : [0, c.w, c.h];
+    for (let n = 0; n < runs.length; n += 3) {
+        const gy = Math.floor(runs[n] / c.w);
+        if (gy >= end)
+            break;
+        const row = gy * c.w;
+        const dark = runs[n + 2];
+        const last = Math.min(row + to, runs[n] + runs[n + 1]);
+        for (let i = Math.max(row + from, runs[n]); i < last; i++) {
+            const was = shade[i];
+            if (was >= dark)
+                continue;
+            shade[i] = dark;
+            if (p && at[i] === 2)
+                darken(p, (gy - c.dy) * p.w + i - row - c.dx, 1 - (1 - dark / 255) / (1 - was / 255));
+        }
+    }
 }

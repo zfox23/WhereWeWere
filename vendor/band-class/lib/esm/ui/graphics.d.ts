@@ -15,7 +15,7 @@ export interface Quality {
     layers: boolean;
     /** How often what moves of itself is painted, at most (a second). */
     paints: number;
-    /** While one time of day fades into the next, paint what moves in both. */
+    /** While one time of day fades into the next, paint what moves in both (the fainter of them less often: scene.ts). */
     both: boolean;
     /** Show what's close to us at the edges. */
     close: boolean;

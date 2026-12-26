@@ -16,10 +16,19 @@ const SHADE_EVERY = 80;
 /** Rays of light, too: at least this long between (ms), and longer where they take long (so many times as long as they take). */
 const RAYS_EVERY = 90;
 const RAYS_REST = 5;
+/**
+ * While one hour fades into the next, what moves is painted in the light of both,
+ * the fainter of them only every other time: unless that would leave it longer
+ * than this (ms), as where frames are few. With less than FAINT of it showing, that long.
+ */
+const FAINTER_WAITS = 60;
+const FAINT = 0.08;
+const FAINT_WAITS = 110;
 class RoomShow {
     setting;
     painted = new Map();
     paces = new Map();
+    last = new Map();
     sent = new Map();
     /** When it's time to work out rays again: for one time of day in a frame, never both. */
     rayed = 0;
@@ -52,6 +61,25 @@ class RoomShow {
     forget() {
         this.sent.clear();
         this.alone.clear();
+        this.last.clear();
+    }
+    /** Whether the fainter of two hours can stay as it was painted last, in a frame at `now` (ms). `share`: how much of it shows. */
+    rests(time, share, v, now) {
+        const was = this.last.get(time);
+        if (!was)
+            return false;
+        // (Looked too far along for what there is of it; or it's another picture altogether.)
+        const { view } = was;
+        if (Math.max(Math.abs(v.pan - view.pan), Math.abs((v.lift ?? 0) - (view.lift ?? 0))) > SPARE - 8)
+            return false;
+        if (['w', 'h', 'ox', 'oy', 'fine'].some((k) => v[k] !== view[k]))
+            return false;
+        // The next chance is the next frame, about as long in coming as this one was.
+        const wait = now + (now - was.asked) - was.at;
+        const rests = share < FAINT ? wait <= FAINT_WAITS : !was.rested && wait <= FAINTER_WAITS;
+        if (rests)
+            [was.asked, was.rested] = [now, true];
+        return rests;
     }
     /** No sun gets into it that way: indoors, or under the sea. */
     rayless = false;
@@ -97,6 +125,7 @@ class RoomShow {
         const { hour, music, poked, who, view } = shot;
         const m = musicFrom(music, poked);
         const them = this.people(who);
+        const began = performance.now();
         const times = timesAt(hour);
         const { from, to, k } = lightAt(TIMES[0], hour);
         const main = k > 0.5 ? to : from;
@@ -111,7 +140,9 @@ class RoomShow {
             let pace = this.paces.get(time);
             if (!pace)
                 this.paces.set(time, (pace = new Pace()));
-            return livePieces(this.room(time), them, m, hour, v, pace, close, shadows);
+            const pieces = livePieces(this.room(time), them, m, hour, v, pace, close, shadows);
+            this.last.set(time, { at: began, asked: began, rested: false, view: v, slots: pieces.map((q) => q.slot) });
+            return pieces;
         };
         // Not both: what moves is painted once, by the light there's more of, and goes on the two of them.
         const once = both || times.length < 2 ? null : live(main);
@@ -120,7 +151,8 @@ class RoomShow {
             if (!this.sent.has(time))
                 still(time);
             const sent = this.sent.get(time);
-            const now = once ?? live(time);
+            const rests = !once && time !== main && this.rests(time, Math.min(k, 1 - k), v, began);
+            const now = once ?? (rests ? this.last.get(time).slots.map((slot) => ({ slot, kept: true })) : live(time));
             const pieces = now.filter((q) => 'px' in q);
             // (Finely: a day may take an hour to go by, and the sun shouldn't move in steps.)
             const sun = String(Math.round(hour * 3000));
@@ -142,9 +174,9 @@ class RoomShow {
             const rays = raysKey(room, hour, v, m);
             // (Those there are none of yet can't wait; else they take turns.)
             if (lit && rays !== sent.rays && (!sent.rays || (at >= this.rayed && (times.length < 2 || time !== this.litLast)))) {
-                const began = performance.now();
+                const start = performance.now();
                 pieces.push(...rayPieces(room, hour, v, m));
-                const took = performance.now() - began;
+                const took = performance.now() - start;
                 sent.rays = rays;
                 this.litLast = time;
                 this.rayed = at + Math.max(RAYS_EVERY / times.length, took * RAYS_REST);

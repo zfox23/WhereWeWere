@@ -29,8 +29,8 @@ export declare class Shape {
 export declare function poly(pts: readonly Pt[]): Shape;
 /** A closed curve through the points (soft shapes: heads, hair, guitar bodies). */
 export declare function blob(pts: readonly Pt[], steps?: number): Shape;
-export declare const ell: (cx: number, cy: number, rx: number, ry?: number) => Shape;
-export declare const box: (x: number, y: number, w: number, h: number) => Shape;
+export declare function ell(cx: number, cy: number, rx: number, ry?: number): Shape;
+export declare function box(x: number, y: number, w: number, h: number): Shape;
 /** A tube along points, with a radius at each (arms, legs, necks). */
 export declare function limb(pts: readonly Pt[], radii: readonly number[]): Shape;
 export interface Shading {
