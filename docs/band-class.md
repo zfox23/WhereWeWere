@@ -62,11 +62,13 @@ On a room's debug page:
 
 **Export to Wallpaper Engine**, on the same page, saves the room as it is there: its hour, people, objects, and what's switched on. Tick **Show what will be in it** to see and shift the frame. It's the room running live, not a video, so it moves to whatever the computer is playing.
 
+**Day and night go by** has the hour move on by itself, from the one it's at. **Per hour** says how many whole days go by in one: 0 is off, 6 (where it starts) is a whole day in ten minutes, and 120, the most, in half a minute. The page runs at the same pace, so what you see is what you get.
+
 1. Unzip it into `wallpaper_engine\projects\myprojects`, so that there's `myprojects\band-class-<room>\project.json`. (Wallpaper Engine doesn't say that it can open a ZIP itself.)
 2. Restart Wallpaper Engine. The wallpaper is under **Installed**.
 3. Set Wallpaper Engine's frame rate to 60, and see that audio recording is on.
 
-Its settings there: the time of day (or the time it is), how strongly it answers music, dancing earlier or later (for wireless headphones), and detail. It takes a few seconds to find a new song's beat, and now and then finds the off-beat. Students' looks are in the files, but not their names or stories.
+Its settings there: the time of day (or the time it is), day cycles an hour, how strongly it answers music, dancing earlier or later (for wireless headphones), and detail. It takes a few seconds to find a new song's beat, and now and then finds the off-beat. Students' looks are in the files, but not their names or stories.
 
 The code it runs on is built by `client/vite.wallpaper.config.ts`; everything else is in `src/ui/wallpaper` in the Band Class repo.
 

@@ -5,7 +5,7 @@
  * room; it's nothing to do with anybody's class.
  */
 import { KITS, MODIFIER_GROUPS, WALL_PROPS, sizeIn } from '../core/catalog';
-import { STAND } from './art/stage';
+import { STAND, TIMES } from './art/stage';
 /** What can be put in a room. */
 export const OBJECTS = MODIFIER_GROUPS.find((g) => g.id === 'props').items;
 /** What a wallpaper shows of a room: at 6 screen px to each of these, all of a 4K screen. */
@@ -17,7 +17,14 @@ export const FRAME_Y = [10, 60];
 /** Where it starts: the core in the middle, but for rooms with their sights elsewhere. */
 export const FRAME = [80, 40];
 const FRAMES = { tahoe: [60, 50] };
-export const plainRoom = (kit) => ({ things: [], pins: {}, frame: FRAMES[kit] ?? FRAME });
+export const plainRoom = (kit) => ({ things: [], pins: {}, frame: FRAMES[kit] ?? FRAME, cycles: 0 });
+/** The most cycles an hour (a day in half a minute), and how many there are when they're first switched on (ten minutes). */
+export const MOST_CYCLES = 120;
+export const USUAL_CYCLES = 6;
+/** How much further round the day it is, `seconds` on (0 dawn ... 4 dawn again). */
+export const cycled = (cycles, seconds) => (cycles / 3600) * seconds * TIMES.length;
+/** So many seconds, said shortly. */
+export const spell = (s) => (s < 59.5 ? `${Math.round(s)} s` : s < 595 ? `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')} min` : `${Math.round(s / 60)} min`);
 export const MOST_THINGS = 40;
 const KEY = 'wwp.band.debug.arranged.v1';
 const num = (v, a, b) => typeof v === 'number' && v >= a && v <= b;
@@ -33,7 +40,7 @@ export function cleanArranged(v) {
         const things = (Array.isArray(a.things) ? a.things : []).filter((t) => t && OBJECTS.some((o) => o.id === t.id) && isPt([t.x, t.y])).slice(0, MOST_THINGS);
         const pins = Object.fromEntries(Object.entries(a.pins ?? {}).filter(([, p]) => isPt(p)));
         const f = a.frame;
-        out[kit] = { things: things.map(({ id, x, y }, i) => ({ id, x, y, key: `k${i}` })), pins, frame: isPt(f) && num(f[0], ...FRAME_X) && num(f[1], ...FRAME_Y) ? f : plainRoom(kit).frame };
+        out[kit] = { things: things.map(({ id, x, y }, i) => ({ id, x, y, key: `k${i}` })), pins, frame: isPt(f) && num(f[0], ...FRAME_X) && num(f[1], ...FRAME_Y) ? f : plainRoom(kit).frame, cycles: num(a.cycles, 0, MOST_CYCLES) ? a.cycles : 0 };
     }
     return out;
 }

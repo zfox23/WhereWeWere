@@ -7,7 +7,7 @@ import { jsx as _jsx } from "react/jsx-runtime";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sizeIn } from '../../core/catalog';
 import { TIMES, easeHours, lightAt, musicOf, newVisit, touch } from '../art/stage';
-import { inside, personBox, presentIn } from '../arrange';
+import { cycled, inside, personBox, presentIn } from '../arrange';
 import { Crowd } from '../crowd';
 import { devicePixelRatio } from '../fit';
 import { viewOf } from '../look';
@@ -37,8 +37,10 @@ export function Wallpaper({ scene, ear, wishes }) {
     }, []);
     const hour = useRef(null);
     const at = useRef(null);
-    /** Touching the sun or the moon moves the day on. */
+    /** How far the day has gone by itself; touching the sun or the moon moves it on, too. */
     const later = useRef(0);
+    const cycling = wishes.cycles > 0;
+    useEffect(() => void (later.current = 0), [wishes.time, cycling]);
     const wanted = useCallback(() => ((wishes.time === 'arranged' ? scene.hour : wishes.time === 'clock' ? hoursAt(new Date()) : wishes.time) + later.current) % TIMES.length, [scene, wishes]);
     const first = useRef(true);
     useEffect(() => {
@@ -60,6 +62,9 @@ export function Wallpaper({ scene, ear, wishes }) {
         look: (still, t) => {
             const dt = at.current === null ? 0 : Math.min(0.25, Math.max(0, t - at.current));
             at.current = t;
+            // (Counted up, so that another pace doesn't jump, and a wallpaper that was paused goes on from where it was.)
+            if (wishes.time !== 'clock')
+                later.current += cycled(wishes.cycles, dt);
             hour.current = still || hour.current === null ? wanted() : easeHours(hour.current, wanted(), dt);
             crowd.step(out, 0, dt, true);
             const { from, to, k } = lightAt(TIMES[0], hour.current);
@@ -71,7 +76,7 @@ export function Wallpaper({ scene, ear, wishes }) {
             return { kind: 'room', hour: hour.current ?? wanted(), music: heardOf(m), poked: { ...visit.poked }, who: presentIn(crowd.here, pinned, star.current), view: viewOf(out, 0) };
         },
         touch: (z) => void (zones.current = z),
-    }), [out, scale, crowd, pinned, ear, visit, wanted]);
+    }), [out, scale, crowd, pinned, ear, visit, wishes, wanted]);
     const onClick = (e) => {
         const [x, y] = [e.clientX / scale - out.view.ox, e.clientY / scale - out.view.oy];
         const t = performance.now() / 1000;

@@ -9,6 +9,8 @@ import { type WallpaperScene } from './scene';
 export interface Wishes {
     /** The hour to show: as it was arranged, as it is here, or always this one. */
     time: 'arranged' | 'clock' | number;
+    /** Whole days that go by in an hour, beginning at that hour (but by the clock, it's the hour it is). */
+    cycles: number;
 }
 export declare function Wallpaper({ scene, ear, wishes }: {
     scene: WallpaperScene;

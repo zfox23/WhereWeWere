@@ -10,6 +10,8 @@ export interface WallpaperScene {
     kit: string;
     /** 0 dawn, 1 day, 2 dusk, 3 night; and between them. */
     hour: number;
+    /** Whole days that go by in an hour, from there (0: none). */
+    cycles: number;
     /** Lamps and the like that aren't as they usually are. */
     flipped: Record<string, boolean>;
     frame: Pt;

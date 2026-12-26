@@ -32,6 +32,9 @@ export function heed(p, ear, wishes) {
         graphics.choose(detail);
     else if (detail === 'auto' && graphics.get().chosen)
         graphics.letGo();
+    const cycles = number('cycles');
+    if (cycles !== null)
+        wishes = { ...wishes, cycles: Math.max(0, cycles) };
     const time = p.timeofday?.value;
     if (time === 'arranged' || time === 'clock')
         return { ...wishes, time };
@@ -46,7 +49,7 @@ export function startWallpaper(worker, host = document.getElementById('root')) {
         throw new Error('This wallpaper has no scene.js beside it.');
     const ear = new DesktopEar();
     const root = createRoot(host);
-    let wishes = { time: 'arranged' };
+    let wishes = { time: 'arranged', cycles: scene.cycles };
     const show = () => root.render(_jsx(Wallpaper, { scene: scene, ear: ear, wishes: wishes }));
     // (Both straight away: what's told before there's a listener is lost.)
     page.wallpaperRegisterAudioListener?.((heard) => ear.hear(heard, performance.now() / 1000));

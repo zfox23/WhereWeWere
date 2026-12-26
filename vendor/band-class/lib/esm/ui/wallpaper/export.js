@@ -5,7 +5,7 @@
  * the room but what they look like.
  */
 import { TIMES, musicOf } from '../art/stage';
-import { WALL_H, WALL_W, presentIn, wallOutlook } from '../arrange';
+import { MOST_CYCLES, WALL_H, WALL_W, presentIn, wallOutlook } from '../arrange';
 import { Crowd } from '../crowd';
 import { costume } from '../drawn';
 import { viewOf } from '../look';
@@ -15,7 +15,7 @@ import { heardOf } from '../shot';
 import { SCENE, settingOf } from './scene';
 export function wallpaperScene(o) {
     return {
-        v: 1, title: o.title, kit: o.kit, hour: o.hour, frame: o.frame,
+        v: 1, title: o.title, kit: o.kit, hour: o.hour, cycles: o.cycles ?? 0, frame: o.frame,
         flipped: Object.fromEntries(Object.entries(o.flipped).filter(([, on]) => on)),
         things: o.things.map(({ id, x, y }) => ({ id, x: Math.round(x), y: Math.round(y) })),
         cast: o.cast.map(({ character, pal, at }, i) => ({ key: `p${i}`, character: costume(character), pal, at: at && [Math.round(at[0]), Math.round(at[1])] })),
@@ -26,6 +26,7 @@ const NAMES = { dawn: 'Dawn', day: 'Day', dusk: 'Dusk', night: 'Night' };
 export function projectOf(s) {
     const list = [
         ['timeofday', { type: 'combo', text: 'Time of day', value: 'arranged', options: [{ label: 'As it was exported', value: 'arranged' }, { label: 'The time it is here', value: 'clock' }, ...TIMES.map((t) => ({ label: NAMES[t], value: t }))] }],
+        ['cycles', { type: 'slider', text: 'Day cycles an hour (0: off)', value: s.cycles, min: 0, max: MOST_CYCLES, step: 1, fraction: false }],
         ['strength', { type: 'slider', text: 'Reaction to music (%)', value: 100, min: 0, max: 200, step: 5, fraction: false }],
         ['lead', { type: 'slider', text: 'Dance earlier or later (ms)', value: 0, min: -300, max: 300, step: 10, fraction: false }],
         ['detail', { type: 'combo', text: 'Detail', value: 'auto', options: [{ label: 'Automatic', value: 'auto' }, { label: 'High', value: 'high' }, { label: 'Medium', value: 'medium' }, { label: 'Low', value: 'low' }] }],
@@ -62,8 +63,8 @@ It moves to whatever your computer's playing. If it doesn't, see that audio
 recording is on in Wallpaper Engine's settings. It moves as often as the
 frame rate there allows: for the smoothest, set that to 60.
 
-In the wallpaper's own settings: the time of day, how strongly it answers
-the music, and whether to dance earlier or later (with wireless headphones,
+In the wallpaper's own settings: the time of day, how many times an hour a
+whole day goes by (0: it stays as it is), how strongly it answers the music, and whether to dance earlier or later (with wireless headphones,
 try later).
 `;
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');

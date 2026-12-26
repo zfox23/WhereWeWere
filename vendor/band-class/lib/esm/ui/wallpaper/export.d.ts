@@ -17,6 +17,7 @@ export declare function wallpaperScene(o: {
     title: string;
     kit: string;
     hour: number;
+    cycles?: number;
     flipped: Record<string, boolean>;
     frame: Pt;
     things: readonly Thing[];

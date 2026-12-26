@@ -19,6 +19,8 @@ export interface Arrangement {
     pins: Record<string, Pt>;
     /** Where the room's core is in a wallpaper. */
     frame: Pt;
+    /** How many whole days go by in an hour, in a wallpaper and on its page: 0, and it stays the hour it is. */
+    cycles: number;
 }
 /** What a wallpaper shows of a room: at 6 screen px to each of these, all of a 4K screen. */
 export declare const WALL_W = 640;
@@ -29,6 +31,13 @@ export declare const FRAME_Y: readonly [10, 60];
 /** Where it starts: the core in the middle, but for rooms with their sights elsewhere. */
 export declare const FRAME: Pt;
 export declare const plainRoom: (kit: string) => Arrangement;
+/** The most cycles an hour (a day in half a minute), and how many there are when they're first switched on (ten minutes). */
+export declare const MOST_CYCLES = 120;
+export declare const USUAL_CYCLES = 6;
+/** How much further round the day it is, `seconds` on (0 dawn ... 4 dawn again). */
+export declare const cycled: (cycles: number, seconds: number) => number;
+/** So many seconds, said shortly. */
+export declare const spell: (s: number) => string;
 export declare const MOST_THINGS = 40;
 /** Arrangements as they were kept, without whatever makes no sense. */
 export declare function cleanArranged(v: unknown): Record<string, Arrangement>;
