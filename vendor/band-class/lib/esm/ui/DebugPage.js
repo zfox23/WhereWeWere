@@ -4,8 +4,9 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
  * page; and any one by itself, as a student's page shows it (the same painter,
  * layers and people), but with its song, hour and people worked by hand.
  * What's set stays set from one room to the next. People and objects can be
- * put anywhere in it (arrange.ts), which this browser keeps for each room; and
- * a room can be saved as a wallpaper (wallpaper/). Nothing here touches
+ * put anywhere in it (arrange.ts), which this browser keeps for each room; a
+ * room can be saved as a wallpaper (wallpaper/), and photos and videos of it
+ * framed and taken (previews/). Nothing here touches
  * anybody's class.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -18,6 +19,7 @@ import { MOST_CYCLES, MOST_THINGS, OBJECTS, USUAL_CYCLES, boxOf, cycled, frameRa
 import { PLAIN, isBoard } from './art/boards';
 import { CORE_H, CORE_W, STAND, TIMES, easeHours, lightAt, musicOf, newVisit, touch } from './art/stage';
 import { BoardEditor } from './BoardEditor';
+import { Block, Choices, HEADING, PILL, Slider, Tick } from './controls';
 import { Crowd } from './crowd';
 import { drawn } from './drawn';
 import { devicePixelRatio, fitArt, useBoxSize } from './fit';
@@ -28,6 +30,9 @@ import { noteMembers } from './media';
 import { Painter } from './painter';
 import { fallbackPalette } from './palette';
 import { Picture } from './Picture';
+import { folderFor, stageLook, takePreviews } from './previews/film';
+import { PreviewsPanel } from './previews/PreviewsPanel';
+import { cropOf, framedIn, keepPreviews, loadPreviews, wantedOf, zoomsOf } from './previews/model';
 import { publicRoom } from './publicRoom';
 import { heardOf } from './shot';
 import { RoomThumb } from './Thumbs';
@@ -35,12 +40,9 @@ import { AMBER, BAND_BG } from './theme';
 import { usePalettes } from './useBand';
 import { dragBy, pinch, zoomAt } from './zoom';
 import { folderOf, wallpaperFiles, wallpaperPreview, wallpaperScene } from './wallpaper/export';
-import { albumFor, albumOf, filmable } from './wallpaper/film';
 const LISTS = kitsByCategory(KITS);
 /** As they're listed, one after another. */
 const ORDER = LISTS.flatMap((g) => g.kits);
-const HEADING = 'text-[11px] uppercase tracking-[0.2em] text-stone-400';
-const PILL = 'flex items-center gap-1.5 rounded-full border border-white/15 bg-black/30 px-3 py-1.5 text-xs text-stone-200 hover:border-white/30 hover:text-white disabled:opacity-40';
 // --- all of them ------------------------------------------------------------------------
 export function DebugRooms() {
     const { base, usePageTitle } = bandHost();
@@ -63,7 +65,7 @@ const SONGS = [
     { id: 'loose', label: 'No steady beat' },
     { id: 'off', label: 'Silence' },
 ];
-const FRESH = { song: 'beat', bpm: 112, bass: 0.6, mids: 0.6, highs: 0.6, energy: 0.6, sways: false, hour: 1, runs: false, people: ['stand-in:e-2014-03'], zones: false, framed: false, screenshots: false, film: false };
+const FRESH = { song: 'beat', bpm: 112, bass: 0.6, mids: 0.6, highs: 0.6, energy: 0.6, sways: false, hour: 1, runs: false, people: ['stand-in:e-2014-03'], zones: false, framed: false };
 /** As they were last set, for the next room. */
 let kept = FRESH;
 /** What a song set like this sounds like, `beats` into it. */
@@ -103,18 +105,6 @@ const PANEL_W = 340;
 const ROOM_SHARE = 0.42;
 /** How long an hour of the day takes, going by itself (s). */
 const HOUR = 8;
-function Slider({ label, value, max = 1, min = 0, step = 0.01, show, onChange, children }) {
-    return (_jsxs("div", { className: "flex items-center gap-3", children: [_jsxs("label", { className: "flex min-w-0 flex-1 items-center gap-3", children: [_jsx("span", { className: "w-14 shrink-0 text-stone-200", children: label }), _jsx("input", { type: "range", min: min, max: max, step: step, value: value, "aria-label": label, "aria-valuetext": show, onChange: (e) => onChange(Number(e.target.value)), className: "h-6 min-w-0 flex-1 accent-amber-300" }), _jsx("span", { className: "w-9 shrink-0 text-right tabular-nums text-stone-400", children: show })] }), children] }));
-}
-function Tick({ on, label, disabled, onChange }) {
-    return (_jsxs("label", { className: "flex cursor-pointer items-center gap-2.5 text-stone-200", children: [_jsx("input", { type: "checkbox", checked: on, disabled: disabled, onChange: (e) => onChange(e.target.checked), className: "accent-amber-300" }), label] }));
-}
-function Choices({ label, value, of, onPick }) {
-    return (_jsx("div", { role: "group", "aria-label": label, className: "flex overflow-hidden rounded-lg border border-white/10", children: of.map((o) => (_jsx("button", { type: "button", "aria-pressed": value === o.id, onClick: () => onPick(o.id), className: `flex-1 px-2 py-1.5 ${value === o.id ? 'bg-amber-300/20 text-amber-100' : 'text-stone-300 hover:bg-white/5'}`, children: o.label }, o.id))) }));
-}
-function Block({ title, children }) {
-    return (_jsxs("section", { "aria-label": title, className: "space-y-2.5", children: [_jsx("h2", { className: HEADING, children: title }), children] }));
-}
 /** What's been put in the room: click one to find it, or take it out. */
 function There({ list, kind, held, onHold, onRemove }) {
     if (!list.length)
@@ -187,18 +177,52 @@ export function DebugRoom() {
     const wide = !!box && box.w >= WIDE;
     const size = useMemo(() => box && (wide ? { w: box.w - PANEL_W, h: box.h } : { w: box.w, h: Math.round(box.h * ROOM_SHARE) }), [box, wide]);
     const [fx, fy] = arr.frame;
+    // --- the preview that's being framed: the picture's then a piece of the room round it ---
+    const [previews, setPreviews] = useState(loadPreviews);
+    useEffect(() => {
+        // (Once it's come to rest: it changes with every move of a drag.)
+        const t = setTimeout(() => keepPreviews(previews), 200);
+        return () => {
+            clearTimeout(t);
+            keepPreviews(previews);
+        };
+    }, [previews]);
+    const [framingId, setFramingId] = useState(null);
+    const framing = previews.list.find((p) => p.id === framingId) ?? null;
+    const inFrame = useMemo(() => framing && framedIn(framing, kit, previews.crops[kit]?.[framing.id]), [framing, kit, previews.crops]);
+    const frameNow = useRef(inFrame);
+    frameNow.current = inFrame;
+    /** Frame it here instead: its left and top in the room, and how closely. */
+    const reframe = useCallback((to) => {
+        const f = frameNow.current;
+        if (!f || !framingId)
+            return;
+        const c = cropOf(f);
+        const crop = { x: to.x === undefined ? c.x : to.x + f.cols / 2, y: to.y === undefined ? c.y : to.y + f.rows / 2, px: to.px ?? c.px };
+        setPreviews((v) => ({ ...v, crops: { ...v.crops, [kit]: { ...v.crops[kit], [framingId]: crop } } }));
+    }, [framingId, kit]);
+    const stageRoom = useMemo(() => stageLook(kit), [kit]);
     const wall = useMemo(() => wallOf(kit), [kit]);
     const range = useMemo(() => frameRange(kit), [kit]);
     /** Zoomed out to all of a room that goes on over the top of the picture. */
-    const taller = knobs.framed ? null : wholeOf(riseIn(kit));
+    const taller = knobs.framed || framing ? null : wholeOf(riseIn(kit));
     const [whole, setWhole] = useState(false);
-    useLayoutEffect(() => setWhole(false), [kit, knobs.framed]);
+    useLayoutEffect(() => setWhole(false), [kit, knobs.framed, framingId]);
     const entire = useMemo(() => {
         const w = whole && !knobs.framed ? wholeOf(riseIn(kit)) : null;
         return w && size ? wholeOutlook(w, size.w, size.h, undefined, devicePixelRatio()) : null;
     }, [whole, knobs.framed, kit, size]);
-    const fit = useMemo(() => size && (knobs.framed ? { w: wall.w, h: wall.h, ox: fx, oy: fy, scale: Math.max(0.1, Math.min(size.w / wall.w, size.h / wall.h)) } : (entire?.fit ?? fitArt(CORE_W, CORE_H, size.w, size.h, undefined, devicePixelRatio()))), [size, knobs.framed, fx, fy, wall, entire]);
-    const out = useMemo(() => fit && size && (knobs.framed ? wallOutlook(fit.w, fit.h, [fit.ox, fit.oy]) : (entire?.out ?? outlook(fit, size.w, riseIn(kit)))), [fit, size, knobs.framed, entire, kit]);
+    const framedFit = useMemo(() => {
+        if (!size || !inFrame || !framing)
+            return null;
+        // As large as there's room for, with some of what's round it.
+        const { px } = inFrame;
+        const scale = Math.min((size.w * 0.88) / (framing.w / px), (size.h * 0.84) / (framing.h / px));
+        const [w, h] = [Math.ceil(size.w / scale), Math.ceil(size.h / scale)];
+        return { w, h, ox: Math.round((w - inFrame.cols) / 2) - inFrame.x, oy: Math.round((h - inFrame.rows) / 2) - inFrame.y, scale };
+    }, [size, inFrame, framing]);
+    const fit = useMemo(() => framedFit ?? (size && (knobs.framed ? { w: wall.w, h: wall.h, ox: fx, oy: fy, scale: Math.max(0.1, Math.min(size.w / wall.w, size.h / wall.h)) } : (entire?.fit ?? fitArt(CORE_W, CORE_H, size.w, size.h, undefined, devicePixelRatio())))), [framedFit, size, knobs.framed, fx, fy, wall, entire]);
+    const out = useMemo(() => (framedFit ? { ...stageRoom, view: { w: framedFit.w, h: framedFit.h, ox: framedFit.ox, oy: framedFit.oy } } : fit && size && (knobs.framed ? wallOutlook(fit.w, fit.h, [fit.ox, fit.oy]) : (entire?.out ?? outlook(fit, size.w, riseIn(kit))))), [framedFit, stageRoom, fit, size, knobs.framed, entire, kit]);
     const world = out?.world;
     /** Goes up when the room's put back as it was. */
     const [again, setAgain] = useState(0);
@@ -215,7 +239,7 @@ export function DebugRoom() {
     useEffect(() => {
         if (!room || !world)
             return;
-        const what = `${kit}|${knobs.framed}|${size?.w}|${size?.h}`;
+        const what = `${kit}|${knobs.framed}|${!!framing}|${size?.w}|${size?.h}`;
         const things = arr.things.map(({ key: _, ...t }) => t);
         void painter.current?.set({ kind: 'room', character: publicRoom(kit), pal: fallbackPalette(kit), seed: hashString(kit) % 97, cast: cast.map(({ key, character, pal }) => ({ key, character, pal })), world, flipped: { ...visit.flipped }, things }, shown.current?.hour ?? now.current.hour, paintedFor.current !== what);
         paintedFor.current = what;
@@ -223,6 +247,7 @@ export function DebugRoom() {
     // Zoomed in, as on a student's page: how far, and where the picture's corner is (CSS px).
     const [sceneEl, setSceneEl] = useState(null);
     const zoomRef = useRef(WHOLE);
+    const wheeled = useRef(0);
     const [zoomed, setZoomed] = useState(false);
     const stage = useMemo(() => (fit && size ? { w: fit.w * fit.scale, h: fit.h * fit.scale, boxW: size.w, boxH: size.h } : null), [fit, size]);
     const zoomTo = useCallback((v) => {
@@ -249,6 +274,20 @@ export function DebugRoom() {
             return;
         const onWheel = (e) => {
             e.preventDefault();
+            const f = frameNow.current;
+            if (f && framing) {
+                // Closer or further by whole steps, a notch of the wheel or a little of a trackpad at a time.
+                wheeled.current += e.deltaY * (e.deltaMode === 1 ? 30 : e.ctrlKey ? 8 : 1);
+                const steps = Math.trunc(wheeled.current / 60);
+                if (!steps)
+                    return;
+                wheeled.current = 0;
+                const z = zoomsOf(framing, kit);
+                const px = Math.max(z.least, Math.min(z.most, f.px - Math.sign(steps)));
+                if (px !== f.px)
+                    reframe({ px });
+                return;
+            }
             const r = box.getBoundingClientRect();
             const v = zoomRef.current;
             if (taller && v.z === 1 && (whole ? e.deltaY < 0 : e.deltaY > 0))
@@ -261,7 +300,7 @@ export function DebugRoom() {
         };
         box.addEventListener('wheel', onWheel, { passive: false });
         return () => box.removeEventListener('wheel', onWheel);
-    }, [sceneEl, stage, zoomTo, taller, whole]);
+    }, [sceneEl, stage, zoomTo, taller, whole, framing, kit, reframe]);
     const crowd = useRef(new Crowd());
     const loose = people.filter((k) => !arr.pins[k]).join('\n');
     useLayoutEffect(() => crowd.current.be(kit, loose ? loose.split('\n') : [], null, sizeIn(kit)), [kit, loose]);
@@ -381,6 +420,15 @@ export function DebugRoom() {
         if (pinching.current && fingers.current.size >= 2 && stage) {
             const { mid, spread } = twoFingers();
             const k = spread / Math.max(1, pinching.current.spread);
+            if (framing && inFrame) {
+                const z = zoomsOf(framing, kit);
+                const px = Math.max(z.least, Math.min(z.most, Math.round(inFrame.px * k)));
+                if (px !== inFrame.px) {
+                    reframe({ px });
+                    pinching.current = { view: WHOLE, mid, spread };
+                }
+                return;
+            }
             if (taller && pinching.current.view.z === 1 && (whole ? k > 1.25 : k < 0.8)) {
                 setWhole(!whole);
                 pinching.current = { view: WHOLE, mid, spread };
@@ -418,7 +466,9 @@ export function DebugRoom() {
                 d.moved = true;
             if (!d.moved)
                 return;
-            if (zoomRef.current.z > 1 && stage) {
+            if (framing)
+                reframe({ x: Math.round(d.frame[0] + (d.x - e.clientX) / fit.scale), y: Math.round(d.frame[1] + (d.y - e.clientY) / fit.scale) });
+            else if (zoomRef.current.z > 1 && stage) {
                 const { view: to, over, overY } = dragBy(zoomRef.current, e.clientX - d.at.x, e.clientY - d.at.y, stage);
                 d.at = { x: e.clientX, y: e.clientY };
                 zoomTo(to);
@@ -465,9 +515,9 @@ export function DebugRoom() {
             return;
         }
         // (The mouse looks around by itself, unless we're zoomed in.)
-        if (e.pointerType === 'mouse' && zoomRef.current.z === 1)
+        if (e.pointerType === 'mouse' && zoomRef.current.z === 1 && !framing)
             return;
-        dragging.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at: { x: e.clientX, y: e.clientY }, from: looking.current.drag, up: looking.current.raised, moved: false };
+        dragging.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at: { x: e.clientX, y: e.clientY }, from: looking.current.drag, up: looking.current.raised, frame: [inFrame?.x ?? 0, inFrame?.y ?? 0], moved: false };
         looking.current.held = true;
         e.currentTarget.setPointerCapture?.(e.pointerId);
     };
@@ -518,8 +568,8 @@ export function DebugRoom() {
     };
     /** The skis or the snowboard that's been picked. */
     const board = held?.kind === 'thing' ? arr.things.find((t) => t.key === held.key && isBoard(t.id)) : undefined;
-    const taking = useRef(takeOut);
-    taking.current = takeOut;
+    const takingOut = useRef(takeOut);
+    takingOut.current = takeOut;
     useEffect(() => {
         if (!held)
             return;
@@ -531,7 +581,7 @@ export function DebugRoom() {
             if (e.key !== 'Delete' && e.key !== 'Backspace')
                 return;
             e.preventDefault();
-            taking.current(held);
+            takingOut.current(held);
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
@@ -540,43 +590,75 @@ export function DebugRoom() {
     const { wallpaper } = bandHost();
     const [saving, setSaving] = useState(false);
     const [wrong, setWrong] = useState(null);
-    /** How much of the film there is, 0..1; and what stops it. */
-    const [filmed, setFilmed] = useState(null);
-    const filming = useRef(null);
-    useEffect(() => () => filming.current?.abort(), []);
-    const [canFilm, setCanFilm] = useState(true);
-    useEffect(() => {
-        let gone = false;
-        void filmable().then((c) => gone || setCanFilm(!!c));
-        return () => void (gone = true);
-    }, []);
-    const film = knobs.film && canFilm;
+    /** A room as it's been arranged; as it is on this page, if it's this one. */
+    const sceneOf = (id) => {
+        const a = rooms[id] ?? plainRoom(id);
+        return wallpaperScene({ title: ORDER.find((k) => k.id === id).label, kit: id, hour: now.current.hour, cycles: a.cycles, flipped: id === kit ? visit.flipped : {}, frame: a.frame, things: a.things, cast: people.map((k) => ({ ...cast.find((c) => c.key === k), at: a.pins[k] ?? null })) });
+    };
     const saveWallpaper = async () => {
         if (!wallpaper || !room)
             return;
         setSaving(true);
         setWrong(null);
-        const stop = (filming.current = new AbortController());
         try {
-            const scene = wallpaperScene({ title: room.label, kit, hour: now.current.hour, cycles: arr.cycles, flipped: visit.flipped, frame: arr.frame, things: arr.things, cast: people.map((k) => ({ ...cast.find((c) => c.key === k), at: arr.pins[k] ?? null })) });
+            const scene = sceneOf(kit);
             const [code, preview] = await Promise.all([wallpaper.code(), wallpaperPreview(scene)]);
-            let last = -1;
-            // (Said a hundred times, not for every frame.)
-            const progress = (done) => {
-                const now = Math.floor(done * 100) / 100;
-                if (now !== last)
-                    setFilmed((last = now));
-            };
-            const album = knobs.screenshots || film ? await albumFor(scene, { screenshots: knobs.screenshots, film, signal: stop.signal, progress }) : null;
-            wallpaper.save([...wallpaperFiles(scene, code, preview, album ? albumOf(scene) : undefined), ...(album ?? [])], `${folderOf(scene)}.zip`);
+            wallpaper.save(wallpaperFiles(scene, code, preview), `${folderOf(scene)}.zip`);
         }
         catch (e) {
-            if (!stop.signal.aborted)
-                setWrong(e instanceof Error ? e.message : 'It couldn’t be saved');
+            setWrong(e instanceof Error ? e.message : 'It couldn’t be saved');
         }
         finally {
             setSaving(false);
-            setFilmed(null);
+        }
+    };
+    // --- the previews ---
+    const [taking, setTaking] = useState(null);
+    const [notes, setNotes] = useState([]);
+    const stopTaking = useRef(null);
+    useEffect(() => () => stopTaking.current?.abort(), []);
+    const takeThem = async (all) => {
+        if (!wallpaper)
+            return;
+        const list = wantedOf(previews);
+        const stop = (stopTaking.current = new AbortController());
+        const said = [];
+        setNotes([]);
+        setTaking({ what: 'Painting the room', done: 0 });
+        // (As they are now, whatever's changed meanwhile.)
+        const scenes = (all ? ORDER.map((k) => k.id) : [kit]).map(sceneOf);
+        let last = '';
+        try {
+            for (const [i, scene] of scenes.entries()) {
+                const progress = (done, what) => {
+                    const now = { what: all ? `${i + 1} of ${scenes.length}, ${scene.title}: ${what}` : what, done: (i + done) / scenes.length };
+                    // (Said as it changes, not for every frame.)
+                    const key = `${Math.floor(now.done * 100)}|${now.what}`;
+                    if (key !== last)
+                        setTaking(now);
+                    last = key;
+                };
+                try {
+                    const { files, notes } = await takePreviews(scene, list.map((preview) => ({ preview, crop: previews.crops[scene.kit]?.[preview.id] })), { bpm: previews.bpm, lively: previews.lively }, { signal: stop.signal, progress });
+                    for (const n of notes)
+                        if (!said.includes(n))
+                            said.push(n);
+                    if (files.length)
+                        wallpaper.save(files, `${folderFor(scene.kit)}.zip`);
+                }
+                catch (e) {
+                    stop.signal.throwIfAborted();
+                    // One room that can't be done mustn't stop the rest.
+                    said.push(`${scene.title}: ${e instanceof Error ? e.message : 'they couldn’t be made'}`);
+                }
+            }
+        }
+        catch {
+            /* stopped */
+        }
+        finally {
+            setTaking(null);
+            setNotes(said);
         }
     };
     // Outlines of all that can be touched, and of what's been taken hold of, drawn over the picture, moving with it.
@@ -634,10 +716,17 @@ export function DebugRoom() {
     return (_jsxs("div", { ref: boxRef, className: `flex overflow-hidden text-xs text-stone-300 ${wide ? 'flex-row' : 'flex-col'}`, style: { height: 'calc(100dvh - var(--toy-top))', background: BAND_BG }, children: [_jsxs("div", { className: "relative shrink-0 overflow-hidden", style: size ? { width: size.w, height: size.h } : { width: '100%', height: '42%' }, children: [_jsx("div", { ref: setSceneEl, className: "absolute left-0 top-0 h-full w-full", children: _jsx(Picture, { width: out?.view.w ?? CORE_W, height: out?.view.h ?? CORE_H, scenes: scenes, label: room.label, onPointerMove: onMove, onPointerLeave: () => {
                                 setOnThing(null);
                                 looking.current.cursor = looking.current.up = 0;
-                            }, onPointerDown: onDown, onPointerUp: onUp, onPointerCancel: onUp, onClick: onClick, className: "absolute left-0 top-0", style: { touchAction: 'none', cursor: grabbable ? 'grab' : onThing ? 'pointer' : zoomed ? 'move' : 'default', width: '100%', height: '100%' } }) }), (knobs.zones || held) && _jsx("canvas", { ref: over, "aria-hidden": true, className: "pointer-events-none absolute inset-0 h-full w-full" }), zoomed && (_jsxs("button", { type: "button", onClick: () => zoomTo(WHOLE), className: `${PILL} absolute bottom-3 left-3 z-10 bg-black/70`, children: [_jsx(Maximize2, { size: 14 }), " The whole room"] }))] }), _jsxs("aside", { "aria-label": "Controls", className: `min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain border-white/10 bg-[#15131b] p-4 ${wide ? 'border-l' : 'border-t'}`, children: [_jsxs("div", { className: "space-y-3", children: [_jsxs("div", { className: "flex items-center gap-2", children: [_jsxs(Link, { to: `${base}/debug`, className: PILL, children: [_jsx(ArrowLeft, { size: 14 }), " All the rooms"] }), _jsx("span", { className: "flex-1" }), _jsx("button", { type: "button", onClick: () => go(-1), "aria-label": "The room before", className: PILL, children: _jsx(ChevronLeft, { size: 14 }) }), _jsx("button", { type: "button", onClick: () => go(1), "aria-label": "The next room", className: PILL, children: _jsx(ChevronRight, { size: 14 }) })] }), _jsx("select", { value: kit, "aria-label": "Room", onChange: (e) => navigate(`${base}/debug/${e.target.value}`, { replace: true }), className: "w-full rounded border border-white/10 bg-black/40 px-2 py-2 text-sm text-stone-50 focus:border-amber-300/60 focus:outline-none", children: LISTS.map((g) => (_jsx("optgroup", { label: g.label, children: g.kits.map((k) => (_jsx("option", { value: k.id, children: k.label }, k.id))) }, g.id))) })] }), _jsxs(Block, { title: "Music", children: [_jsx(Choices, { label: "Song", value: knobs.song, of: SONGS, onPick: (song) => set({ song }) }), _jsxs("fieldset", { disabled: knobs.song === 'off', className: "space-y-1.5 disabled:opacity-40", children: [PARTS.map((p) => (_jsx(Slider, { label: p.label, value: knobs[p.id], show: `${Math.round(knobs[p.id] * 100)}%`, onChange: (v) => set({ [p.id]: v }), children: _jsx("button", { type: "button", onClick: () => only(p.id), "aria-label": `Only the ${p.label.toLowerCase()}`, className: "rounded border border-white/10 px-1.5 py-0.5 text-[11px] text-stone-400 hover:border-white/30 hover:text-stone-100", children: "only" }) }, p.id))), knobs.song === 'beat' && _jsx(Slider, { label: "Tempo", value: knobs.bpm, min: 50, max: 200, step: 1, show: String(knobs.bpm), onChange: (bpm) => set({ bpm }) })] }), _jsx("div", { className: "flex flex-wrap gap-2", children: [['Zero', 0], ['Quiet', 0.2], ['Middling', 0.6], ['Loud', 0.95]].map(([label, v]) => (_jsx("button", { type: "button", onClick: () => all(v), className: PILL, children: label }, label))) }), _jsx(Tick, { on: knobs.sways, label: "Rise and fall, as a song\u2019s do", onChange: (sways) => set({ sways }) })] }), _jsxs(Block, { title: "Hour", children: [_jsx(Slider, { label: ['Dawn', 'Day', 'Dusk', 'Night'][near], value: knobs.hour, max: 3.99, show: knobs.hour.toFixed(1), onChange: (hour) => set({ hour, runs: false }), children: _jsx("button", { type: "button", onClick: () => set({ runs: !knobs.runs }), "aria-label": knobs.runs ? 'Stop the day' : 'Let the day go by', className: PILL, children: knobs.runs ? _jsx(Pause, { size: 12 }) : _jsx(Play, { size: 12 }) }) }), _jsx(Choices, { label: "Go to", value: Number.isInteger(knobs.hour) ? knobs.hour : -1, of: ['Dawn', 'Day', 'Dusk', 'Night'].map((label, id) => ({ id, label })), onPick: (hour) => set({ hour, runs: false }) })] }), _jsxs(Block, { title: "People", children: [_jsx(Choices, { label: "How many", value: people.length, of: [0, 1, 2, 3, 4].map((id) => ({ id, label: String(id) })), onPick: howMany }), _jsx(There, { list: people.map((key) => ({ key, label: cast.find((c) => c.key === key).name })), kind: "person", held: held, onHold: setHeld, onRemove: takeOut }), people.length < Math.min(MOST_PEOPLE, cast.length) && (_jsxs("select", { value: "", "aria-label": "Put somebody in", onChange: (e) => putIn(e.target.value), className: "w-full rounded border border-white/10 bg-black/40 px-2 py-1.5 text-stone-200 focus:border-amber-300/60 focus:outline-none", children: [_jsx("option", { value: "", disabled: true, children: "Put somebody in\u2026" }), [['Your class', students], ['Stand-ins', CAST]].map(([label, who]) => {
+                            }, onPointerDown: onDown, onPointerUp: onUp, onPointerCancel: onUp, onClick: onClick, className: "absolute left-0 top-0", style: { touchAction: 'none', cursor: grabbable ? 'grab' : onThing ? 'pointer' : zoomed || framing ? 'move' : 'default', width: '100%', height: '100%' } }) }), framing && inFrame && fit && (_jsxs("div", { "aria-hidden": true, className: "pointer-events-none absolute inset-0 overflow-hidden", children: [_jsx("div", { className: "absolute outline outline-1 outline-white/80", style: { left: (inFrame.x + fit.ox) * fit.scale, top: (inFrame.y + fit.oy) * fit.scale, width: (framing.w / inFrame.px) * fit.scale, height: (framing.h / inFrame.px) * fit.scale, boxShadow: '0 0 0 9999px rgba(0,0,0,0.62)' }, children: _jsxs("span", { className: "absolute left-0 top-0 max-w-full truncate bg-black/70 px-1.5 py-0.5 font-mono text-[11px] text-stone-100", children: [framing.name, " \u00B7 ", framing.w, "\u00D7", framing.h] }) }), (inFrame.panX > 0 || inFrame.panY > 0) && [-0.5, 0.5].map((k) => (_jsx("div", { className: "absolute outline-dashed outline-1 outline-amber-200/80", style: { left: (inFrame.x + fit.ox + k * inFrame.panX) * fit.scale, top: (inFrame.y + fit.oy + k * inFrame.panY) * fit.scale, width: (framing.w / inFrame.px) * fit.scale, height: (framing.h / inFrame.px) * fit.scale } }, k)))] })), (knobs.zones || held) && _jsx("canvas", { ref: over, "aria-hidden": true, className: "pointer-events-none absolute inset-0 h-full w-full" }), zoomed && (_jsxs("button", { type: "button", onClick: () => zoomTo(WHOLE), className: `${PILL} absolute bottom-3 left-3 z-10 bg-black/70`, children: [_jsx(Maximize2, { size: 14 }), " The whole room"] }))] }), _jsxs("aside", { "aria-label": "Controls", className: `min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain border-white/10 bg-[#15131b] p-4 ${wide ? 'border-l' : 'border-t'}`, children: [_jsxs("div", { className: "space-y-3", children: [_jsxs("div", { className: "flex items-center gap-2", children: [_jsxs(Link, { to: `${base}/debug`, className: PILL, children: [_jsx(ArrowLeft, { size: 14 }), " All the rooms"] }), _jsx("span", { className: "flex-1" }), _jsx("button", { type: "button", onClick: () => go(-1), "aria-label": "The room before", className: PILL, children: _jsx(ChevronLeft, { size: 14 }) }), _jsx("button", { type: "button", onClick: () => go(1), "aria-label": "The next room", className: PILL, children: _jsx(ChevronRight, { size: 14 }) })] }), _jsx("select", { value: kit, "aria-label": "Room", onChange: (e) => navigate(`${base}/debug/${e.target.value}`, { replace: true }), className: "w-full rounded border border-white/10 bg-black/40 px-2 py-2 text-sm text-stone-50 focus:border-amber-300/60 focus:outline-none", children: LISTS.map((g) => (_jsx("optgroup", { label: g.label, children: g.kits.map((k) => (_jsx("option", { value: k.id, children: k.label }, k.id))) }, g.id))) })] }), _jsxs(Block, { title: "Music", children: [_jsx(Choices, { label: "Song", value: knobs.song, of: SONGS, onPick: (song) => set({ song }) }), _jsxs("fieldset", { disabled: knobs.song === 'off', className: "space-y-1.5 disabled:opacity-40", children: [PARTS.map((p) => (_jsx(Slider, { label: p.label, value: knobs[p.id], show: `${Math.round(knobs[p.id] * 100)}%`, onChange: (v) => set({ [p.id]: v }), children: _jsx("button", { type: "button", onClick: () => only(p.id), "aria-label": `Only the ${p.label.toLowerCase()}`, className: "rounded border border-white/10 px-1.5 py-0.5 text-[11px] text-stone-400 hover:border-white/30 hover:text-stone-100", children: "only" }) }, p.id))), knobs.song === 'beat' && _jsx(Slider, { label: "Tempo", value: knobs.bpm, min: 50, max: 200, step: 1, show: String(knobs.bpm), onChange: (bpm) => set({ bpm }) })] }), _jsx("div", { className: "flex flex-wrap gap-2", children: [['Zero', 0], ['Quiet', 0.2], ['Middling', 0.6], ['Loud', 0.95]].map(([label, v]) => (_jsx("button", { type: "button", onClick: () => all(v), className: PILL, children: label }, label))) }), _jsx(Tick, { on: knobs.sways, label: "Rise and fall, as a song\u2019s do", onChange: (sways) => set({ sways }) })] }), _jsxs(Block, { title: "Hour", children: [_jsx(Slider, { label: ['Dawn', 'Day', 'Dusk', 'Night'][near], value: knobs.hour, max: 3.99, show: knobs.hour.toFixed(1), onChange: (hour) => set({ hour, runs: false }), children: _jsx("button", { type: "button", onClick: () => set({ runs: !knobs.runs }), "aria-label": knobs.runs ? 'Stop the day' : 'Let the day go by', className: PILL, children: knobs.runs ? _jsx(Pause, { size: 12 }) : _jsx(Play, { size: 12 }) }) }), _jsx(Choices, { label: "Go to", value: Number.isInteger(knobs.hour) ? knobs.hour : -1, of: ['Dawn', 'Day', 'Dusk', 'Night'].map((label, id) => ({ id, label })), onPick: (hour) => set({ hour, runs: false }) })] }), _jsxs(Block, { title: "People", children: [_jsx(Choices, { label: "How many", value: people.length, of: [0, 1, 2, 3, 4].map((id) => ({ id, label: String(id) })), onPick: howMany }), _jsx(There, { list: people.map((key) => ({ key, label: cast.find((c) => c.key === key).name })), kind: "person", held: held, onHold: setHeld, onRemove: takeOut }), people.length < Math.min(MOST_PEOPLE, cast.length) && (_jsxs("select", { value: "", "aria-label": "Put somebody in", onChange: (e) => putIn(e.target.value), className: "w-full rounded border border-white/10 bg-black/40 px-2 py-1.5 text-stone-200 focus:border-amber-300/60 focus:outline-none", children: [_jsx("option", { value: "", disabled: true, children: "Put somebody in\u2026" }), [['Your class', students], ['Stand-ins', CAST]].map(([label, who]) => {
                                         const rest = who.filter((c) => !people.includes(c.key));
                                         return rest.length ? (_jsx("optgroup", { label: label, children: rest.map((c) => (_jsx("option", { value: c.key, children: c.name }, c.key))) }, label)) : null;
-                                    })] })), people.length > 0 && _jsx("p", { className: "text-stone-400", children: "Drag somebody in the picture to stand them anywhere." }), pinned.length > 0 && (_jsxs("button", { type: "button", onClick: () => arrange(() => ({ pins: {} })), className: PILL, children: [_jsx(RotateCcw, { size: 14 }), " Back to the middle"] }))] }), _jsxs(Block, { title: "Objects", children: [_jsx(There, { list: arr.things.map((t) => ({ key: t.key, label: OBJECTS.find((o) => o.id === t.id).label })), kind: "thing", held: held, onHold: setHeld, onRemove: takeOut }), board && _jsx(BoardEditor, { kind: board.id, finish: board.finish ?? PLAIN, onChange: (finish) => arrange((a) => ({ things: a.things.map((q) => (q.key === board.key ? { ...q, finish } : q)) })) }, board.key), _jsx("div", { role: "group", "aria-label": "Put an object in", className: "flex flex-wrap gap-1.5", children: OBJECTS.map((o) => (_jsxs("button", { type: "button", disabled: arr.things.length >= MOST_THINGS || (o.id === 'string-lights' && arr.things.some((t) => t.id === o.id)), onClick: () => putThing(o.id), className: "flex items-center gap-1 rounded border border-white/10 px-2 py-1 text-stone-300 hover:border-white/30 disabled:opacity-40", children: [_jsx(Plus, { size: 11 }), " ", o.label] }, o.id))) }), _jsx("p", { className: "text-stone-400", children: "Drag them where you want them. Click skis or a snowboard to change how they look. Delete takes out the one you last clicked. What\u2019s part of the room itself stays." }), arr.things.length > 1 && (_jsxs("button", { type: "button", onClick: () => arrange(() => ({ things: [] })), className: PILL, children: [_jsx(X, { size: 14 }), " Take them all out"] }))] }), wallpaper && (_jsxs(Block, { title: "Wallpaper", children: [_jsx(Tick, { on: knobs.framed, label: "Show what will be in it", onChange: (framed) => set({ framed }) }), knobs.framed && (_jsxs(_Fragment, { children: [_jsx(Slider, { label: "Across", value: range.at[0] - fx, min: range.at[0] - range.x[1], max: range.at[0] - range.x[0], step: 1, show: String(range.at[0] - fx), onChange: (v) => arrange((a) => ({ frame: [range.at[0] - v, a.frame[1]] })) }), _jsx(Slider, { label: "Up", value: fy - range.at[1], min: range.y[0] - range.at[1], max: range.y[1] - range.at[1], step: 1, show: String(fy - range.at[1]), onChange: (v) => arrange((a) => ({ frame: [a.frame[0], range.at[1] + v] })) })] })), _jsx(Tick, { on: cycles > 0, label: "Day and night go by", onChange: (on) => setCycles(on ? usual.current : 0) }), _jsx(Slider, { label: "Per hour", value: cycles, max: MOST_CYCLES, step: 1, show: cycles ? String(cycles) : 'Off', onChange: setCycles }), cycles > 0 && (_jsx("p", { className: "tabular-nums text-stone-400", children: knobs.runs ? 'Sped up just now: stop the day, under Hour, to see it at this pace.' : `A whole day takes ${spell(3600 / cycles)}, as it’s going by here. ${['Dawn', 'Day', 'Dusk', 'Night'][(Math.floor(knobs.hour) + 1) % TIMES.length]} in ${spell((Math.floor(knobs.hour) + 1 - knobs.hour) / cycled(cycles, 1))}.` })), _jsx(Tick, { on: knobs.screenshots, disabled: saving, label: "Add 4 screenshots", onChange: (screenshots) => set({ screenshots }) }), knobs.screenshots && _jsx("p", { className: "text-stone-400", children: "Dawn, day, dusk and night, in 1080p." }), _jsx(Tick, { on: film, disabled: saving || !canFilm, label: "Add a 30-second video", onChange: (on) => set({ film: on }) }), film && _jsx("p", { className: "text-stone-400", children: "A whole day going by, as a 1080p MP4, with everybody dancing but no sound. It takes a minute or two; keep this page open." }), !canFilm && _jsx("p", { className: "text-stone-400", children: "This browser can\u2019t make the video here. Chrome and Edge can, at an https address or on localhost." }), _jsxs("div", { className: "flex flex-wrap gap-2", children: [_jsxs("button", { type: "button", onClick: () => void saveWallpaper(), disabled: saving, className: `${PILL} border-amber-300/60 text-amber-100`, children: [saving ? _jsx(Loader2, { size: 14, className: "animate-spin" }) : _jsx(Download, { size: 14 }), " ", !saving ? 'Export to Wallpaper Engine' : filmed === null ? 'Exporting…' : `Filming… ${Math.round(filmed * 100)}%`] }), saving && (knobs.screenshots || film) && (_jsxs("button", { type: "button", onClick: () => filming.current?.abort(), className: PILL, children: [_jsx(X, { size: 14 }), " Cancel"] }))] }), wrong && (_jsx("p", { role: "alert", className: "text-red-300", children: wrong })), _jsx("p", { className: "text-stone-400", children: "The room as it is now: its hour (where the days begin, if they go by), people, objects, and what\u2019s switched on. It moves to whatever your computer\u2019s playing. How to add it is in the ZIP." })] })), _jsxs(Block, { title: "Things to touch", children: [_jsx(Tick, { on: knobs.zones, label: "Outline them in the room", onChange: (z) => set({ zones: z }) }), _jsx("div", { className: "flex flex-wrap gap-1.5", children: here.list.map((z) => (_jsx("button", { type: "button", "aria-pressed": z.kind === 'flip' ? !!visit.flipped[z.id] : undefined, title: z.kind === 'flip' ? 'Stays switched' : z.kind === 'sky' ? 'Moves the hour on' : 'Just moves', onClick: () => poke(zones.current.find((q) => q.id === z.id) ?? z), className: `rounded border px-2 py-1 ${visit.flipped[z.id] ? 'border-amber-300 bg-amber-300/10 text-amber-100' : onThing === z.id ? 'border-white/50 text-white' : 'border-white/10 text-stone-300 hover:border-white/30'}`, children: z.id }, z.id))) }), _jsxs("div", { className: "flex flex-wrap gap-2", children: [here.secrets.map((ids) => (_jsxs("button", { type: "button", onClick: () => reveal(ids), title: ids.join(', then '), className: PILL, children: [_jsx(Sparkles, { size: 14, className: "text-amber-200" }), " Show what\u2019s hidden"] }, ids.join()))), _jsxs("button", { type: "button", onClick: () => setAgain((v) => v + 1), className: PILL, children: [_jsx(RotateCcw, { size: 14 }), " Put it all back"] })] })] }), _jsx(Meter, {})] })] }));
+                                    })] })), people.length > 0 && _jsx("p", { className: "text-stone-400", children: "Drag somebody in the picture to stand them anywhere." }), pinned.length > 0 && (_jsxs("button", { type: "button", onClick: () => arrange(() => ({ pins: {} })), className: PILL, children: [_jsx(RotateCcw, { size: 14 }), " Back to the middle"] }))] }), _jsxs(Block, { title: "Objects", children: [_jsx(There, { list: arr.things.map((t) => ({ key: t.key, label: OBJECTS.find((o) => o.id === t.id).label })), kind: "thing", held: held, onHold: setHeld, onRemove: takeOut }), board && _jsx(BoardEditor, { kind: board.id, finish: board.finish ?? PLAIN, onChange: (finish) => arrange((a) => ({ things: a.things.map((q) => (q.key === board.key ? { ...q, finish } : q)) })) }, board.key), _jsx("div", { role: "group", "aria-label": "Put an object in", className: "flex flex-wrap gap-1.5", children: OBJECTS.map((o) => (_jsxs("button", { type: "button", disabled: arr.things.length >= MOST_THINGS || (o.id === 'string-lights' && arr.things.some((t) => t.id === o.id)), onClick: () => putThing(o.id), className: "flex items-center gap-1 rounded border border-white/10 px-2 py-1 text-stone-300 hover:border-white/30 disabled:opacity-40", children: [_jsx(Plus, { size: 11 }), " ", o.label] }, o.id))) }), _jsx("p", { className: "text-stone-400", children: "Drag them where you want them. Click skis or a snowboard to change how they look. Delete takes out the one you last clicked. What\u2019s part of the room itself stays." }), arr.things.length > 1 && (_jsxs("button", { type: "button", onClick: () => arrange(() => ({ things: [] })), className: PILL, children: [_jsx(X, { size: 14 }), " Take them all out"] }))] }), wallpaper && (_jsx(PreviewsPanel, { kit: kit, value: previews, onChange: setPreviews, open: framing?.id ?? null, onOpen: (id) => {
+                            setFramingId(id);
+                            if (id)
+                                set({ framed: false });
+                        }, hour: knobs.hour, rooms: ORDER.length, busy: taking, onTake: (all) => void takeThem(all), onCancel: () => stopTaking.current?.abort(), notes: notes })), wallpaper && (_jsxs(Block, { title: "Wallpaper", children: [_jsx(Tick, { on: knobs.framed, label: "Show what will be in it", onChange: (framed) => {
+                                    setFramingId(null);
+                                    set({ framed });
+                                } }), knobs.framed && (_jsxs(_Fragment, { children: [_jsx(Slider, { label: "Across", value: range.at[0] - fx, min: range.at[0] - range.x[1], max: range.at[0] - range.x[0], step: 1, show: String(range.at[0] - fx), onChange: (v) => arrange((a) => ({ frame: [range.at[0] - v, a.frame[1]] })) }), _jsx(Slider, { label: "Up", value: fy - range.at[1], min: range.y[0] - range.at[1], max: range.y[1] - range.at[1], step: 1, show: String(fy - range.at[1]), onChange: (v) => arrange((a) => ({ frame: [a.frame[0], range.at[1] + v] })) })] })), _jsx(Tick, { on: cycles > 0, label: "Day and night go by", onChange: (on) => setCycles(on ? usual.current : 0) }), _jsx(Slider, { label: "Per hour", value: cycles, max: MOST_CYCLES, step: 1, show: cycles ? String(cycles) : 'Off', onChange: setCycles }), cycles > 0 && (_jsx("p", { className: "tabular-nums text-stone-400", children: knobs.runs ? 'Sped up just now: stop the day, under Hour, to see it at this pace.' : `A whole day takes ${spell(3600 / cycles)}, as it’s going by here. ${['Dawn', 'Day', 'Dusk', 'Night'][(Math.floor(knobs.hour) + 1) % TIMES.length]} in ${spell((Math.floor(knobs.hour) + 1 - knobs.hour) / cycled(cycles, 1))}.` })), _jsxs("button", { type: "button", onClick: () => void saveWallpaper(), disabled: saving, className: `${PILL} border-amber-300/60 text-amber-100`, children: [saving ? _jsx(Loader2, { size: 14, className: "animate-spin" }) : _jsx(Download, { size: 14 }), " ", saving ? 'Exporting…' : 'Export to Wallpaper Engine'] }), wrong && (_jsx("p", { role: "alert", className: "text-red-300", children: wrong })), _jsx("p", { className: "text-stone-400", children: "The room as it is now: its hour (where the days begin, if they go by), people, objects, and what\u2019s switched on. It moves to whatever your computer\u2019s playing. How to add it is in the ZIP." })] })), _jsxs(Block, { title: "Things to touch", children: [_jsx(Tick, { on: knobs.zones, label: "Outline them in the room", onChange: (z) => set({ zones: z }) }), _jsx("div", { className: "flex flex-wrap gap-1.5", children: here.list.map((z) => (_jsx("button", { type: "button", "aria-pressed": z.kind === 'flip' ? !!visit.flipped[z.id] : undefined, title: z.kind === 'flip' ? 'Stays switched' : z.kind === 'sky' ? 'Moves the hour on' : 'Just moves', onClick: () => poke(zones.current.find((q) => q.id === z.id) ?? z), className: `rounded border px-2 py-1 ${visit.flipped[z.id] ? 'border-amber-300 bg-amber-300/10 text-amber-100' : onThing === z.id ? 'border-white/50 text-white' : 'border-white/10 text-stone-300 hover:border-white/30'}`, children: z.id }, z.id))) }), _jsxs("div", { className: "flex flex-wrap gap-2", children: [here.secrets.map((ids) => (_jsxs("button", { type: "button", onClick: () => reveal(ids), title: ids.join(', then '), className: PILL, children: [_jsx(Sparkles, { size: 14, className: "text-amber-200" }), " Show what\u2019s hidden"] }, ids.join()))), _jsxs("button", { type: "button", onClick: () => setAgain((v) => v + 1), className: PILL, children: [_jsx(RotateCcw, { size: 14 }), " Put it all back"] })] })] }), _jsx(Meter, {})] })] }));
 }
 /** For tests: as if just opened. */
 export const forgetKnobs = () => void (kept = FRESH);

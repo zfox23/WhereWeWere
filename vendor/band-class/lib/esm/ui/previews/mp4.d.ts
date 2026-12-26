@@ -1,5 +1,5 @@
 /**
- * Band Class wallpapers — an MP4 file round a video the browser has encoded
+ * Band Class — an MP4 file round a video the browser has encoded
  * (H.264, which everything plays): one track, no sound, with what's needed to
  * start playing at the front. Pure.
  *

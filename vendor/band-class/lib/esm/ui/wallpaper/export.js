@@ -50,7 +50,7 @@ export function projectOf(s) {
     };
 }
 export const folderOf = (s) => `band-class-${s.kit}`;
-const howTo = (s, pictures) => `${s.title}, a wallpaper for Wallpaper Engine
+const howTo = (s) => `${s.title}, a wallpaper for Wallpaper Engine
 
 1. In Steam, right-click Wallpaper Engine > Manage > Browse local files.
 2. Open the folder "projects", then "myprojects" (make it if it isn't there).
@@ -66,13 +66,9 @@ frame rate there allows: for the smoothest, set that to 60.
 In the wallpaper's own settings: the time of day, how many times an hour a
 whole day goes by (0: it stays as it is), how strongly it answers the music, and whether to dance earlier or later (with wireless headphones,
 try later).
-${pictures ? `
-The other folder, ${pictures}, has pictures of it to show people.
-Wallpaper Engine has no use for it: keep it wherever you like.
-` : ''}`;
+`;
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-/** `pictures`: the folder of them beside it, if there is one (film.ts). */
-export function wallpaperFiles(s, code, preview, pictures) {
+export function wallpaperFiles(s, code, preview) {
     const text = (t) => new TextEncoder().encode(t);
     const page = `<!DOCTYPE html>
 <html lang="en">
@@ -94,7 +90,7 @@ export function wallpaperFiles(s, code, preview, pictures) {
         { path: 'scene.js', bytes: text(`window.${SCENE} = ${JSON.stringify(s)};\n`) },
         { path: 'wallpaper.js', bytes: code },
         { path: 'preview.jpg', bytes: preview },
-        { path: 'How to add this.txt', bytes: text(howTo(s, pictures).replace(/\n/g, '\r\n')) },
+        { path: 'How to add this.txt', bytes: text(howTo(s).replace(/\n/g, '\r\n')) },
     ].map((f) => ({ ...f, path: `${folderOf(s)}/${f.path}` }));
 }
 /** The room in full swing, as the wallpaper will be. */

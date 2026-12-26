@@ -290,6 +290,10 @@ export class Reel {
     async rays(shot) {
         return this.check(await this.sun.rays(shot));
     }
+    /** The next rays are another picture's: all of them are wanted, changed or not. */
+    afresh() {
+        this.sun.forget();
+    }
     check(got) {
         if (this.lost || !got)
             throw new Error('The room couldn’t be painted');

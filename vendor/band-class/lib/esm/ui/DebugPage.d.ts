@@ -3,8 +3,9 @@
  * page; and any one by itself, as a student's page shows it (the same painter,
  * layers and people), but with its song, hour and people worked by hand.
  * What's set stays set from one room to the next. People and objects can be
- * put anywhere in it (arrange.ts), which this browser keeps for each room; and
- * a room can be saved as a wallpaper (wallpaper/). Nothing here touches
+ * put anywhere in it (arrange.ts), which this browser keeps for each room; a
+ * room can be saved as a wallpaper (wallpaper/), and photos and videos of it
+ * framed and taken (previews/). Nothing here touches
  * anybody's class.
  */
 import type { Hearing } from './tempo';
@@ -26,9 +27,6 @@ export interface Knobs extends Record<Part, number> {
     zones: boolean;
     /** Shown as a wallpaper would be: all that would be in it, and no looking about. */
     framed: boolean;
-    /** Pictures of it are wanted too, with a wallpaper (wallpaper/film.ts): screenshots; a video. */
-    screenshots: boolean;
-    film: boolean;
 }
 /** What a song set like this sounds like, `beats` into it. */
 export declare function hearingOf(k: Knobs, beats: number): Hearing | null;

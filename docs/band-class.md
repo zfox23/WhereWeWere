@@ -66,8 +66,6 @@ On a room's debug page:
 
 **Day and night go by** has the hour move on by itself, from the one it's at. **Per hour** says how many whole days go by in one: 0 is off, 15 (where it starts) is a whole day in four minutes, and 120, the most, in half a minute. The page runs at the same pace, so what you see is what you get.
 
-**Add 4 screenshots** and **Add a 30-second video**, either or both, put a second folder in the ZIP, `band-class-<room>-pictures`: PNGs of dawn, day, dusk and night, and an MP4 of one whole day (from the hour the wallpaper starts at), all 1920×1080, the video at 60 frames a second. Everybody dances to a made-up song, which isn't heard. The video takes a minute or two, with the page kept open, and **Cancel** stops it. The browser makes it (WebCodecs, H.264), so it has to be one that can, such as Chrome or Edge, on https or localhost; in others its checkbox is off. The folder is beside the wallpaper's own so that it isn't sent to the Workshop with it.
-
 1. Unzip it into `wallpaper_engine\projects\myprojects`, so that there's `myprojects\band-class-<room>\project.json`. (Wallpaper Engine doesn't say that it can open a ZIP itself.)
 2. Restart Wallpaper Engine. The wallpaper is under **Installed**.
 3. Set Wallpaper Engine's frame rate to 60, and see that audio recording is on.
@@ -75,6 +73,19 @@ On a room's debug page:
 Its settings there: the time of day (or the time it is), day cycles an hour, how strongly it answers music, dancing earlier or later (for wireless headphones), and detail. It takes a few seconds to find a new song's beat, and now and then finds the off-beat. Students' looks are in the files, but not their names or stories.
 
 The code it runs on is built by `client/vite.wallpaper.config.ts`; everything else is in `src/ui/wallpaper` in the Band Class repo.
+
+### Previews: photos and videos to post
+
+**Previews**, on a room's debug page, makes pictures of it for social media, a store page or a link. The list of them is the same for every room; how each is framed is kept for each room. Both are kept in that browser.
+
+- **Open one** to frame it in the room itself: drag the room about, and scroll (or pinch) to zoom. It zooms in whole steps, so every pixel of the art comes out the same size. People, objects and what's switched on are as you've arranged them, in all of them.
+- **Add a preview** has common sizes (widescreen, vertical, feed, square, link card, Workshop icon, 4K, ultrawide). Type any other size, from 64 to 3840 px a side.
+- **Photos:** at any hours you like. To add another, set **Hour** at the top of the panel, then **The hour it is now**. PNG, or JPEG where the file has to be small.
+- **Video:** 1 to 120 seconds at 24, 30 or 60 frames a second; the hour it starts at; how many days go by (or none); a slow pan (the dashed frames show where it begins and ends); quality, or a largest file size.
+- **Tempo** is for all the videos. They have no sound: set it to your track's, and when you add the track, line up one of its beats with the start of the video.
+- **Export** saves a ZIP of those that are ticked. **The same of all rooms** goes through every room, with a ZIP for each; the browser may ask whether to allow several downloads. A 30-second 1080p video takes under a minute, a 4K one about a minute. Keep the page open.
+
+The browser makes the videos (WebCodecs, H.264), so it has to be one that can, such as Chrome or Edge, on https or localhost. In others there are only photos.
 
 ## The classroom
 
