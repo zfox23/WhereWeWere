@@ -264,3 +264,42 @@ export class Stills {
         this.hand = null;
     }
 }
+/**
+ * Paints a room one moment after another, to be saved: each of them whole and
+ * in its own time, however long that takes. One worker for the room, and one for the sun's rays.
+ */
+export class Reel {
+    room;
+    sun;
+    lost = false;
+    constructor() {
+        if (!hasWorkers())
+            throw new Error('This browser can’t paint pictures to save');
+        const lost = () => this.end();
+        this.room = new Hand(lost);
+        this.sun = new Hand(lost);
+    }
+    async set(setting) {
+        const all = await Promise.all([this.room, this.sun].map((h) => h.set(setting, [...TIMES], 0)));
+        this.check(all.every(Boolean));
+    }
+    async frame(shot) {
+        return this.check(await this.room.layers(shot, { both: true, close: true, rays: false, shadows: true, every: true }));
+    }
+    /** The rays at a moment: of each hour there's any of then, those that have changed since the last that was asked for. (Ask for a frame first.) */
+    async rays(shot) {
+        return this.check(await this.sun.rays(shot));
+    }
+    check(got) {
+        if (this.lost || !got)
+            throw new Error('The room couldn’t be painted');
+        return got;
+    }
+    end() {
+        if (this.lost)
+            return;
+        this.lost = true;
+        this.room.end();
+        this.sun.end();
+    }
+}

@@ -26,12 +26,13 @@ interface Show {
     /** Paint it for a time of day, ahead of being asked for it. */
     ready: (time: Time) => void;
     shoot: (shot: Shot) => Frameful;
-    /** `rays`: with the sun's rays, unless another is seeing to them, or they aren't wanted. `shadows`: with those. */
+    /** `rays`: with the sun's rays, unless another is seeing to them, or they aren't wanted. `shadows`: with those. `every`: nothing's put off, however long it takes: it's for a film, not to keep up. */
     layers: (shot: Shot, o: {
         both: boolean;
         close: boolean;
         rays?: boolean;
         shadows?: boolean;
+        every?: boolean;
     }) => Layerful;
     /** Only the rays, by one who does nothing else from now on: those that have changed. */
     rays?: (shot: Shot) => {

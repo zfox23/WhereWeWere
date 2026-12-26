@@ -46,6 +46,16 @@ function fill(el, { image, w, h }) {
         el.height = h;
     el.getContext('2d')?.putImageData(new ImageData(image, w, h), 0, 0);
 }
+/** A sharp layer's pixels mustn't be smaller than the screen's own, or some would be left out: below this many of those to one of the art's, there's another of it to show instead ('blunt'), as coarse as the rest. */
+const SHARP_FROM = 1.99;
+/** Where a sheet's edges go, across (`right`: only for one that's drawn out between two speeds; it can come to be left of the other), and its top. */
+function edges({ x, y, slide, w, k = 1, to }, c, snap) {
+    return {
+        left: snap((c.ox + x - c.pan * slide) * c.scale),
+        top: snap((c.oy + y + (c.lift ?? 0) * slide) * c.scale),
+        ...(to === undefined ? {} : { right: snap((c.ox + x + w / k - c.pan * to) * c.scale) }),
+    };
+}
 /**
  * Rays of light take the place of those before over about as long as there was
  * between them (ms), and no more than this; the first after a while, sooner.
@@ -207,27 +217,26 @@ class Group {
         const put = (l) => {
             if (!l.at?.image)
                 return;
-            const { x, y, slide, w, h, k = 1 } = l.at;
+            const { w, h, k = 1 } = l.at;
             const size = `${(w * c.scale) / k}px ${(h * c.scale) / k}px`;
             if (size !== l.size) {
                 [l.el.style.width, l.el.style.height] = size.split(' ');
                 l.size = size;
             }
-            const left = snap((c.ox + x - c.pan * slide) * c.scale);
+            const { left, top, right } = edges(l.at, c, snap);
             let drawnOut = '';
-            if (l.at.to !== undefined) {
+            if (right !== undefined) {
                 // From the one edge to the other, whichever way round they've come to be; never quite nothing.
-                const wide = snap((c.ox + x + w / k - c.pan * l.at.to) * c.scale) - left;
+                const wide = right - left;
                 const least = c.scale;
                 drawnOut = ` scaleX(${((Math.abs(wide) < least ? (wide < 0 ? -least : least) : wide) / ((w * c.scale) / k)).toFixed(5)})`;
             }
-            const moved = `translate3d(${left}px, ${snap((c.oy + y + (c.lift ?? 0) * slide) * c.scale)}px, 0)${drawnOut}`;
+            const moved = `translate3d(${left}px, ${top}px, 0)${drawnOut}`;
             if (moved !== l.moved)
                 l.el.style.transform = l.moved = moved;
         };
-        // A sharp layer's pixels mustn't be smaller than the screen's own, or some would be left out: there's another of it, as coarse as the rest, for
-        // that. (Having the browser smooth it instead turned what's see-through black on a phone.)
-        const coarse = c.scale * dpr < 1.99 && !!this.layers.get('blunt')?.at?.image;
+        // (Having the browser smooth the sharp one instead turned what's see-through black on a phone.)
+        const coarse = c.scale * dpr < SHARP_FROM && !!this.layers.get('blunt')?.at?.image;
         for (const [slot, l] of this.layers) {
             if ((slot === 'sharp' || slot === 'blunt') && l.at?.image)
                 l.el.style.display = (slot === 'blunt') === coarse ? '' : 'none';
@@ -329,5 +338,136 @@ export class Stack {
     }
     clear() {
         this.only(() => false);
+    }
+}
+/**
+ * The same picture as a Stack shows, but on a canvas, to be saved: every
+ * layer drawn where it goes, at a whole number of px to each of the art's.
+ */
+export class Flat {
+    doc;
+    groups = new Map();
+    stills = new Map();
+    rays = new Map();
+    spare = null;
+    blend = null;
+    constructor(doc = document) {
+        this.doc = doc;
+    }
+    /** Some of an hour's layers, as they come from the worker. `still`: they stay. `slots`: all there are of the others. */
+    take(key, still, sheets, slots) {
+        let g = this.groups.get(key);
+        if (!g)
+            this.groups.set(key, (g = new Map()));
+        for (const s of sheets) {
+            const had = g.get(s.slot);
+            if (had)
+                drop(had.s);
+            g.set(s.slot, { s, from: source(this.doc, s) });
+        }
+        const stay = this.stills.get(key) ?? new Set(HOURLY);
+        this.stills.set(key, stay);
+        if (still)
+            return sheets.forEach((s) => stay.add(s.slot));
+        const live = new Set(slots);
+        for (const [slot, { s }] of g)
+            if (!stay.has(slot) && !live.has(slot)) {
+                drop(s);
+                g.delete(slot);
+            }
+    }
+    /** Draw it, all over `g`'s canvas. `rays`: by the time of day, and `glow`: how strongly they show. */
+    draw(g, s, c, rays, glow) {
+        const { width, height } = g.canvas;
+        g.globalAlpha = 1;
+        g.fillStyle = '#000';
+        g.fillRect(0, 0, width, height);
+        this.group(g, s.from, c, rays.get(s.from), glow);
+        // (What fades in does so as one picture, not a layer at a time.)
+        if (s.to && s.k > 0) {
+            const over = (this.spare ??= this.doc.createElement('canvas'));
+            if (over.width !== width || over.height !== height)
+                [over.width, over.height] = [width, height];
+            const o = over.getContext('2d');
+            o.clearRect(0, 0, width, height);
+            this.group(o, s.to, c, rays.get(s.to), glow);
+            g.globalAlpha = s.k;
+            g.drawImage(over, 0, 0);
+            g.globalAlpha = 1;
+        }
+        // Rays that have gone by aren't wanted again.
+        const kept = new Set([...rays.values()].flatMap((t) => [...t.was, ...t.next]));
+        for (const q of this.rays.keys())
+            if (!kept.has(q)) {
+                drop(q);
+                this.rays.delete(q);
+            }
+    }
+    group(g, key, c, rays, glow) {
+        const layers = this.groups.get(key);
+        if (!layers)
+            return;
+        g.imageSmoothingEnabled = false;
+        const coarse = c.scale < SHARP_FROM && !!layers.get('blunt')?.from;
+        const list = [];
+        for (const [slot, l] of layers)
+            if (l.from && slot !== (coarse ? 'sharp' : 'blunt'))
+                list.push({ z: l.s.z, draw: () => this.lay(g, l.s, l.from, c) });
+        for (const slot of new Set(rays ? [...rays.was, ...rays.next].map((s) => s.slot) : [])) {
+            const [was, next] = [rays.was, rays.next].map((l) => l.find((s) => s.slot === slot));
+            list.push({ z: (next ?? was).z, draw: () => this.shine(g, was, next, rays.u, glow, c) });
+        }
+        for (const l of list.sort((a, b) => a.z - b.z))
+            l.draw();
+    }
+    lay(g, s, from, c) {
+        const { left, top, right } = edges(s, c, Math.round);
+        const [w, h] = [(s.w * c.scale) / (s.k ?? 1), (s.h * c.scale) / (s.k ?? 1)];
+        if (right === undefined || right > left)
+            return g.drawImage(from, left, top, right === undefined ? w : right - left, h);
+        // (Its edges have changed places.)
+        g.save();
+        g.translate(left, top);
+        g.scale(-1, 1);
+        g.drawImage(from, 0, 0, Math.max(1, left - right), h);
+        g.restore();
+    }
+    /** Rays, so much of what they were and the rest of what they'll be, mixed before they're laid over anything (see `Shaft`). */
+    shine(g, was, next, u, glow, c) {
+        const mix = [{ s: was, a: next ? 1 - u : 1 }, { s: next, a: was ? u : 1 }].flatMap(({ s, a }) => {
+            if (!s || a <= 0)
+                return [];
+            if (!this.rays.has(s))
+                this.rays.set(s, source(this.doc, s));
+            const from = this.rays.get(s);
+            return from ? [{ s, from, a }] : [];
+        });
+        if (!mix.length)
+            return;
+        const [x, y] = [Math.min(...mix.map((q) => q.s.x)), Math.min(...mix.map((q) => q.s.y))];
+        const [w, h] = [Math.max(...mix.map((q) => q.s.x + q.s.w)) - x, Math.max(...mix.map((q) => q.s.y + q.s.h)) - y];
+        const el = (this.blend ??= this.doc.createElement('canvas'));
+        // (Setting its size wipes it.)
+        [el.width, el.height] = [w, h];
+        const b = el.getContext('2d');
+        b.imageSmoothingEnabled = false;
+        b.globalCompositeOperation = 'lighter';
+        for (const q of mix) {
+            b.globalAlpha = q.a;
+            b.drawImage(q.from, q.s.x - x, q.s.y - y);
+        }
+        g.globalAlpha = glow;
+        this.lay(g, { ...mix[0].s, x, y, w, h }, el, c);
+        g.globalAlpha = 1;
+    }
+    clear() {
+        for (const g of this.groups.values())
+            for (const { s } of g.values())
+                drop(s);
+        for (const s of this.rays.keys())
+            drop(s);
+        this.groups.clear();
+        this.stills.clear();
+        this.rays.clear();
     }
 }

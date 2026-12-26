@@ -121,7 +121,7 @@ class RoomShow {
         const main = this.room(k > 0.5 ? to : from);
         return { px, touch: touchable(main, view?.pan ?? 0, view?.lift ?? 0), secrets: main.c.secrets };
     }
-    layers(shot, { both, close, rays: lit = true, shadows = true }) {
+    layers(shot, { both, close, rays: lit = true, shadows = true, every = false }) {
         const { hour, music, poked, who, view } = shot;
         const m = musicFrom(music, poked);
         const them = this.people(who);
@@ -139,7 +139,7 @@ class RoomShow {
         const live = (time) => {
             let pace = this.paces.get(time);
             if (!pace)
-                this.paces.set(time, (pace = new Pace()));
+                this.paces.set(time, (pace = new Pace(undefined, every ? Infinity : undefined)));
             const pieces = livePieces(this.room(time), them, m, hour, v, pace, close, shadows);
             this.last.set(time, { at: began, asked: began, rested: false, view: v, slots: pieces.map((q) => q.slot) });
             return pieces;
@@ -151,7 +151,7 @@ class RoomShow {
             if (!this.sent.has(time))
                 still(time);
             const sent = this.sent.get(time);
-            const rests = !once && time !== main && this.rests(time, Math.min(k, 1 - k), v, began);
+            const rests = !every && !once && time !== main && this.rests(time, Math.min(k, 1 - k), v, began);
             const now = once ?? (rests ? this.last.get(time).slots.map((slot) => ({ slot, kept: true })) : live(time));
             const pieces = now.filter((q) => 'px' in q);
             // (Finely: a day may take an hour to go by, and the sun shouldn't move in steps.)
@@ -165,7 +165,7 @@ class RoomShow {
             // (Worked out as what moves is drawn; if that was in the other's light, only that one's are up to date.)
             const g = room.c.ground;
             const at = performance.now();
-            if (shadows && g && g.key !== sent.shade && at - sent.shaded > SHADE_EVERY) {
+            if (shadows && g && g.key !== sent.shade && (every || at - sent.shaded > SHADE_EVERY)) {
                 [sent.shade, sent.shaded] = [g.key, at];
                 const q = shadePiece(room);
                 if (q)
@@ -173,7 +173,7 @@ class RoomShow {
             }
             const rays = raysKey(room, hour, v, m);
             // (Those there are none of yet can't wait; else they take turns.)
-            if (lit && rays !== sent.rays && (!sent.rays || (at >= this.rayed && (times.length < 2 || time !== this.litLast)))) {
+            if (lit && rays !== sent.rays && (every || !sent.rays || (at >= this.rayed && (times.length < 2 || time !== this.litLast)))) {
                 const start = performance.now();
                 pieces.push(...rayPieces(room, hour, v, m));
                 const took = performance.now() - start;

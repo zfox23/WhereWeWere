@@ -26,6 +26,8 @@ export interface Knobs extends Record<Part, number> {
     zones: boolean;
     /** Shown as a wallpaper would be: all that would be in it, and no looking about. */
     framed: boolean;
+    /** Pictures of it are wanted too, with a wallpaper (wallpaper/film.ts). */
+    pictures: boolean;
 }
 /** What a song set like this sounds like, `beats` into it. */
 export declare function hearingOf(k: Knobs, beats: number): Hearing | null;

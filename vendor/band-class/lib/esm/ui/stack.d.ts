@@ -69,3 +69,31 @@ export declare class Stack {
     only(wanted: (key: string) => boolean): void;
     clear(): void;
 }
+/** The sun's rays at one time of day, on their way from what they were to what they'll be: `u` of the way there. */
+export interface Turning {
+    was: Sheet[];
+    next: Sheet[];
+    u: number;
+}
+/**
+ * The same picture as a Stack shows, but on a canvas, to be saved: every
+ * layer drawn where it goes, at a whole number of px to each of the art's.
+ */
+export declare class Flat {
+    private readonly doc;
+    private groups;
+    private stills;
+    private rays;
+    private spare;
+    private blend;
+    constructor(doc?: Document);
+    /** Some of an hour's layers, as they come from the worker. `still`: they stay. `slots`: all there are of the others. */
+    take(key: string, still: boolean, sheets: Sheet[], slots: string[]): void;
+    /** Draw it, all over `g`'s canvas. `rays`: by the time of day, and `glow`: how strongly they show. */
+    draw(g: CanvasRenderingContext2D, s: Showing, c: Camera, rays: ReadonlyMap<string, Turning>, glow: number): void;
+    private group;
+    private lay;
+    /** Rays, so much of what they were and the rest of what they'll be, mixed before they're laid over anything (see `Shaft`). */
+    private shine;
+    clear(): void;
+}

@@ -22,6 +22,7 @@ export type ToRoom = {
     close: boolean;
     rays: boolean;
     shadows: boolean;
+    every?: boolean;
     bitmaps: boolean;
 }
 /** Only the sun's rays, those that have changed; and get ready for that at these times of day. From one who's asked for nothing else until there's a new picture. */

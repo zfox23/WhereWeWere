@@ -66,6 +66,8 @@ On a room's debug page:
 
 **Day and night go by** has the hour move on by itself, from the one it's at. **Per hour** says how many whole days go by in one: 0 is off, 15 (where it starts) is a whole day in four minutes, and 120, the most, in half a minute. The page runs at the same pace, so what you see is what you get.
 
+**Add 4 screenshots and a 30-second video** puts a second folder in the ZIP, `band-class-<room>-pictures`: PNGs of dawn, day, dusk and night, and an MP4 of one whole day (from the hour the wallpaper starts at), all 1920×1080, the video at 60 frames a second. Everybody dances to a made-up song, which isn't heard. It takes a minute or two, with the page kept open, and **Cancel** stops it. The browser makes the video (WebCodecs, H.264), so it has to be one that can, such as Chrome or Edge, on https or localhost; otherwise you get the screenshots alone. The folder is beside the wallpaper's own so that it isn't sent to the Workshop with it.
+
 1. Unzip it into `wallpaper_engine\projects\myprojects`, so that there's `myprojects\band-class-<room>\project.json`. (Wallpaper Engine doesn't say that it can open a ZIP itself.)
 2. Restart Wallpaper Engine. The wallpaper is under **Installed**.
 3. Set Wallpaper Engine's frame rate to 60, and see that audio recording is on.

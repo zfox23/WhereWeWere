@@ -29,6 +29,8 @@ export interface LayerWants {
     close: boolean;
     rays: boolean;
     shadows: boolean;
+    /** Nothing's put off to keep up. */
+    every?: boolean;
 }
 /** The sun's rays by themselves, for a Stack that has the rest. */
 export interface RayFrame {
@@ -83,5 +85,21 @@ export declare class Stills {
     constructor();
     /** (Asked for one at a time.) */
     paint(setting: Setting, shot: Shot): Promise<Px | null>;
+    end(): void;
+}
+/**
+ * Paints a room one moment after another, to be saved: each of them whole and
+ * in its own time, however long that takes. One worker for the room, and one for the sun's rays.
+ */
+export declare class Reel {
+    private readonly room;
+    private readonly sun;
+    private lost;
+    constructor();
+    set(setting: Setting): Promise<void>;
+    frame(shot: Shot): Promise<LayerFrame>;
+    /** The rays at a moment: of each hour there's any of then, those that have changed since the last that was asked for. (Ask for a frame first.) */
+    rays(shot: Shot): Promise<RayFrame>;
+    private check;
     end(): void;
 }

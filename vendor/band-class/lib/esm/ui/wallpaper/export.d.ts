@@ -50,7 +50,8 @@ export declare function projectOf(s: WallpaperScene): {
     visibility: string;
 };
 export declare const folderOf: (s: WallpaperScene) => string;
-export declare function wallpaperFiles(s: WallpaperScene, code: Uint8Array<ArrayBuffer>, preview: Uint8Array<ArrayBuffer>): WallpaperFile[];
+/** `pictures`: the folder of them beside it, if there is one (film.ts). */
+export declare function wallpaperFiles(s: WallpaperScene, code: Uint8Array<ArrayBuffer>, preview: Uint8Array<ArrayBuffer>, pictures?: string): WallpaperFile[];
 /** The room in full swing, as the wallpaper will be. */
 export declare function previewShot(s: WallpaperScene): {
     setting: ReturnType<typeof settingOf>;
