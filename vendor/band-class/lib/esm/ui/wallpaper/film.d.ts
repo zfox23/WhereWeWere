@@ -34,13 +34,13 @@ export declare function sitting(s: WallpaperScene): {
 };
 /** Where they go: beside the wallpaper, not in it, or they'd be sent along with it to the Workshop. */
 export declare const albumOf: (s: WallpaperScene) => string;
-export interface Album {
-    files: WallpaperFile[];
-    /** There's no film: this browser can't make one. */
-    filmless: boolean;
+/** What's wanted of them. */
+export interface Wanted {
+    screenshots: boolean;
+    film: boolean;
 }
-/** Four screenshots, and the film if there can be one. `progress`: how much of it's done, 0..1. */
-export declare function albumFor(s: WallpaperScene, { signal, progress }: {
+/** Four screenshots, or the film, or both. `progress`: how much of the film is done, 0..1. */
+export declare function albumFor(s: WallpaperScene, { screenshots, film: filmed, signal, progress }: Wanted & {
     signal: AbortSignal;
     progress: (done: number) => void;
-}): Promise<Album>;
+}): Promise<WallpaperFile[]>;

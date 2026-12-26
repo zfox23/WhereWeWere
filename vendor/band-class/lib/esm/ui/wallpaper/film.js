@@ -130,9 +130,11 @@ class Camera {
 }
 /** Where they go: beside the wallpaper, not in it, or they'd be sent along with it to the Workshop. */
 export const albumOf = (s) => `${folderOf(s)}-pictures`;
-/** Four screenshots, and the film if there can be one. `progress`: how much of it's done, 0..1. */
-export async function albumFor(s, { signal, progress }) {
-    const config = await filmable();
+/** Four screenshots, or the film, or both. `progress`: how much of the film is done, 0..1. */
+export async function albumFor(s, { screenshots, film: filmed, signal, progress }) {
+    const config = filmed ? await filmable() : null;
+    if (filmed && !config)
+        throw new Error('This browser can’t make the video');
     const { setting, camera: where, still } = sitting(s);
     const reel = new Reel();
     const flat = new Flat();
@@ -160,18 +162,19 @@ export async function albumFor(s, { signal, progress }) {
         };
         const byTime = (f) => new Map(f.sets.map((q) => [q.time, q.sheets]));
         const files = [];
-        for (const [hour, time] of TIMES.entries()) {
-            const now = ask(still(hour));
-            const rays = byTime(await reel.rays(now.shot));
-            await show(now, new Map([...rays].map(([t, was]) => [t, { was, next: was, u: 0 }])));
-            const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
-            if (!blob)
-                throw new Error('A screenshot couldn’t be saved');
-            files.push({ path: `${albumOf(s)}/${hour + 1} ${time}.png`, bytes: new Uint8Array(await blob.arrayBuffer()) });
-            signal.throwIfAborted();
-        }
+        if (screenshots)
+            for (const [hour, time] of TIMES.entries()) {
+                const now = ask(still(hour));
+                const rays = byTime(await reel.rays(now.shot));
+                await show(now, new Map([...rays].map(([t, was]) => [t, { was, next: was, u: 0 }])));
+                const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+                if (!blob)
+                    throw new Error('A screenshot couldn’t be saved');
+                files.push({ path: `${albumOf(s)}/${hour + 1} ${time}.png`, bytes: new Uint8Array(await blob.arrayBuffer()) });
+                signal.throwIfAborted();
+            }
         if (!config)
-            return { files, filmless: true };
+            return files;
         camera = new Camera(config);
         /** The rays are worked out ahead of when they're wanted, by a worker of their own. */
         const sun = sitting(s);
@@ -180,12 +183,13 @@ export async function albumFor(s, { signal, progress }) {
             asked.catch(() => { });
             return asked;
         };
+        const film = sitting(s);
+        // (A frame first: see `Reel`.)
+        let ahead = ask(film.frame(0));
         let was = await raysAt(0);
         let coming = raysAt(RAYS);
         let next = await coming;
         coming = raysAt(RAYS * 2);
-        const film = sitting(s);
-        let ahead = ask(film.frame(0));
         for (let i = 0; i < FRAMES; i++) {
             const now = ahead;
             // (The next one's painted while this one's put together.)
@@ -203,7 +207,7 @@ export async function albumFor(s, { signal, progress }) {
             progress((i + 1) / FRAMES);
         }
         files.push({ path: `${albumOf(s)}/A whole day.mp4`, bytes: await camera.develop() });
-        return { files, filmless: false };
+        return files;
     }
     catch (e) {
         signal.throwIfAborted();
