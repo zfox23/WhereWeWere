@@ -7,25 +7,14 @@
  * a cabin that goes into a house is behind its wall when it stops being drawn.
  * Everything goes by the clock.
  */
-import { Px, hex, mix, smoothly } from '../pixel';
+import { Px, hex, mix, sprite } from '../pixel';
 import { bayer, speck, tone } from './canvas';
 import { tinter } from './land';
-import { FAR, ROUND, coloursOf, drawRider, onBoard, onSlope, riding, tallAt, unit } from './riders';
+import { FAR, ROUND, coloursOf, glideBy, onBoard, onSlope, riding, tallAt, unit } from './riders';
 import { glowAt, mod } from './stage';
 const { sin, cos, max, min, abs, round, floor, ceil, hypot, PI } = Math;
 const clamp01 = (v) => max(0, min(1, v));
 const smooth = (v) => clamp01(v) ** 2 * (3 - 2 * clamp01(v));
-/** Something drawn the same every frame, `w`×`h` from (x, y): painted once, and laid down `dx` along from there. */
-function kept(x, y, w, h, draw) {
-    let q = null;
-    return (p, dx = 0) => {
-        if (!q) {
-            q = Object.assign(new Px(w, h), { glass: true, ox: -x, oy: -y });
-            draw(q);
-        }
-        p.blit(q, x + round(dx), y);
-    };
-}
 // --- among the trees ------------------------------------------------------------------
 /** What stands in a layer of the background, for people to go behind and in front of: where the foot of the nearest is, at each pixel. */
 export class Stood {
@@ -58,14 +47,14 @@ export class Stood {
         const [i, j] = [round(x) + this.bg.ox, round(y) + this.bg.oy];
         return i >= 0 && j >= 0 && i < this.bg.w && j < this.bg.h && this.foot[j * this.bg.w + i] < -900;
     }
-    /** Draw somebody `h` tall at (x, y), finely, behind what's nearer than they are; `keep`: and only where it says. */
-    among(p, x, y, h, draw, keep) {
+    /** Whether somebody with their foot at `y` can be seen at these pixels, past what's nearer than they are; `keep`: and only where it says. */
+    past(y, keep) {
         const { bg, foot } = this;
         const at = round(y);
-        smoothly(p, x, y - h * 0.4, h + 3, draw, (u, v) => {
+        return (u, v) => {
             const [s, t] = [u + bg.ox, v + bg.oy];
             return !(s >= 0 && t >= 0 && s < bg.w && t < bg.h && foot[t * bg.w + s] > at) && (!keep || keep(u, v));
-        });
+        };
     }
 }
 // --- the chairlift --------------------------------------------------------------------
@@ -81,7 +70,7 @@ export const HEAD = -13.3;
 export const HEAD_AT = [1, 85];
 /** Its towers: those on the run, and those on the peak. */
 export const TOWERS = [0.4, 3, 5.4, 7.5, 9.2];
-export const UPPER_TOWERS = [-3.6, -7.6, -11.6];
+export const UPPER_TOWERS = [-3.6, -7.2, -10.4];
 const STOPS = [...TOWERS, ...UPPER_TOWERS].sort((a, b) => a - b);
 const RUN = FOOT - HEAD;
 const TURN = PI * ARM;
@@ -97,7 +86,12 @@ const Z0 = FAR;
 const Z1 = FAR - HEAD;
 const CREST = onSlope(LIFT, 0);
 export const zoomAt = (d) => (d >= 0 ? unit(d) : 400 / (Z0 - d));
-/** On the lift's way, `off` across from its middle, `up` over the snow. `shift`: how much further along the near peak's layer is than the run's just now. */
+/**
+ * On the lift's way, `off` across from its middle, `up` over the snow: on the
+ * run, and above its brow on the near peak's layer. That goes by more slowly, so
+ * from there the brow (`shift`: how far) moves along, and what's between it and
+ * the peak's first tower stretches.
+ */
 export function onLift(off, d, up, shift = 0) {
     if (d >= 0)
         return onSlope(LIFT + off, d, up);
@@ -105,7 +99,7 @@ export function onLift(off, d, up, shift = 0) {
     const f = d / HEAD;
     const [a, b] = [(1 - f) * Z0, f * Z1];
     const k = zoomAt(d);
-    return [(CREST[0] * a + HEAD_AT[0] * b) / (a + b) + off * k + shift * min(1, -d / 3.6), (CREST[1] * a + HEAD_AT[1] * b) / (a + b) - up * k];
+    return [(CREST[0] * a + HEAD_AT[0] * b) / (a + b) + off * k + shift * (1 - min(1, -d / 3.6)), (CREST[1] * a + HEAD_AT[1] * b) / (a + b) - up * k];
 }
 /** How high the cables are: held up by the towers, and down at both ends for people to get on and off. */
 export function cableAt(d) {
@@ -201,12 +195,12 @@ function housing(p, col) {
         p.rect(x - w + inset, y - 12 + j, (w - inset) * 2 + 1, 1, col(j === 10 ? hex('#0f3026') : j > 7 ? hex('#1c5c46') : hex('#2f8460')));
     }
     p.rect(x - w + 1, y - 6, w * 2 - 1, 1, col([236, 240, 246]));
-    p.text(x - 11, y - 11, 'LIFT 1', col([240, 244, 236]));
+    p.text(x - 13, y - 11, 'EXPRESS', col([240, 244, 236]));
     for (let j = 0; j < 3; j++)
         p.rect(x - w + 2 + j, y - 13 - j, (w - 2 - j) * 2 + 1, 1, col(j ? [250, 252, 255] : [196, 210, 234]));
 }
-/** The hut at the upper end, about its foot. */
-function liftHead(p, x, y, col, dark) {
+/** The hut at the upper end, about its foot: painted on the peak. */
+export function liftHead(p, x, y, col, dark) {
     [x, y] = [round(x), round(y)];
     p.rect(x - 6, y - 7, 12, 8, col(hex('#6a4632')));
     for (let i = 0; i < 12; i += 3)
@@ -218,10 +212,10 @@ function liftHead(p, x, y, col, dark) {
 function chair(p, t, x, y, z, sw, going, who, kick) {
     const steel = t([44, 48, 66]);
     const wood = t([52, 146, 108]);
-    const [cw, drop] = [max(2, z * 0.15), z * 0.17];
+    const [cw, drop] = [max(2, round(z * 0.15)), round(z * 0.17)];
     const cx = x + sw * z * 0.05;
     const seat = y + drop;
-    const back = max(1, z * 0.055);
+    const back = max(1, round(z * 0.055));
     p.line(x, y, cx, seat - (z > 40 ? back : 0), steel);
     if (z > 40) {
         // A frame round it, slats across, and somewhere to put one's skis.
@@ -233,7 +227,7 @@ function chair(p, t, x, y, z, sw, going, who, kick) {
     }
     p.rect(cx - cw / 2, seat, cw, max(1, z * 0.02), wood);
     const tall = z * 0.1;
-    const w = max(1, z * 0.045);
+    const w = max(1, round(z * 0.045));
     for (const q of who) {
         const look = coloursOf(q);
         const px = cx + q.side * cw * (who.length > 1 ? 0.25 : 0.1);
@@ -250,39 +244,64 @@ function chair(p, t, x, y, z, sw, going, who, kick) {
     if (going && who.length && z > 40)
         p.rect(cx - cw / 2, seat - back * 0.45, cw, 1, wood);
 }
-/** The chairlift, live, on the run's layer. `busy`: how many chairs are taken (0: it's not open yet). */
+const cables = (p, t, from, to, shift) => {
+    const steel = t([44, 48, 66]);
+    for (const e of [-1, 1]) {
+        let [px, py] = onLift(e * ARM, from, cableAt(from), shift);
+        for (let d = from - 0.4; d > to - 0.4; d -= 0.4) {
+            const at = max(to, d);
+            const [x, y] = onLift(e * ARM, at, cableAt(at), shift);
+            p.line(px, py, x, y, steel, at > 0 ? 0.95 : 0.6 + 0.3 * (1 - at / HEAD));
+            [px, py] = [x, y];
+        }
+    }
+};
+/** One chair, wherever it is. */
+function hang(p, m, t, q, shift, busy, shows) {
+    const [x, y] = onLift(q.off, q.d, cableAt(q.d), shift);
+    const z = round(zoomAt(q.d));
+    const s = m.since('chairlift');
+    const sw = s < 4 ? sin(s * 6 + q.n) * (1 - s / 4) : 0;
+    sprite(p, x, y, [z * 0.12 + 3, 1, z * 0.28 + 3], (to, x0, y0) => chair(to, t, x0, y0, z, sw * 3, q.up, q.up ? whoTakes(q.n, busy) : [], s < 3 ? sin(s * 9 + q.n) * (1 - s / 3) : 0), shows);
+}
+const allChairs = (clock) => Array.from({ length: CHAIRS }, (_, i) => chairAt(i, clock)).sort((a, b) => a.d - b.d);
+/** The lift above the brow: on the near peak's layer, which the run hides the foot of. It ends in its hut. */
+export function upperLift(c, o) {
+    const t = tinter(c);
+    const [hx, hy] = HEAD_AT;
+    const inHut = (x, y) => x > hx - 8 && x < hx + 6 && y > hy - 12 && y < hy + 3;
+    return (p, m) => {
+        const shift = (c.past / o.peakRate) * (o.peakRate - o.rate);
+        cables(p, t, 0, HEAD + 0.75, shift);
+        for (const q of allChairs(m.clock))
+            if (q.d < 0) {
+                const foot = onLift(q.off, q.d, 0, shift)[1];
+                hang(p, m, t, q, shift, o.busy, o.stood.past(foot, (x, y) => !inHut(x, y)));
+            }
+    };
+}
+/** The chairlift on the run, live, on its layer. `busy`: how many chairs are taken (0: it's not open yet). */
 export function chairlift(c, o) {
     const t = tinter(c);
     // (Under its lamps, the line's better lit than the hill.)
     const lit = o.dark ? (v) => mix(t(v), v, 0.62) : t;
     const [fx, fy] = onSlope(LIFT, FOOT, LOW).map(round);
-    const roof = kept(fx - 30, fy - 20, 60, 24, (q) => housing(q, lit));
-    const hut = kept(HEAD_AT[0] - 10, HEAD_AT[1] - 14, 20, 18, (q) => liftHead(q, HEAD_AT[0], HEAD_AT[1] + 1, o.peakCol, o.dark));
+    const roof = Object.assign(new Px(61, 25), { glass: true, ox: 30, oy: 20 });
+    [roof.ox, roof.oy] = [30 - fx, 20 - fy];
+    housing(roof, lit);
+    [roof.ox, roof.oy] = [30, 20];
     c.liveBg.push((p, m) => {
-        const shift = (c.past / o.rate) * (o.rate - o.peakRate);
-        const steel = t([44, 48, 66]);
-        for (const e of [-1, 1]) {
-            let [px, py] = onLift(e * ARM, FOOT, cableAt(FOOT), shift);
-            for (let d = FOOT - 0.4; d > HEAD; d -= 0.4) {
-                const [x, y] = onLift(e * ARM, d, cableAt(d), shift);
-                p.line(px, py, x, y, steel, d > 0 ? 0.95 : 0.6 + 0.3 * (1 - d / HEAD));
-                [px, py] = [x, y];
-            }
+        cables(p, t, FOOT, 0, 0);
+        if (o.dark) {
+            const [x, y] = onSlope(LIFT, FOOT, LOW);
+            glowAt(p, x, y + 6, 40, 20, [255, 226, 170], 0.42);
+            glowAt(p, x - 40, y + 5, 20, 13, [255, 200, 120], 0.4);
         }
-        const s = m.since('chairlift');
-        const all = Array.from({ length: CHAIRS }, (_, i) => chairAt(i, m.clock)).sort((a, b) => a.d - b.d);
-        const draw = (q) => {
-            const z = zoomAt(q.d);
-            const [x, y] = onLift(q.off, q.d, cableAt(q.d), shift);
-            if (x < c.from - 20 || x > c.to + 20)
-                return;
-            const sw = s < 4 ? sin(s * 6 + q.n) * (1 - s / 4) : 0.1 * sin(m.clock * 0.9 + q.n) * min(1, (FOOT + 0.2 - q.d) / 1.5);
-            smoothly(p, x, y + z * 0.15, z * 0.19 + 3, (to) => chair(to, q.d > FOOT - 2 ? lit : t, x, y, z, sw, q.up, q.up ? whoTakes(q.n, o.busy) : [], s < 3 ? sin(s * 9 + q.n) * (1 - s / 3) : 0));
-        };
+        const all = allChairs(m.clock).filter((q) => q.d >= 0);
+        const draw = (q) => hang(p, m, q.d > FOOT - 2 ? lit : t, q, 0, o.busy);
         for (const q of all)
             if (q.d < FOOT - 0.4)
                 draw(q);
-        hut(p, shift);
         // The line: those who are next, and those who are only now coming, from as far off as can be seen.
         if (o.busy) {
             const next = ceil((m.clock - ON / PACE) / EVERY);
@@ -298,18 +317,17 @@ export function chairlift(c, o) {
             }
             for (const { x, y, q, moving } of line.sort((a, b) => a.y - b.y || a.x - b.x)) {
                 const a = { u: 0, d: 0, lean: moving * 0.32 * sin(m.clock * 4 + q.k), way: 2.6, sat: 0 };
-                o.stood.among(p, x, y, tallAt(FOOT), (to) => drawRider(to, x, y, tallAt(FOOT), q, a, lit, m.clock, 0));
+                glideBy(p, x, y, tallAt(FOOT), q, a, lit, m.clock, 0, o.stood.past(y));
             }
         }
         for (const q of all)
             if (q.d >= FOOT - 0.4)
                 draw(q);
-        roof(p);
-        if (o.dark) {
-            const [x, y] = onSlope(LIFT, FOOT, LOW);
-            glowAt(p, x, y + 6, 40, 20, [255, 226, 170], 0.42);
-            glowAt(p, x - 40, y + 5, 20, 13, [255, 200, 120], 0.4);
-        }
+        // (Over the wheel, and what hangs from it.)
+        if (p.crisp)
+            p.crisp().put(roof, fx + p.ox, fy + p.oy);
+        else
+            p.blit(roof, fx - 30, fy - 20);
     });
 }
 // --- down the near peak, to the brow of the run -------------------------------------------
@@ -366,7 +384,7 @@ export function comingDown(r, clock) {
     return { on: 'peak', x, y, way: (x2 - x) / max(0.05, y2 - y), lean: 0 };
 }
 /** How tall people are on the peak, at this height in the picture. */
-const peakTall = (y) => 2.1 + 1.7 * clamp01((y - DOWN[0]) / (DOWN[1] - DOWN[0]));
+const peakTall = (y) => 3 + 1.2 * clamp01((y - DOWN[0]) / (DOWN[1] - DOWN[0]));
 /** Those on the peak: on its layer, so that the run hides whoever's behind its brow. */
 export function onThePeak(who, stood, lit) {
     return (p, m) => {
@@ -375,7 +393,7 @@ export function onThePeak(who, stood, lit) {
             return a?.on === 'peak' ? [{ r, a }] : [];
         }).sort((u, v) => u.a.y - v.a.y);
         for (const { r, a } of now)
-            stood.among(p, a.x, a.y, peakTall(a.y), (q) => drawRider(q, a.x, a.y, peakTall(a.y), r, { u: 0, d: 0, lean: a.lean, way: a.way, sat: 0 }, lit, m.clock, 0));
+            glideBy(p, a.x, a.y, peakTall(a.y), r, { u: 0, d: 0, lean: a.lean, way: a.way, sat: 0 }, lit, m.clock, 0, stood.past(a.y));
     };
 }
 // --- the gondola ----------------------------------------------------------------------------
@@ -480,14 +498,23 @@ export function farHouse(p, dx, col, dark, ground) {
     for (let j = 0; j < 5; j++)
         p.rect(x - 8 + j, y - 11 - j, 22 - j * 2, 1, col(j ? [248, 251, 255] : [176, 192, 224]));
 }
-/** The houses' own walls, for cabins to go behind. */
-export const housefronts = (nearCol, farCol, dark) => ({
-    near: kept(HOUSE.x0 - 8, HOUSE.eave - 24, 60, HOUSE.floor - HOUSE.eave + 30, (q) => nearHouse(q, nearCol, dark, true)),
-    far: kept(ARRIVE[0] - 14, ARRIVE[1] - 8, 34, 26, (q) => farHouse(q, 0, farCol, dark, null)),
-});
+/** Where each house's own walls are, for cabins to go behind: they're painted on the mountains they stand on, and never move against them. */
+export function housefronts() {
+    const plain = (v) => v;
+    const near = Object.assign(new Px(64, 66), { glass: true, ox: 8 - HOUSE.x0, oy: 26 - HOUSE.eave });
+    nearHouse(near, plain, false, true);
+    const far = Object.assign(new Px(40, 30), { glass: true, ox: 18 - ARRIVE[0], oy: 10 - ARRIVE[1] });
+    farHouse(far, 0, plain, false, null);
+    const on = (q, x, y) => {
+        const [i, j] = [x + q.ox, y + q.oy];
+        return i >= 0 && j >= 0 && i < q.w && j < q.h && q.data[(j * q.w + i) * 4 + 3] > 0;
+    };
+    return (x, y, shift) => on(near, x, y) || on(far, x - round(shift), y);
+}
 /** All of the gondola that moves: on the near peak's layer, with the far end fast to its own. `ringing`: how loud the voices are, for each cabin's light. `open`: there's somebody up there. */
 export function gondola(p, m, o) {
     const { shift, t, dark } = o;
+    const shows = (x, y) => !o.behind(x, y, shift);
     // The cables: thinner in the air, the further off they are.
     for (const side of [-1, 1]) {
         let was = gondolaAt(IN, side, shift);
@@ -502,7 +529,9 @@ export function gondola(p, m, o) {
             for (let q = 0; q < n; q++) {
                 const [f0, f1] = [q / n, (q + 1) / n];
                 const [y0, y1] = [round(was.y + (at.y - was.y) * f0), round(was.y + (at.y - was.y) * f1)];
-                p.rect(round(was.x) + q, min(y0, y1), 1, max(1, abs(y1 - y0)), col, a);
+                for (let y = min(y0, y1); y < max(y0 + 1, y1, y0); y++)
+                    if (shows(round(was.x) + q, y))
+                        p.set(round(was.x) + q, y, col, a);
             }
             was = at;
         }
@@ -515,8 +544,7 @@ export function gondola(p, m, o) {
         const hang = 6 * z;
         // (They hang still while they're in a house.)
         const lean = swing * size * 0.45 * smooth((x - HOUSE.x1) / 20) * smooth((ARRIVE[0] + shift - 12 - x) / 20);
-        const [cw, ch] = [max(3, size * 0.86), max(3, size * 0.9)];
-        const x0 = x - cw / 2 + lean;
+        const [cw, ch, drop] = [max(3, round(size * 0.86)), max(3, round(size * 0.9)), max(1, round(hang))];
         const y0 = y + hang;
         const far = (v) => mix(t(v), o.haze, 0.3 * clamp01(w));
         const red = far([214, 40, 44]);
@@ -524,30 +552,29 @@ export function gondola(p, m, o) {
         const v = o.ringing(k);
         const near = s < 2.4 ? max(0, sin(s * 7 - w * 9)) : 0;
         const glass = dark ? mix([196, 120, 60], [255, 240, 190], min(1, v + near)) : mix(far([120, 190, 226]), [255, 255, 255], 0.6 * near + 0.2 * (m.on ? m.mids : 0));
-        smoothly(p, x + lean, y0 + ch / 2, ch / 2 + hang + 3, (q) => {
-            q.line(x, y, x + lean, y0, far([52, 54, 72]));
-            q.rect(x0, y0, cw, ch, red);
-            q.rect(x0, y0 + ch - 1, cw, 1, far([128, 20, 38]));
-            q.rect(x0 + 1, y0 - 1, max(1, cw - 2), 1, far([240, 246, 252]));
-            // (Its window's frame is as thick as there's room for: it doesn't come and go.)
-            const rim = min(1, max(0, (cw - 3) / 3));
-            q.rect(x0 + rim, y0 + max(1, ch * 0.2), cw - rim * 2, max(1, ch * 0.44), glass);
-            const bars = min(1, (cw - 6) / 2);
-            if (bars > 0)
-                for (const e of [0.36, 0.68])
-                    q.rect(x0 + cw * e, y0 + 1, bars, ch - 2, red);
-            if (cw > 7)
-                q.rect(x0 + 3 + (k % 3), y0 + ch * 0.36, 2, 3, t([60, 50, 80]), min(1, cw - 7));
-        });
-        // (No light through the walls.)
+        // (No light through the walls; and it's behind them, so that they're as sharp as the rest.)
         const out = smooth((x - HOUSE.x1 + 6) / 10) * smooth((ARRIVE[0] + shift - 3 - x) / 6);
         if (dark && out > 0.02)
-            glowAt(p, x + lean, y0 + ch * 0.45, 4 + size, 4 + size * 0.8, [255, 190, 100], (0.55 * v + 0.35 * near) * out);
+            glowAt(p, x + lean, y0 + ch * 0.45, 5 + size, 5 + size * 0.9, [255, 190, 100], (0.7 * v + 0.35 * near) * out);
         else if (near > 0.1 && out > 0.02)
             glowAt(p, x + lean, y0 + ch * 0.45, 5 + size, 4 + size, [255, 250, 220], 0.7 * near * out);
+        sprite(p, x, y, [cw / 2 + 5, 1, drop + ch + 1], (q, cx, cy) => {
+            const by = round(lean);
+            const [x0, top] = [cx - (cw >> 1) + by, cy + drop];
+            q.line(cx, cy, cx + by, top, far([52, 54, 72]));
+            q.rect(x0, top, cw, ch, red);
+            q.rect(x0, top + ch - 1, cw, 1, far([128, 20, 38]));
+            if (cw > 3)
+                q.rect(x0 + 1, top - 1, cw - 2, 1, far([240, 246, 252]));
+            const rim = cw > 4 ? 1 : 0;
+            q.rect(x0 + rim, top + max(1, round(ch * 0.2)), cw - rim * 2, max(1, round(ch * 0.44)), glass);
+            if (cw > 7)
+                for (const e of [0.36, 0.68])
+                    q.rect(x0 + round(cw * e), top + 1, 1, ch - 2, red);
+            if (cw > 8)
+                q.rect(x0 + 3 + (k % 3), top + round(ch * 0.36), 2, 3, t([60, 50, 80]));
+        }, shows);
     }
-    o.fronts.near(p);
-    o.fronts.far(p, shift);
     // Its flag, and those on the balcony, looking out.
     for (let i = 0; i < 7; i++)
         p.rect(HOUSE.x1 - 4 + i, HOUSE.eave - 20 + 0.9 * sin(m.clock * 5 - i * 0.9), 1, 4 - i * 0.2, t(i < 3 ? [224, 60, 66] : [240, 240, 246]));
@@ -611,11 +638,11 @@ export function inTheWood(ways, edge, stood, lit, lamps, open) {
             const under = h * (1 - smooth(s / 1.1));
             const rider = { k: o.k * 3 + 1, style: (o.k % 3 ? 'parallel' : 'carve') };
             const pose = { u: 0, d: 0, lean: max(-1, min(1, way * 1.4)), way, sat: 0 };
-            stood.among(p, x, y + under, h, (q) => drawRider(q, x, y + under, h, rider, pose, lit, m.clock, 0.6), under > 0.3 ? (u, v) => v < edge(u) : undefined);
+            glideBy(p, x, y + under, h, rider, pose, lit, m.clock, 0.6, stood.past(y + under, under > 0.3 ? (u, v) => v < edge(u) : undefined));
             if (lamps && under < h * 0.4) {
                 // Their lamp, on them and on the snow ahead.
                 glowAt(p, x + way * 2, y + 1, 6, 3.5, [214, 230, 255], 0.5);
-                stood.among(p, x, y, h, (q) => q.set(x, y - h, [255, 250, 226]));
+                sprite(p, x, y, [2, h + 2, 2], (q, x0, y0) => q.set(x0, y0 - round(h), [255, 250, 226]), stood.past(y));
             }
         }
     };
@@ -629,6 +656,6 @@ export function overTheBrow(p, who, m, brow, lit, stood) {
         const [x, y] = onSlope(a.at.u, a.at.d);
         const h = tallAt(0);
         const under = (h + 2) * (1 - a.up);
-        stood.among(p, x, y + under, h, (q) => drawRider(q, x, y + under, h, r, a.at, lit, m.clock, 0), (u, v) => v < brow(u));
+        glideBy(p, x, y + under, h, r, a.at, lit, m.clock, 0, stood.past(y + under, (u, v) => v < brow(u)));
     }
 }

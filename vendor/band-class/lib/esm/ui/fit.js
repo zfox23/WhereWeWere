@@ -51,4 +51,11 @@ export function useBoxSize() {
     }, [el]);
     return [setEl, size];
 }
+/** How many places to put something that glides, for each pixel of art that's `d` of the screen's own: as many as come out even, and no more than do any good. */
+export function placesFor(d) {
+    const n = Math.round(d);
+    if (n < 2)
+        return 1;
+    return Math.abs(d - n) < 0.02 ? ([5, 4, 3, 2].find((k) => n % k === 0) ?? 3) : 3;
+}
 export const devicePixelRatio = () => (typeof window !== 'undefined' && window.devicePixelRatio) || 1;

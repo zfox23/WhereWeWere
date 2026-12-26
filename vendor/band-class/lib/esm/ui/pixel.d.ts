@@ -34,6 +34,8 @@ export declare class Px {
     glass: boolean;
     /** What it will be put over, for the few things that look at what's behind them. */
     behind?: Px;
+    /** For what glides: the same picture, finer (see `Crisp`). Made when it's first drawn on; without it, `sprite` goes by whole pixels. */
+    crisp?: () => Crisp;
     /** Of a finished layer: which rows have nothing on them (0), and which are solid all along (2). */
     rows?: Uint8Array;
     /** How many places to each pixel there are to draw at, each way (see `Fine`). */
@@ -64,5 +66,37 @@ export declare class Px {
  * (see `Fine`). `shows`: only on pixels it says (for what's behind something).
  */
 export declare function smoothly(p: Px, x: number, y: number, r: number, draw: (q: Px) => void, shows?: (x: number, y: number) => boolean): void;
+/**
+ * A picture of the same place as another, with `k`×`k` places for each of its
+ * pixels, for small things that move. They're drawn in whole pixels, as sharp as
+ * all the rest, and put down between them: as finely as the screen can show. (A
+ * blurred edge would be as smooth, but on somebody four pixels tall there's
+ * nothing but edges.)
+ */
+export declare class Crisp {
+    readonly k: number;
+    readonly px: Px;
+    /** How far there's anything on it (left, top, right, bottom). */
+    readonly used: number[];
+    private words;
+    constructor(w: number, h: number, k: number);
+    clear(): void;
+    /** Put `q` down with its own (0, 0) at (x, y), counted from this picture's corner in the other's pixels. `shows`: by those pixels, too. */
+    put(q: Px, x: number, y: number, shows?: (x: number, y: number) => boolean): void;
+    /** What's on it, on `to` (a picture just big enough; made if there's none that is), and where that is on it. */
+    cut(to: (w: number, h: number) => Px): {
+        px: Px;
+        x: number;
+        y: number;
+    } | null;
+}
+/**
+ * Draw somebody or something small that glides, standing (or hanging) at
+ * (x, y) wherever between pixels that is. `draw` is given somewhere of its own to
+ * do it, and where on it: whole numbers, so that it always comes out the same,
+ * and no part of it moves without the rest. `reach`: how far it goes to either
+ * side, up, and down. `shows`: only on pixels it says (for what's behind something).
+ */
+export declare function sprite(p: Px, x: number, y: number, reach: readonly [side: number, up: number, down: number], draw: (q: Px, x: number, y: number) => void, shows?: (x: number, y: number) => boolean): void;
 /** A speck of something, `w`×`h`, wherever it is: shared by the pixels it's over. */
 export declare function drift(p: Px, x: number, y: number, c: RGB, a?: number, w?: number, h?: number): void;

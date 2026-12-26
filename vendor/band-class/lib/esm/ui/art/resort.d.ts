@@ -20,8 +20,8 @@ export declare class Stood {
     paint(x: number, y: number, h: number, draw: () => void): void;
     /** Nothing nearer than this covers it. */
     clear(x: number, y: number): boolean;
-    /** Draw somebody `h` tall at (x, y), finely, behind what's nearer than they are; `keep`: and only where it says. */
-    among(p: Px, x: number, y: number, h: number, draw: (q: Px) => void, keep?: (x: number, y: number) => boolean): void;
+    /** Whether somebody with their foot at `y` can be seen at these pixels, past what's nearer than they are; `keep`: and only where it says. */
+    past(y: number, keep?: (x: number, y: number) => boolean): (u: number, v: number) => boolean;
 }
 /** Beside the run: how far across; how far either cable is from the middle; how high they are, along it and at its ends (units). */
 export declare const LIFT = -1.3;
@@ -36,7 +36,12 @@ export declare const UPPER_TOWERS: number[];
 export declare const CHAIRS = 28;
 export declare const EVERY: number;
 export declare const zoomAt: (d: number) => number;
-/** On the lift's way, `off` across from its middle, `up` over the snow. `shift`: how much further along the near peak's layer is than the run's just now. */
+/**
+ * On the lift's way, `off` across from its middle, `up` over the snow: on the
+ * run, and above its brow on the near peak's layer. That goes by more slowly, so
+ * from there the brow (`shift`: how far) moves along, and what's between it and
+ * the peak's first tower stretches.
+ */
 export declare function onLift(off: number, d: number, up: number, shift?: number): Pt;
 /** How high the cables are: held up by the towers, and down at both ends for people to get on and off. */
 export declare function cableAt(d: number): number;
@@ -66,14 +71,20 @@ export declare function inLine(before: number): number;
 export declare const BOARDING: readonly [number, number];
 /** The lower end: a wheel in a housing on a post, a hut for whoever minds it, and ropes for the line. Painted on the run. */
 export declare function liftFoot(c: Ctx, col: (v: RGB) => RGB, snow: (v: number, x: number, y: number) => RGB, dark: boolean): void;
-/** The chairlift, live, on the run's layer. `busy`: how many chairs are taken (0: it's not open yet). */
-export declare function chairlift(c: Ctx, o: {
+/** The hut at the upper end, about its foot: painted on the peak. */
+export declare function liftHead(p: Px, x: number, y: number, col: (v: RGB) => RGB, dark: boolean): void;
+/** The lift above the brow: on the near peak's layer, which the run hides the foot of. It ends in its hut. */
+export declare function upperLift(c: Ctx, o: {
     rate: number;
     peakRate: number;
     busy: number;
+    stood: Stood;
+}): (p: Px, m: Music) => void;
+/** The chairlift on the run, live, on its layer. `busy`: how many chairs are taken (0: it's not open yet). */
+export declare function chairlift(c: Ctx, o: {
+    busy: number;
     dark: boolean;
     stood: Stood;
-    peakCol: (v: RGB) => RGB;
 }): void;
 export declare const pisteAt: (y: number) => readonly [number, number];
 /** The path from the gondola's door down to where that begins. */
@@ -113,16 +124,13 @@ export declare function cabinsAt(clock: number): {
 export declare function nearHouse(p: Px, col: (v: RGB) => RGB, dark: boolean, front: boolean): void;
 /** The far house, on a deck held up off the side of the mountain. */
 export declare function farHouse(p: Px, dx: number, col: (v: RGB) => RGB, dark: boolean, ground: ((x: number) => number) | null): void;
-/** The houses' own walls, for cabins to go behind. */
-export declare const housefronts: (nearCol: (v: RGB) => RGB, farCol: (v: RGB) => RGB, dark: boolean) => {
-    near: (p: Px, dx?: number) => void;
-    far: (p: Px, dx?: number) => void;
-};
+/** Where each house's own walls are, for cabins to go behind: they're painted on the mountains they stand on, and never move against them. */
+export declare function housefronts(): (x: number, y: number, shift: number) => boolean;
 /** All of the gondola that moves: on the near peak's layer, with the far end fast to its own. `ringing`: how loud the voices are, for each cabin's light. `open`: there's somebody up there. */
 export declare function gondola(p: Px, m: Music, o: {
     shift: number;
     t: (v: RGB) => RGB;
-    fronts: ReturnType<typeof housefronts>;
+    behind: ReturnType<typeof housefronts>;
     haze: RGB;
     dark: boolean;
     open: boolean;

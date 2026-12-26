@@ -10,7 +10,7 @@
  * further off is on layers of its own (`distance`), which slide past slower,
  * and what's close to us (`c.close`) quicker.
  */
-import { Px, hex, lay, mix, rng } from '../pixel';
+import { Crisp, Px, hex, lay, mix, rng } from '../pixel';
 import { blob, box, ell, flat, glow, limb, lightFigure, paint, poly, ramp, relight, screen, shrunk } from './canvas';
 import { modifierGroupOf } from '../../core/catalog';
 import { ARC, FACE, eclipsed, drawStill, bodyReach, bodyZone, castSprite, drawBody, drawShadows, findOpen, findUprights, layGround, nowAt } from './heavens';
@@ -664,6 +664,9 @@ export class Pace {
     pictures = new Map();
     spent = new Map();
     slow = new Map();
+    /** What draws things that glide: it's never put off, however long it takes, or they'd go in jerks. */
+    always = new Set();
+    crisps = new Map();
     /** Slow things painted in this frame. */
     done = 0;
     frames = 0;
@@ -686,6 +689,10 @@ export class Pace {
         return p;
     }
     isSlow = (id) => this.slow.has(id);
+    never(id) {
+        this.always.add(id);
+        this.slow.delete(id);
+    }
     /** Whether a slow thing's turn has come: it has waited long enough for what it costs, and no other has gone this frame; or we've looked too far along for what there is of it. */
     due(id, pan) {
         const s = this.slow.get(id);
@@ -709,7 +716,7 @@ export class Pace {
             s.pan = pan;
             this.done++;
         }
-        else if (this.frames > 20 && now > this.most)
+        else if (this.frames > 20 && now > this.most && !this.always.has(id))
             this.slow.set(id, { at: -Infinity, pan });
     }
 }
@@ -727,6 +734,25 @@ export function livePieces(room, who, m, hours, v, pace, close = true, shadows =
     pace.begin();
     // What follows a slow thing goes in front of it: on another picture than what came before.
     const after = new Map();
+    // What glides goes over the rest of its layer, on a picture finer than that.
+    const fine = v.fine && v.fine > 1 ? v.fine : 0;
+    const crisps = new Map();
+    let glided = 0;
+    const crispFor = (slot, of, slide) => () => {
+        glided++;
+        // (One for all there is in a layer, or among what's in front of them.)
+        const key = `fine-${slot.startsWith('far-in') ? slot.slice(4).split('+')[0] : slot.startsWith('far') ? `far${slide}` : 'near'}`;
+        let q = crisps.get(key);
+        if (!q) {
+            const kept = pace.crisps.get(key);
+            const same = kept && kept.k === fine && kept.px.w === of.w * fine && kept.px.h === of.h * fine;
+            const c = same ? kept : new Crisp(of.w, of.h, fine);
+            c.clear();
+            pace.crisps.set(key, c);
+            crisps.set(key, (q = { c, of, slide }));
+        }
+        return q.c;
+    };
     // What's in front of what, by its place in the order things are drawn: always the same for a thing, painted again or not.
     const depth = new Map([['main', 300], ['top', 800], ['front', 900]]);
     const easel = (asked, slide) => {
@@ -740,6 +766,7 @@ export function livePieces(room, who, m, hours, v, pace, close = true, shadows =
         px.ox = v.ox + SPARE - Math.round(v.pan * slide);
         px.oy = v.oy;
         px.behind = far ? undefined : c.fg;
+        px.crisp = fine ? crispFor(slot, px, slide) : undefined;
         out.set(slot, { slot, z: depth.get(slot) ?? 100, x: -px.ox, y: -px.oy, slide, px });
         return px;
     };
@@ -750,8 +777,13 @@ export function livePieces(room, who, m, hours, v, pace, close = true, shadows =
         if (!depth.has(slot))
             depth.set(slot, z);
         const next = z + (among >= 0 ? 2 : 0);
-        if (!pace.isSlow(id))
-            return pace.time(id, v.pan, () => draw(on(after.get(slot) ?? slot)));
+        if (!pace.isSlow(id)) {
+            const before = glided;
+            pace.time(id, v.pan, () => draw(on(after.get(slot) ?? slot)));
+            if (glided > before)
+                pace.never(id);
+            return;
+        }
         const own = `${far ? 'far' : 'near'}:${id}`;
         depth.set(own, next);
         if (pace.due(id, v.pan))
@@ -762,6 +794,13 @@ export function livePieces(room, who, m, hours, v, pace, close = true, shadows =
         depth.set(`${slot}+${id}`, next + 1);
     };
     perform(room, who, m, hours, v, easel, { each, sun: 'by itself', shade: shadows ? 'by itself' : 'none', close });
+    for (const [slot, { c: q, of, slide }] of crisps) {
+        const cut = q.cut((cw, ch) => pace.picture(slot, cw, ch));
+        if (!cut)
+            continue;
+        const among = /^fine-in(\d+)/.exec(slot);
+        out.set(slot, { slot, z: among ? Number(among[1]) * LAYER_Z + 6 : slot === 'fine-near' ? 799 : 199, x: cut.x - of.ox, y: cut.y - of.oy, slide, px: cut.px, k: q.k });
+    }
     return [...out.values()];
 }
 /** The shadows of what stands still, by themselves: they only change with the hour. Null where there are none. */

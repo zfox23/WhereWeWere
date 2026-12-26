@@ -10,7 +10,7 @@
  * Out on the slope a metre is a metre: `u` is across it (-1 to 1, edge to
  * edge), `d` down it, both in halves of its width (HALF metres).
  */
-import { mix, rng } from '../pixel';
+import { drift, mix, rng, sprite } from '../pixel';
 import { speck } from './canvas';
 import { INK, mod } from './stage';
 const { sin, cos, max, min, abs, round, sqrt, hypot, floor, PI } = Math;
@@ -142,17 +142,42 @@ export const coloursOf = ({ k, style }) => ({
 });
 /** A line `w` px thick. */
 function bar(p, x0, y0, x1, y1, w, col) {
-    const n = max(1, Math.ceil(max(abs(x1 - x0), abs(y1 - y0)) * p.fine));
+    const n = max(1, Math.ceil(max(abs(x1 - x0), abs(y1 - y0))));
     const o = (w - 1) / 2;
-    const at = p.fine > 1 ? (v) => v : round;
     for (let i = 0; i <= n; i++)
-        p.rect(at(x0 + ((x1 - x0) * i) / n - o), at(y0 + ((y1 - y0) * i) / n - o), w, w, col);
+        p.rect(round(x0 + ((x1 - x0) * i) / n - o), round(y0 + ((y1 - y0) * i) / n - o), w, w, col);
 }
-/** Somebody coming down, `h` px tall, their feet at (x, y). `lit`: what the light makes of a colour. `spray` 0..1. */
-export function drawRider(p, x, y, h, r, a, lit, clock, spray) {
-    // (Drawn finely, nothing's rounded: nobody's parts move in jumps, or get bigger in them.)
-    const round = p.fine > 1 ? (v) => v : Math.round;
-    const floor = p.fine > 1 ? (v) => v : Math.floor;
+/** Snow thrown to the outside of the turn, by those who are quick enough: soft, and always in flight, so it isn't part of them. */
+function throwSnow(p, x, y, h, r, a, lit, clock, much, shows) {
+    if (STYLES[r.style].v <= 5 || much <= 0 || h < 7 || (shows && !shows(round(x), round(y))))
+        return;
+    const [white, blue] = [lit([255, 255, 255]), lit([176, 198, 236])];
+    const n = 14 * max(0, abs(a.lean) - 0.12) * much;
+    const side = a.lean > 0 ? -1 : 1;
+    for (let i = 0; i < n; i++) {
+        const q = mod(clock * 1.5 + speck(i, r.k, 41), 1);
+        const sx = x + side * h * (0.12 + q * (0.35 + 0.6 * speck(i, r.k, 42)));
+        const sy = y + h * 0.05 - h * 1.9 * speck(i, r.k, 43) * q * (1 - q) - q * h * 0.08;
+        drift(p, sx, sy, i % 3 ? white : blue, min(1, n - i) * min(1, q * 6) * (1 - q) * 0.8);
+    }
+}
+/**
+ * Somebody `h` tall, gliding by at (x, y): in one of a few poses, and a whole
+ * number of pixels high, so that they change all at once and seldom. Which pose
+ * goes by how far they are into their turn: straight on, half way, or right over.
+ */
+export function glideBy(p, x, y, h, r, a, lit, clock, spray, shows) {
+    const tall = max(3, round(h));
+    throwSnow(p, x, y, h, r, a, lit, clock, spray, shows);
+    const most = STYLES[r.style].lean;
+    const turned = max(-1, min(1, a.lean / most));
+    const into = abs(turned) < 0.38 ? 0 : abs(turned) < 0.8 ? 0.6 : 1;
+    const way = abs(a.way) < 0.3 ? 0 : abs(a.way) < 1.1 ? 0.7 : 1.6;
+    const pose = { ...a, lean: into * most * (turned < 0 ? -1 : 1), way: way * (a.way < 0 ? -1 : 1), sat: a.sat < 0.3 ? 0 : a.sat < 0.8 ? 0.5 : 1 };
+    sprite(p, x, y, [tall * 1.1 + 3, tall + 4, 5], (q, x0, y0) => drawRider(q, x0, y0, tall, r, pose, lit), shows);
+}
+/** Somebody coming down, `h` px tall, their feet at (x, y). `lit`: what the light makes of a colour. */
+export function drawRider(p, x, y, h, r, a, lit) {
     const [k, board] = [r.k, onBoard(r.style)];
     const has = coloursOf(r);
     const [jacket, legs, hat, plank] = [lit(has.jacket), lit(has.legs), lit(has.hat), lit(has.plank)];
@@ -167,11 +192,11 @@ export function drawRider(p, x, y, h, r, a, lit, clock, spray) {
     const len = hypot(a.way, 1);
     const [fx, fy] = [a.way / len, 0.42 / len];
     if (h < 7) {
-        const w = p.fine > 1 ? max(1, h * 0.27) : h < 5 ? 1 : 2;
+        const w = h < 5 ? 1 : 2;
         p.line(x - fx * h * 0.45, y - fy * h * 0.45, x + fx * h * 0.45, y + fy * h * 0.45, plank);
         const top = h * (1 - 0.45 * a.sat) * (r.style === 'tuck' ? 0.75 : 1);
         p.rect(x - w / 2, y - top * 0.42, w, top * 0.42, legs);
-        p.rect(x - w / 2 + a.lean * h * 0.14 - (p.fine > 1 ? 0.3 : 0), y - top * 0.8, w + (p.fine > 1 ? 0.6 : 1), top * 0.45, jacket);
+        p.rect(x - w / 2 + a.lean * h * 0.14, y - top * 0.8, w + 1, top * 0.45, jacket);
         p.rect(x - w / 2 + a.lean * h * 0.26, y - top - 0.5, w, max(1, top * 0.25), hat);
         return;
     }
@@ -213,22 +238,10 @@ export function drawRider(p, x, y, h, r, a, lit, clock, spray) {
     bar(p, hip[0], hip[1], neck[0], neck[1], w + 1, jacket);
     p.line(neck[0] + w * 0.6, neck[1], hip[0] + w * 0.6, hip[1], mix(jacket, INK, 0.3));
     const hw = max(2, round(h * 0.2));
-    const headW = p.fine > 1 ? hw + 0.5 : hw + (hw % 2 ? 0 : 1);
+    const headW = hw + (hw % 2 ? 0 : 1);
     p.rect(round(head[0] - hw / 2), round(head[1] - hw * 0.6), headW, hw, hat);
     if (h > 9) {
         p.rect(round(head[0] - hw / 2), round(head[1] - hw * 0.6) + floor(hw * 0.45), headW, max(1, round(hw * 0.3)), lit([250, 190, 80]));
         p.rect(round(head[0] - hw / 2) + 1, round(head[1] - hw * 0.6) + hw - 1, max(1, hw - 1), 1, lit([226, 176, 146]));
-    }
-    // Snow thrown to the outside of the turn, by those who are quick enough.
-    const v = STYLES[r.style].v;
-    if (v > 5 && spray > 0) {
-        const n = 18 * abs(a.lean) * spray;
-        const side = a.lean > 0 ? -1 : 1;
-        for (let i = 0; i < n; i++) {
-            const q = mod(clock * 2.6 + speck(i, k, 41), 1);
-            const sx = x + side * h * (0.12 + q * (0.35 + 0.6 * speck(i, k, 42)));
-            const sy = y + h * 0.05 - h * 0.62 * speck(i, k, 43) * 4 * q * (1 - q) * 0.8 - q * h * 0.08;
-            p.set(sx, sy, lit(i % 3 ? [255, 255, 255] : [190, 208, 240]), min(1, (1 - q) * 1.2, q * 8, n - i));
-        }
     }
 }

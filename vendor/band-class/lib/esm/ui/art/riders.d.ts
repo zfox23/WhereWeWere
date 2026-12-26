@@ -60,5 +60,11 @@ export declare const coloursOf: ({ k, style }: Pick<Rider, 'style' | 'k'>) => {
     hat: RGB;
     plank: RGB;
 };
-/** Somebody coming down, `h` px tall, their feet at (x, y). `lit`: what the light makes of a colour. `spray` 0..1. */
-export declare function drawRider(p: Px, x: number, y: number, h: number, r: Pick<Rider, 'style' | 'k'>, a: At, lit: (c: RGB) => RGB, clock: number, spray: number): void;
+/**
+ * Somebody `h` tall, gliding by at (x, y): in one of a few poses, and a whole
+ * number of pixels high, so that they change all at once and seldom. Which pose
+ * goes by how far they are into their turn: straight on, half way, or right over.
+ */
+export declare function glideBy(p: Px, x: number, y: number, h: number, r: Pick<Rider, 'style' | 'k'>, a: At, lit: (c: RGB) => RGB, clock: number, spray: number, shows?: (x: number, y: number) => boolean): void;
+/** Somebody coming down, `h` px tall, their feet at (x, y). `lit`: what the light makes of a colour. */
+export declare function drawRider(p: Px, x: number, y: number, h: number, r: Pick<Rider, 'style' | 'k'>, a: At, lit: (c: RGB) => RGB): void;

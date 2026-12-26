@@ -28,7 +28,7 @@ function bitmap(data, w, h) {
     easel.putImageData(new ImageData(data, w, h), 0, 0);
     return canvas.transferToImageBitmap();
 }
-function sheet({ slot, z, x, y, slide, px }, bitmaps) {
+function sheet({ slot, z, x, y, slide, px, k }, bitmaps) {
     let [from, to] = filled(px);
     if (to <= from)
         return { slot, z, x, y, slide, w: 0, h: 0, image: null };
@@ -37,7 +37,7 @@ function sheet({ slot, z, x, y, slide, px }, bitmaps) {
         [from, to] = [Math.floor(from / 48) * 48, Math.min(px.h, Math.ceil(to / 48) * 48)];
     const data = px.data.subarray(from * px.w * 4, to * px.w * 4);
     // (Either is a copy: the pictures are used again for the next frame.)
-    return { slot, z, x, y: y + from, slide, w: px.w, h: to - from, image: bitmaps ? bitmap(data, px.w, to - from) : data.slice() };
+    return { slot, z, x, y: y + from / (k ?? 1), slide, w: px.w, h: to - from, ...(k ? { k } : {}), image: bitmaps ? bitmap(data, px.w, to - from) : data.slice() };
 }
 /** What of these sheets is handed over, not copied. */
 const given = (sheets) => sheets.flatMap((q) => (!q.image ? [] : q.image instanceof Uint8ClampedArray ? [q.image.buffer] : [q.image]));

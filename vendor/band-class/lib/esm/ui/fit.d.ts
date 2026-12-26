@@ -37,4 +37,6 @@ export declare function useBoxSize(): [(el: HTMLElement | null) => void, {
     w: number;
     h: number;
 } | null];
+/** How many places to put something that glides, for each pixel of art that's `d` of the screen's own: as many as come out even, and no more than do any good. */
+export declare function placesFor(d: number): number;
 export declare const devicePixelRatio: () => number;

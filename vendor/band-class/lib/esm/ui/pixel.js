@@ -129,6 +129,8 @@ export class Px {
     glass = false;
     /** What it will be put over, for the few things that look at what's behind them. */
     behind;
+    /** For what glides: the same picture, finer (see `Crisp`). Made when it's first drawn on; without it, `sprite` goes by whole pixels. */
+    crisp;
     /** Of a finished layer: which rows have nothing on them (0), and which are solid all along (2). */
     rows;
     /** How many places to each pixel there are to draw at, each way (see `Fine`). */
@@ -450,6 +452,130 @@ export function smoothly(p, x, y, r, draw, shows) {
             const py = j - q.oy;
             if (!shows || shows(px, py))
                 p.set(px, py, [r0 / a0, g0 / a0, b0 / a0], a0 / all);
+        }
+}
+/**
+ * A picture of the same place as another, with `k`×`k` places for each of its
+ * pixels, for small things that move. They're drawn in whole pixels, as sharp as
+ * all the rest, and put down between them: as finely as the screen can show. (A
+ * blurred edge would be as smooth, but on somebody four pixels tall there's
+ * nothing but edges.)
+ */
+export class Crisp {
+    k;
+    px;
+    /** How far there's anything on it (left, top, right, bottom). */
+    used = [Infinity, Infinity, 0, 0];
+    words = null;
+    constructor(w, h, k) {
+        this.k = k;
+        this.px = new Px(w * k, h * k);
+        this.px.glass = true;
+    }
+    clear() {
+        const { used, px } = this;
+        for (let y = used[1]; y < used[3]; y++)
+            px.data.fill(0, (y * px.w + used[0]) * 4, (y * px.w + used[2]) * 4);
+        used[0] = used[1] = Infinity;
+        used[2] = used[3] = 0;
+    }
+    /** Put `q` down with its own (0, 0) at (x, y), counted from this picture's corner in the other's pixels. `shows`: by those pixels, too. */
+    put(q, x, y, shows) {
+        const { k, px, used } = this;
+        const d = px.data;
+        // (A whole pixel at a time, where it covers what's there.)
+        const words = (this.words ??= new Uint32Array(d.buffer));
+        const s = q.data;
+        const from = new Uint32Array(s.buffer);
+        const x0 = Math.round(x * k);
+        const y0 = Math.round(y * k);
+        for (let j = 0, o = 0; j < q.h; j++)
+            for (let i = 0; i < q.w; i++, o++) {
+                const c = from[o];
+                const a = c >>> 24;
+                if (!a)
+                    continue;
+                const u = x0 + (i - q.ox) * k;
+                const v = y0 + (j - q.oy) * k;
+                const left = u < 0 ? 0 : u;
+                const top = v < 0 ? 0 : v;
+                const right = u + k > px.w ? px.w : u + k;
+                const bottom = v + k > px.h ? px.h : v + k;
+                if (left >= right || top >= bottom)
+                    continue;
+                if (left < used[0])
+                    used[0] = left;
+                if (top < used[1])
+                    used[1] = top;
+                if (right > used[2])
+                    used[2] = right;
+                if (bottom > used[3])
+                    used[3] = bottom;
+                // It's over four pixels at most: ask once for each.
+                for (let n = top; n < bottom;) {
+                    const row = Math.floor(n / k);
+                    const down = Math.min(bottom, (row + 1) * k);
+                    for (let m = left; m < right;) {
+                        const col = Math.floor(m / k);
+                        const along = Math.min(right, (col + 1) * k);
+                        if (!shows || shows(col, row))
+                            for (let e = n; e < down; e++)
+                                for (let f = m, at = e * px.w + m; f < along; f++, at++) {
+                                    if (a === 255)
+                                        words[at] = c;
+                                    else
+                                        lay(d, at * 4, s[o * 4], s[o * 4 + 1], s[o * 4 + 2], a / 255);
+                                }
+                        m = along;
+                    }
+                    n = down;
+                }
+            }
+    }
+    /** What's on it, on `to` (a picture just big enough; made if there's none that is), and where that is on it. */
+    cut(to) {
+        const { used, px, k } = this;
+        if (used[2] <= used[0])
+            return null;
+        // (To the nearest few pixels, so that its size seldom changes.)
+        const step = 8 * k;
+        const [x, y] = [Math.floor(used[0] / step) * step, Math.floor(used[1] / step) * step];
+        const [w, h] = [Math.min(px.w, Math.ceil(used[2] / step) * step) - x, Math.min(px.h, Math.ceil(used[3] / step) * step) - y];
+        const out = to(w, h);
+        const [from, into] = [new Uint32Array(px.data.buffer), new Uint32Array(out.data.buffer)];
+        for (let j = 0; j < h; j++)
+            into.set(from.subarray((y + j) * px.w + x, (y + j) * px.w + x + w), j * w);
+        return { px: out, x: x / k, y: y / k };
+    }
+}
+const drawnOn = new Map();
+/**
+ * Draw somebody or something small that glides, standing (or hanging) at
+ * (x, y) wherever between pixels that is. `draw` is given somewhere of its own to
+ * do it, and where on it: whole numbers, so that it always comes out the same,
+ * and no part of it moves without the rest. `reach`: how far it goes to either
+ * side, up, and down. `shows`: only on pixels it says (for what's behind something).
+ */
+export function sprite(p, x, y, reach, draw, shows) {
+    const [side, up, down] = reach.map((v) => Math.ceil(v / 4) * 4);
+    if (x + side < -p.ox || x - side > p.w - p.ox || y + down < -p.oy || y - up > p.h - p.oy)
+        return;
+    const [w, h] = [side * 2 + 1, up + down + 1];
+    const key = (side * 1024 + up) * 1024 + down;
+    let q = drawnOn.get(key);
+    if (!q)
+        drawnOn.set(key, (q = Object.assign(new Px(w, h), { glass: true, ox: side, oy: up })));
+    q.data.fill(0);
+    draw(q, 0, 0);
+    const at = shows && ((i, j) => shows(i - p.ox, j - p.oy));
+    if (p.crisp)
+        return p.crisp().put(q, x + p.ox, y + p.oy, at);
+    const [x0, y0] = [Math.round(x + p.ox) - side, Math.round(y + p.oy) - up];
+    for (let j = 0; j < h; j++)
+        for (let i = 0; i < w; i++) {
+            const o = (j * w + i) * 4;
+            if (q.data[o + 3] && (!at || at(x0 + i, y0 + j)))
+                p.set(x0 + i - p.ox, y0 + j - p.oy, [q.data[o], q.data[o + 1], q.data[o + 2]], q.data[o + 3] / 255);
         }
 }
 /** A speck of something, `w`×`h`, wherever it is: shared by the pixels it's over. */

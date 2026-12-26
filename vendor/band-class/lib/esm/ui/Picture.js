@@ -6,7 +6,7 @@ import { jsx as _jsx } from "react/jsx-runtime";
  * manages; or, at the plainest, one canvas painted whole.
  */
 import { useEffect, useRef } from 'react';
-import { devicePixelRatio } from './fit';
+import { devicePixelRatio, placesFor } from './fit';
 import { graphics, QUALITY, useGraphics } from './graphics';
 import { PixelCanvas } from './PixelCanvas';
 import { Stack, drop } from './stack';
@@ -68,9 +68,12 @@ function Layered({ scenes, width: _w, height: _h, label, style, className = '', 
         let last = null;
         now.current.painter.current?.forget();
         graphics.settle(performance.now());
+        /** How large the art's pixels are just now (CSS px). */
+        let scale = 1;
         const paint = (t) => {
             const q = graphics.get().quality;
-            const shot = now.current.shot(still);
+            const asIs = now.current.shot(still);
+            const shot = asIs?.kind === 'room' && asIs.view ? { ...asIs, view: { ...asIs.view, fine: placesFor(scale * devicePixelRatio()) } } : asIs;
             const asked = shot && now.current.painter.current?.layers(shot, { both: q.both, close: q.close, rays: q.rays, shadows: q.shadows });
             if (!asked)
                 return;
@@ -132,6 +135,7 @@ function Layered({ scenes, width: _w, height: _h, label, style, className = '', 
             const m = now.current.look(still, t / 1000);
             if (!m)
                 return;
+            scale = m.camera.scale;
             if (!busy && t >= due)
                 paint(t);
             if (!lighting && graphics.get().quality.rays)

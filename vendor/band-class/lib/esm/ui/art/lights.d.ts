@@ -7,8 +7,7 @@
  * beat fades. Anything big and bright (a bank of lamps on the crowd) comes no
  * more than every other beat.
  */
-import type { Px } from '../pixel';
-import { type RGB } from '../pixel';
+import { type Px, type RGB } from '../pixel';
 import { type Music } from './stage';
 /** How strong the music is at `u`, from its lowest (0) to its highest (1). */
 export declare const heard: (m: Music, u: number) => number;

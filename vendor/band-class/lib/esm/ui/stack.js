@@ -207,8 +207,8 @@ class Group {
         const put = (l) => {
             if (!l.at?.image)
                 return;
-            const { x, y, slide, w, h } = l.at;
-            const size = `${w * c.scale}px ${h * c.scale}px`;
+            const { x, y, slide, w, h, k = 1 } = l.at;
+            const size = `${(w * c.scale) / k}px ${(h * c.scale) / k}px`;
             if (size !== l.size) {
                 [l.el.style.width, l.el.style.height] = size.split(' ');
                 l.size = size;

@@ -7,7 +7,7 @@
  * beat fades. Anything big and bright (a bank of lamps on the crowd) comes no
  * more than every other beat.
  */
-import { mix } from '../pixel';
+import { lay, mix } from '../pixel';
 import { screen, speck } from './canvas';
 import { swing } from './dance';
 import { glowAt, mod } from './stage';
@@ -122,7 +122,7 @@ export function curtains(p, m, { x0, x1, from, to }, all, top, below) {
     });
     const H = 400;
     const sum = new Float32Array(H * 3);
-    // (Two columns at a time: they're soft.)
+    // (Two columns at a time, and every other row, with what's between them in between: they're soft.)
     for (let x = floor(from / 2) * 2; x < to; x += 2) {
         const end = floor(below(x));
         sum.fill(0);
@@ -137,26 +137,45 @@ export function curtains(p, m, { x0, x1, from, to }, all, top, below) {
             const tall = c.tall * (0.42 + 0.58 * v) * (0.88 + 0.12 * pleat);
             const a = c.a * pleat * (0.36 + 0.64 * v);
             const foot = round(c.foot(x));
-            for (let y = max(top, floor(foot - tall)); y < min(end, foot + c.soft); y++) {
+            // (Its top twentieth is too faint to see.)
+            const first = max(top, floor(foot - tall * 0.95));
+            const until = min(end + 1, foot + c.soft);
+            for (let y = first + ((first - top) & 1); y < until; y += 2) {
                 const j = foot - y;
-                const u = max(0, j) / tall;
-                const b = a * FADE[floor(min(1, u) * 128)] * (j < c.soft ? (j + c.soft) / (2 * c.soft) : 1);
-                const col = AURORA[floor(min(1, u) * 32)];
+                const u = j <= 0 ? 0 : j >= tall ? 1 : j / tall;
+                const b = (a * FADE[(u * 128) | 0] * (j < c.soft ? (j + c.soft) / (2 * c.soft) : 1)) / 255;
+                const col = AURORA[(u * 32) | 0];
                 const i = (y - top) * 3;
                 // (As one light over another.)
-                sum[i] += (1 - sum[i]) * (col[0] / 255) * b;
-                sum[i + 1] += (1 - sum[i + 1]) * (col[1] / 255) * b;
-                sum[i + 2] += (1 - sum[i + 2]) * (col[2] / 255) * b;
+                sum[i] += (1 - sum[i]) * col[0] * b;
+                sum[i + 1] += (1 - sum[i + 1]) * col[1] * b;
+                sum[i + 2] += (1 - sum[i + 2]) * col[2] * b;
             }
         }
-        for (let i = 0; i < min(H, end - top); i++) {
-            const [r, g, b] = [sum[i * 3], sum[i * 3 + 1], sum[i * 3 + 2]];
-            const most = max(r, g, b);
+        const px = round(x + p.ox);
+        const rows = min(H - 2, end - top);
+        for (let i = 3; i < rows * 3; i += 6)
+            for (let q = i; q < i + 3; q++)
+                sum[q] = (sum[q - 3] + sum[q + 3]) / 2;
+        for (let i = 0; i < rows; i++) {
+            const r = sum[i * 3];
+            const g = sum[i * 3 + 1];
+            const b = sum[i * 3 + 2];
+            const most = r > g ? (r > b ? r : b) : g > b ? g : b;
             if (most < 0.012)
                 continue;
             // (Laid on as paint that's as strong as the light is: over a dark sky it's the same, and it's the same in every browser.)
             const up = 255 / most;
-            p.rect(x, top + i, 2, 1, [r * up, g * up, b * up], min(0.99, most));
+            const py = round(top + i + p.oy);
+            if (py < 0 || py >= p.h)
+                continue;
+            const a = most < 0.99 ? most : 0.99;
+            for (let q = px < 0 ? 0 : px; q < px + 2 && q < p.w; q++) {
+                if (p.glass)
+                    lay(p.data, (py * p.w + q) * 4, r * up, g * up, b * up, a);
+                else
+                    p.set(q - p.ox, top + i, [r * up, g * up, b * up], a);
+            }
         }
     }
 }

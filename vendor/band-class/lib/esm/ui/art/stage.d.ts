@@ -10,7 +10,7 @@
  * further off is on layers of its own (`distance`), which slide past slower,
  * and what's close to us (`c.close`) quicker.
  */
-import { Px, type RGB } from '../pixel';
+import { Crisp, Px, type RGB } from '../pixel';
 import { blob, box, ell, flat, limb, paint, poly, ramp, screen, type Light, type Pt, type Shape } from './canvas';
 import type { Character } from '../../core/state';
 import type { Hearing } from '../tempo';
@@ -258,6 +258,8 @@ export declare function byRows(p: Px): Px;
 /** What a page shows of a room: this much of it, with the core at `ox`, `oy` when looking straight ahead, and looking `pan` px to the right. */
 export interface View extends Frame {
     pan: number;
+    /** How many places there are to put what glides for each pixel, each way: as many as the screen shows it with (`Crisp`). */
+    fine?: number;
 }
 /**
  * Everything painted on the background since the last call (or since the sky)
@@ -318,6 +320,8 @@ export interface Piece {
     y: number;
     slide: number;
     px: Px;
+    /** It's this many times finer than the rest: so many of its pixels to one of theirs (1, if not said). */
+    k?: number;
 }
 /** The pieces that never move of themselves: each layer, the ground, what's close. */
 export declare function stillPieces({ c, layers }: Room): Piece[];
@@ -340,6 +344,9 @@ export declare class Pace {
     readonly pictures: Map<string, Px>;
     private spent;
     private slow;
+    /** What draws things that glide: it's never put off, however long it takes, or they'd go in jerks. */
+    private readonly always;
+    readonly crisps: Map<string, Crisp>;
     /** Slow things painted in this frame. */
     private done;
     private frames;
@@ -348,6 +355,7 @@ export declare class Pace {
     begin(): void;
     picture(slot: string, w: number, h: number): Px;
     isSlow: (id: string) => boolean;
+    never(id: string): void;
     /** Whether a slow thing's turn has come: it has waited long enough for what it costs, and no other has gone this frame; or we've looked too far along for what there is of it. */
     due(id: string, pan: number): boolean;
     time(id: string, pan: number, draw: () => void): void;

@@ -15,6 +15,8 @@ export interface Sheet {
     slide: number;
     w: number;
     h: number;
+    /** So many of its pixels to one of the picture's (1, if not said). */
+    k?: number;
     image: ImageBitmap | Uint8ClampedArray<ArrayBuffer> | null;
 }
 /** A see-through pixel, and what it has to look like over black. */
