@@ -15,7 +15,7 @@ import { standBoard } from './boards';
 import { bayer, noise, patch, rough, speck, tone, vivid } from './canvas';
 import { bar as level, curtains, heard, starlight } from './lights';
 import { along, campfire, clouds, dye, fir, soil, tinter, tones } from './land';
-import { ARRIVE, HEAD_AT, LIFT, Stood, UPPER_TOWERS, TOWERS, chairlift, farHouse, footpath, gondola, housefronts, inTheWood, liftFoot, liftHead, nearHouse, onLift, onThePeak, overTheBrow, pisteAt, throughTrees, upperLift, zoomAt } from './resort';
+import { ARRIVE, HEAD_AT, LIFT, Stood, UPPER_TOWERS, TOWERS, chairlift, farHouse, footpath, gondola, gondolaWires, housefronts, inTheWood, liftFoot, liftHead, nearHouse, onLift, onThePeak, overTheBrow, pisteAt, throughTrees, upperLift, zoomAt } from './resort';
 import { massif, paintMassif } from './massif';
 import { LONG, glideBy, onSlope, riders, riding, slopeAt, tallAt, unit } from './riders';
 import { bigText, daylight, isDark, sky, steam } from './scenery';
@@ -369,10 +369,11 @@ export function tahoe(c) {
         within(c, onThePeak(people, onPeak, (v) => dye([v], h.amb, haze, 0.05)[0]));
     within(c, upperLift(c, { rate: 0.35, peakRate: NEAR_RATE, busy, stood: onPeak }));
     const behind = housefronts();
+    const wires = gondolaWires(t, haze, behind);
     within(c, (p, m) => {
         // (The far peak goes by more slowly, so its end moves against ours.)
         const shift = (c.past / NEAR_RATE) * (NEAR_RATE - PEAK_RATE);
-        gondola(p, m, { shift, t, behind, haze, dark, open, ringing: (k) => (m.on ? 0.55 + 0.45 * level(m, 3 + (k % 5), 11) : 0.7) });
+        gondola(p, m, { shift, t, behind, wires, rates: [NEAR_RATE, PEAK_RATE], haze, dark, open, ringing: (k) => (m.on ? 0.55 + 0.45 * level(m, 3 + (k % 5), 11) : 0.7) });
         if (dark)
             glowAt(p, 52, 54, 22, 15, [255, 200, 120], 0.5);
     });

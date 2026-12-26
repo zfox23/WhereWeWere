@@ -36,6 +36,20 @@ export declare class Px {
     behind?: Px;
     /** For what glides: the same picture, finer (see `Crisp`). Made when it's first drawn on; without it, `sprite` goes by whole pixels. */
     crisp?: () => Crisp;
+    /**
+     * For what's between two layers, and goes by at a speed of its own: `px` with
+     * its (0, 0) at (x, y) of the room, at `rate`; if there's a `to`, its right
+     * edge at that. The page moves it itself, so it keeps up however late it's
+     * painted. (Not there when it's all one picture: draw it where it is just now.)
+     */
+    apart?: (o: {
+        id: string;
+        px: Px;
+        x: number;
+        y: number;
+        rate: number;
+        to?: number;
+    }) => void;
     /** Of a finished layer: which rows have nothing on them (0), and which are solid all along (2). */
     rows?: Uint8Array;
     /** How many places to each pixel there are to draw at, each way (see `Fine`). */
@@ -98,5 +112,16 @@ export declare class Crisp {
  * side, up, and down. `shows`: only on pixels it says (for what's behind something).
  */
 export declare function sprite(p: Px, x: number, y: number, reach: readonly [side: number, up: number, down: number], draw: (q: Px, x: number, y: number) => void, shows?: (x: number, y: number) => boolean): void;
+/**
+ * As `sprite`, for something between two layers, that goes by at a `rate` of its
+ * own: it has a picture to itself, which the page moves. (x, y): where it is
+ * looking straight ahead; `now`: how much further along the layer being painted
+ * it is just now, for `shows`, and for a picture that's all one. `light`: what
+ * shines round it, under it.
+ */
+export declare function spriteApart(p: Px, id: string, x: number, y: number, { rate, now }: {
+    rate: number;
+    now: number;
+}, reach: readonly [side: number, up: number, down: number], draw: (q: Px, x: number, y: number) => void, shows?: (x: number, y: number) => boolean, light?: (q: Px, x: number, y: number) => void): void;
 /** A speck of something, `w`×`h`, wherever it is: shared by the pixels it's over. */
 export declare function drift(p: Px, x: number, y: number, c: RGB, a?: number, w?: number, h?: number): void;

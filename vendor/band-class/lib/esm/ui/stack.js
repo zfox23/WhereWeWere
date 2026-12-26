@@ -213,7 +213,15 @@ class Group {
                 [l.el.style.width, l.el.style.height] = size.split(' ');
                 l.size = size;
             }
-            const moved = `translate3d(${snap((c.ox + x - c.pan * slide) * c.scale)}px, ${snap((c.oy + y) * c.scale)}px, 0)`;
+            const left = snap((c.ox + x - c.pan * slide) * c.scale);
+            let drawnOut = '';
+            if (l.at.to !== undefined) {
+                // From the one edge to the other, whichever way round they've come to be; never quite nothing.
+                const wide = snap((c.ox + x + w / k - c.pan * l.at.to) * c.scale) - left;
+                const least = c.scale;
+                drawnOut = ` scaleX(${((Math.abs(wide) < least ? (wide < 0 ? -least : least) : wide) / ((w * c.scale) / k)).toFixed(5)})`;
+            }
+            const moved = `translate3d(${left}px, ${snap((c.oy + y) * c.scale)}px, 0)${drawnOut}`;
             if (moved !== l.moved)
                 l.el.style.transform = l.moved = moved;
         };

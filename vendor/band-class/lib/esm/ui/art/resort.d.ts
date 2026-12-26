@@ -126,11 +126,22 @@ export declare function nearHouse(p: Px, col: (v: RGB) => RGB, dark: boolean, fr
 export declare function farHouse(p: Px, dx: number, col: (v: RGB) => RGB, dark: boolean, ground: ((x: number) => number) | null): void;
 /** Where each house's own walls are, for cabins to go behind: they're painted on the mountains they stand on, and never move against them. */
 export declare function housefronts(): (x: number, y: number, shift: number) => boolean;
-/** All of the gondola that moves: on the near peak's layer, with the far end fast to its own. `ringing`: how loud the voices are, for each cabin's light. `open`: there's somebody up there. */
+/** The cables as a picture, from where they leave the near peak to where they reach the far one, for the page to draw out between the two. */
+export declare function gondolaWires(t: (v: RGB) => RGB, haze: RGB, behind: ReturnType<typeof housefronts>): {
+    id: string;
+    px: Px & {
+        glass: boolean;
+    };
+    x: number;
+    y: number;
+};
+/** All of the gondola that moves: on the near peak's layer, with the far end fast to its own. `rates`: how fast each goes by. `ringing`: how loud the voices are, for each cabin's light. `open`: there's somebody up there. */
 export declare function gondola(p: Px, m: Music, o: {
     shift: number;
     t: (v: RGB) => RGB;
     behind: ReturnType<typeof housefronts>;
+    wires: ReturnType<typeof gondolaWires>;
+    rates: readonly [number, number];
     haze: RGB;
     dark: boolean;
     open: boolean;

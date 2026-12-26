@@ -180,6 +180,7 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
         c.placed.sort((a, b) => a.foot - b.foot);
     }
     relight(c.close, c.ambient.map((v) => v * 0.62), []);
+    const painted = new Uint32Array(c.bg.data.buffer).slice();
     fillGaps(c.bg);
     if (!c.fixed)
         for (const p of [c.fg, c.near, c.close])
@@ -187,7 +188,7 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
     for (const g of [c.ground, c.floorboards])
         if (g)
             g.laid = new Uint32Array(0);
-    return { c, layers: layersOf(c), rims: new Map(), air: null, rays: { key: '', pieces: [] } };
+    return { c, layers: layersOf(c, painted), rims: new Map(), air: null, rays: { key: '', pieces: [] } };
 }
 /** Where the background was left unpainted, carry on what's above (or below) it. */
 function fillGaps(p) {
@@ -278,9 +279,17 @@ const TUCKED = 38;
  * after it is nearer. The last layer needs no call: it goes by at `c.rate`.
  */
 export function distance(c, rate) {
-    if (!c.fixed)
-        c.layers.push({ rate, snap: new Uint32Array(c.bg.data.buffer).slice(), live: c.liveBg.length, touch: c.touch.length });
+    if (c.fixed)
+        return;
+    const now = new Uint32Array(c.bg.data.buffer);
+    c.layers.push({ rate, snap: now.slice(), live: c.liveBg.length, touch: c.touch.length });
+    // What's there so far is marked, just short of solid. Whatever's painted after this is solid again, so it can be told that it was,
+    // even where it's the very colour of what it covers (snow on snow): by its colour alone, it would be a hole.
+    for (let i = 0; i < now.length; i++)
+        if (now[i] >>> 24 === 255)
+            now[i] = (now[i] & 0xffffff) | MARKED;
 }
+const MARKED = 254 << 24;
 /**
  * Something that moves on the layer of the background being painted, and is
  * hidden by whatever nearer layers have in front of it: an aurora behind a
@@ -335,8 +344,8 @@ export function moved(c, dx, draw) {
     for (const l of c.lights.slice(lights))
         l.x += dx;
 }
-/** Take the painted background apart into its layers, each with what it hid of the one behind. */
-function layersOf(c) {
+/** Take the painted background apart into its layers, each with what it hid of the one behind. `last`: as it was left, marks and all (see `distance`). */
+function layersOf(c, last) {
     const { w, h, ox, oy } = c.bg;
     const f = { w, h, ox, oy };
     const out = [];
@@ -350,14 +359,16 @@ function layersOf(c) {
         before = sky.clouded;
         out.push({ px: skyPx, rate: SKY_RATE, cut: -1 });
     }
-    const cuts = [...c.layers.map((l) => ({ rate: l.rate, d: l.snap })), { rate: c.rate, d: new Uint32Array(c.bg.data.buffer) }];
-    for (const [cut, { rate, d }] of cuts.entries()) {
+    const cuts = [...c.layers.map((l) => ({ rate: l.rate, d: l.snap, marks: l.snap })), { rate: c.rate, d: new Uint32Array(c.bg.data.buffer), marks: last }];
+    for (const [cut, { rate, d, marks }] of cuts.entries()) {
         const px = sized(f);
         const q = new Uint32Array(px.data.buffer);
         for (let i = 0; i < d.length; i++) {
-            if (d[i] === before[i] || !d[i])
+            // (Before the first of them nothing's marked: there's only the sky.)
+            const same = cut ? marks[i] >>> 24 === 254 && (d[i] & 0xffffff) === (before[i] & 0xffffff) : d[i] === before[i];
+            if (same || !d[i])
                 continue;
-            q[i] = d[i];
+            q[i] = cut ? (d[i] | 0xff000000) >>> 0 : d[i];
         }
         // (One that only things drawn live are on has nothing to lay down.)
         if (q.some((v) => v) || !out.length)
@@ -767,6 +778,12 @@ export function livePieces(room, who, m, hours, v, pace, close = true, shadows =
         px.oy = v.oy;
         px.behind = far ? undefined : c.fg;
         px.crisp = fine ? crispFor(slot, px, slide) : undefined;
+        px.apart = (o) => {
+            glided++;
+            const among = /^far-in(\d+)/.exec(slot);
+            const z = among ? Number(among[1]) * LAYER_Z + 6 : far ? 199 : 799;
+            out.set(`glide-${o.id}`, { slot: `glide-${o.id}`, z, x: o.x - o.px.ox, y: o.y - o.px.oy, slide: slideOf(c, o.rate, far), px: o.px, ...(o.to === undefined ? {} : { to: slideOf(c, o.to, far) }) });
+        };
         out.set(slot, { slot, z: depth.get(slot) ?? 100, x: -px.ox, y: -px.oy, slide, px });
         return px;
     };

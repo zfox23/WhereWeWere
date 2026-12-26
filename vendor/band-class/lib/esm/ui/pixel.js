@@ -131,6 +131,13 @@ export class Px {
     behind;
     /** For what glides: the same picture, finer (see `Crisp`). Made when it's first drawn on; without it, `sprite` goes by whole pixels. */
     crisp;
+    /**
+     * For what's between two layers, and goes by at a speed of its own: `px` with
+     * its (0, 0) at (x, y) of the room, at `rate`; if there's a `to`, its right
+     * edge at that. The page moves it itself, so it keeps up however late it's
+     * painted. (Not there when it's all one picture: draw it where it is just now.)
+     */
+    apart;
     /** Of a finished layer: which rows have nothing on them (0), and which are solid all along (2). */
     rows;
     /** How many places to each pixel there are to draw at, each way (see `Fine`). */
@@ -577,6 +584,27 @@ export function sprite(p, x, y, reach, draw, shows) {
             if (q.data[o + 3] && (!at || at(x0 + i, y0 + j)))
                 p.set(x0 + i - p.ox, y0 + j - p.oy, [q.data[o], q.data[o + 1], q.data[o + 2]], q.data[o + 3] / 255);
         }
+}
+/** Room for the light round something that has a picture of its own (px). */
+const ROUND_IT = 22;
+/**
+ * As `sprite`, for something between two layers, that goes by at a `rate` of its
+ * own: it has a picture to itself, which the page moves. (x, y): where it is
+ * looking straight ahead; `now`: how much further along the layer being painted
+ * it is just now, for `shows`, and for a picture that's all one. `light`: what
+ * shines round it, under it.
+ */
+export function spriteApart(p, id, x, y, { rate, now }, reach, draw, shows, light) {
+    if (!p.apart) {
+        light?.(p, x + now, y);
+        return sprite(p, x + now, y, reach, draw, shows);
+    }
+    const [side, up, down] = reach.map((v) => Math.ceil(v) + (light ? ROUND_IT : 0));
+    const px = Object.assign(new Px(side * 2 + 1, up + down + 1), { glass: true, ox: side, oy: up });
+    light?.(px, 0, 0);
+    // (`shows` goes by the layer's own pixels.)
+    sprite(px, 0, 0, reach, draw, shows && ((i, j) => shows(Math.round(x + now) + i, Math.round(y) + j)));
+    p.apart({ id, px, x, y, rate });
 }
 /** A speck of something, `w`×`h`, wherever it is: shared by the pixels it's over. */
 export function drift(p, x, y, c, a = 1, w = 1, h = 1) {

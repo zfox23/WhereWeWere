@@ -17,6 +17,8 @@ export interface Sheet {
     h: number;
     /** So many of its pixels to one of the picture's (1, if not said). */
     k?: number;
+    /** How much its right edge slides, if not the same as its left. */
+    to?: number;
     image: ImageBitmap | Uint8ClampedArray<ArrayBuffer> | null;
 }
 /** A see-through pixel, and what it has to look like over black. */

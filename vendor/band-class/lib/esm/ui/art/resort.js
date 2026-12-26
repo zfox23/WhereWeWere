@@ -7,7 +7,7 @@
  * a cabin that goes into a house is behind its wall when it stops being drawn.
  * Everything goes by the clock.
  */
-import { Px, hex, mix, sprite } from '../pixel';
+import { Px, hex, mix, sprite, spriteApart } from '../pixel';
 import { bayer, speck, tone } from './canvas';
 import { tinter } from './land';
 import { FAR, ROUND, coloursOf, glideBy, onBoard, onSlope, riding, tallAt, unit } from './riders';
@@ -256,13 +256,18 @@ const cables = (p, t, from, to, shift) => {
         }
     }
 };
-/** One chair, wherever it is. */
-function hang(p, m, t, q, shift, busy, shows) {
+/** One chair, wherever it is. `rate`: how fast that goes by, if it's not with the layer. */
+function hang(p, m, t, q, shift, busy, shows, rate) {
     const [x, y] = onLift(q.off, q.d, cableAt(q.d), shift);
     const z = round(zoomAt(q.d));
     const s = m.since('chairlift');
     const sw = s < 4 ? sin(s * 6 + q.n) * (1 - s / 4) : 0;
-    sprite(p, x, y, [z * 0.12 + 3, 1, z * 0.28 + 3], (to, x0, y0) => chair(to, t, x0, y0, z, sw * 3, q.up, q.up ? whoTakes(q.n, busy) : [], s < 3 ? sin(s * 9 + q.n) * (1 - s / 3) : 0), shows);
+    const reach = [z * 0.12 + 3, 1, z * 0.28 + 3];
+    const draw = (to, x0, y0) => chair(to, t, x0, y0, z, sw * 3, q.up, q.up ? whoTakes(q.n, busy) : [], s < 3 ? sin(s * 9 + q.n) * (1 - s / 3) : 0);
+    if (rate === undefined)
+        return sprite(p, x, y, reach, draw, shows);
+    const [ahead] = onLift(q.off, q.d, 0);
+    spriteApart(p, `chair${mod(q.n, CHAIRS)}`, ahead, y, { rate, now: x - ahead }, reach, draw, shows);
 }
 const allChairs = (clock) => Array.from({ length: CHAIRS }, (_, i) => chairAt(i, clock)).sort((a, b) => a.d - b.d);
 /** The lift above the brow: on the near peak's layer, which the run hides the foot of. It ends in its hut. */
@@ -270,13 +275,39 @@ export function upperLift(c, o) {
     const t = tinter(c);
     const [hx, hy] = HEAD_AT;
     const inHut = (x, y) => x > hx - 8 && x < hx + 6 && y > hy - 12 && y < hy + 3;
+    const FIRST = UPPER_TOWERS[0];
+    // From the peak's first tower to the brow, each end goes by with its own hill: a picture of each cable, for the page to draw out between them.
+    const spans = [-1, 1].map((e) => {
+        const [a, b] = [onLift(e * ARM, FIRST, cableAt(FIRST)), onLift(e * ARM, 0, cableAt(0))];
+        const w = max(1, round(b[0] - a[0]));
+        const [x, y] = [b[0] - w, min(a[1], b[1]) - 4];
+        const px = Object.assign(new Px(w, ceil(abs(a[1] - b[1])) + 10), { glass: true });
+        const steel = t([44, 48, 66]);
+        let was = [0, a[1] - y];
+        for (let i = 1; i <= 12; i++) {
+            const d = FIRST * (1 - i / 12);
+            const at = onLift(e * ARM, d, cableAt(d));
+            const to = [min(w - 1, at[0] - x), at[1] - y];
+            px.line(was[0], was[1], to[0], to[1], steel, 0.88);
+            was = to;
+        }
+        return { id: `span${e}`, px, x, y, rate: o.peakRate, to: o.rate };
+    });
+    const [from, till] = [onLift(0, FIRST, 0)[0], onLift(0, 0, 0)[0]];
     return (p, m) => {
         const shift = (c.past / o.peakRate) * (o.peakRate - o.rate);
-        cables(p, t, 0, HEAD + 0.75, shift);
+        if (p.apart) {
+            for (const q of spans)
+                p.apart(q);
+            cables(p, t, FIRST, HEAD + 0.75, 0);
+        }
+        else
+            cables(p, t, 0, HEAD + 0.75, shift);
         for (const q of allChairs(m.clock))
             if (q.d < 0) {
-                const foot = onLift(q.off, q.d, 0, shift)[1];
-                hang(p, m, t, q, shift, o.busy, o.stood.past(foot, (x, y) => !inHut(x, y)));
+                const [ahead, foot] = onLift(q.off, q.d, 0);
+                const shows = o.stood.past(foot, (x, y) => !inHut(x, y));
+                hang(p, m, t, q, shift, o.busy, shows, q.d > FIRST ? o.peakRate + (o.rate - o.peakRate) * clamp01((ahead - q.off * zoomAt(q.d) - from) / (till - from)) : undefined);
             }
     };
 }
@@ -511,41 +542,55 @@ export function housefronts() {
     };
     return (x, y, shift) => on(near, x, y) || on(far, x - round(shift), y);
 }
-/** All of the gondola that moves: on the near peak's layer, with the far end fast to its own. `ringing`: how loud the voices are, for each cabin's light. `open`: there's somebody up there. */
-export function gondola(p, m, o) {
-    const { shift, t, dark } = o;
-    const shows = (x, y) => !o.behind(x, y, shift);
-    // The cables: thinner in the air, the further off they are.
+/** A cable's colour, and how thin it is in the air, `far` of the way over (0..1). */
+const wireAt = (t, haze, side, far) => [mix(t([52, 54, 72]), haze, 0.3 * far), (side < 0 ? 0.75 : 0.95) * (1 - 0.68 * far ** 1.2)];
+/** Both cables, from the one end to the other: each pixel once, or where two pieces meet would be darker. */
+function wires(p, t, haze, shift, x0, y0, shows) {
     for (const side of [-1, 1]) {
         let was = gondolaAt(IN, side, shift);
         for (let i = 1; i <= 90; i++) {
-            const w = IN + ((1 - IN) * i) / 90;
-            const at = gondolaAt(w, side, shift);
-            const far = clamp01((at.x - DEPART[0]) / (ARRIVE[0] - DEPART[0]));
-            const col = mix(t([52, 54, 72]), o.haze, 0.3 * far);
-            const a = (side < 0 ? 0.75 : 0.95) * (1 - 0.68 * far ** 1.2);
-            // (Each pixel once, or where two pieces meet would be darker.)
+            const at = gondolaAt(IN + ((1 - IN) * i) / 90, side, shift);
+            const [col, a] = wireAt(t, haze, side, clamp01((at.x - DEPART[0]) / (ARRIVE[0] - DEPART[0])));
             const n = max(1, round(at.x) - round(was.x));
             for (let q = 0; q < n; q++) {
                 const [f0, f1] = [q / n, (q + 1) / n];
-                const [y0, y1] = [round(was.y + (at.y - was.y) * f0), round(was.y + (at.y - was.y) * f1)];
-                for (let y = min(y0, y1); y < max(y0 + 1, y1, y0); y++)
+                const [from, to] = [round(was.y + (at.y - was.y) * f0), round(was.y + (at.y - was.y) * f1)];
+                for (let y = min(from, to); y < max(from + 1, to, from); y++)
                     if (shows(round(was.x) + q, y))
-                        p.set(round(was.x) + q, y, col, a);
+                        p.set(round(was.x) + q - x0, y - y0, col, a);
             }
             was = at;
         }
     }
+}
+/** The cables as a picture, from where they leave the near peak to where they reach the far one, for the page to draw out between the two. */
+export function gondolaWires(t, haze, behind) {
+    const px = Object.assign(new Px(ARRIVE[0] - DEPART[0], 60), { glass: true });
+    const y = DEPART[1] - 10;
+    wires(px, t, haze, 0, DEPART[0], y, (u, v) => !behind(u, v, 0));
+    return { id: 'wires', px, x: DEPART[0], y };
+}
+/** All of the gondola that moves: on the near peak's layer, with the far end fast to its own. `rates`: how fast each goes by. `ringing`: how loud the voices are, for each cabin's light. `open`: there's somebody up there. */
+export function gondola(p, m, o) {
+    const { shift, t, dark } = o;
+    const shows = (x, y) => !o.behind(x, y, shift);
+    // The cables: thinner in the air, the further off they are.
+    if (p.apart)
+        p.apart({ ...o.wires, rate: o.rates[0], to: o.rates[1] });
+    else
+        wires(p, t, o.haze, shift, 0, 0, shows);
     const s = m.since('gondola');
     const swing = s < 4 ? sin(s * 5) * (1 - s / 4) : 0;
     for (const { w, side, k } of cabinsAt(m.clock)) {
         const { x, y, z } = gondolaAt(w, side, shift);
+        // (Where that is looking straight ahead: it's as far between the two peaks' speeds as it is between the peaks.)
+        const ahead = gondolaAt(w, side).x;
+        const rate = o.rates[0] + ((o.rates[1] - o.rates[0]) * (ahead - DEPART[0])) / (ARRIVE[0] - DEPART[0]);
         const size = 13 * z;
         const hang = 6 * z;
         // (They hang still while they're in a house.)
         const lean = swing * size * 0.45 * smooth((x - HOUSE.x1) / 20) * smooth((ARRIVE[0] + shift - 12 - x) / 20);
         const [cw, ch, drop] = [max(3, round(size * 0.86)), max(3, round(size * 0.9)), max(1, round(hang))];
-        const y0 = y + hang;
         const far = (v) => mix(t(v), o.haze, 0.3 * clamp01(w));
         const red = far([214, 40, 44]);
         // Lit up inside like lanterns, a little brighter with the voices.
@@ -554,11 +599,13 @@ export function gondola(p, m, o) {
         const glass = dark ? mix([196, 120, 60], [255, 240, 190], min(1, v + near)) : mix(far([120, 190, 226]), [255, 255, 255], 0.6 * near + 0.2 * (m.on ? m.mids : 0));
         // (No light through the walls; and it's behind them, so that they're as sharp as the rest.)
         const out = smooth((x - HOUSE.x1 + 6) / 10) * smooth((ARRIVE[0] + shift - 3 - x) / 6);
-        if (dark && out > 0.02)
-            glowAt(p, x + lean, y0 + ch * 0.45, 5 + size, 5 + size * 0.9, [255, 190, 100], (0.7 * v + 0.35 * near) * out);
-        else if (near > 0.1 && out > 0.02)
-            glowAt(p, x + lean, y0 + ch * 0.45, 5 + size, 4 + size, [255, 250, 220], 0.7 * near * out);
-        sprite(p, x, y, [cw / 2 + 5, 1, drop + ch + 1], (q, cx, cy) => {
+        const light = (q, gx, gy) => {
+            if (dark)
+                glowAt(q, gx + lean, gy + hang + ch * 0.45, 5 + size, 5 + size * 0.9, [255, 190, 100], (0.7 * v + 0.35 * near) * out);
+            else
+                glowAt(q, gx + lean, gy + hang + ch * 0.45, 5 + size, 4 + size, [255, 250, 220], 0.7 * near * out);
+        };
+        spriteApart(p, `cabin${k}`, ahead, y, { rate, now: x - ahead }, [cw / 2 + 5, 1, drop + ch + 1], (q, cx, cy) => {
             const by = round(lean);
             const [x0, top] = [cx - (cw >> 1) + by, cy + drop];
             q.line(cx, cy, cx + by, top, far([52, 54, 72]));
@@ -573,7 +620,7 @@ export function gondola(p, m, o) {
                     q.rect(x0 + round(cw * e), top + 1, 1, ch - 2, red);
             if (cw > 8)
                 q.rect(x0 + 3 + (k % 3), top + round(ch * 0.36), 2, 3, t([60, 50, 80]));
-        }, shows);
+        }, shows, out > 0.02 && (dark || near > 0.1) ? light : undefined);
     }
     // Its flag, and those on the balcony, looking out.
     for (let i = 0; i < 7; i++)

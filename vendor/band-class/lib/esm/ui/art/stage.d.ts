@@ -322,6 +322,8 @@ export interface Piece {
     px: Px;
     /** It's this many times finer than the rest: so many of its pixels to one of theirs (1, if not said). */
     k?: number;
+    /** Its right edge slides by this much, and its left by `slide`: it's drawn out between two things that go by at different speeds. */
+    to?: number;
 }
 /** The pieces that never move of themselves: each layer, the ground, what's close. */
 export declare function stillPieces({ c, layers }: Room): Piece[];
