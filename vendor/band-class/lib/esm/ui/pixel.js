@@ -697,18 +697,33 @@ export function blunted(q, x = 0, y = 0) {
     const out = new Px(Math.ceil((q.w + dx) / SHARP), Math.ceil((q.h + dy) / SHARP));
     [out.ox, out.oy, out.glass] = [-x0, -y0, true];
     const [s, d] = [q.data, out.data];
-    for (let j = 0, o = 0; j < out.h; j++)
-        for (let i = 0; i < out.w; i++, o += 4) {
-            let [r, g, b, a] = [0, 0, 0, 0];
-            for (let v = 0; v < SHARP; v++)
-                for (let u = 0; u < SHARP; u++) {
-                    const [m, n] = [i * SHARP + u - dx, j * SHARP + v - dy];
-                    if (m < 0 || n < 0 || m >= q.w || n >= q.h)
-                        continue;
+    const words = new Uint32Array(s.buffer, s.byteOffset, q.w * q.h);
+    const into = new Uint32Array(d.buffer);
+    const [wide, high] = [out.w, out.h];
+    // (Every frame, for all that glides on a coarse screen: so it's written out plainly.)
+    for (let j = 0, o = 0; j < high; j++) {
+        const n0 = j * SHARP - dy;
+        const inside = n0 >= 0 && n0 + 1 < q.h;
+        for (let i = 0; i < wide; i++, o++) {
+            const m0 = i * SHARP - dx;
+            if (inside && m0 >= 0 && m0 + 1 < q.w) {
+                // Mostly there's nothing there, or all of one colour.
+                const at = n0 * q.w + m0;
+                const c = words[at];
+                if (c === words[at + 1] && c === words[at + q.w] && c === words[at + q.w + 1]) {
+                    if (c)
+                        into[o] = c;
+                    continue;
+                }
+            }
+            let r = 0;
+            let g = 0;
+            let b = 0;
+            let a = 0;
+            for (let n = Math.max(0, n0); n < n0 + SHARP && n < q.h; n++)
+                for (let m = Math.max(0, m0); m < m0 + SHARP && m < q.w; m++) {
                     const k = (n * q.w + m) * 4;
                     const e = s[k + 3];
-                    if (!e)
-                        continue;
                     r += s[k] * e;
                     g += s[k + 1] * e;
                     b += s[k + 2] * e;
@@ -716,11 +731,13 @@ export function blunted(q, x = 0, y = 0) {
                 }
             if (!a)
                 continue;
-            d[o] = r / a;
-            d[o + 1] = g / a;
-            d[o + 2] = b / a;
-            d[o + 3] = a / (SHARP * SHARP);
+            const to = o * 4;
+            d[to] = r / a;
+            d[to + 1] = g / a;
+            d[to + 2] = b / a;
+            d[to + 3] = a / (SHARP * SHARP);
         }
+    }
     return out;
 }
 /** Room for the light round something that has a picture of its own (px). */

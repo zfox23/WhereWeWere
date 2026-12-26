@@ -368,8 +368,8 @@ export declare class Pace {
     /** What draws things that glide: it's never put off, however long it takes, or they'd go in jerks. */
     private readonly always;
     readonly crisps: Map<string, Crisp>;
-    /** Slow things painted in this frame. */
-    private done;
+    /** Which slow thing's turn it is in this frame. */
+    private next;
     private frames;
     /** `most`: longer than this to draw (ms) is long. */
     constructor(clock?: () => number, most?: number);

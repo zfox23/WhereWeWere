@@ -705,8 +705,8 @@ export class Pace {
     /** What draws things that glide: it's never put off, however long it takes, or they'd go in jerks. */
     always = new Set();
     crisps = new Map();
-    /** Slow things painted in this frame. */
-    done = 0;
+    /** Which slow thing's turn it is in this frame. */
+    next = null;
     frames = 0;
     /** `most`: longer than this to draw (ms) is long. */
     constructor(clock = () => performance.now(), most = 1.6) {
@@ -714,8 +714,17 @@ export class Pace {
         this.most = most;
     }
     begin() {
-        this.done = 0;
         this.frames++;
+        // Whichever has waited longest, of those that have waited long enough for what they cost. (By the order they're drawn in,
+        // the first few would have every turn on a slow device, and the rest would stand still.)
+        this.next = null;
+        const now = this.clock();
+        let since = Infinity;
+        for (const [id, s] of this.slow) {
+            const wait = Math.max(30, Math.min(110, (this.spent.get(id) ?? 0) * 7));
+            if (s.at < since && now - s.at >= wait)
+                [this.next, since] = [id, s.at];
+        }
     }
     picture(slot, w, h) {
         let p = this.pictures.get(slot);
@@ -734,11 +743,9 @@ export class Pace {
     /** Whether a slow thing's turn has come: it has waited long enough for what it costs, and no other has gone this frame; or we've looked too far along for what there is of it. */
     due(id, pan, lift = 0) {
         const s = this.slow.get(id);
-        const cost = this.spent.get(id) ?? 0;
-        const wait = Math.max(30, Math.min(110, cost * 7));
         if (!Number.isFinite(s.at) || Math.max(Math.abs(pan - s.pan), Math.abs(lift - s.lift)) > SPARE - 8)
             return true;
-        return this.done === 0 && this.clock() - s.at >= wait;
+        return id === this.next;
     }
     time(id, pan, draw, lift = 0) {
         const from = this.clock();
@@ -753,7 +760,6 @@ export class Pace {
             s.at = from;
             s.pan = pan;
             s.lift = lift;
-            this.done++;
         }
         else if (this.frames > 20 && now > this.most && !this.always.has(id))
             this.slow.set(id, { at: -Infinity, pan, lift });
@@ -778,7 +784,9 @@ export function livePieces(room, who, m, hours, v, pace, close = true, shadows =
     const after = new Map();
     // What glides goes over the rest of its layer, on a picture finer than that.
     // (No finer than its sharp layer, in a room that has one: they're to look as if they were made of the same thing.)
-    const fine = v.fine && v.fine > 1 ? (c.sharp ? Math.min(v.fine, SHARP) : v.fine) : 0;
+    // (And as fine as that even where the screen isn't: it's quicker to coarsen all that glides at once, below, than each by itself.)
+    const fine = c.sharp ? SHARP : v.fine && v.fine > 1 ? v.fine : 0;
+    const coarse = !!c.sharp && !(v.fine && v.fine > 1);
     const crisps = new Map();
     let glided = 0;
     const crispFor = (slot, of, slide) => () => {
@@ -848,7 +856,9 @@ export function livePieces(room, who, m, hours, v, pace, close = true, shadows =
         if (!cut)
             continue;
         const among = /^fine-in(\d+)/.exec(slot);
-        out.set(slot, { slot, z: among ? Number(among[1]) * LAYER_Z + 6 : slot === 'fine-near' ? 799 : 199, x: cut.x - of.ox, y: cut.y - of.oy, slide, px: cut.px, k: q.k });
+        if (coarse)
+            cut.px = blunted(cut.px);
+        out.set(slot, { slot, z: among ? Number(among[1]) * LAYER_Z + 6 : slot === 'fine-near' ? 799 : 199, x: cut.x - of.ox, y: cut.y - of.oy, slide, px: cut.px, ...(coarse ? {} : { k: q.k }) });
     }
     return [...out.values()];
 }
