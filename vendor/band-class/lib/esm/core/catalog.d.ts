@@ -52,10 +52,14 @@ export interface KitItem extends CatalogItem {
     indoor: boolean;
     /** How big people are in it, against how big they're drawn (1 unless said): smaller, in a place with a lot to see near and far. */
     size?: number;
+    /** How much more of it there is over the top of the picture, to look up at (art px; none unless said). Zoomed out, all of it shows. */
+    rise?: number;
 }
 export declare const KITS: KitItem[];
 /** How big people are in a room (see `KitItem.size`). */
 export declare const sizeIn: (kit: string) => number;
+/** How far up there is to look in a room (see `KitItem.rise`). */
+export declare const riseIn: (kit: string) => number;
 /** Props that hang on a wall; where there's none, out of doors, they stand on an easel (but for the lights, which go right across). */
 export declare const WALL_PROPS: ReadonlySet<string>;
 /** Rooms by category, each category's by name (as they're called now: people rename them), so one is quick to find. */

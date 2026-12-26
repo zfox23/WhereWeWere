@@ -6,7 +6,7 @@
  */
 import { type Pt, type Thing } from './art/stage';
 import type { Standing } from './crowd';
-import type { Outlook } from './look';
+import { type Outlook } from './look';
 import type { Present } from './shot';
 /** What can be put in a room: students' props, and some that are only for this. */
 export declare const OBJECTS: readonly {
@@ -33,6 +33,17 @@ export declare const FRAME_X: readonly [-40, 200];
 export declare const FRAME_Y: readonly [10, 60];
 /** Where it starts: the core in the middle, but for rooms with their sights elsewhere. */
 export declare const FRAME: Pt;
+/** How much of a room a wallpaper shows: of one with something to look up at, all of it. */
+export declare function wallOf(kit: string): {
+    w: number;
+    h: number;
+};
+/** How far the frame can be moved, in a room. */
+export declare function frameRange(kit: string): {
+    x: readonly [number, number];
+    y: readonly [number, number]; /** What the sliders count from. */
+    at: Pt;
+};
 export declare const plainRoom: (kit: string) => Arrangement;
 /** The most cycles an hour (a day in half a minute), and how many there are when they're first switched on (four minutes). */
 export declare const MOST_CYCLES = 120;

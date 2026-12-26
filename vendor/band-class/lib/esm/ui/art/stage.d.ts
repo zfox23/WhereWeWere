@@ -108,6 +108,8 @@ export interface Frame {
     oy: number;
     /** How far there is to look, to either side (none, if not said). */
     reach?: number;
+    /** How far there is to look up: it's that much taller than the picture, over the top of it (none, if not said). */
+    rise?: number;
 }
 /** An object put in a room by hand: which (a prop's id, in the catalog), and where its foot is; the top middle of what hangs on a wall. */
 export interface Thing {
@@ -198,6 +200,10 @@ export interface Ctx {
     rate: number;
     /** How far there is to look, either way (px). */
     reach: number;
+    /** How far up there is to look (px): what's painted starts that much over the picture. */
+    rise: number;
+    /** Something that stands on the ground, painted finer than the rest (see `sharpen`). */
+    sharp: Px | null;
     /** Indoors: how far (px) what's outside is painted past the edges of the windows, so it can slide behind them. */
     beyond: number;
     /** The part of the room in the picture, for what's drawn live all the way across it: `x` from `from` to `to`. */
@@ -223,7 +229,16 @@ export interface Room {
         key: string;
         pieces: Piece[];
     };
+    /** Its sharp layer, in the px of the rest of it, for a frame that's all one picture. */
+    blunt?: Px;
 }
+/**
+ * A layer that stands on the ground and is painted SHARP times as finely as the
+ * rest: from (x, y) of the room, `w`×`h` of its px. What's drawn on it goes by its
+ * own px, SHARP to each of the room's, from the same corner of the core. It's lit
+ * by whoever paints it. What moves there is drawn with `sharply` (pixel.ts).
+ */
+export declare function sharpen(c: Ctx, x: number, y: number, w: number, h: number): Px;
 /** The ground is painted (from `y0` down, its lines meeting at `hz`): what's painted on the foreground after this stands on it. */
 export declare function laid(c: Ctx, hz: number, y0: number | ((x: number) => number)): void;
 export declare const CORE: Frame;
@@ -258,6 +273,8 @@ export declare function byRows(p: Px): Px;
 /** What a page shows of a room: this much of it, with the core at `ox`, `oy` when looking straight ahead, and looking `pan` px to the right. */
 export interface View extends Frame {
     pan: number;
+    /** How far up we look (px), in a room with a `rise`. */
+    lift?: number;
     /** How many places there are to put what glides for each pixel, each way: as many as the screen shows it with (`Crisp`). */
     fine?: number;
 }
@@ -359,8 +376,8 @@ export declare class Pace {
     isSlow: (id: string) => boolean;
     never(id: string): void;
     /** Whether a slow thing's turn has come: it has waited long enough for what it costs, and no other has gone this frame; or we've looked too far along for what there is of it. */
-    due(id: string, pan: number): boolean;
-    time(id: string, pan: number, draw: () => void): void;
+    due(id: string, pan: number, lift?: number): boolean;
+    time(id: string, pan: number, draw: () => void, lift?: number): void;
 }
 /**
  * What moves in a frame, in see-through pieces to lay between the still ones.
@@ -410,8 +427,8 @@ export declare function shadow(p: Px, x: number, y: number, r: number, a?: numbe
  * its foot at `y`. Every px of height falls `dx` across and `dy` down.
  */
 export declare function cast(p: Px, pts: Iterable<Pt>, y: number, dx: number, dy: number, a?: number): void;
-/** What can be touched in a room, looking `pan` px along, each where it is against the ground: the sun or moon is where it was last drawn. */
-export declare function touchable({ c }: Room, pan?: number): Touchable[];
+/** What can be touched in a room, looking `pan` px along and `lift` up, each where it is against the ground: the sun or moon is where it was last drawn. */
+export declare function touchable({ c }: Room, pan?: number, lift?: number): Touchable[];
 /** From `shown` hours toward `target`, the short way round the day, `dt` seconds on. */
 export declare function easeHours(shown: number, target: number, dt: number): number;
 /** How the light from the window leans now, on this side of it: `most` at sunrise, across to -`most` at sunset. */

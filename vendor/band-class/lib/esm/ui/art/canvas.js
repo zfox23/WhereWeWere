@@ -474,20 +474,43 @@ export function glow(p, l) {
     const y0 = iy - ry;
     const d = p.data;
     const [r, g, b] = l.col;
+    const glass = p.glass;
+    // (On a see-through picture it's always this colour, more of it or less: see `shine`.)
+    const most = Math.max(r, g, b);
+    const up = most ? 255 / most : 0;
+    const [cr, cg, cb] = [r * up, g * up, b * up];
+    const from = Math.max(0, -x0);
+    const to = Math.min(w, p.w - x0);
     for (let j = Math.max(0, -y0); j <= ry * 2 && y0 + j < p.h; j++) {
-        for (let i = Math.max(0, -x0); i < w && x0 + i < p.w; i++) {
-            const v = m[j * w + i];
-            if (!v)
+        const y = y0 + j;
+        const row = (y & 3) * 4;
+        let k = (y * p.w + x0 + from) * 4;
+        for (let i = from, q = j * w + from; i < to; i++, q++, k += 4) {
+            const v = m[q];
+            if (v === 0)
                 continue;
-            const x = x0 + i;
-            const y = y0 + j;
-            const n = Math.floor(v);
-            const f = ((v - n > BAYER[(y & 3) * 4 + (x & 3)] ? n + 1 : n) / LIVE_STEPS) * l.a;
-            if (!f)
+            const n = v | 0;
+            const f = ((v - n > BAYER[row + ((x0 + i) & 3)] ? n + 1 : n) / LIVE_STEPS) * l.a;
+            if (f === 0)
                 continue;
-            const k = (y * p.w + x) * 4;
-            if (p.glass) {
-                shine(d, k, r * f, g * f, b * f);
+            if (glass && d[k + 3] !== 255) {
+                const a = (most * f) / 255;
+                if (most * f < 0.5)
+                    continue;
+                const under = d[k + 3];
+                if (under === 0 || a >= 1) {
+                    d[k] = cr;
+                    d[k + 1] = cg;
+                    d[k + 2] = cb;
+                    d[k + 3] = a >= 1 ? 255 : a * 255;
+                    continue;
+                }
+                const rest = (under / 255) * (1 - a);
+                const all = a + rest;
+                d[k] = (cr * a + d[k] * rest) / all;
+                d[k + 1] = (cg * a + d[k + 1] * rest) / all;
+                d[k + 2] = (cb * a + d[k + 2] * rest) / all;
+                d[k + 3] = all * 255;
                 continue;
             }
             d[k] += (255 - d[k]) * (r / 255) * f;

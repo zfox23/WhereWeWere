@@ -97,10 +97,14 @@ export const KITS = [
     { id: 'junction', label: 'Sky junction', category: 'travel', indoor: false, hint: 'the balcony of a signal box above the clouds, facing a colossal knot of railway lines that cross over and under each other between floating islands, little lit trains on all of them, a red one that hangs under its rail and loops, a bell, brass levers, a sleeping cat; choosing a direction, crossed paths, near misses, many lives at once, wanderlust, finding a way through a muddle' },
     { id: 'tahoe', label: 'Tahoe ski resort', category: 'days', indoor: false, size: 0.5, hint: 'a ski resort high above Lake Tahoe: skiers and snowboarders, a gondola from peak to peak, a party on the lodge deck, a torchlight parade under the northern lights; winter trips, learning by falling over, speed, showing off, old friends, après-ski' },
     { id: 'brooklyn', label: 'NYC from Brooklyn', category: 'cities', indoor: false, size: 0.5, hint: 'Lower Manhattan at sunset from high up on a Brooklyn roof, One World Trade in the middle, the Brooklyn Bridge curving in with its traffic, pigeons, a camera on a tripod, neighbours at the grill; ambition, homecoming, summer nights, watching the city from just outside it, taking photographs' },
+    { id: 'ballmachine', label: 'Ball machine', category: 'days', indoor: true, size: 0.5, rise: 234, hint: 'a science museum hall with a giant rolling ball machine three storeys high, balls dropping onto chimes, a drum and a gong, a river city outside, a sleepover on the floor at night; curiosity, tinkering, patterns that repeat, childhood wonder, cause and effect, keeping things running' },
 ];
 const sizes = new Map(KITS.map((k) => [k.id, k.size ?? 1]));
 /** How big people are in a room (see `KitItem.size`). */
 export const sizeIn = (kit) => sizes.get(kit) ?? 1;
+const rises = new Map(KITS.map((k) => [k.id, k.rise ?? 0]));
+/** How far up there is to look in a room (see `KitItem.rise`). */
+export const riseIn = (kit) => rises.get(kit) ?? 0;
 /** Props that hang on a wall; where there's none, out of doors, they stand on an easel (but for the lights, which go right across). */
 export const WALL_PROPS = new Set(['poster', 'neon-sign', 'map', 'string-lights']);
 const categoryOf = new Map(KITS.map((k) => [k.id, k.category]));

@@ -5,7 +5,7 @@
  * the room but what they look like.
  */
 import { TIMES, musicOf } from '../art/stage';
-import { MOST_CYCLES, WALL_H, WALL_W, presentIn, wallOutlook } from '../arrange';
+import { MOST_CYCLES, WALL_H, presentIn, wallOf, wallOutlook } from '../arrange';
 import { Crowd } from '../crowd';
 import { costume } from '../drawn';
 import { viewOf } from '../look';
@@ -95,7 +95,8 @@ export function wallpaperFiles(s, code, preview) {
 }
 /** The room in full swing, as the wallpaper will be. */
 export function previewShot(s) {
-    const out = wallOutlook(WALL_W, WALL_H, s.frame);
+    const wall = wallOf(s.kit);
+    const out = wallOutlook(wall.w, wall.h, s.frame);
     const crowd = new Crowd();
     crowd.be(s.kit, s.cast.filter((p) => !p.at).map((p) => p.key), null, sizeIn(s.kit));
     crowd.step(out, 0, 0, true);
@@ -117,7 +118,8 @@ export async function wallpaperPreview(s) {
         square.width = square.height = WALL_H * 2;
         const g = square.getContext('2d');
         g.imageSmoothingEnabled = false;
-        g.drawImage(all, (px.w - WALL_H) / 2, 0, WALL_H, WALL_H, 0, 0, WALL_H * 2, WALL_H * 2);
+        g.imageSmoothingEnabled = px.h > WALL_H * 2;
+        g.drawImage(all, (px.w - px.h) / 2, 0, px.h, px.h, 0, 0, WALL_H * 2, WALL_H * 2);
         const blob = await new Promise((r) => square.toBlob(r, 'image/jpeg', 0.92));
         if (!blob)
             throw new Error('The picture of it couldn’t be saved');

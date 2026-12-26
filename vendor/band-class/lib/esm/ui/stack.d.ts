@@ -32,6 +32,8 @@ export interface Camera {
     ox: number;
     oy: number;
     pan: number;
+    /** How far up we look (art px). */
+    lift?: number;
     /** CSS px for each art px. */
     scale: number;
 }

@@ -26,6 +26,7 @@ import { titan } from './titan';
 import { glowjungle, marscity } from './worlds';
 import { junction } from './junction';
 import { tahoe } from './tahoe';
+import { ballmachine } from './ballmachine';
 import { brooklyn } from './brooklyn';
 import { orsay } from './orsay';
 import { nursery, pinenest, saloon, skatepark } from './liv';
@@ -33,7 +34,7 @@ import { dressRoom } from './props';
 import { buildRoom, timeOf } from './stage';
 export const ROOMS = {
     bedroom, rooftop: newyork, beach, forest, cafe, train, stage, observatory, cabin, desert, library, garden, subway, lighthouse, diner, harbor, club, arcade, festival, studio, carnival, space, rink: centralpark, square, lanterns: taipei, castle, reef, waterfall: icefalls, hills, ruins, icecave, backroom, skatepark, saloon, nursery, pinenest, themepark, capetown, seoul, barcelona, sanfrancisco, tokyo, lisbon, london, montreal, torii, oahu, silenci, lakegeorge, eclipse, cave, grandcentral, trainshow, opera, records, fenway, airfield, movienight,
-    titan, ringworld, cylinder, dyson, elevator, shipyard, blackhole, neonrain, highrise, metropolis, marscity, glowjungle, greenship, orsay, junction, tahoe, brooklyn,
+    titan, ringworld, cylinder, dyson, elevator, shipyard, blackhole, neonrain, highrise, metropolis, marscity, glowjungle, greenship, orsay, junction, tahoe, brooklyn, ballmachine,
 };
 export function roomFor(c, pal, seed, frame, visit, time = timeOf(c, visit), things) {
     return buildRoom(ROOMS[c.scene.kit] ?? bedroom, time, pal, seed, frame, visit, (ctx) => dressRoom(ctx, c, things));

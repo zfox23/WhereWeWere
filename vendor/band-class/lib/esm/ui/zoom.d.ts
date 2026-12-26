@@ -38,10 +38,11 @@ export declare function pinch(from: {
     x: number;
     y: number;
 }, spread: number, s: Stage): View;
-/** Drag a view along by (dx, dy). `over`: how much of dx was past the art's edge, and not taken. */
+/** Drag a view along by (dx, dy). `over`, `overY`: how much of each was past the art's edge, and not taken. */
 export declare function dragBy(v: View, dx: number, dy: number, s: Stage): {
     view: View;
     over: number;
+    overY: number;
 };
 /** Is any of the art rectangle (art px at `scale`) in view, below `top` (CSS px)? How much of its height, 0–1. */
 export declare function shownFraction(rect: {

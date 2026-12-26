@@ -19,7 +19,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { BookOpen, BookText, ChevronUp, Dices, Maximize, MessageCircle, MessageCircleQuestion, Pause, PenLine, Pencil, Play, RefreshCw, Search, Settings } from 'lucide-react';
 import { Cover } from './Cover';
-import { INSTRUMENTS, STORY_SECTIONS, sizeIn } from '../core/catalog';
+import { INSTRUMENTS, STORY_SECTIONS, riseIn, sizeIn } from '../core/catalog';
 import { effectiveItems, hashString } from '../core/state';
 import { isFull, residentOf, sentUntil, whereEveryoneIs, whoIsIn } from '../core/rounds';
 import { SongMix, requestSound, takeHandoff } from './audio';
@@ -48,7 +48,7 @@ import { Crowd } from './crowd';
 import { drawn } from './drawn';
 import { dragBy, pinch, zoomAt } from './zoom';
 import { RoundsEditor, Spaces, WhereLine, moversOf } from './Rounds';
-import { cursorLooks, glide, outlook, tiltLooks, useTilt, viewOf } from './look';
+import { cursorLooks, cursorRises, glide, outlook, tiltLooks, useTilt, viewOf, wholeOf, wholeOutlook } from './look';
 import { fallbackPalette } from './palette';
 import { publicRoom } from './publicRoom';
 import { AMBER, STORY } from './theme';
@@ -317,15 +317,24 @@ export default function StudentPage() {
     const [navRef, nav] = useBoxSize();
     const wide = !!box && box.w >= WIDE;
     const roomH = box ? (wide ? box.h : Math.round(box.h * ROOM_SHARE)) : 0;
-    const fit = useMemo(() => {
+    const free = useMemo(() => {
         if (!box)
             return null;
         const top = nav?.h ?? 0;
-        const free = wide ? { x: 0, y: top, w: box.w - PANEL_W, h: box.h - top } : { x: 0, y: top, w: box.w, h: Math.max(40, roomH - top) };
-        return fitArt(CORE_W, CORE_H, box.w, box.h, free, devicePixelRatio());
+        return wide ? { x: 0, y: top, w: box.w - PANEL_W, h: box.h - top } : { x: 0, y: top, w: box.w, h: Math.max(40, roomH - top) };
     }, [box, nav, wide, roomH]);
+    // Some rooms go on over the top of the picture: they're looked up at, or all of one shows, zoomed out.
+    const rise = riseIn(kit ?? '');
+    const taller = rise > 0;
+    const [whole, setWhole] = useState(false);
+    useLayoutEffect(() => setWhole(false), [place]);
+    const all = useMemo(() => {
+        const w = whole ? wholeOf(rise) : null;
+        return w && box && free ? wholeOutlook(w, box.w, box.h, free, devicePixelRatio()) : null;
+    }, [whole, rise, box, free]);
+    const fit = useMemo(() => all?.fit ?? (box && free ? fitArt(CORE_W, CORE_H, box.w, box.h, free, devicePixelRatio()) : null), [box, free, all]);
     // The room goes on past the picture, to either side.
-    const out = useMemo(() => (fit && box ? outlook(fit, wide ? box.w - PANEL_W : box.w) : null), [fit, box, wide]);
+    const out = useMemo(() => all?.out ?? (fit && box ? outlook(fit, wide ? box.w - PANEL_W : box.w, rise) : null), [fit, box, wide, all, rise]);
     const frame = out?.world;
     // The room, as they left it or as the visitor has: painted again when something's switched.
     // Only the time of day starts over each time their page is opened.
@@ -353,7 +362,8 @@ export default function StudentPage() {
         if (!room || !frame)
             return;
         const hour = shownRef.current?.hour ?? TIMES.indexOf(visit.time ?? hourOf(new Date()));
-        const what = `${place}|${frame.w}|${frame.h}`;
+        // (Zoomed out to all of it, what there is of it already does until the rest is painted.)
+        const what = `${place}|${box?.w}|${box?.h}`;
         void painter.current?.set({ kind: 'room', ...room, cast, world: frame, flipped: { ...visit.flipped } }, hour, paintedFor.current !== what);
         paintedFor.current = what;
     }, [place, room, cast, frame, visit, rev]);
@@ -366,8 +376,8 @@ export default function StudentPage() {
     const clearRef = useRef(Infinity);
     // Looking around: how far each way of doing it says to (-1..1 of what there is), and where the view has got to (px).
     // `lean`: how much of that is the phone's tilt, which the student needn't walk after.
-    const looking = useRef({ cursor: 0, drag: 0, tilt: 0, lean: 0, aimed: 0, pan: 0, held: false });
-    useLayoutEffect(() => void (looking.current = { cursor: 0, drag: 0, tilt: looking.current.tilt, lean: looking.current.lean, aimed: 0, pan: 0, held: false }), [place]);
+    const looking = useRef({ cursor: 0, drag: 0, tilt: 0, lean: 0, aimed: 0, pan: 0, held: false, up: 0, raised: 0, lift: 0 });
+    useLayoutEffect(() => void (looking.current = { cursor: 0, drag: 0, tilt: looking.current.tilt, lean: looking.current.lean, aimed: 0, pan: 0, held: false, up: 0, raised: 0, lift: 0 }), [place]);
     useTilt((degrees) => {
         looking.current.tilt = tiltLooks(degrees, 1);
     });
@@ -387,6 +397,8 @@ export default function StudentPage() {
             // From here on the cursor doesn't look around, or nothing would keep still under it.
             l.drag = l.aimed / Math.max(1, out.reach);
             l.cursor = 0;
+            l.raised = l.lift / Math.max(1, out.rise ?? 0);
+            l.up = 0;
         }
         zoomRef.current = to;
         Object.assign(sceneEl.style, { left: `${to.x}px`, top: `${to.y}px`, width: `${stage.w * to.z}px`, height: `${stage.h * to.z}px` });
@@ -401,6 +413,11 @@ export default function StudentPage() {
             e.preventDefault();
             const r = sceneEl.parentElement.getBoundingClientRect();
             const v = zoomRef.current;
+            // Further out than the picture, there's all of a room that goes on over the top of it.
+            if (taller && v.z === 1 && (whole ? e.deltaY < 0 : e.deltaY > 0))
+                return setWhole(!whole);
+            if (whole)
+                return;
             trackOnce('Zoomed in on the room', { student: name, by: 'wheel' });
             // (A trackpad's pinch comes as a wheel with ctrl held, in small steps.)
             const by = e.deltaY * (e.deltaMode === 1 ? 0.05 : e.ctrlKey ? 0.01 : 0.002);
@@ -408,7 +425,7 @@ export default function StudentPage() {
         };
         sceneEl.addEventListener('wheel', onWheel, { passive: false });
         return () => sceneEl.removeEventListener('wheel', onWheel);
-    }, [sceneEl, stage, zoomTo, trackOnce, name]);
+    }, [sceneEl, stage, zoomTo, trackOnce, name, taller, whole]);
     /** The moment being shown, for what's painted next. */
     const moment = useRef({ hour: 0, people: [] });
     /** Where we're looking, and what time it is there: gliding after the cursor and the page, however often it's asked. */
@@ -426,6 +443,9 @@ export default function StudentPage() {
         l.aimed = still ? aim * out.reach : glide(l.aimed, aim * out.reach, dt, l.held ? 0.05 : 0.16);
         l.lean = still ? 0 : l.lean + ((l.tilt * out.reach) / zoomRef.current.z - l.lean) * (1 - Math.exp(-dt / 0.3));
         l.pan = Math.max(-out.reach, Math.min(out.reach, l.aimed + l.lean));
+        const rise = out.rise ?? 0;
+        const raise = Math.max(0, Math.min(1, l.up + l.raised)) * rise;
+        l.lift = still ? raise : glide(l.lift, raise, dt, l.held ? 0.05 : 0.22);
         crowd.current.step(out, l.aimed, dt, still);
         moment.current = { hour, people: crowd.current.here };
         const said = speaking.current && crowd.current.here.find((p) => p.id === speaking.current);
@@ -435,18 +455,18 @@ export default function StudentPage() {
             const clear = (out.free.to - out.free.from) * fit.scale;
             const half = Math.min(130, clear / 2 - 8);
             const x = said ? z.x + (STAND[0] + said.along - l.pan + out.view.ox) * s : 0;
-            const y = said ? z.y + (STAND[1] - said.back - 80 * sizeIn(kit ?? '') + out.view.oy) * s : 0;
+            const y = said ? z.y + (STAND[1] - said.back - 80 * sizeIn(kit ?? '') + out.view.oy + l.lift) * s : 0;
             bubble.current.style.transform = said ? `translate(-50%, -100%) translate(${Math.max(half + 8, Math.min(clear - half - 8, x))}px, ${Math.max(150, y)}px)` : 'translate(-9999px, 0)';
         }
         const { from, to, k } = lightAt(TIMES[0], hour);
-        return { camera: { ox: out.view.ox, oy: out.view.oy, pan: l.pan, scale: fit.scale * zoomRef.current.z }, from, to: k > 0 ? to : null, k };
+        return { camera: { ox: out.view.ox, oy: out.view.oy, pan: l.pan, lift: l.lift, scale: fit.scale * zoomRef.current.z }, from, to: k > 0 ? to : null, k };
     }, [place, started, visit, out, fit, kit]);
     const shot = useCallback((still) => {
         if (!out || !fit)
             return null;
         const m = still ? musicOf(null, 0) : musicOf(mix.hearing(), performance.now() / 1000, visit.poked, visit.flow);
         const { hour, people } = moment.current;
-        const view = viewOf(out, looking.current.pan);
+        const view = viewOf(out, looking.current.pan, looking.current.lift);
         view.h = Math.max(1, Math.min(view.h, Math.ceil((clearRef.current - zoomRef.current.y) / (fit.scale * zoomRef.current.z))));
         return { kind: 'room', hour, music: heardOf(m), poked: { ...visit.poked }, who: people.map(({ id: key, along, back, walk, stride }) => ({ key, along, back, walk, stride, ...(key === id ? { look: still ? 0 : lookRef.current } : { other: true }) })), view };
     }, [mix, visit, out, fit, id]);
@@ -456,9 +476,9 @@ export default function StudentPage() {
     const thingAt = (e) => {
         const r = e.currentTarget.getBoundingClientRect();
         const f = out?.view ?? { w: CORE_W, h: CORE_H, ox: 0, oy: 0 };
-        const { pan } = looking.current;
+        const { pan, lift } = looking.current;
         const x = ((e.clientX - r.left) / r.width) * f.w - f.ox + pan;
-        const y = ((e.clientY - r.top) / r.height) * f.h - f.oy;
+        const y = ((e.clientY - r.top) / r.height) * f.h - f.oy - lift;
         const them = crowd.current.at(x, y);
         if (them)
             return { thing: { id: 'student', kind: 'poke', x, y, w: 1, h: 1 }, x, ...(them.id === id ? {} : { other: them.id }) };
@@ -479,33 +499,44 @@ export default function StudentPage() {
         if (pinching.current && fingers.current.size >= 2 && stage) {
             const { mid, spread } = twoFingers();
             trackOnce('Zoomed in on the room', { student: name, by: 'fingers' });
-            zoomTo(pinch(pinching.current, mid, spread, stage));
+            const k = spread / Math.max(1, pinching.current.spread);
+            if (taller && pinching.current.view.z === 1 && (whole ? k > 1.25 : k < 0.8)) {
+                setWhole(!whole);
+                pinching.current = { view: WHOLE, mid, spread };
+            }
+            else if (!whole)
+                zoomTo(pinch(pinching.current, mid, spread, stage));
         }
         else if (d?.id === e.pointerId && zoomRef.current.z > 1 && stage) {
             if (Math.hypot(d.x - e.clientX, d.y - e.clientY) > 6)
                 d.moved = true;
             if (!d.moved)
                 return;
-            const { view: to, over } = dragBy(zoomRef.current, e.clientX - d.at.x, e.clientY - d.at.y, stage);
+            const { view: to, over, overY } = dragBy(zoomRef.current, e.clientX - d.at.x, e.clientY - d.at.y, stage);
             d.at = { x: e.clientX, y: e.clientY };
             zoomTo(to);
             // As far as the picture goes: there's more of the room to either side.
             l.drag = Math.max(-1, Math.min(1, l.drag - over / (fit.scale * to.z * Math.max(1, out.reach))));
+            if (out.rise)
+                l.raised = Math.max(0, Math.min(1, l.raised + overY / (fit.scale * to.z * out.rise)));
         }
         else if (d?.id === e.pointerId) {
             // The room comes with the finger, and stays where it's let go.
-            const by = (d.x - e.clientX) / (fit.scale * out.reach);
-            if (Math.abs(d.x - e.clientX) > 6)
+            const by = (d.x - e.clientX) / (fit.scale * Math.max(1, out.reach));
+            if (Math.abs(d.x - e.clientX) > 6 || (out.rise && Math.abs(d.y - e.clientY) > 6))
                 d.moved = true;
             if (d.moved)
                 trackOnce('Looked around', { student: name, by: 'finger' });
             if (d.moved)
                 l.drag = Math.max(-1, Math.min(1, d.from + by));
+            if (d.moved && out.rise)
+                l.raised = Math.max(0, Math.min(1, d.up + (e.clientY - d.y) / (fit.scale * out.rise)));
         }
         else if (e.pointerType === 'mouse' && zoomRef.current.z === 1) {
             const r = e.currentTarget.getBoundingClientRect();
             // (A drag before it, on a screen with both, is let go of.)
-            l.drag = 0;
+            l.drag = l.raised = 0;
+            l.up = cursorRises((e.clientY - r.top) / r.height);
             l.cursor = cursorLooks((e.clientX - r.left) / ((out.free.to - out.free.from) * fit.scale), 1);
             // (Any mouse that moves looks around a little.)
             if (Math.abs(l.cursor) > 0.9)
@@ -528,7 +559,7 @@ export default function StudentPage() {
         return { mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, spread: Math.hypot(a.x - b.x, a.y - b.y) };
     };
     const beginDrag = (pointerId, x, y, moved) => {
-        dragging.current = { id: pointerId, x, y, at: { x, y }, from: looking.current.drag, moved };
+        dragging.current = { id: pointerId, x, y, at: { x, y }, from: looking.current.drag, up: looking.current.raised, moved };
         looking.current.held = true;
     };
     const onRoomDown = (e) => {
@@ -839,7 +870,7 @@ export default function StudentPage() {
                 style: { top: wide ? (nav?.h ?? 0) : 0, left: 0, bottom: 0, right: wide ? PANEL_W : 0 }, onClose: () => setChoosing(null), onPick: choose })) : (_jsx("div", { ref: setSceneEl, className: "absolute left-0 top-0", style: fit ? { width: fit.w * fit.scale, height: fit.h * fit.scale } : { width: '100%', height: '100%' }, children: _jsx(Picture, { width: out?.view.w ?? CORE_W, height: out?.view.h ?? CORE_H, scenes: scenes, onPointerMove: onRoomMove, onPointerLeave: () => {
                         lookRef.current = 0;
                         setOnThing(false);
-                        looking.current.cursor = 0;
+                        looking.current.cursor = looking.current.up = 0;
                     }, onPointerDown: onRoomDown, onPointerUp: onRoomUp, onPointerCancel: onRoomUp, onClick: onRoomClick, label: at && at.kit !== character.scene.kit ? `${name}, out: ${effectiveItems('kits', view.state.catalog).find((k) => k.id === at.kit)?.label}` : `${name} in their room`, className: "block h-full w-full", 
                     // (Fingers are ours here: one looks around, two zoom.)
                     style: { touchAction: 'none', cursor: onThing ? 'pointer' : zoomed ? 'grab' : 'default' } }) })), talk.speech && !picking && (_jsxs("div", { ref: bubble, "aria-hidden": true, className: "pointer-events-none absolute left-0 top-0 z-10 w-max max-w-[min(260px,calc(100vw-16px))] rounded-xl bg-[#fbf3df] px-3 py-2 text-[13px] leading-snug text-[#3b3226] shadow-lg", style: { fontFamily: STORY, transform: 'translate(-9999px, 0)' }, children: [present.length > 2 && talk.speech.text !== '…' && _jsx("span", { className: "block font-sans text-[10px] font-semibold text-[#8a6a2c]", children: firstName(talk.speech.name) }), talk.speech.text] })), _jsx("p", { className: "sr-only", "aria-live": "polite", children: talk.speech && talk.speech.text !== '…' ? `${firstName(talk.speech.name)}: ${talk.speech.text}` : '' }), journal && _jsx(ClassJournal, { member: { id: m.id, name }, onClose: () => setJournal(false) }), _jsx("nav", { ref: navRef, className: "pointer-events-none absolute left-0 top-0 z-20 flex flex-wrap items-center gap-x-3 [&>a]:pointer-events-auto [&>button]:pointer-events-auto [&>div]:pointer-events-auto gap-y-1.5 bg-gradient-to-b from-black/60 to-black/0 px-4 pb-4 pt-2.5 text-xs sm:px-6", style: { right: wide ? PANEL_W : 0 }, children: wide ? _jsx("div", { className: "min-w-0 basis-full", children: strip }) : _jsxs(_Fragment, { children: [sound, zoomed && !picking && wholeRoom] }) }), wide && !picking && (_jsxs("div", { className: "pointer-events-none absolute bottom-0 left-0 z-20 flex items-center gap-2 p-4 text-xs sm:p-6 [&>*]:pointer-events-auto", children: [sound, zoomed && wholeRoom] })), editing && !choosing && (_jsx("button", { type: "button", onClick: () => setChoosing('home'), "aria-label": "Choose their room", title: "Choose their room", className: "absolute z-20 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/60 text-stone-50 shadow-lg backdrop-blur-sm hover:border-amber-300 hover:text-amber-200", style: { left: box ? (wide ? box.w - PANEL_W : box.w) / 2 : '50%', top: box ? (nav?.h ?? 0) + (roomH - (nav?.h ?? 0)) * 0.3 : '30%' }, children: _jsx(Pencil, { size: 20 }) })), wide ? (_jsx("aside", { ref: scrollRef, onScroll: onScroll, className: "absolute bottom-0 right-0 top-0 z-10 overflow-y-auto border-l border-white/10 bg-[#15131b]/80 backdrop-blur-md", style: { width: PANEL_W }, children: panel }, m.id)) : (_jsxs("div", { ref: scrollRef, onScroll: onScroll, className: "pointer-events-none absolute inset-x-0 bottom-0 z-10 overflow-y-auto overscroll-contain", style: { top: roomH, ...(low ? { overflowY: 'hidden' } : {}) }, children: [_jsx("div", { ref: gapRef, "aria-hidden": true, style: { height: sheetGap } }), _jsxs("div", { className: "pointer-events-auto rounded-t-2xl border-t border-white/10 bg-[#15131b]/90 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md", style: { minHeight: box ? box.h - roomH : undefined, ...(low ? { touchAction: 'none' } : {}) }, ...swipe, children: [_jsxs("div", { className: "sticky top-0 z-10 rounded-t-2xl bg-[#15131b]", children: [_jsx("button", { type: "button", onClick: toggleSheet, "data-handle": true, "aria-label": "Slide the page up or down", className: "flex w-full cursor-grab justify-center pb-3 pt-3", style: { touchAction: 'none' }, children: _jsx("span", { className: "h-1 w-10 rounded-full bg-white/30" }) }), !low && _jsx("div", { className: "px-3 pb-2", children: strip })] }), panel] })] }, m.id))] }));

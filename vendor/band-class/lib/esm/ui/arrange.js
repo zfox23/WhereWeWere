@@ -4,9 +4,10 @@
  * shows (wallpaper/). All in the room's own px. Kept in this browser, for each
  * room; it's nothing to do with anybody's class.
  */
-import { KITS, MODIFIER_GROUPS, WALL_PROPS, sizeIn } from '../core/catalog';
+import { KITS, MODIFIER_GROUPS, WALL_PROPS, riseIn, sizeIn } from '../core/catalog';
 import { BOARDS, BOARD_SIZE, PLAIN, anotherPalette, anotherSkin, isBoard, isColours, isSkin } from './art/boards';
 import { STAND, TIMES } from './art/stage';
+import { wholeOf } from './look';
 /** What can be put in a room: students' props, and some that are only for this. */
 export const OBJECTS = [...MODIFIER_GROUPS.find((g) => g.id === 'props').items, ...BOARDS];
 /** What a wallpaper shows of a room: at 6 screen px to each of these, all of a 4K screen. */
@@ -18,7 +19,21 @@ export const FRAME_Y = [10, 60];
 /** Where it starts: the core in the middle, but for rooms with their sights elsewhere. */
 export const FRAME = [80, 40];
 const FRAMES = { tahoe: [60, 50] };
-export const plainRoom = (kit) => ({ things: [], pins: {}, frame: FRAMES[kit] ?? FRAME, cycles: 0 });
+/** How much of a room a wallpaper shows: of one with something to look up at, all of it. */
+export function wallOf(kit) {
+    const whole = wholeOf(riseIn(kit));
+    return whole ? { w: whole.w, h: whole.h } : { w: WALL_W, h: WALL_H };
+}
+const frameOf = (kit) => {
+    const whole = wholeOf(riseIn(kit));
+    return whole ? [whole.ox, whole.oy] : (FRAMES[kit] ?? FRAME);
+};
+/** How far the frame can be moved, in a room. */
+export function frameRange(kit) {
+    const at = riseIn(kit) ? frameOf(kit) : FRAME;
+    return riseIn(kit) ? { x: [at[0] - 80, at[0] + 80], y: [at[1] - 20, at[1] + 20], at } : { x: FRAME_X, y: FRAME_Y, at };
+}
+export const plainRoom = (kit) => ({ things: [], pins: {}, frame: frameOf(kit), cycles: 0 });
 /** The most cycles an hour (a day in half a minute), and how many there are when they're first switched on (four minutes). */
 export const MOST_CYCLES = 120;
 export const USUAL_CYCLES = 15;
@@ -45,7 +60,7 @@ export function cleanArranged(v) {
         const things = (Array.isArray(a.things) ? a.things : []).filter((t) => t && OBJECTS.some((o) => o.id === t.id) && isPt([t.x, t.y])).slice(0, MOST_THINGS);
         const pins = Object.fromEntries(Object.entries(a.pins ?? {}).filter(([, p]) => isPt(p)));
         const f = a.frame;
-        out[kit] = { things: things.map((t, i) => ({ id: t.id, x: t.x, y: t.y, key: `k${i}`, ...(isBoard(t.id) ? { finish: cleanFinish(t.finish) } : {}) })), pins, frame: isPt(f) && num(f[0], ...FRAME_X) && num(f[1], ...FRAME_Y) ? f : plainRoom(kit).frame, cycles: num(a.cycles, 0, MOST_CYCLES) ? a.cycles : 0 };
+        out[kit] = { things: things.map((t, i) => ({ id: t.id, x: t.x, y: t.y, key: `k${i}`, ...(isBoard(t.id) ? { finish: cleanFinish(t.finish) } : {}) })), pins, frame: isPt(f) && num(f[0], ...frameRange(kit).x) && num(f[1], ...frameRange(kit).y) ? f : plainRoom(kit).frame, cycles: num(a.cycles, 0, MOST_CYCLES) ? a.cycles : 0 };
     }
     return out;
 }

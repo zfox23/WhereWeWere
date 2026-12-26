@@ -486,9 +486,11 @@ export class Crisp {
         used[0] = used[1] = Infinity;
         used[2] = used[3] = 0;
     }
-    /** Put `q` down with its own (0, 0) at (x, y), counted from this picture's corner in the other's pixels. `shows`: by those pixels, too. */
-    put(q, x, y, shows) {
+    /** Put `q` down with its own (0, 0) at (x, y), counted from this picture's corner in the other's pixels. `shows`: by those pixels, too. `of`: how many of `q`'s there are to one of them. */
+    put(q, x, y, shows, of = 1) {
         const { k, px, used } = this;
+        /** Where each of its pixels starts, and the next: so many of them to one of the other picture's. */
+        const edge = (i) => (of === 1 ? i * k : Math.round((i * k) / of));
         const d = px.data;
         // (A whole pixel at a time, where it covers what's there.)
         const words = (this.words ??= new Uint32Array(d.buffer));
@@ -496,18 +498,62 @@ export class Crisp {
         const from = new Uint32Array(s.buffer);
         const x0 = Math.round(x * k);
         const y0 = Math.round(y * k);
+        if (!shows) {
+            // The most of them by far: nothing to ask, so straight on.
+            const across = new Int32Array(q.w + 1);
+            for (let i = 0; i <= q.w; i++)
+                across[i] = Math.max(0, Math.min(px.w, x0 + edge(i - q.ox)));
+            let [l, t, r, b] = [Infinity, Infinity, 0, 0];
+            for (let j = 0, o = 0; j < q.h; j++) {
+                const top = Math.max(0, y0 + edge(j - q.oy));
+                const bottom = Math.min(px.h, y0 + edge(j - q.oy + 1));
+                if (top >= bottom) {
+                    o += q.w;
+                    continue;
+                }
+                for (let i = 0; i < q.w; i++, o++) {
+                    const c = from[o];
+                    if (c >>> 24 === 0)
+                        continue;
+                    const [left, right] = [across[i], across[i + 1]];
+                    if (left >= right)
+                        continue;
+                    if (left < l)
+                        l = left;
+                    if (right > r)
+                        r = right;
+                    if (top < t)
+                        t = top;
+                    b = bottom;
+                    for (let e = top; e < bottom; e++)
+                        for (let f = left, at = e * px.w + left; f < right; f++, at++) {
+                            if (c >>> 24 === 255)
+                                words[at] = c;
+                            else
+                                lay(d, at * 4, s[o * 4], s[o * 4 + 1], s[o * 4 + 2], (c >>> 24) / 255);
+                        }
+                }
+            }
+            if (r > l) {
+                used[0] = Math.min(used[0], l);
+                used[1] = Math.min(used[1], t);
+                used[2] = Math.max(used[2], r);
+                used[3] = Math.max(used[3], b);
+            }
+            return;
+        }
         for (let j = 0, o = 0; j < q.h; j++)
             for (let i = 0; i < q.w; i++, o++) {
                 const c = from[o];
                 const a = c >>> 24;
                 if (!a)
                     continue;
-                const u = x0 + (i - q.ox) * k;
-                const v = y0 + (j - q.oy) * k;
+                const u = x0 + edge(i - q.ox);
+                const v = y0 + edge(j - q.oy);
                 const left = u < 0 ? 0 : u;
                 const top = v < 0 ? 0 : v;
-                const right = u + k > px.w ? px.w : u + k;
-                const bottom = v + k > px.h ? px.h : v + k;
+                const right = Math.min(px.w, x0 + edge(i - q.ox + 1));
+                const bottom = Math.min(px.h, y0 + edge(j - q.oy + 1));
                 if (left >= right || top >= bottom)
                     continue;
                 if (left < used[0])
@@ -538,6 +584,30 @@ export class Crisp {
                     n = down;
                 }
             }
+    }
+    /** As `put`, where each of its places is one px of what's put there: only those px there's anything on (`at`, counted along rows `wide` long), as the picture keeps their colours. (x, y): where the first of them is. */
+    stamp(at, col, cols, wide, high, x, y) {
+        const { px, used } = this;
+        const words = (this.words ??= new Uint32Array(px.data.buffer));
+        const whole = x >= 0 && y >= 0 && x + wide <= px.w && y + high <= px.h;
+        if (x >= px.w || y >= px.h || x + wide <= 0 || y + high <= 0)
+            return;
+        for (let n = 0; n < at.length; n++) {
+            const j = (at[n] / wide) | 0;
+            const i = at[n] - j * wide;
+            if (!whole && (x + i < 0 || x + i >= px.w || y + j < 0 || y + j >= px.h))
+                continue;
+            const o = (y + j) * px.w + x + i;
+            const c = cols[col[n]];
+            if (c >>> 24 === 255)
+                words[o] = c;
+            else
+                lay(px.data, o * 4, c & 255, (c >>> 8) & 255, (c >>> 16) & 255, (c >>> 24) / 255);
+        }
+        used[0] = Math.min(used[0], Math.max(0, x));
+        used[1] = Math.min(used[1], Math.max(0, y));
+        used[2] = Math.max(used[2], Math.min(px.w, x + wide));
+        used[3] = Math.max(used[3], Math.min(px.h, y + high));
     }
     /** What's on it, on `to` (a picture just big enough; made if there's none that is), and where that is on it. */
     cut(to) {
@@ -584,6 +654,74 @@ export function sprite(p, x, y, reach, draw, shows) {
             if (q.data[o + 3] && (!at || at(x0 + i, y0 + j)))
                 p.set(x0 + i - p.ox, y0 + j - p.oy, [q.data[o], q.data[o + 1], q.data[o + 2]], q.data[o + 3] / 255);
         }
+}
+/** How much finer than the rest of a room its sharp layer is, and what's drawn with `sharply`. */
+export const SHARP = 2;
+/**
+ * As `sprite`, for what's drawn SHARP times as finely as the room: (x, y) and
+ * `reach` are in the room's px, but on what `draw` is given they're its own, SHARP to each.
+ */
+export function sharply(p, x, y, reach, draw, shows) {
+    const [side, up, down] = reach.map((v) => Math.ceil((v * SHARP) / 8) * 8);
+    if (x + side < -p.ox || x - side > p.w - p.ox || y + down < -p.oy || y - up > p.h - p.oy)
+        return;
+    const [w, h] = [side * 2 + 2, up + down + 2];
+    const key = -((side * 1024 + up) * 1024 + down);
+    let q = drawnOn.get(key);
+    if (!q)
+        drawnOn.set(key, (q = Object.assign(new Px(w, h), { glass: true, ox: side, oy: up })));
+    q.data.fill(0);
+    draw(q);
+    const at = shows && ((i, j) => shows(i - p.ox, j - p.oy));
+    if (p.crisp)
+        return p.crisp().put(q, x + p.ox, y + p.oy, at, SHARP);
+    // (Where there's nothing finer to put it on: to the nearest of its own px, and as much of each as there is.)
+    const small = blunted(q, Math.round(x * SHARP), Math.round(y * SHARP));
+    for (let j = 0, o = 0; j < small.h; j++)
+        for (let i = 0; i < small.w; i++, o += 4) {
+            const a = small.data[o + 3];
+            if (a && (!at || at(i - small.ox + p.ox, j - small.oy + p.oy)))
+                p.set(i - small.ox, j - small.oy, [small.data[o], small.data[o + 1], small.data[o + 2]], a / 255);
+        }
+}
+/** As `sharply`, for something that's always the same and drawn already: `q`, with its own (0, 0) at (x, y). */
+export function sharplyKept(p, x, y, q) {
+    if (p.crisp)
+        return p.crisp().put(q, x + p.ox, y + p.oy, undefined, SHARP);
+    sharply(p, x, y, [q.ox / SHARP + 1, q.oy / SHARP + 1, (q.h - q.oy) / SHARP + 1], (o) => o.blit(q, -q.ox, -q.oy));
+}
+/** A sharp picture as the room's own px show it. (x, y): where its (0, 0) is, in its own px. */
+export function blunted(q, x = 0, y = 0) {
+    const [x0, y0] = [Math.floor((x - q.ox) / SHARP), Math.floor((y - q.oy) / SHARP)];
+    const [dx, dy] = [x - q.ox - x0 * SHARP, y - q.oy - y0 * SHARP];
+    const out = new Px(Math.ceil((q.w + dx) / SHARP), Math.ceil((q.h + dy) / SHARP));
+    [out.ox, out.oy, out.glass] = [-x0, -y0, true];
+    const [s, d] = [q.data, out.data];
+    for (let j = 0, o = 0; j < out.h; j++)
+        for (let i = 0; i < out.w; i++, o += 4) {
+            let [r, g, b, a] = [0, 0, 0, 0];
+            for (let v = 0; v < SHARP; v++)
+                for (let u = 0; u < SHARP; u++) {
+                    const [m, n] = [i * SHARP + u - dx, j * SHARP + v - dy];
+                    if (m < 0 || n < 0 || m >= q.w || n >= q.h)
+                        continue;
+                    const k = (n * q.w + m) * 4;
+                    const e = s[k + 3];
+                    if (!e)
+                        continue;
+                    r += s[k] * e;
+                    g += s[k + 1] * e;
+                    b += s[k + 2] * e;
+                    a += e;
+                }
+            if (!a)
+                continue;
+            d[o] = r / a;
+            d[o + 1] = g / a;
+            d[o + 2] = b / a;
+            d[o + 3] = a / (SHARP * SHARP);
+        }
+    return out;
 }
 /** Room for the light round something that has a picture of its own (px). */
 const ROUND_IT = 22;

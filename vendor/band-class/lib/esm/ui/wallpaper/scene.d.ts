@@ -27,11 +27,14 @@ export interface WallpaperScene {
 /** Where scene.js leaves it for wallpaper.js. */
 export declare const SCENE = "__BAND_WALLPAPER__";
 /**
- * How a screen is filled: as high as WALL_H art px, or a few more, at a whole
+ * How a screen is filled: as high as the `wall` (WALL_H, for most rooms) in art px, or a few more, at a whole
  * number of the screen's own px for each. A wider screen shows more of the
  * room at the sides, a narrower one less. `w`, `h`: CSS px.
  */
-export declare function wallFit(w: number, h: number, dpr: number, [ox, oy]: Pt): {
+export declare function wallFit(w: number, h: number, dpr: number, [ox, oy]: Pt, wall?: {
+    w: number;
+    h: number;
+}): {
     scale: number;
     out: Outlook;
 };

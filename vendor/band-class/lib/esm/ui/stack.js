@@ -212,6 +212,8 @@ class Group {
             if (size !== l.size) {
                 [l.el.style.width, l.el.style.height] = size.split(' ');
                 l.size = size;
+                // (Smaller than the screen's own pixels, some would be left out.)
+                l.el.style.imageRendering = (c.scale * dpr) / k < 0.99 ? 'auto' : 'pixelated';
             }
             const left = snap((c.ox + x - c.pan * slide) * c.scale);
             let drawnOut = '';
@@ -221,7 +223,7 @@ class Group {
                 const least = c.scale;
                 drawnOut = ` scaleX(${((Math.abs(wide) < least ? (wide < 0 ? -least : least) : wide) / ((w * c.scale) / k)).toFixed(5)})`;
             }
-            const moved = `translate3d(${left}px, ${snap((c.oy + y) * c.scale)}px, 0)${drawnOut}`;
+            const moved = `translate3d(${left}px, ${snap((c.oy + y + (c.lift ?? 0) * slide) * c.scale)}px, 0)${drawnOut}`;
             if (moved !== l.moved)
                 l.el.style.transform = l.moved = moved;
         };

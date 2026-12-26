@@ -369,7 +369,7 @@ function rivoli(p, from, till, foot, wall, roof, glass, brick, side) {
     return panes;
 }
 /** Trees in a mass along the bottom of something: the tops from `top(x)`, down to `to`. */
-function greenery(p, from, till, top, to, cols, seed, side, size = 6) {
+export function greenery(p, from, till, top, to, cols, seed, side, size = 6) {
     for (let x = from; x < till; x++) {
         const y0 = top(x) + (rough(x / size, 3, seed, 2) - 0.5) * size * 1.3;
         for (let y = round(y0); y < to; y++) {
@@ -490,7 +490,7 @@ function charliere(p, x, y, r, clock) {
 }
 // --- the room --------------------------------------------------------------------------
 /** Cut a hole in the foreground, to what's outside. */
-const clear = (p, x, y) => {
+export const clear = (p, x, y) => {
     const [i, j] = [round(x + p.ox), round(y + p.oy)];
     if (i >= 0 && j >= 0 && i < p.w && j < p.h)
         p.data[(j * p.w + i) * 4 + 3] = 0;

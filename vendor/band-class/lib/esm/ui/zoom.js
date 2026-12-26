@@ -32,10 +32,10 @@ export function pinch(from, mid, spread, s) {
     const uy = (from.mid.y - v.y) / v.z;
     return clampView({ z, x: mid.x - ux * z, y: mid.y - uy * z }, s);
 }
-/** Drag a view along by (dx, dy). `over`: how much of dx was past the art's edge, and not taken. */
+/** Drag a view along by (dx, dy). `over`, `overY`: how much of each was past the art's edge, and not taken. */
 export function dragBy(v, dx, dy, s) {
     const view = clampView({ z: v.z, x: v.x + dx, y: v.y + dy }, s);
-    return { view, over: v.x + dx - view.x };
+    return { view, over: v.x + dx - view.x, overY: v.y + dy - view.y };
 }
 /** Is any of the art rectangle (art px at `scale`) in view, below `top` (CSS px)? How much of its height, 0–1. */
 export function shownFraction(rect, scale, v, s, top = 0) {

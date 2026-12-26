@@ -95,8 +95,10 @@ export declare class Crisp {
     private words;
     constructor(w: number, h: number, k: number);
     clear(): void;
-    /** Put `q` down with its own (0, 0) at (x, y), counted from this picture's corner in the other's pixels. `shows`: by those pixels, too. */
-    put(q: Px, x: number, y: number, shows?: (x: number, y: number) => boolean): void;
+    /** Put `q` down with its own (0, 0) at (x, y), counted from this picture's corner in the other's pixels. `shows`: by those pixels, too. `of`: how many of `q`'s there are to one of them. */
+    put(q: Px, x: number, y: number, shows?: (x: number, y: number) => boolean, of?: number): void;
+    /** As `put`, where each of its places is one px of what's put there: only those px there's anything on (`at`, counted along rows `wide` long), as the picture keeps their colours. (x, y): where the first of them is. */
+    stamp(at: Int32Array, col: Uint8Array, cols: readonly number[], wide: number, high: number, x: number, y: number): void;
     /** What's on it, on `to` (a picture just big enough; made if there's none that is), and where that is on it. */
     cut(to: (w: number, h: number) => Px): {
         px: Px;
@@ -112,6 +114,17 @@ export declare class Crisp {
  * side, up, and down. `shows`: only on pixels it says (for what's behind something).
  */
 export declare function sprite(p: Px, x: number, y: number, reach: readonly [side: number, up: number, down: number], draw: (q: Px, x: number, y: number) => void, shows?: (x: number, y: number) => boolean): void;
+/** How much finer than the rest of a room its sharp layer is, and what's drawn with `sharply`. */
+export declare const SHARP = 2;
+/**
+ * As `sprite`, for what's drawn SHARP times as finely as the room: (x, y) and
+ * `reach` are in the room's px, but on what `draw` is given they're its own, SHARP to each.
+ */
+export declare function sharply(p: Px, x: number, y: number, reach: readonly [side: number, up: number, down: number], draw: (q: Px) => void, shows?: (x: number, y: number) => boolean): void;
+/** As `sharply`, for something that's always the same and drawn already: `q`, with its own (0, 0) at (x, y). */
+export declare function sharplyKept(p: Px, x: number, y: number, q: Px): void;
+/** A sharp picture as the room's own px show it. (x, y): where its (0, 0) is, in its own px. */
+export declare function blunted(q: Px, x?: number, y?: number): Px;
 /**
  * As `sprite`, for something between two layers, that goes by at a `rate` of its
  * own: it has a picture to itself, which the page moves. (x, y): where it is

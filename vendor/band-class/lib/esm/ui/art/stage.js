@@ -10,7 +10,7 @@
  * further off is on layers of its own (`distance`), which slide past slower,
  * and what's close to us (`c.close`) quicker.
  */
-import { Crisp, Px, hex, lay, mix, rng } from '../pixel';
+import { Crisp, Px, SHARP, blunted, hex, lay, mix, rng } from '../pixel';
 import { blob, box, ell, flat, glow, limb, lightFigure, paint, poly, ramp, relight, screen, shrunk } from './canvas';
 import { modifierGroupOf } from '../../core/catalog';
 import { ARC, FACE, eclipsed, drawStill, bodyReach, bodyZone, castSprite, drawBody, drawShadows, findOpen, findUprights, layGround, nowAt } from './heavens';
@@ -85,6 +85,17 @@ export function touch(v, z, time, clock) {
         v.rev++;
     }
 }
+/**
+ * A layer that stands on the ground and is painted SHARP times as finely as the
+ * rest: from (x, y) of the room, `w`×`h` of its px. What's drawn on it goes by its
+ * own px, SHARP to each of the room's, from the same corner of the core. It's lit
+ * by whoever paints it. What moves there is drawn with `sharply` (pixel.ts).
+ */
+export function sharpen(c, x, y, w, h) {
+    const p = new Px(w * SHARP, h * SHARP);
+    [p.ox, p.oy] = [-x * SHARP, -y * SHARP];
+    return (c.sharp = p);
+}
 /** The ground is painted (from `y0` down, its lines meeting at `hz`): what's painted on the foreground after this stands on it. */
 export function laid(c, hz, y0) {
     if (!c.fixed)
@@ -151,7 +162,7 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
         is: (id, usual = true) => usual !== !!visit?.flipped[id],
         touch: [], secrets: [], floor: [[60, 286], [420, 284], [100, 294], [380, 294]], wall: [[240, 60]], gear: [308, 280], size: 1,
         outdoors: false, dark: false, fixed: false, heaven: null, flyers: [], ground: null, floorboards: null, depths: null, now: nowAt(TIMES.indexOf(time)),
-        close: sized({ ...f, w: f.w + CLOSE_PAD * 2, ox: f.ox + CLOSE_PAD }), layers: [], edge: { l: -f.ox - 0.4 * (f.reach ?? 0) - TUCKED, r: f.w - f.ox + 0.4 * (f.reach ?? 0) + TUCKED }, rate: 0.62, reach: f.reach ?? 0, beyond: 0, from: -f.ox, to: f.w - f.ox, past: 0,
+        close: sized({ ...f, w: f.w + CLOSE_PAD * 2, ox: f.ox + CLOSE_PAD }), layers: [], edge: { l: -f.ox - 0.4 * (f.reach ?? 0) - TUCKED, r: f.w - f.ox + 0.4 * (f.reach ?? 0) + TUCKED }, rate: 0.62, reach: f.reach ?? 0, rise: f.rise ?? 0, sharp: null, beyond: 0, from: -f.ox, to: f.w - f.ox, past: 0,
     };
     art(c);
     if (c.heaven)
@@ -381,7 +392,8 @@ function layersOf(c, last) {
     // (What the ground hides all the way along needn't be kept.)
     if (!c.fixed)
         for (const l of out) {
-            const kept = top(l.px, coveredFrom(c.fg));
+            // (Looking up, the ground goes down past what's behind it.)
+            const kept = top(l.px, Math.min(l.px.h, coveredFrom(c.fg) + c.rise));
             kept.data = kept.data.slice();
             l.px = byRows(kept);
         }
@@ -512,6 +524,8 @@ function perform(room, who, m, hours, v, easel, o) {
         now.seen = shown(room, { ...v, pan: 0 }, now.x + v.ox, now.y + v.oy) * (heaven.eclipse ? 1 - eclipsed(now).dark : 1);
     // Where the sun is in the picture, from its left edge as the core is.
     const sunX = now.x - slid(c, SKY_RATE, v.pan, true);
+    const lift = v.lift ?? 0;
+    const sunY = now.y + slid(c, SKY_RATE, lift, true);
     /** Look at what goes by at `rate`: what's drawn on the picture it gives lands where that is. */
     const at = (slot, rate, far = true) => {
         const slide = slideOf(c, rate, far);
@@ -520,7 +534,7 @@ function perform(room, who, m, hours, v, easel, o) {
         c.to = Math.min(c.R, p.w - p.ox);
         // The sun, from where this is.
         c.past = Math.round(v.pan * slide);
-        c.now = { ...now, x: sunX + c.past };
+        c.now = { ...now, x: sunX + c.past, y: sunY - Math.round(lift * slide) };
         return p;
     };
     /** Draw one thing: with those before it, or on a picture of its own when the easel has one for it. */
@@ -555,6 +569,8 @@ function perform(room, who, m, hours, v, easel, o) {
     });
     let p = at('main', 1, false);
     o.still?.(p, fg);
+    if (c.sharp && o.still)
+        o.still(p, (room.blunt ??= byRows(blunted(c.sharp))));
     // The sun's direction is the same wherever we look, and wherever they've walked to: only the hour changes it.
     const aside = now.x - STAND[0];
     // Everyone who's there, each dancing in their own way to the one song. Whoever's further back is drawn first.
@@ -624,6 +640,7 @@ export function drawRoom(room, who, m, hours = TIMES.indexOf(room.c.time), view,
     const p = sized(v);
     const easel = (_slot, slide) => {
         p.ox = v.ox - Math.round(v.pan * slide);
+        p.oy = v.oy + Math.round((v.lift ?? 0) * slide);
         return p;
     };
     const rays = hold && room.rays.pieces.length ? room.rays.pieces : rayPieces(room, hours, v, m);
@@ -644,6 +661,7 @@ export function stillPieces({ c, layers }) {
     return [
         ...layers.map((l, k) => piece(`layer${k}`, k * LAYER_Z, l.px, slideOf(c, l.rate, true))),
         piece('ground', 200, c.fg, 1),
+        ...(c.sharp ? [{ slot: 'sharp', z: 202, x: -c.sharp.ox / SHARP, y: -c.sharp.oy / SHARP, slide: 1, px: c.sharp, k: SHARP }] : []),
         ...(c.reach ? [piece('close', 203, c.close, CLOSE_RATE)] : []),
     ];
 }
@@ -705,15 +723,15 @@ export class Pace {
         this.slow.delete(id);
     }
     /** Whether a slow thing's turn has come: it has waited long enough for what it costs, and no other has gone this frame; or we've looked too far along for what there is of it. */
-    due(id, pan) {
+    due(id, pan, lift = 0) {
         const s = this.slow.get(id);
         const cost = this.spent.get(id) ?? 0;
         const wait = Math.max(30, Math.min(110, cost * 7));
-        if (!Number.isFinite(s.at) || Math.abs(pan - s.pan) > SPARE - 8)
+        if (!Number.isFinite(s.at) || Math.max(Math.abs(pan - s.pan), Math.abs(lift - s.lift)) > SPARE - 8)
             return true;
         return this.done === 0 && this.clock() - s.at >= wait;
     }
-    time(id, pan, draw) {
+    time(id, pan, draw, lift = 0) {
         const from = this.clock();
         draw();
         const ms = this.clock() - from;
@@ -725,10 +743,11 @@ export class Pace {
         if (s) {
             s.at = from;
             s.pan = pan;
+            s.lift = lift;
             this.done++;
         }
         else if (this.frames > 20 && now > this.most && !this.always.has(id))
-            this.slow.set(id, { at: -Infinity, pan });
+            this.slow.set(id, { at: -Infinity, pan, lift });
     }
 }
 /**
@@ -740,13 +759,17 @@ export class Pace {
 export function livePieces(room, who, m, hours, v, pace, close = true, shadows = true) {
     const { c } = room;
     const out = new Map();
-    const below = coveredFrom(c.fg) - c.fg.oy + v.oy;
-    const w = v.w + SPARE * 2;
+    const lift = v.lift ?? 0;
+    /** Some to spare over and under it, too, where there's anything to look up at. */
+    const up = c.rise ? SPARE : 0;
+    const below = coveredFrom(c.fg) - c.fg.oy + v.oy + lift + up;
+    const [w, h] = [v.w + SPARE * 2, v.h + up * 2];
     pace.begin();
     // What follows a slow thing goes in front of it: on another picture than what came before.
     const after = new Map();
     // What glides goes over the rest of its layer, on a picture finer than that.
-    const fine = v.fine && v.fine > 1 ? v.fine : 0;
+    // (No finer than its sharp layer, in a room that has one: they're to look as if they were made of the same thing.)
+    const fine = v.fine && v.fine > 1 ? (c.sharp ? Math.min(v.fine, SHARP) : v.fine) : 0;
     const crisps = new Map();
     let glided = 0;
     const crispFor = (slot, of, slide) => () => {
@@ -773,9 +796,9 @@ export function livePieces(room, who, m, hours, v, pace, close = true, shadows =
         if (was && 'px' in was)
             return was.px;
         const far = slot.startsWith('far');
-        const px = pace.picture(slot, w, Math.max(1, far ? Math.min(v.h, below) : v.h));
+        const px = pace.picture(slot, w, Math.max(1, far ? Math.min(h, below) : h));
         px.ox = v.ox + SPARE - Math.round(v.pan * slide);
-        px.oy = v.oy;
+        px.oy = v.oy + up + Math.round(lift * slide);
         px.behind = far ? undefined : c.fg;
         px.crisp = fine ? crispFor(slot, px, slide) : undefined;
         px.apart = (o) => {
@@ -796,15 +819,15 @@ export function livePieces(room, who, m, hours, v, pace, close = true, shadows =
         const next = z + (among >= 0 ? 2 : 0);
         if (!pace.isSlow(id)) {
             const before = glided;
-            pace.time(id, v.pan, () => draw(on(after.get(slot) ?? slot)));
+            pace.time(id, v.pan, () => draw(on(after.get(slot) ?? slot)), lift);
             if (glided > before)
                 pace.never(id);
             return;
         }
         const own = `${far ? 'far' : 'near'}:${id}`;
         depth.set(own, next);
-        if (pace.due(id, v.pan))
-            pace.time(id, v.pan, () => draw(on(own)));
+        if (pace.due(id, v.pan, lift))
+            pace.time(id, v.pan, () => draw(on(own)), lift);
         else
             out.set(own, { slot: own, kept: true });
         after.set(slot, `${slot}+${id}`);
@@ -1005,13 +1028,14 @@ export function cast(p, pts, y, dx, dy, a = 0.3) {
         p.set(x1, y1, [24, 12, 34], a * (1 - Math.min(0.6, up / 260)));
     }
 }
-/** What can be touched in a room, looking `pan` px along, each where it is against the ground: the sun or moon is where it was last drawn. */
-export function touchable({ c }, pan = 0) {
+/** What can be touched in a room, looking `pan` px along and `lift` up, each where it is against the ground: the sun or moon is where it was last drawn. */
+export function touchable({ c }, pan = 0, lift = 0) {
     const at = c.heaven && bodyZone(c.now, c.heaven.r);
     return c.touch.flatMap((z, i) => {
         if (z.id === 'sky' && c.heaven)
             return at ? [{ ...z, ...at }] : [];
-        return z.far ? [{ ...z, x: z.x + pan - slid(c, rateOf(c, i, 'touch'), pan, true) }] : [z];
+        const rate = rateOf(c, i, 'touch');
+        return z.far ? [{ ...z, x: z.x + pan - slid(c, rate, pan, true), ...(lift ? { y: z.y - lift + slid(c, rate, lift, true) } : {}) }] : [z];
     });
 }
 /** From `shown` hours toward `target`, the short way round the day, `dt` seconds on. */

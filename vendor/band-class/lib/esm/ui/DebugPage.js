@@ -11,10 +11,10 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronLeft, Maximize2, ChevronRight, Download, Loader2, Pause, Play, Plus, RotateCcw, Search, Sparkles, X } from 'lucide-react';
-import { KITS, kitsByCategory, sizeIn } from '../core/catalog';
+import { KITS, kitsByCategory, riseIn, sizeIn } from '../core/catalog';
 import { defaultCharacter, hashString } from '../core/state';
 import { bandApi } from './api';
-import { FRAME, FRAME_X, FRAME_Y, MOST_CYCLES, MOST_THINGS, OBJECTS, USUAL_CYCLES, WALL_H, WALL_W, boxOf, cycled, inside, keepArranged, loadArranged, newThing, personBox, plainRoom, presentIn, spell, wallOutlook } from './arrange';
+import { MOST_CYCLES, MOST_THINGS, OBJECTS, USUAL_CYCLES, boxOf, cycled, frameRange, inside, keepArranged, loadArranged, newThing, personBox, plainRoom, presentIn, spell, wallOf, wallOutlook } from './arrange';
 import { PLAIN, isBoard } from './art/boards';
 import { CORE_H, CORE_W, STAND, TIMES, easeHours, lightAt, musicOf, newVisit, touch } from './art/stage';
 import { BoardEditor } from './BoardEditor';
@@ -23,7 +23,7 @@ import { drawn } from './drawn';
 import { devicePixelRatio, fitArt, useBoxSize } from './fit';
 import { graphics } from './graphics';
 import { bandHost } from './host';
-import { cursorLooks, glide, outlook, viewOf } from './look';
+import { cursorLooks, cursorRises, glide, outlook, viewOf, wholeOf, wholeOutlook } from './look';
 import { noteMembers } from './media';
 import { Painter } from './painter';
 import { fallbackPalette } from './palette';
@@ -186,8 +186,18 @@ export function DebugRoom() {
     const wide = !!box && box.w >= WIDE;
     const size = useMemo(() => box && (wide ? { w: box.w - PANEL_W, h: box.h } : { w: box.w, h: Math.round(box.h * ROOM_SHARE) }), [box, wide]);
     const [fx, fy] = arr.frame;
-    const fit = useMemo(() => size && (knobs.framed ? { w: WALL_W, h: WALL_H, ox: fx, oy: fy, scale: Math.max(0.1, Math.min(size.w / WALL_W, size.h / WALL_H)) } : fitArt(CORE_W, CORE_H, size.w, size.h, undefined, devicePixelRatio())), [size, knobs.framed, fx, fy]);
-    const out = useMemo(() => fit && size && (knobs.framed ? wallOutlook(fit.w, fit.h, [fit.ox, fit.oy]) : outlook(fit, size.w)), [fit, size, knobs.framed]);
+    const wall = useMemo(() => wallOf(kit), [kit]);
+    const range = useMemo(() => frameRange(kit), [kit]);
+    /** Zoomed out to all of a room that goes on over the top of the picture. */
+    const taller = knobs.framed ? null : wholeOf(riseIn(kit));
+    const [whole, setWhole] = useState(false);
+    useLayoutEffect(() => setWhole(false), [kit, knobs.framed]);
+    const entire = useMemo(() => {
+        const w = whole && !knobs.framed ? wholeOf(riseIn(kit)) : null;
+        return w && size ? wholeOutlook(w, size.w, size.h, undefined, devicePixelRatio()) : null;
+    }, [whole, knobs.framed, kit, size]);
+    const fit = useMemo(() => size && (knobs.framed ? { w: wall.w, h: wall.h, ox: fx, oy: fy, scale: Math.max(0.1, Math.min(size.w / wall.w, size.h / wall.h)) } : (entire?.fit ?? fitArt(CORE_W, CORE_H, size.w, size.h, undefined, devicePixelRatio()))), [size, knobs.framed, fx, fy, wall, entire]);
+    const out = useMemo(() => fit && size && (knobs.framed ? wallOutlook(fit.w, fit.h, [fit.ox, fit.oy]) : (entire?.out ?? outlook(fit, size.w, riseIn(kit)))), [fit, size, knobs.framed, entire, kit]);
     const world = out?.world;
     /** Goes up when the room's put back as it was. */
     const [again, setAgain] = useState(0);
@@ -204,7 +214,7 @@ export function DebugRoom() {
     useEffect(() => {
         if (!room || !world)
             return;
-        const what = `${kit}|${world.w}|${world.h}`;
+        const what = `${kit}|${knobs.framed}|${size?.w}|${size?.h}`;
         const things = arr.things.map(({ key: _, ...t }) => t);
         void painter.current?.set({ kind: 'room', character: publicRoom(kit), pal: fallbackPalette(kit), seed: hashString(kit) % 97, cast: cast.map(({ key, character, pal }) => ({ key, character, pal })), world, flipped: { ...visit.flipped }, things }, shown.current?.hour ?? now.current.hour, paintedFor.current !== what);
         paintedFor.current = what;
@@ -224,6 +234,8 @@ export function DebugRoom() {
             // From here on the cursor doesn't look around, or nothing would keep still under it.
             l.drag = l.pan / Math.max(1, out.reach);
             l.cursor = 0;
+            l.raised = l.lift / Math.max(1, out.rise ?? 0);
+            l.up = 0;
         }
         zoomRef.current = to;
         Object.assign(sceneEl.style, { left: `${to.x}px`, top: `${to.y}px`, width: `${stage.w * to.z}px`, height: `${stage.h * to.z}px` });
@@ -238,17 +250,21 @@ export function DebugRoom() {
             e.preventDefault();
             const r = box.getBoundingClientRect();
             const v = zoomRef.current;
+            if (taller && v.z === 1 && (whole ? e.deltaY < 0 : e.deltaY > 0))
+                return setWhole(!whole);
+            if (whole)
+                return;
             // (A trackpad's pinch comes as a wheel with ctrl held, in small steps.)
             const by = e.deltaY * (e.deltaMode === 1 ? 0.05 : e.ctrlKey ? 0.01 : 0.002);
             zoomTo(zoomAt(v, v.z * Math.exp(-by), e.clientX - r.left, e.clientY - r.top, stage));
         };
         box.addEventListener('wheel', onWheel, { passive: false });
         return () => box.removeEventListener('wheel', onWheel);
-    }, [sceneEl, stage, zoomTo]);
+    }, [sceneEl, stage, zoomTo, taller, whole]);
     const crowd = useRef(new Crowd());
     const loose = people.filter((k) => !arr.pins[k]).join('\n');
     useLayoutEffect(() => crowd.current.be(kit, loose ? loose.split('\n') : [], null, sizeIn(kit)), [kit, loose]);
-    const looking = useRef({ cursor: 0, drag: 0, pan: 0, held: false });
+    const looking = useRef({ cursor: 0, drag: 0, pan: 0, held: false, up: 0, raised: 0, lift: 0 });
     const beats = useRef(0);
     /** What's being moved: where it was taken hold of, against its foot, and where it is now. */
     const carrying = useRef(null);
@@ -267,15 +283,18 @@ export function DebugRoom() {
         // (Nobody looks about with something in their hand.)
         if (!carrying.current)
             l.pan = still ? aim : glide(l.pan, aim, dt, l.held ? 0.05 : 0.16);
+        const raise = Math.max(0, Math.min(1, l.up + l.raised)) * (out.rise ?? 0);
+        if (!carrying.current)
+            l.lift = still ? raise : glide(l.lift, raise, dt, l.held ? 0.05 : 0.22);
         crowd.current.step(out, l.pan, dt, still);
         const { from, to, k: far } = lightAt(TIMES[0], hour);
-        return { camera: { ox: out.view.ox, oy: out.view.oy, pan: l.pan, scale: fit.scale * zoomRef.current.z }, from, to: far > 0 ? to : null, k: far };
+        return { camera: { ox: out.view.ox, oy: out.view.oy, pan: l.pan, lift: l.lift, scale: fit.scale * zoomRef.current.z }, from, to: far > 0 ? to : null, k: far };
     }, [out, fit]);
     const shot = useCallback(() => {
         if (!out)
             return null;
         const m = musicOf(hearingOf(now.current, beats.current), performance.now() / 1000, visit.poked, visit.flow);
-        return { kind: 'room', hour: shown.current?.hour ?? now.current.hour, music: heardOf(m), poked: { ...visit.poked }, who: presentIn(crowd.current.here, pinnedNow.current, star.current), view: viewOf(out, looking.current.pan) };
+        return { kind: 'room', hour: shown.current?.hour ?? now.current.hour, music: heardOf(m), poked: { ...visit.poked }, who: presentIn(crowd.current.here, pinnedNow.current, star.current), view: viewOf(out, looking.current.pan, looking.current.lift) };
     }, [out, visit]);
     // --- what can be touched ---
     const zones = useRef([]);
@@ -317,7 +336,7 @@ export function DebugRoom() {
     const spot = (e) => {
         const r = e.currentTarget.getBoundingClientRect();
         const v = out.view;
-        return [((e.clientX - r.left) / r.width) * v.w - v.ox + looking.current.pan, ((e.clientY - r.top) / r.height) * v.h - v.oy];
+        return [((e.clientX - r.left) / r.width) * v.w - v.ox + looking.current.pan, ((e.clientY - r.top) / r.height) * v.h - v.oy - looking.current.lift];
     };
     /** Somebody or something that was put there, and where its foot is: of several, the one in front. */
     const movable = (x, y) => {
@@ -360,6 +379,14 @@ export function DebugRoom() {
             fingers.current.set(e.pointerId, inBox(e));
         if (pinching.current && fingers.current.size >= 2 && stage) {
             const { mid, spread } = twoFingers();
+            const k = spread / Math.max(1, pinching.current.spread);
+            if (taller && pinching.current.view.z === 1 && (whole ? k > 1.25 : k < 0.8)) {
+                setWhole(!whole);
+                pinching.current = { view: WHOLE, mid, spread };
+                return;
+            }
+            if (whole)
+                return;
             return zoomTo(pinch(pinching.current, mid, spread, stage));
         }
         const c = carrying.current;
@@ -372,7 +399,7 @@ export function DebugRoom() {
                 return;
             // (Never out of the picture, where they couldn't be got hold of again.)
             const v = out.view;
-            c.at = [Math.max(looking.current.pan - v.ox + 6, Math.min(looking.current.pan + v.w - v.ox - 6, at[0])), Math.max(16 - v.oy, Math.min(v.h - v.oy, at[1]))];
+            c.at = [Math.max(looking.current.pan - v.ox + 6, Math.min(looking.current.pan + v.w - v.ox - 6, at[0])), Math.max(16 - v.oy - looking.current.lift, Math.min(v.h - v.oy - looking.current.lift, at[1]))];
             c.moved = true;
             // People go along with the cursor; an object is only painted in once it's let go of (its outline shows where it'll be).
             if (c.kind === 'person')
@@ -391,19 +418,27 @@ export function DebugRoom() {
             if (!d.moved)
                 return;
             if (zoomRef.current.z > 1 && stage) {
-                const { view: to, over } = dragBy(zoomRef.current, e.clientX - d.at.x, e.clientY - d.at.y, stage);
+                const { view: to, over, overY } = dragBy(zoomRef.current, e.clientX - d.at.x, e.clientY - d.at.y, stage);
                 d.at = { x: e.clientX, y: e.clientY };
                 zoomTo(to);
                 // As far as the picture goes: there's more of the room to either side.
                 if (out.reach)
                     l.drag = Math.max(-1, Math.min(1, l.drag - over / (fit.scale * to.z * out.reach)));
+                if (out.rise)
+                    l.raised = Math.max(0, Math.min(1, l.raised + overY / (fit.scale * to.z * out.rise)));
             }
-            else if (out.reach)
-                l.drag = Math.max(-1, Math.min(1, d.from + (d.x - e.clientX) / (fit.scale * out.reach)));
+            else {
+                if (out.reach)
+                    l.drag = Math.max(-1, Math.min(1, d.from + (d.x - e.clientX) / (fit.scale * out.reach)));
+                if (out.rise)
+                    l.raised = Math.max(0, Math.min(1, d.up + (e.clientY - d.y) / (fit.scale * out.rise)));
+            }
         }
         else if (e.pointerType === 'mouse' && zoomRef.current.z === 1) {
-            l.drag = 0;
-            l.cursor = cursorLooks((e.clientX - e.currentTarget.getBoundingClientRect().left) / size.w, 1);
+            const r = e.currentTarget.getBoundingClientRect();
+            l.drag = l.raised = 0;
+            l.cursor = cursorLooks((e.clientX - r.left) / size.w, 1);
+            l.up = cursorRises((e.clientY - r.top) / r.height);
         }
     };
     const onDown = (e) => {
@@ -431,7 +466,7 @@ export function DebugRoom() {
         // (The mouse looks around by itself, unless we're zoomed in.)
         if (e.pointerType === 'mouse' && zoomRef.current.z === 1)
             return;
-        dragging.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at: { x: e.clientX, y: e.clientY }, from: looking.current.drag, moved: false };
+        dragging.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at: { x: e.clientX, y: e.clientY }, from: looking.current.drag, up: looking.current.raised, moved: false };
         looking.current.held = true;
         e.currentTarget.setPointerCapture?.(e.pointerId);
     };
@@ -549,13 +584,13 @@ export function DebugRoom() {
                 if (b) {
                     ctx.strokeStyle = '#ffffff';
                     ctx.setLineDash([4, 3]);
-                    ctx.strokeRect((b.x - looking.current.pan + out.view.ox) * s + 0.5, (b.y + out.view.oy) * s + 0.5, b.w * s, b.h * s);
+                    ctx.strokeRect((b.x - looking.current.pan + out.view.ox) * s + 0.5, (b.y + out.view.oy + looking.current.lift) * s + 0.5, b.w * s, b.h * s);
                     ctx.setLineDash([]);
                 }
             }
             if (knobs.zones)
                 for (const z of zones.current) {
-                    const [x, y] = [(z.x - looking.current.pan + out.view.ox) * s, (z.y + out.view.oy) * s];
+                    const [x, y] = [(z.x - looking.current.pan + out.view.ox) * s, (z.y + out.view.oy + looking.current.lift) * s];
                     ctx.strokeStyle = z.kind === 'flip' ? '#f2c46d' : z.kind === 'sky' ? '#7ecbff' : '#ff6ad5';
                     ctx.strokeRect(x + 0.5, y + 0.5, z.w * s, z.h * s);
                     ctx.fillStyle = 'rgba(0,0,0,0.7)';
@@ -575,11 +610,11 @@ export function DebugRoom() {
     const here = things.kit === kit ? things : { list: [], secrets: [] };
     return (_jsxs("div", { ref: boxRef, className: `flex overflow-hidden text-xs text-stone-300 ${wide ? 'flex-row' : 'flex-col'}`, style: { height: 'calc(100dvh - var(--toy-top))', background: BAND_BG }, children: [_jsxs("div", { className: "relative shrink-0 overflow-hidden", style: size ? { width: size.w, height: size.h } : { width: '100%', height: '42%' }, children: [_jsx("div", { ref: setSceneEl, className: "absolute left-0 top-0 h-full w-full", children: _jsx(Picture, { width: out?.view.w ?? CORE_W, height: out?.view.h ?? CORE_H, scenes: scenes, label: room.label, onPointerMove: onMove, onPointerLeave: () => {
                                 setOnThing(null);
-                                looking.current.cursor = 0;
+                                looking.current.cursor = looking.current.up = 0;
                             }, onPointerDown: onDown, onPointerUp: onUp, onPointerCancel: onUp, onClick: onClick, className: "absolute left-0 top-0", style: { touchAction: 'none', cursor: grabbable ? 'grab' : onThing ? 'pointer' : zoomed ? 'move' : 'default', width: '100%', height: '100%' } }) }), (knobs.zones || held) && _jsx("canvas", { ref: over, "aria-hidden": true, className: "pointer-events-none absolute inset-0 h-full w-full" }), zoomed && (_jsxs("button", { type: "button", onClick: () => zoomTo(WHOLE), className: `${PILL} absolute bottom-3 left-3 z-10 bg-black/70`, children: [_jsx(Maximize2, { size: 14 }), " The whole room"] }))] }), _jsxs("aside", { "aria-label": "Controls", className: `min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain border-white/10 bg-[#15131b] p-4 ${wide ? 'border-l' : 'border-t'}`, children: [_jsxs("div", { className: "space-y-3", children: [_jsxs("div", { className: "flex items-center gap-2", children: [_jsxs(Link, { to: `${base}/debug`, className: PILL, children: [_jsx(ArrowLeft, { size: 14 }), " All the rooms"] }), _jsx("span", { className: "flex-1" }), _jsx("button", { type: "button", onClick: () => go(-1), "aria-label": "The room before", className: PILL, children: _jsx(ChevronLeft, { size: 14 }) }), _jsx("button", { type: "button", onClick: () => go(1), "aria-label": "The next room", className: PILL, children: _jsx(ChevronRight, { size: 14 }) })] }), _jsx("select", { value: kit, "aria-label": "Room", onChange: (e) => navigate(`${base}/debug/${e.target.value}`, { replace: true }), className: "w-full rounded border border-white/10 bg-black/40 px-2 py-2 text-sm text-stone-50 focus:border-amber-300/60 focus:outline-none", children: LISTS.map((g) => (_jsx("optgroup", { label: g.label, children: g.kits.map((k) => (_jsx("option", { value: k.id, children: k.label }, k.id))) }, g.id))) })] }), _jsxs(Block, { title: "Music", children: [_jsx(Choices, { label: "Song", value: knobs.song, of: SONGS, onPick: (song) => set({ song }) }), _jsxs("fieldset", { disabled: knobs.song === 'off', className: "space-y-1.5 disabled:opacity-40", children: [PARTS.map((p) => (_jsx(Slider, { label: p.label, value: knobs[p.id], show: `${Math.round(knobs[p.id] * 100)}%`, onChange: (v) => set({ [p.id]: v }), children: _jsx("button", { type: "button", onClick: () => only(p.id), "aria-label": `Only the ${p.label.toLowerCase()}`, className: "rounded border border-white/10 px-1.5 py-0.5 text-[11px] text-stone-400 hover:border-white/30 hover:text-stone-100", children: "only" }) }, p.id))), knobs.song === 'beat' && _jsx(Slider, { label: "Tempo", value: knobs.bpm, min: 50, max: 200, step: 1, show: String(knobs.bpm), onChange: (bpm) => set({ bpm }) })] }), _jsx("div", { className: "flex flex-wrap gap-2", children: [['Zero', 0], ['Quiet', 0.2], ['Middling', 0.6], ['Loud', 0.95]].map(([label, v]) => (_jsx("button", { type: "button", onClick: () => all(v), className: PILL, children: label }, label))) }), _jsx(Tick, { on: knobs.sways, label: "Rise and fall, as a song\u2019s do", onChange: (sways) => set({ sways }) })] }), _jsxs(Block, { title: "Hour", children: [_jsx(Slider, { label: ['Dawn', 'Day', 'Dusk', 'Night'][near], value: knobs.hour, max: 3.99, show: knobs.hour.toFixed(1), onChange: (hour) => set({ hour, runs: false }), children: _jsx("button", { type: "button", onClick: () => set({ runs: !knobs.runs }), "aria-label": knobs.runs ? 'Stop the day' : 'Let the day go by', className: PILL, children: knobs.runs ? _jsx(Pause, { size: 12 }) : _jsx(Play, { size: 12 }) }) }), _jsx(Choices, { label: "Go to", value: Number.isInteger(knobs.hour) ? knobs.hour : -1, of: ['Dawn', 'Day', 'Dusk', 'Night'].map((label, id) => ({ id, label })), onPick: (hour) => set({ hour, runs: false }) })] }), _jsxs(Block, { title: "People", children: [_jsx(Choices, { label: "How many", value: people.length, of: [0, 1, 2, 3, 4].map((id) => ({ id, label: String(id) })), onPick: howMany }), _jsx(There, { list: people.map((key) => ({ key, label: cast.find((c) => c.key === key).name })), kind: "person", held: held, onHold: setHeld, onRemove: takeOut }), people.length < Math.min(MOST_PEOPLE, cast.length) && (_jsxs("select", { value: "", "aria-label": "Put somebody in", onChange: (e) => putIn(e.target.value), className: "w-full rounded border border-white/10 bg-black/40 px-2 py-1.5 text-stone-200 focus:border-amber-300/60 focus:outline-none", children: [_jsx("option", { value: "", disabled: true, children: "Put somebody in\u2026" }), [['Your class', students], ['Stand-ins', CAST]].map(([label, who]) => {
                                         const rest = who.filter((c) => !people.includes(c.key));
                                         return rest.length ? (_jsx("optgroup", { label: label, children: rest.map((c) => (_jsx("option", { value: c.key, children: c.name }, c.key))) }, label)) : null;
-                                    })] })), people.length > 0 && _jsx("p", { className: "text-stone-400", children: "Drag somebody in the picture to stand them anywhere." }), pinned.length > 0 && (_jsxs("button", { type: "button", onClick: () => arrange(() => ({ pins: {} })), className: PILL, children: [_jsx(RotateCcw, { size: 14 }), " Back to the middle"] }))] }), _jsxs(Block, { title: "Objects", children: [_jsx(There, { list: arr.things.map((t) => ({ key: t.key, label: OBJECTS.find((o) => o.id === t.id).label })), kind: "thing", held: held, onHold: setHeld, onRemove: takeOut }), board && _jsx(BoardEditor, { kind: board.id, finish: board.finish ?? PLAIN, onChange: (finish) => arrange((a) => ({ things: a.things.map((q) => (q.key === board.key ? { ...q, finish } : q)) })) }, board.key), _jsx("div", { role: "group", "aria-label": "Put an object in", className: "flex flex-wrap gap-1.5", children: OBJECTS.map((o) => (_jsxs("button", { type: "button", disabled: arr.things.length >= MOST_THINGS || (o.id === 'string-lights' && arr.things.some((t) => t.id === o.id)), onClick: () => putThing(o.id), className: "flex items-center gap-1 rounded border border-white/10 px-2 py-1 text-stone-300 hover:border-white/30 disabled:opacity-40", children: [_jsx(Plus, { size: 11 }), " ", o.label] }, o.id))) }), _jsx("p", { className: "text-stone-400", children: "Drag them where you want them. Click skis or a snowboard to change how they look. Delete takes out the one you last clicked. What\u2019s part of the room itself stays." }), arr.things.length > 1 && (_jsxs("button", { type: "button", onClick: () => arrange(() => ({ things: [] })), className: PILL, children: [_jsx(X, { size: 14 }), " Take them all out"] }))] }), wallpaper && (_jsxs(Block, { title: "Wallpaper", children: [_jsx(Tick, { on: knobs.framed, label: "Show what will be in it", onChange: (framed) => set({ framed }) }), knobs.framed && (_jsxs(_Fragment, { children: [_jsx(Slider, { label: "Across", value: FRAME[0] - fx, min: FRAME[0] - FRAME_X[1], max: FRAME[0] - FRAME_X[0], step: 1, show: String(FRAME[0] - fx), onChange: (v) => arrange((a) => ({ frame: [FRAME[0] - v, a.frame[1]] })) }), _jsx(Slider, { label: "Up", value: fy - FRAME[1], min: FRAME_Y[0] - FRAME[1], max: FRAME_Y[1] - FRAME[1], step: 1, show: String(fy - FRAME[1]), onChange: (v) => arrange((a) => ({ frame: [a.frame[0], FRAME[1] + v] })) })] })), _jsx(Tick, { on: cycles > 0, label: "Day and night go by", onChange: (on) => setCycles(on ? usual.current : 0) }), _jsx(Slider, { label: "Per hour", value: cycles, max: MOST_CYCLES, step: 1, show: cycles ? String(cycles) : 'Off', onChange: setCycles }), cycles > 0 && (_jsx("p", { className: "tabular-nums text-stone-400", children: knobs.runs ? 'Sped up just now: stop the day, under Hour, to see it at this pace.' : `A whole day takes ${spell(3600 / cycles)}, as it’s going by here. ${['Dawn', 'Day', 'Dusk', 'Night'][(Math.floor(knobs.hour) + 1) % TIMES.length]} in ${spell((Math.floor(knobs.hour) + 1 - knobs.hour) / cycled(cycles, 1))}.` })), _jsxs("button", { type: "button", onClick: () => void saveWallpaper(), disabled: saving, className: `${PILL} border-amber-300/60 text-amber-100`, children: [saving ? _jsx(Loader2, { size: 14, className: "animate-spin" }) : _jsx(Download, { size: 14 }), " ", saving ? 'Exporting…' : 'Export to Wallpaper Engine'] }), wrong && (_jsx("p", { role: "alert", className: "text-red-300", children: wrong })), _jsx("p", { className: "text-stone-400", children: "The room as it is now: its hour (where the days begin, if they go by), people, objects, and what\u2019s switched on. It moves to whatever your computer\u2019s playing. How to add it is in the ZIP." })] })), _jsxs(Block, { title: "Things to touch", children: [_jsx(Tick, { on: knobs.zones, label: "Outline them in the room", onChange: (z) => set({ zones: z }) }), _jsx("div", { className: "flex flex-wrap gap-1.5", children: here.list.map((z) => (_jsx("button", { type: "button", "aria-pressed": z.kind === 'flip' ? !!visit.flipped[z.id] : undefined, title: z.kind === 'flip' ? 'Stays switched' : z.kind === 'sky' ? 'Moves the hour on' : 'Just moves', onClick: () => poke(zones.current.find((q) => q.id === z.id) ?? z), className: `rounded border px-2 py-1 ${visit.flipped[z.id] ? 'border-amber-300 bg-amber-300/10 text-amber-100' : onThing === z.id ? 'border-white/50 text-white' : 'border-white/10 text-stone-300 hover:border-white/30'}`, children: z.id }, z.id))) }), _jsxs("div", { className: "flex flex-wrap gap-2", children: [here.secrets.map((ids) => (_jsxs("button", { type: "button", onClick: () => reveal(ids), title: ids.join(', then '), className: PILL, children: [_jsx(Sparkles, { size: 14, className: "text-amber-200" }), " Show what\u2019s hidden"] }, ids.join()))), _jsxs("button", { type: "button", onClick: () => setAgain((v) => v + 1), className: PILL, children: [_jsx(RotateCcw, { size: 14 }), " Put it all back"] })] })] }), _jsx(Meter, {})] })] }));
+                                    })] })), people.length > 0 && _jsx("p", { className: "text-stone-400", children: "Drag somebody in the picture to stand them anywhere." }), pinned.length > 0 && (_jsxs("button", { type: "button", onClick: () => arrange(() => ({ pins: {} })), className: PILL, children: [_jsx(RotateCcw, { size: 14 }), " Back to the middle"] }))] }), _jsxs(Block, { title: "Objects", children: [_jsx(There, { list: arr.things.map((t) => ({ key: t.key, label: OBJECTS.find((o) => o.id === t.id).label })), kind: "thing", held: held, onHold: setHeld, onRemove: takeOut }), board && _jsx(BoardEditor, { kind: board.id, finish: board.finish ?? PLAIN, onChange: (finish) => arrange((a) => ({ things: a.things.map((q) => (q.key === board.key ? { ...q, finish } : q)) })) }, board.key), _jsx("div", { role: "group", "aria-label": "Put an object in", className: "flex flex-wrap gap-1.5", children: OBJECTS.map((o) => (_jsxs("button", { type: "button", disabled: arr.things.length >= MOST_THINGS || (o.id === 'string-lights' && arr.things.some((t) => t.id === o.id)), onClick: () => putThing(o.id), className: "flex items-center gap-1 rounded border border-white/10 px-2 py-1 text-stone-300 hover:border-white/30 disabled:opacity-40", children: [_jsx(Plus, { size: 11 }), " ", o.label] }, o.id))) }), _jsx("p", { className: "text-stone-400", children: "Drag them where you want them. Click skis or a snowboard to change how they look. Delete takes out the one you last clicked. What\u2019s part of the room itself stays." }), arr.things.length > 1 && (_jsxs("button", { type: "button", onClick: () => arrange(() => ({ things: [] })), className: PILL, children: [_jsx(X, { size: 14 }), " Take them all out"] }))] }), wallpaper && (_jsxs(Block, { title: "Wallpaper", children: [_jsx(Tick, { on: knobs.framed, label: "Show what will be in it", onChange: (framed) => set({ framed }) }), knobs.framed && (_jsxs(_Fragment, { children: [_jsx(Slider, { label: "Across", value: range.at[0] - fx, min: range.at[0] - range.x[1], max: range.at[0] - range.x[0], step: 1, show: String(range.at[0] - fx), onChange: (v) => arrange((a) => ({ frame: [range.at[0] - v, a.frame[1]] })) }), _jsx(Slider, { label: "Up", value: fy - range.at[1], min: range.y[0] - range.at[1], max: range.y[1] - range.at[1], step: 1, show: String(fy - range.at[1]), onChange: (v) => arrange((a) => ({ frame: [a.frame[0], range.at[1] + v] })) })] })), _jsx(Tick, { on: cycles > 0, label: "Day and night go by", onChange: (on) => setCycles(on ? usual.current : 0) }), _jsx(Slider, { label: "Per hour", value: cycles, max: MOST_CYCLES, step: 1, show: cycles ? String(cycles) : 'Off', onChange: setCycles }), cycles > 0 && (_jsx("p", { className: "tabular-nums text-stone-400", children: knobs.runs ? 'Sped up just now: stop the day, under Hour, to see it at this pace.' : `A whole day takes ${spell(3600 / cycles)}, as it’s going by here. ${['Dawn', 'Day', 'Dusk', 'Night'][(Math.floor(knobs.hour) + 1) % TIMES.length]} in ${spell((Math.floor(knobs.hour) + 1 - knobs.hour) / cycled(cycles, 1))}.` })), _jsxs("button", { type: "button", onClick: () => void saveWallpaper(), disabled: saving, className: `${PILL} border-amber-300/60 text-amber-100`, children: [saving ? _jsx(Loader2, { size: 14, className: "animate-spin" }) : _jsx(Download, { size: 14 }), " ", saving ? 'Exporting…' : 'Export to Wallpaper Engine'] }), wrong && (_jsx("p", { role: "alert", className: "text-red-300", children: wrong })), _jsx("p", { className: "text-stone-400", children: "The room as it is now: its hour (where the days begin, if they go by), people, objects, and what\u2019s switched on. It moves to whatever your computer\u2019s playing. How to add it is in the ZIP." })] })), _jsxs(Block, { title: "Things to touch", children: [_jsx(Tick, { on: knobs.zones, label: "Outline them in the room", onChange: (z) => set({ zones: z }) }), _jsx("div", { className: "flex flex-wrap gap-1.5", children: here.list.map((z) => (_jsx("button", { type: "button", "aria-pressed": z.kind === 'flip' ? !!visit.flipped[z.id] : undefined, title: z.kind === 'flip' ? 'Stays switched' : z.kind === 'sky' ? 'Moves the hour on' : 'Just moves', onClick: () => poke(zones.current.find((q) => q.id === z.id) ?? z), className: `rounded border px-2 py-1 ${visit.flipped[z.id] ? 'border-amber-300 bg-amber-300/10 text-amber-100' : onThing === z.id ? 'border-white/50 text-white' : 'border-white/10 text-stone-300 hover:border-white/30'}`, children: z.id }, z.id))) }), _jsxs("div", { className: "flex flex-wrap gap-2", children: [here.secrets.map((ids) => (_jsxs("button", { type: "button", onClick: () => reveal(ids), title: ids.join(', then '), className: PILL, children: [_jsx(Sparkles, { size: 14, className: "text-amber-200" }), " Show what\u2019s hidden"] }, ids.join()))), _jsxs("button", { type: "button", onClick: () => setAgain((v) => v + 1), className: PILL, children: [_jsx(RotateCcw, { size: 14 }), " Put it all back"] })] })] }), _jsx(Meter, {})] })] }));
 }
 /** For tests: as if just opened. */
 export const forgetKnobs = () => void (kept = FRESH);

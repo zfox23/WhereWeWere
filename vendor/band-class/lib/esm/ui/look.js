@@ -6,19 +6,31 @@
  */
 import { useEffect, useRef } from 'react';
 import { STAND } from './art/stage';
+import { fitArt } from './fit';
 /** How far it swings to each side: a quarter of what can be seen, and no more than this (px). */
 const SWING = 0.25;
 const MOST = 165;
 /** `freeW`: how much of the picture's width (CSS px, from its left) is clear. */
-export function outlook(fit, freeW) {
+export function outlook(fit, freeW, rise = 0) {
     const clear = Math.min(fit.w, freeW / fit.scale);
     const reach = Math.round(Math.min(MOST, clear * SWING));
     return {
         view: { w: fit.w, h: fit.h, ox: fit.ox, oy: fit.oy },
-        world: { w: fit.w + reach * 2, h: fit.h, ox: fit.ox + reach, oy: fit.oy, reach },
+        world: { w: fit.w + reach * 2, h: fit.h + rise, ox: fit.ox + reach, oy: fit.oy + rise, reach, ...(rise ? { rise } : {}) },
         free: { from: -fit.ox, to: clear - fit.ox },
         reach,
+        ...(rise ? { rise } : {}),
     };
+}
+/** How much of a room with something to look up at there is to see, all at once: as wide to its height as a screen, a whole number of times into a 4K one. Null: it's no taller than the rest. */
+export const wholeOf = (rise) => (rise ? { w: Math.round(((306 + rise) * 16) / 9), h: 306 + rise, ox: 240, oy: 14 + rise } : null);
+/** All of it in a box, with nowhere to look but there. */
+export function wholeOutlook(whole, boxW, boxH, free, dpr) {
+    const f = fitArt(whole.w, whole.h, boxW, boxH, free, dpr, 0.5);
+    const fit = { ...f, ox: f.ox + whole.ox, oy: f.oy + whole.oy };
+    const view = { w: fit.w, h: fit.h, ox: fit.ox, oy: fit.oy };
+    const clear = Math.min(fit.w, (free ? free.x + free.w : boxW) / fit.scale);
+    return { fit, out: { view, world: { ...view, reach: 0 }, free: { from: -fit.ox, to: clear - fit.ox }, reach: 0 } };
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /** Where the cursor looks to: `x` across the clear part (0..1). Near the middle, straight ahead; at its edges, as far as there is. */
@@ -27,6 +39,11 @@ export function cursorLooks(x, reach) {
     const v = Math.max(0, Math.abs(u) - 0.1) / 0.85;
     return Math.sign(u) * Math.min(1, v) ** 1.3 * reach;
 }
+/** How far up it looks (0..1), with the cursor `y` down the picture (0..1): not at all from the middle down, and all the way near the top. */
+export const cursorRises = (y) => {
+    const u = clamp((0.56 - y) / 0.48, 0, 1);
+    return u * u * (3 - 2 * u);
+};
 /** The most a tilted phone moves the view, of how far there is to look: just enough to feel that there's depth in it. */
 const LEAN = 0.1;
 /** How far a phone turned by `degrees` from how it's being held moves the view: hardly, and less and less. */
@@ -43,7 +60,7 @@ export function strollTo(o, pan, was) {
     const d = along - was;
     return { along, walk: Math.abs(d) < 0.35 ? 0 : d > 0 ? 1 : -1, stride: Math.floor(Math.abs(x) * 0.32) };
 }
-export const viewOf = (o, pan) => ({ ...o.view, pan: Math.round(clamp(pan, -o.reach, o.reach)) });
+export const viewOf = (o, pan, lift = 0) => ({ ...o.view, pan: Math.round(clamp(pan, -o.reach, o.reach)), ...(o.rise ? { lift: Math.round(clamp(lift, 0, o.rise)) } : {}) });
 /** However it's held for a while is straight ahead: how soon it gets used to it (ms). */
 const USED_TO = 6000;
 /** Somebody who said no to an iPhone's question isn't asked again. */

@@ -91,7 +91,7 @@ class RoomShow {
         if (rooms.some((r, i) => r.rays !== were[i]))
             this.rayed = performance.now() + Math.max(RAYS_EVERY, (performance.now() - began) * RAYS_REST);
         const main = this.room(k > 0.5 ? to : from);
-        return { px, touch: touchable(main, view?.pan ?? 0), secrets: main.c.secrets };
+        return { px, touch: touchable(main, view?.pan ?? 0, view?.lift ?? 0), secrets: main.c.secrets };
     }
     layers(shot, { both, close, rays: lit = true, shadows = true }) {
         const { hour, music, poked, who, view } = shot;
@@ -157,7 +157,7 @@ class RoomShow {
                     still(time);
                     break;
                 }
-        return { sets, touch: touchable(this.room(main), v.pan), secrets: this.room(main).c.secrets };
+        return { sets, touch: touchable(this.room(main), v.pan, v.lift ?? 0), secrets: this.room(main).c.secrets };
     }
 }
 /** A picture that's painted whole each time. */

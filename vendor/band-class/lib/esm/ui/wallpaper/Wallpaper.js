@@ -7,7 +7,7 @@ import { jsx as _jsx } from "react/jsx-runtime";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sizeIn } from '../../core/catalog';
 import { TIMES, easeHours, lightAt, musicOf, newVisit, touch } from '../art/stage';
-import { cycled, inside, personBox, presentIn } from '../arrange';
+import { cycled, inside, personBox, presentIn, wallOf } from '../arrange';
 import { Crowd } from '../crowd';
 import { devicePixelRatio } from '../fit';
 import { viewOf } from '../look';
@@ -27,7 +27,7 @@ function useScreen() {
 }
 export function Wallpaper({ scene, ear, wishes }) {
     const { w, h, dpr } = useScreen();
-    const { scale, out } = useMemo(() => wallFit(w, h, dpr, scene.frame), [w, h, dpr, scene]);
+    const { scale, out } = useMemo(() => wallFit(w, h, dpr, scene.frame, wallOf(scene.kit)), [w, h, dpr, scene]);
     const visit = useMemo(() => ({ ...newVisit(), flipped: { ...scene.flipped } }), [scene]);
     const [rev, setRev] = useState(0);
     const painter = useRef(null);
