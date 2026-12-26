@@ -3,14 +3,14 @@
  * weather, their lighting, and something for their instrument. Added to a
  * room before its light is worked out, so lamps light it and props sit in it.
  */
-import { modifierGroupOf } from '../../core/catalog';
-import { hex, mix, rng } from '../pixel';
+import { WALL_PROPS, modifierGroupOf } from '../../core/catalog';
+import { Px, hex, mix, rng } from '../pixel';
 import { bayer, vivid } from './canvas';
 import { dip } from './dance';
 import { INK, asBigAs, blob, box, ell, flat, glowAt, limb, mod, over, paint, plant, poly, ramp, shadow, wire } from './stage';
 import { bigText, cat, dog, isDark, lamp, steam } from './scenery';
-const WALL_PROPS = new Set(['poster', 'neon-sign', 'map', 'string-lights']);
-export function dressRoom(c, who) {
+/** `things`: objects put in it by hand, wherever they were wanted. */
+export function dressRoom(c, who, things = []) {
     const mods = who.scene.modifiers;
     const pick = (g) => mods.find((m) => modifierGroupOf(m) === g);
     c.live.push((p) => over(p, c.near));
@@ -25,11 +25,7 @@ export function dressRoom(c, who) {
                 onWall(c, id, ...c.wall[wall++ % c.wall.length]);
             else if (floor < c.floor.length) {
                 const [x, y] = c.floor[floor++];
-                asBigAs(c, x, y, () => {
-                    for (const s of [-1, 1])
-                        paint(c.near, limb([[x, y - 46], [x + s * 13, y]], [1.2, 1.2]), ramp('#a9744a'), { sh: 0 });
-                    onWall(c, id, x, y - 54, c.near);
-                });
+                onEasel(c, id, x, y);
             }
         }
         else if (floor < c.floor.length) {
@@ -38,8 +34,49 @@ export function dressRoom(c, who) {
         }
     }
     asBigAs(c, c.gear[0], c.gear[1], () => gear(c, who.instrument));
+    for (const t of things)
+        put(c, t);
     lighting(c, pick('light') ?? 'natural');
     weather(c, pick('weather') ?? 'clear');
+}
+function onEasel(c, id, x, y) {
+    asBigAs(c, x, y, () => {
+        for (const s of [-1, 1])
+            paint(c.near, limb([[x, y - 46], [x + s * 13, y]], [1.2, 1.2]), ramp('#a9744a'), { sh: 0 });
+        onWall(c, id, x, y - 54, c.near);
+    });
+}
+/** Room for the largest of them, about its foot. */
+const [PUT_W, PUT_H, PUT_UP] = [260, 190, 140];
+/**
+ * An object put somewhere by hand: a picture of its own, with what moves on it,
+ * so that whoever stands behind it is behind it (see `Placed`). What hangs on
+ * a wall is part of the wall.
+ */
+function put(c, { id, ...at }) {
+    const [x, y] = [Math.round(at.x), Math.round(at.y)];
+    if (id === 'string-lights')
+        return stringLights(c);
+    const hung = WALL_PROPS.has(id);
+    if (hung && !c.outdoors)
+        return onWall(c, id, x, y);
+    const { near } = c;
+    const px = new Px(PUT_W, PUT_H);
+    [px.ox, px.oy] = [PUT_W / 2 - x, PUT_UP - y];
+    const [live, emit] = [c.live.length, c.emitNear.length];
+    c.near = px;
+    if (hung)
+        onEasel(c, id, x, y);
+    else
+        asBigAs(c, x, y, () => onFloor(c, id, x, y));
+    c.near = near;
+    c.placed.push({ foot: y, px, live: c.live.splice(live), emit: c.emitNear.splice(emit) });
+    // On the ground, it throws a shadow like the rest.
+    const { ground, fg } = c;
+    if (!ground?.at[(Math.round(y) + fg.oy) * fg.w + Math.round(x) + fg.ox])
+        return;
+    const [x0, y0] = [Math.round(fg.ox - px.ox), Math.round(fg.oy - px.oy)];
+    ground.uprights.push({ x: x0, y: y0, w: PUT_W, h: PUT_UP + 1, foot: y0 + PUT_UP, solid: (i, j) => i >= x0 && j >= y0 && i < x0 + PUT_W && j < y0 + PUT_H && px.data[((j - y0) * PUT_W + i - x0) * 4 + 3] > 200 });
 }
 function stringLights(c) {
     const y = Math.max(c.T, 0) + 8;

@@ -8,7 +8,7 @@ import type { Character } from '../core/state';
 import type { Camper } from './art/camp';
 import type { BoardSong, ClassFrame, ClassStudent, Seat } from './art/classroom';
 import type { Palette } from './art/figure';
-import { type Frame, type Music, type Time, type Touchable, type View, type Who } from './art/stage';
+import { type Frame, type Music, type Thing, type Time, type Touchable, type View, type Who } from './art/stage';
 import type { Px, RGB } from './pixel';
 type Flipped = Record<string, boolean>;
 /** What a picture is painted for: when any of it changes, it's painted again. */
@@ -20,7 +20,8 @@ export type Setting =
     pal: Palette;
     seed: number;
     world?: Frame;
-    flipped: Flipped;
+    flipped: Flipped; /** Objects put in it by hand. */
+    things?: Thing[];
     cast?: {
         key: string;
         character: Character;

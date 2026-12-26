@@ -14,7 +14,4 @@
  * tilted phone looks around it (look.ts). The wheel, or two fingers, zoom in on
  * it; then a drag moves about in it, and past its edge looks further round.
  */
-import { type Character } from '../core/state';
-/** A room that's nobody's home, just as it is. */
-export declare const publicRoom: (kit: string) => Character;
 export default function StudentPage(): import("react").JSX.Element;

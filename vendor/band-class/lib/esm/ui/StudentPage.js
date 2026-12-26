@@ -20,7 +20,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { BookOpen, BookText, ChevronUp, Dices, Maximize, MessageCircle, MessageCircleQuestion, Pause, PenLine, Pencil, Play, RefreshCw, Search, Settings } from 'lucide-react';
 import { Cover } from './Cover';
 import { INSTRUMENTS, STORY_SECTIONS, sizeIn } from '../core/catalog';
-import { defaultCharacter, effectiveItems, hashString } from '../core/state';
+import { effectiveItems, hashString } from '../core/state';
 import { isFull, residentOf, sentUntil, whereEveryoneIs, whoIsIn } from '../core/rounds';
 import { SongMix, requestSound, takeHandoff } from './audio';
 import { SettingsDialog } from './SettingsDialog';
@@ -45,10 +45,12 @@ import { Painter } from './painter';
 import { heardOf } from './shot';
 import { devicePixelRatio, fitArt, useBoxSize } from './fit';
 import { Crowd } from './crowd';
+import { drawn } from './drawn';
 import { dragBy, pinch, zoomAt } from './zoom';
 import { RoundsEditor, Spaces, WhereLine, moversOf } from './Rounds';
 import { cursorLooks, glide, outlook, tiltLooks, useTilt, viewOf } from './look';
 import { fallbackPalette } from './palette';
+import { publicRoom } from './publicRoom';
 import { AMBER, STORY } from './theme';
 import { ReadToHere, UNRECORDED, track, useTrackOnce } from './track';
 import { useBandContext } from './useBand';
@@ -81,10 +83,6 @@ const visitOf = (id) => {
 /** How often it's asked where everyone is (ms); and how long to wait for somebody to have walked out of the picture, at most. */
 const CHECK = 10_000;
 const WALK_OUT = 9000;
-/** As much of a character as is drawn: the painters needn't be sent their stories. */
-const drawn = (c) => ({ ...defaultCharacter('drawn'), instrument: c.instrument, look: c.look, moods: c.moods, scene: c.scene });
-/** A room that's nobody's home, just as it is. */
-export const publicRoom = (kit) => ({ ...defaultCharacter(kit), instrument: 'drums', scene: { kit, modifiers: ['clear', 'natural'] } });
 /** A ring round a play button, filling as the song plays (drawn straight to the SVG, not through React). */
 function ProgressRing({ mix, songKey }) {
     const arc = useRef(null);

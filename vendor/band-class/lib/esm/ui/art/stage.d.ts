@@ -108,6 +108,19 @@ export interface Frame {
     /** How far there is to look, to either side (none, if not said). */
     reach?: number;
 }
+/** An object put in a room by hand: which (a prop's id, in the catalog), and where its foot is; the top middle of what hangs on a wall. */
+export interface Thing {
+    id: string;
+    x: number;
+    y: number;
+}
+/** One that's been put there: its picture, once it's lit; what moves on it; and where its foot is, for who's in front of whom. */
+export interface Placed {
+    foot: number;
+    px: Px;
+    live: ((p: Px, m: Music) => void)[];
+    emit: ((p: Px) => void)[];
+}
 export interface Ctx {
     time: Time;
     pal: Palette;
@@ -131,6 +144,8 @@ export interface Ctx {
     inside: Set<(p: Px, m: Music) => void>;
     live: ((p: Px, m: Music) => void)[];
     front: ((p: Px, m: Music) => void)[];
+    /** What's been put there by hand, among whoever's there. */
+    placed: Placed[];
     figure: FigureLight;
     /** Is a thing that can be switched on? `usual`: how it is before anyone touches it. */
     is: (id: string, usual?: boolean) => boolean;

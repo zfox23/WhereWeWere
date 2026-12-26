@@ -97,6 +97,8 @@ declare class Graphics {
     private snapshot;
     private started;
     readings: Readings;
+    /** What moves is never painted more often than this (a second), whatever the level: a wallpaper is told how often it may be. */
+    most: number;
     private frames;
     private painted;
     private since;

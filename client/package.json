@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build && vite build -c vite.toy-export.config.ts && vite build -c vite.toy-site.config.ts",
+    "build": "tsc -b && vite build && vite build -c vite.toy-export.config.ts && vite build -c vite.toy-site.config.ts && vite build -c vite.wallpaper.config.ts",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

@@ -56,6 +56,8 @@ export interface KitItem extends CatalogItem {
 export declare const KITS: KitItem[];
 /** How big people are in a room (see `KitItem.size`). */
 export declare const sizeIn: (kit: string) => number;
+/** Props that hang on a wall; where there's none, out of doors, they stand on an easel (but for the lights, which go right across). */
+export declare const WALL_PROPS: ReadonlySet<string>;
 /** Rooms by category, each category's by name (as they're called now: people rename them), so one is quick to find. */
 export declare function kitsByCategory<T extends {
     id: string;

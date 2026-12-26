@@ -100,6 +100,8 @@ export const KITS = [
 const sizes = new Map(KITS.map((k) => [k.id, k.size ?? 1]));
 /** How big people are in a room (see `KitItem.size`). */
 export const sizeIn = (kit) => sizes.get(kit) ?? 1;
+/** Props that hang on a wall; where there's none, out of doors, they stand on an easel (but for the lights, which go right across). */
+export const WALL_PROPS = new Set(['poster', 'neon-sign', 'map', 'string-lights']);
 const categoryOf = new Map(KITS.map((k) => [k.id, k.category]));
 /** Rooms by category, each category's by name (as they're called now: people rename them), so one is quick to find. */
 export function kitsByCategory(kits) {

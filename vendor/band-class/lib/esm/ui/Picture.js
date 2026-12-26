@@ -83,7 +83,7 @@ function Layered({ scenes, width: _w, height: _h, label, style, className = '', 
                     return;
                 graphics.paint(f.ms);
                 // As often as is wanted, so long as the worker's idle a quarter of the time: a phone kept flat out gets hot, and slows.
-                due = t + Math.max(1000 / (still ? 10 : q.paints) - 3, f.ms / 0.75);
+                due = t + Math.max(1000 / (still ? 10 : Math.min(q.paints, graphics.most)) - 3, f.ms / 0.75);
                 if (f.turn !== turn) {
                     turn = f.turn;
                     graphics.settle(performance.now());

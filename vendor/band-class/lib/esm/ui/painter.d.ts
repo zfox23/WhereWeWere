@@ -40,6 +40,8 @@ export interface RayFrame {
 }
 /** For tests: as if just opened. */
 export declare const forgetBrowser: () => undefined;
+/** For a page that has to start them some other way (one opened off a disk: wallpaper/). */
+export declare const workersFrom: (make: () => Worker) => undefined;
 export declare class Painter {
     private quick;
     private full;

@@ -70,6 +70,18 @@ export interface BandUiHost {
         onBusy?: (what: string | null) => void;
     }>;
     usePageTitle: (title: string) => void;
+    /**
+     * For saving a room as a wallpaper (wallpaper/export.ts), if the app can:
+     * the code it runs on (wallpaper/index.tsx, all in one script), and a way
+     * to give someone files, in a ZIP of this name.
+     */
+    wallpaper?: {
+        code: () => Promise<Uint8Array<ArrayBuffer>>;
+        save: (files: {
+            path: string;
+            bytes: Uint8Array<ArrayBuffer>;
+        }[], name: string) => void;
+    };
     links: AppLinks | null;
     /** Small print over the class's name, e.g. "Data Toys · Band Class". */
     eyebrow: string;

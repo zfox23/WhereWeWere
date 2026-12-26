@@ -22,6 +22,9 @@ const RAYS_IDLE = 500;
 let bitmaps = null;
 /** For tests: as if just opened. */
 export const forgetBrowser = () => void (bitmaps = null);
+let newWorker = () => new Worker(new URL('./room.worker.js', import.meta.url), { type: 'module' });
+/** For a page that has to start them some other way (one opened off a disk: wallpaper/). */
+export const workersFrom = (make) => void (newWorker = make);
 /** A worker, and what's been asked of it. */
 class Hand {
     worker;
@@ -30,7 +33,7 @@ class Hand {
     /** The turn of each setting it's been given, by the number it was asked with. */
     turns = new Map();
     constructor(onLost) {
-        this.worker = new Worker(new URL('./room.worker.js', import.meta.url), { type: 'module' });
+        this.worker = newWorker();
         this.worker.onmessage = ({ data }) => {
             this.waiting.get(data.n)?.(data);
             this.waiting.delete(data.n);

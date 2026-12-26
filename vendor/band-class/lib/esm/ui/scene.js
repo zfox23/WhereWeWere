@@ -41,7 +41,7 @@ class RoomShow {
         let r = this.painted.get(time);
         if (!r) {
             const s = this.setting;
-            this.painted.set(time, (r = roomFor(s.character, s.pal, s.seed, s.world, { ...newVisit(), flipped: s.flipped }, time)));
+            this.painted.set(time, (r = roomFor(s.character, s.pal, s.seed, s.world, { ...newVisit(), flipped: s.flipped }, time, s.things)));
             airOf(r);
         }
         return r;

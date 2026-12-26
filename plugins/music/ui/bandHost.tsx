@@ -9,8 +9,10 @@ import { BandClass, OpenClass, configureBand, snapshotBand, type ShellProps } fr
 import type { ToySnapshotContext } from 'wwp-shared';
 import { jobs, request } from '../../../client/src/api/client';
 import { ToyExportButton } from '../../../client/src/toyExport/ToyExportButton';
+import { download, runtimeFile } from '../../../client/src/toyExport/files';
 import { ToyShell } from '../../../client/src/toyExport/ToyShell';
 import { isToyExport, isToySite, toyAssetUrl, toyExportExtra } from '../../../client/src/toyExport/mode';
+import { zip } from '../../../client/src/toyExport/zip';
 import { usePageTitle } from '../../../client/src/utils/pageTitle';
 import { albumArtUrl, previewAudioUrl } from './api';
 import { albumPath, artistPath, genrePath, songPath } from './links';
@@ -49,6 +51,10 @@ configureBand({
   Shell,
   ExportButton: ToyExportButton,
   usePageTitle,
+  wallpaper: {
+    code: async () => new Uint8Array(await (await runtimeFile('wallpaper/wallpaper.js')).arrayBuffer()),
+    save: (files, name) => download(zip(files), name),
+  },
   links: {
     song: songPath,
     artist: artistPath,

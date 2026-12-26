@@ -48,7 +48,27 @@ In all but basic, looking around runs at the screen's own rate.
 
 A toy fills the window, without WhereWeWere's header, and links to one open in a new tab.
 
-To try the rooms out, open **Settings › Debug › All the rooms** (`/toys/band/debug`). It lists every room, and each opens by itself with sliders for the bass, mids, highs, energy, tempo and hour, up to four people, outlines of what can be clicked, and a button that shows what's hidden. Nothing done there is saved.
+To try the rooms out, open **Settings › Debug › All the rooms** (`/toys/band/debug`). It lists every room, and each opens by itself with sliders for the bass, mids, highs, energy, tempo and hour, up to four people, outlines of what can be clicked, and a button that shows what's hidden. Nothing done there touches your class.
+
+### Arranging a room
+
+On a room's debug page:
+
+- **People:** choose from your own students or the stand-ins under **Put somebody in**, then drag them in the picture to stand them anywhere. **Back to the middle** undoes that.
+- **Objects:** click one to put it in, then drag it. Click it and press Delete, or use its ×, to take it out. What's painted as part of the room (Tahoe's lodge, its snowman) can't be moved or taken out.
+- Whoever stands lower in the picture is in front. Where things are is kept in that browser, for each room.
+
+### A room as a wallpaper
+
+**Export to Wallpaper Engine**, on the same page, saves the room as it is there: its hour, people, objects, and what's switched on. Tick **Show what will be in it** to see and shift the frame. It's the room running live, not a video, so it moves to whatever the computer is playing.
+
+1. Unzip it into `wallpaper_engine\projects\myprojects`, so that there's `myprojects\band-class-<room>\project.json`. (Wallpaper Engine doesn't say that it can open a ZIP itself.)
+2. Restart Wallpaper Engine. The wallpaper is under **Installed**.
+3. Set Wallpaper Engine's frame rate to 60, and see that audio recording is on.
+
+Its settings there: the time of day (or the time it is), how strongly it answers music, dancing earlier or later (for wireless headphones), and detail. It takes a few seconds to find a new song's beat, and now and then finds the off-beat. Students' looks are in the files, but not their names or stories.
+
+The code it runs on is built by `client/vite.wallpaper.config.ts`; everything else is in `src/ui/wallpaper` in the Band Class repo.
 
 ## The classroom
 
@@ -103,7 +123,7 @@ Band Class asks its host app for whatever it can't know. A standalone app would 
 |---|---|
 | `plugins/music/services/bandHost.ts` | The server's half (`BandHost`): people, plays, life data, LLM, jobs, covers and previews; search history and embeddings for the Search Constellation |
 | `plugins/music/services/bandData.ts`, `bandLife.ts` | The queries behind it |
-| `plugins/music/ui/bandHost.tsx` | The browser's half (`BandUiHost`): API addresses, page frame, links into the app, Export |
+| `plugins/music/ui/bandHost.tsx` | The browser's half (`BandUiHost`): API addresses, page frame, links into the app, Export, wallpapers |
 | `plugins/music/toys.tsx`, `services/bandNeeds.ts` | The toy's gallery card, public page, and the data it needs |
 | `plugins/music/ui/BandSharing.tsx` | Its section in Settings → Sharing |
 

@@ -177,6 +177,8 @@ class Graphics {
     snapshot = nowAt('high');
     started = false;
     readings = { fps: 0, paint: 0, paints: 0 };
+    /** What moves is never painted more often than this (a second), whatever the level: a wallpaper is told how often it may be. */
+    most = Infinity;
     frames = 0;
     painted = 0;
     since = 0;

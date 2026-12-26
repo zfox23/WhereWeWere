@@ -21,6 +21,10 @@
       "require": "./lib/cjs/server/index.js",
       "import": "./lib/esm/server/index.js"
     },
+    "./wallpaper": {
+      "types": "./lib/esm/ui/wallpaper/index.d.ts",
+      "import": "./lib/esm/ui/wallpaper/index.js"
+    },
     "./ui": {
       "types": "./lib/esm/ui/index.d.ts",
       "import": "./lib/esm/ui/index.js"
@@ -65,5 +69,5 @@
       "optional": true
     }
   },
-  "builtFrom": "4d228e0"
+  "builtFrom": "b998e2c"
 }

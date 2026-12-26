@@ -146,7 +146,7 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
         time, pal, seed,
         L: -f.ox, R: f.w - f.ox, T: -f.oy, B: f.h - f.oy,
         bg: sized(f), fg: sized(f), near: sized(f),
-        lights: [], ambient: [255, 255, 255], emit: [], emitNear: [], liveBg: [], inside: new Set(), live: [], front: [],
+        lights: [], ambient: [255, 255, 255], emit: [], emitNear: [], liveBg: [], inside: new Set(), live: [], front: [], placed: [],
         figure: { ambient: [255, 255, 255], rim: { col: [255, 255, 255], a: 0.2, side: 1 } },
         is: (id, usual = true) => usual !== !!visit?.flipped[id],
         touch: [], secrets: [], floor: [[60, 286], [420, 284], [100, 294], [380, 294]], wall: [[240, 60]], gear: [308, 280], size: 1,
@@ -171,6 +171,13 @@ export function buildRoom(art, time, pal, seed, f = CORE, visit, dress) {
         relight(c.near, c.ambient, lights);
         for (const e of c.emitNear)
             e(c.near);
+        for (const t of c.placed) {
+            relight(t.px, c.ambient, c.lights.map((l) => ({ ...l, x: l.x + t.px.ox, y: l.y + t.px.oy })));
+            for (const e of t.emit)
+                e(t.px);
+            byRows(t.px);
+        }
+        c.placed.sort((a, b) => a.foot - b.foot);
     }
     relight(c.close, c.ambient.map((v) => v * 0.62), []);
     fillGaps(c.bg);
@@ -562,13 +569,24 @@ function perform(room, who, m, hours, v, easel, o) {
     c.live.forEach((d, i) => draw(`live${i}`, near, d, 'main'));
     // (Whoever stands in front of it all.)
     p = near(o.each ? 'top' : 'main');
+    let put = 0;
+    /** Objects put there by hand, as far forward as this. */
+    const upTo = (foot) => {
+        for (; put < c.placed.length && c.placed[put].foot <= foot; put++) {
+            over(p, c.placed[put].px);
+            for (const d of c.placed[put].live)
+                d(p, m);
+        }
+    };
     for (const f of there) {
+        upTo(f.y);
         // Touched, they hop.
         const s = f.other ? Infinity : m.since('student');
         const hop = s < 0.5 ? Math.round(9 * c.size * Math.sin((s / 0.5) * Math.PI)) : 0;
         shadow(p, f.x, f.y, Math.round(20 * c.size) - (hop >> 1));
         p.blit(f.px, f.x - f.px.ox, f.y - f.px.oy - hop);
     }
+    upTo(Infinity);
     // (With nowhere to look, as in a thumbnail, what's at the edges would only be in the way.)
     const close = !!c.reach && o.close;
     if (close && o.still)

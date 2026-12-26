@@ -11,7 +11,7 @@
  * (see CatalogOverrides in state.ts).
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.LOOK_KINDS = exports.CATALOG = exports.STORY_SECTIONS = exports.FORMS = exports.COLOUR_PARTS = exports.SKIN_TONES = exports.MAX_EXTRAS = exports.ACCESSORIES = exports.HAIR_COLORS = exports.HAIR_STYLES = exports.INSTRUMENT_FINISHES = exports.INSTRUMENT_MODELS = exports.FACIAL_HAIR = exports.PATTERNS = exports.LAYERS = exports.SHOES = exports.BOTTOMS = exports.HEIGHTS = exports.BUILDS = exports.OUTFITS = exports.INSTRUMENTS = exports.MODIFIERS = exports.MODIFIER_GROUPS = exports.sizeIn = exports.KITS = exports.KIT_CATEGORIES = void 0;
+exports.LOOK_KINDS = exports.CATALOG = exports.STORY_SECTIONS = exports.FORMS = exports.COLOUR_PARTS = exports.SKIN_TONES = exports.MAX_EXTRAS = exports.ACCESSORIES = exports.HAIR_COLORS = exports.HAIR_STYLES = exports.INSTRUMENT_FINISHES = exports.INSTRUMENT_MODELS = exports.FACIAL_HAIR = exports.PATTERNS = exports.LAYERS = exports.SHOES = exports.BOTTOMS = exports.HEIGHTS = exports.BUILDS = exports.OUTFITS = exports.INSTRUMENTS = exports.MODIFIERS = exports.MODIFIER_GROUPS = exports.WALL_PROPS = exports.sizeIn = exports.KITS = exports.KIT_CATEGORIES = void 0;
 exports.kitsByCategory = kitsByCategory;
 exports.cleanExtras = cleanExtras;
 exports.inCatalog = inCatalog;
@@ -109,6 +109,8 @@ const sizes = new Map(exports.KITS.map((k) => [k.id, k.size ?? 1]));
 /** How big people are in a room (see `KitItem.size`). */
 const sizeIn = (kit) => sizes.get(kit) ?? 1;
 exports.sizeIn = sizeIn;
+/** Props that hang on a wall; where there's none, out of doors, they stand on an easel (but for the lights, which go right across). */
+exports.WALL_PROPS = new Set(['poster', 'neon-sign', 'map', 'string-lights']);
 const categoryOf = new Map(exports.KITS.map((k) => [k.id, k.category]));
 /** Rooms by category, each category's by name (as they're called now: people rename them), so one is quick to find. */
 function kitsByCategory(kits) {
