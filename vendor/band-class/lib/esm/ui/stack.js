@@ -52,8 +52,10 @@ function fill(el, { image, w, h }) {
  * (They aren't slid along with the sun meanwhile: what cuts them stays where it
  * is, so they turn about that, and sliding only puts them further out.)
  */
-const BLEND = 220;
+const BLEND = 600;
 const BLEND_FIRST = 60;
+/** After longer than this they aren't keeping up with anything: it's the first of some new ones. */
+const BLEND_GAP = 900;
 /** Everything that makes up one time of day in one room, as painted for one setting. */
 class Group {
     el;
@@ -83,7 +85,7 @@ class Group {
     /** Rays come all together, and fade in over the last ones, so that few of them do for smooth. `t`: ms. */
     shine(sheets, t) {
         const gap = t - this.blend.at;
-        this.blend = { at: t, for: this.rays.size ? (gap > BLEND * 2 ? BLEND_FIRST : Math.min(gap, BLEND)) : 0 };
+        this.blend = { at: t, for: this.rays.size ? (gap > BLEND_GAP ? BLEND_FIRST : Math.min(gap, BLEND)) : 0 };
         for (const s of sheets) {
             const r = this.rays.get(s.slot);
             const next = r?.was ?? this.canvas(s.z, 'transform, opacity');

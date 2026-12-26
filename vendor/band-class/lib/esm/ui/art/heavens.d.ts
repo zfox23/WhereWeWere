@@ -76,8 +76,8 @@ export declare const bodyZone: (n: Now, r: number) => {
 export declare function newHeaven(p: Px, arc: Arc, r: number): Heaven;
 /** Remember part of the sky as painted so far: `bare` before its clouds go on, then with them. */
 export declare function skyPainted(h: Heaven, p: Px, x: number, y: number, w: number, hh: number, bare: boolean): void;
-/** With the sky painted: how much shows through its clouds. */
-export declare function findOpen(h: Heaven): void;
+/** With the sky painted (`w` across): how much shows through its clouds. */
+export declare function findOpen(h: Heaven, w: number): void;
 /** Points over the face of the sun or moon, for telling how much of it can be seen. */
 export declare const FACE: readonly (readonly [number, number])[];
 /** How far from its middle the sun or moon and its glow reach (px). */
@@ -85,7 +85,12 @@ export declare const bodyReach: (r: number) => {
     x: number;
     y: number;
 };
-/** Draw the sun or moon, and the glow round it, wherever there's sky: what stands in front of it is laid over them after. */
+/**
+ * Draw the sun or moon, and the glow round it, wherever there's sky: what
+ * stands in front of it is laid over them after. It's where it is, not at the
+ * nearest whole pixel: each one at its edge has as much of it as falls there, so
+ * it floats over them where it would hop from one to the next.
+ */
 export declare function drawBody(p: Px, h: Heaven, n: Now, world: Px): void;
 /** Something upright that throws a shadow: which of its pixels are solid, and the row its foot is on (canvas coordinates). */
 export interface Upright {

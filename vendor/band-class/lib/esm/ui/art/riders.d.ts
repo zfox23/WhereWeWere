@@ -11,6 +11,7 @@
  * edge), `d` down it, both in halves of its width (HALF metres).
  */
 import { Px, type RGB } from '../pixel';
+export declare const FAR: number;
 /** How far down it goes: on past where our own bit of snow hides it. */
 export declare const LONG: number;
 /** Px to the unit, `d` down. */
@@ -52,5 +53,12 @@ export declare function riding(r: Rider, t: number): At | null;
 export declare function clearance(a: At, b: At): number;
 /** Everybody who comes down in a round, each with a time to set off when their way's clear. */
 export declare function riders(): Rider[];
+/** What somebody has on. */
+export declare const coloursOf: ({ k, style }: Pick<Rider, 'style' | 'k'>) => {
+    jacket: RGB;
+    legs: RGB;
+    hat: RGB;
+    plank: RGB;
+};
 /** Somebody coming down, `h` px tall, their feet at (x, y). `lit`: what the light makes of a colour. `spray` 0..1. */
 export declare function drawRider(p: Px, x: number, y: number, h: number, r: Pick<Rider, 'style' | 'k'>, a: At, lit: (c: RGB) => RGB, clock: number, spray: number): void;

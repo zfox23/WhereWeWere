@@ -121,7 +121,8 @@ class RoomShow {
             const sent = this.sent.get(time);
             const now = once ?? live(time);
             const pieces = now.filter((q) => 'px' in q);
-            const sun = hour.toFixed(3);
+            // (Finely: a day may take an hour to go by, and the sun shouldn't move in steps.)
+            const sun = String(Math.round(hour * 3000));
             if (sent.sun !== sun) {
                 sent.sun = sun;
                 const q = sunPiece(room, hour);

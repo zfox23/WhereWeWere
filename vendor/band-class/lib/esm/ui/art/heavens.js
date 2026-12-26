@@ -66,17 +66,36 @@ export function skyPainted(h, p, x, y, w, hh, bare) {
         }
 }
 const apart = (a, b) => Math.abs((a & 255) - (b & 255)) + Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)) + Math.abs(((a >> 16) & 255) - ((b >> 16) & 255));
-/** With the sky painted: how much shows through its clouds. */
-export function findOpen(h) {
-    for (let i = 0; i < h.open.length; i++)
-        if (h.bare[i])
-            h.open[i] = 255 * (1 - 0.8 * Math.min(1, apart(h.clouded[i], h.bare[i]) / 130));
+/** With the sky painted (`w` across): how much shows through its clouds. */
+export function findOpen(h, w) {
+    const cloudy = (i) => h.bare[i] && h.clouded[i] !== h.bare[i];
+    const round = [-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1];
+    for (let i = 0; i < h.open.length; i++) {
+        if (!h.bare[i])
+            continue;
+        // (A pixel of cloud by itself is the ragged edge of one: over the moon it would only look like a hole in it.)
+        let near = 0;
+        if (cloudy(i))
+            for (const o of round)
+                if (cloudy(i + o))
+                    near++;
+        h.open[i] = near < 2 ? 255 : 255 * (1 - 0.8 * Math.min(1, apart(h.clouded[i], h.bare[i]) / 130));
+    }
 }
 /** Points over the face of the sun or moon, for telling how much of it can be seen. */
 export const FACE = [-2, -1, 0, 1, 2].flatMap((b) => [-2, -1, 0, 1, 2].filter((a) => a * a + b * b <= 5).map((a) => [a / 2, b / 2]));
 /** How far from its middle the sun or moon and its glow reach (px). */
 export const bodyReach = (r) => ({ x: Math.round(r * 9) + 1, y: Math.round(r * 6) + 1 });
-/** Draw the sun or moon, and the glow round it, wherever there's sky: what stands in front of it is laid over them after. */
+/** Each pixel of the sun's or moon's face is looked at in this many places each way. */
+const FINE = 4;
+/** Shades of the glow round it, from none to all. */
+const SHADES = 20;
+/**
+ * Draw the sun or moon, and the glow round it, wherever there's sky: what
+ * stands in front of it is laid over them after. It's where it is, not at the
+ * nearest whole pixel: each one at its edge has as much of it as falls there, so
+ * it floats over them where it would hop from one to the next.
+ */
 export function drawBody(p, h, n, world) {
     // (`p` shows a part of the world; the sky was painted for all of it.)
     const [dx, dy] = [world.ox - p.ox, world.oy - p.oy];
@@ -84,75 +103,85 @@ export function drawBody(p, h, n, world) {
     const sun = n.kind === 'sun';
     if (!sun && h.moonless)
         return;
-    const cx = Math.round(n.x + p.ox);
-    const cy = Math.round(n.y + p.oy);
+    const cx = n.x + p.ox;
+    const cy = n.y + p.oy;
     const d = p.data;
     const up = clamp(n.high / 0.6);
     const copper = h.copper && !sun;
     const col = sun ? h.own?.glow ?? mix([255, 150, 84], [255, 246, 208], up) : copper ? [200, 90, 60] : [120, 130, 220];
-    const rx = Math.round(h.r * (sun ? 9 - 4 * up : copper ? 3 : 4));
-    const ry = Math.round(h.r * (sun ? 6 - up : copper ? 3 : 4));
+    const rx = h.r * (sun ? 9 - 4 * up : copper ? 3 : 4);
+    const ry = h.r * (sun ? 6 - up : copper ? 3 : 4);
     const over = h.eclipse && sun ? eclipsed(n) : null;
     const a0 = (sun ? 0.85 : copper ? 0.4 : 0.55) * n.a * (over ? 1 - 0.9 * over.dark : 1);
-    for (let y = Math.max(0, cy - ry); y < Math.min(p.h, cy + ry); y++)
-        for (let x = Math.max(0, cx - rx); x < Math.min(p.w, cx + rx); x++) {
+    for (let y = Math.max(0, Math.floor(cy - ry)); y < Math.min(p.h, cy + ry); y++)
+        for (let x = Math.max(0, Math.floor(cx - rx)); x < Math.min(p.w, cx + rx); x++) {
             const i = y * p.w + x;
             if (!openAt(x, y))
                 continue;
             const q = Math.sqrt(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2);
             if (q >= 1)
                 continue;
-            const v = (1 - q) * (1 - q) * (0.6 + 0.4 * (1 - q)) * 6;
+            const v = (1 - q) * (1 - q) * (0.6 + 0.4 * (1 - q)) * SHADES;
             const b = Math.floor(v);
-            const f = ((v - b > bayer(x, y) ? b + 1 : b) / 6) * a0;
+            const f = ((v - b > bayer(x, y) ? b + 1 : b) / SHADES) * a0;
             if (p.glass)
                 shine(d, i * 4, col[0] * f, col[1] * f, col[2] * f);
             else
                 for (let k = 0; k < 3; k++)
                     d[i * 4 + k] += (255 - d[i * 4 + k]) * (col[k] / 255) * f;
         }
-    const R = sun ? Math.round(h.r * (over ? 1 : 1.25 - 0.4 * up)) : h.r;
+    const R = sun ? h.r * (over ? 1 : 1.25 - 0.4 * up) : h.r;
     const face = sun ? h.own?.face ?? mix([255, 226, 164], [255, 250, 224], up) : [0, 0, 0];
     const pale = ramp('#efe8d2');
-    for (let b = -R; b <= R; b++)
-        for (let a = -R; a <= R; a++) {
-            if (a * a + b * b > (R + 0.35) ** 2)
-                continue;
-            const [x, y] = [cx + a, cy + b];
-            if (x < 0 || y < 0 || x >= p.w || y >= p.h)
-                continue;
-            const i = y * p.w + x;
+    const [red, gold, spot] = [hex('#a8482c'), hex('#e08a54'), hex('#cfc5b4')];
+    /** What colour it is, this far from its middle; null where it's (still) sky; and how much of that there is. */
+    let some = 1;
+    const at = (a, b) => {
+        if (a * a + b * b > (R + 0.35) ** 2)
+            return null;
+        some = 1;
+        if (over && (a - over.aside * 2 * R) ** 2 + (b + over.aside * 0.5 * R) ** 2 <= (R + 0.6) ** 2) {
+            // The moon: only more sky, until it's all there is.
+            if (over.total <= 0)
+                return null;
+            some = over.total;
+            return [8, 12, 22];
+        }
+        if (copper)
+            return mix(mix(red, gold, 0.5 + 0.5 * Math.sin(a * 0.7 + 2) * Math.cos(b * 0.6)), [255, 236, 214], Math.min(0.9, Math.max(0, (a - b) / 21 - 0.35) * 1.3));
+        if (sun)
+            return face;
+        if (R > 8)
+            for (const [u, v, q] of [[-5, -3, 3], [4, 5, 2], [3, -6, 1]])
+                if ((a - u) ** 2 + (b - v) ** 2 <= (q + 0.35) ** 2)
+                    return spot;
+        const s = Math.round(R / 3);
+        return (a + s * 0.8) ** 2 + (b + s * 0.6) ** 2 > (R + 0.35) ** 2 ? pale[1] : pale[2];
+    };
+    for (let y = Math.max(0, Math.floor(cy - R - 1)); y < Math.min(p.h, cy + R + 2); y++)
+        for (let x = Math.max(0, Math.floor(cx - R - 1)); x < Math.min(p.w, cx + R + 2); x++) {
             const o = openAt(x, y) / 255;
             if (!o)
                 continue;
-            let c = face;
-            if (over && (a - over.aside * 2 * R) ** 2 + (b + over.aside * 0.5 * R) ** 2 <= (R + 0.6) ** 2) {
-                // The moon: only more sky, until it's all there is.
-                if (over.total <= 0)
-                    continue;
-                const v = o * over.total;
-                if (p.glass)
-                    lay(d, i * 4, 8, 12, 22, v);
-                else
-                    for (let k = 0; k < 3; k++)
-                        d[i * 4 + k] += ([8, 12, 22][k] - d[i * 4 + k]) * v;
+            let [r, g, b, a] = [0, 0, 0, 0];
+            for (let j = 0; j < FINE; j++)
+                for (let i = 0; i < FINE; i++) {
+                    const c = at(x - cx + (i + 0.5) / FINE - 0.5, y - cy + (j + 0.5) / FINE - 0.5);
+                    if (!c)
+                        continue;
+                    r += c[0] * some;
+                    g += c[1] * some;
+                    b += c[2] * some;
+                    a += some;
+                }
+            if (!a)
                 continue;
-            }
-            if (copper)
-                c = mix(mix(hex('#a8482c'), hex('#e08a54'), 0.5 + 0.5 * Math.sin(a * 0.7 + 2) * Math.cos(b * 0.6)), [255, 236, 214], Math.min(0.9, Math.max(0, (a - b) / 21 - 0.35) * 1.3));
-            else if (!sun) {
-                const s = Math.round(R / 3);
-                c = (a + s * 0.8) ** 2 + (b + s * 0.6) ** 2 > (R + 0.35) ** 2 ? pale[1] : pale[2];
-                if (R > 8)
-                    for (const [u, v, q] of [[-5, -3, 3], [4, 5, 2], [3, -6, 1]])
-                        if ((a - u) ** 2 + (b - v) ** 2 <= (q + 0.35) ** 2)
-                            c = hex('#cfc5b4');
-            }
+            const k = (y * p.w + x) * 4;
+            const v = (a / FINE ** 2) * o;
             if (p.glass)
-                lay(d, i * 4, c[0], c[1], c[2], o);
+                lay(d, k, r / a, g / a, b / a, v);
             else
-                for (let k = 0; k < 3; k++)
-                    d[i * 4 + k] += (c[k] - d[i * 4 + k]) * o;
+                [r, g, b].forEach((q, n) => (d[k + n] += (q / a - d[k + n]) * v));
         }
 }
 /** The ground is down, from `y0` (at x): what's painted on `p` after this stands on it. */

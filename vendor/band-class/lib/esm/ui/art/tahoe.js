@@ -4,8 +4,9 @@
  *
  * It's about the far peak, on the right, where the gondola comes in from the
  * near one and skiers with lamps wind down at night under the northern
- * lights. The run and its chairlift come down toward us on the left
- * (riders.ts has who's on it); the lodge, and the party on its deck, are at
+ * lights. The run comes down toward us on the left, from the near peak, with
+ * a chairlift beside it (riders.ts has who's on the run; resort.ts, the lift,
+ * the gondola, and where everybody comes from); the lodge, and the party on its deck, are at
  * our side on the right. People are half as big here as in other rooms.
  */
 import { hex, mix, rng } from '../pixel';
@@ -13,6 +14,7 @@ import { sizeIn } from '../../core/catalog';
 import { bayer, noise, patch, rough, speck, tone, vivid } from './canvas';
 import { bar as level, curtains, heard, starlight } from './lights';
 import { along, campfire, clouds, dye, fir, range, sea, soil, tinter, tones } from './land';
+import { ARRIVE, HEAD_AT, LIFT, Stood, UPPER_TOWERS, TOWERS, chairlift, farHouse, footpath, gondola, housefronts, inTheWood, liftFoot, nearHouse, onLift, onThePeak, overTheBrow, pisteAt, throughTrees, zoomAt } from './resort';
 import { LONG, drawRider, onSlope, riders, riding, slopeAt, tallAt, unit } from './riders';
 import { bigText, daylight, isDark, sky, steam } from './scenery';
 import { INK, box, distance, ell, extra, flat, glowAt, limb, mod, paint, poly, ramp, screen, secret, shadow, stands, wire, within } from './stage';
@@ -27,10 +29,6 @@ const LOG = tones('#3c241c', '#5e3a28', '#845436', '#a87248', '#c8945e');
 const PEAK = along([[186, 162], [214, 148], [240, 132], [264, 121], [286, 103], [304, 86], [314, 77], [327, 76], [333, 69], [340, 55], [347, 50], [352, 38], [357, 33], [361, 25], [366, 22], [370, 27], [375, 29], [379, 40], [387, 44], [394, 56], [404, 60], [414, 74], [432, 80], [448, 93], [470, 96], [492, 92], [512, 101], [534, 104], [560, 122], [604, 132], [660, 124], [720, 132], [1000, 128]]);
 const NEAR = along([[-600, 70], [-300, 92], [-190, 84], [-130, 96], [-84, 88], [-50, 74], [-26, 58], [-12, 54], [0, 58], [12, 50], [24, 55], [34, 61], [52, 62], [62, 68], [78, 84], [98, 102], [124, 124], [156, 150], [200, 176], [230, 200]]);
 const BROW = along([[-600, 112], [-200, 126], [-60, 128], [30, 129], [112, 130], [142, 142], [176, 164], [220, 186], [270, 199], [340, 207], [460, 211], [1000, 204]]);
-/** The gondola: from the near peak's station to the far one's, which is four times as far off. */
-const DEPART = [52, 50];
-const ARRIVE = [320, 66];
-const FAR_OFF = 4;
 /** The rates of the two peaks' layers. */
 const NEAR_RATE = 0.2;
 const PEAK_RATE = 0.05;
@@ -62,16 +60,6 @@ const PARADE = Array.from({ length: 19 }, (_, k) => ({
     bright: 0.65 + 0.35 * speck(k, 4, 171),
     col: WHITES[floor(speck(k, 5, 171) * WHITES.length)],
 }));
-/** The chairlift, beside the run: how far across, and its towers down it. */
-const LIFT = -1.3;
-const TOWERS = [0.4, 3.4, 6, 8.2, 10, 11.4];
-/** How many chairs there are on each cable, and how fast they go (units of the slope a second). */
-const CHAIRS = 11;
-const CHAIR_PACE = 0.17;
-/** The cable that goes up, with people on it (-1: the left one); the other comes back down empty. */
-export const GOES_UP = -1;
-/** How far down the slope chair `k` of a cable is. */
-export const chairAt = (cable, k, clock) => mod((k / CHAIRS) * LONG + (cable === GOES_UP ? -1 : 1) * clock * CHAIR_PACE, LONG);
 /** Lamps down both sides of the run: across, and down. */
 const LAMPS = [[1.12, 0.8], [1.12, 5.2], [1.12, 8.7], [1.12, 11.2], [-1.12, 3.1], [-1.12, 7.1], [-1.12, 10.1]];
 /** How much lamplight falls at (u, d), 0..1. */
@@ -102,6 +90,10 @@ export function tahoe(c) {
     const bulbs = c.is('string', time !== 'day');
     const mapOn = c.is('map', dark);
     const fire = c.is('firepit', time !== 'dawn');
+    // (The same people at every hour: one fades into the next, and nobody ought to with it.)
+    const people = riders();
+    /** (Before the lifts open, there's nobody but the snowcat.) */
+    const open = time !== 'dawn';
     const found = secret(c, ['map', 'bell', 'lake']);
     // --- the sky, and what's in it ---
     sky(c, L, T, R - L, 146 - T, { r: 10, hour: h, clouds: 0, stars: 1.9, arc: { x0: 70, x1: 520, hz: 138, top: 122 } });
@@ -210,10 +202,11 @@ export function tahoe(c) {
         }
     });
     bigPeak(c, snowOf, haze, h);
-    station(bg, ARRIVE[0], PEAK(ARRIVE[0]) + 2, 0.62, (v, a = 0.12) => dye([v], h.amb, haze, a)[0], dark);
+    const farCol = (v) => dye([v], h.amb, haze, 0.14)[0];
+    farHouse(bg, 0, farCol, dark, PEAK);
     if (dark)
         within(c, (p, m) => {
-            glowAt(p, ARRIVE[0] + 2, 70, 13, 9, [255, 206, 120], 0.7);
+            glowAt(p, ARRIVE[0] + 4, 67, 13, 9, [255, 206, 120], 0.7);
             // The parade: lamps coming down, each at its own pace, so that they catch each other up and go by. They set off
             // as the sun goes, and by midnight reach the trees.
             const gone = c.now.kind === 'moon' ? 0.2 + 1.7 * clamp01((1 - c.now.lean) / 2) : 0.2 * clamp01((-0.5 - c.now.lean) / 0.5);
@@ -258,7 +251,22 @@ export function tahoe(c) {
             continue;
         trees.push({ x, y });
     }
-    trees.sort((a, b) => a.y - b.y).forEach(({ x, y }, k) => fir(bg, round(x), round(y), 7 + (y - 150) * 0.16 + speck(k, 1) * 4, dye(FIR, h.amb, haze, 0.27 - (y - 150) * 0.003), h.side, k, k % 7 === 0));
+    const inWood = new Stood(bg);
+    trees.sort((a, b) => a.y - b.y).forEach(({ x, y }, k) => {
+        const tall = 7 + (y - 150) * 0.16 + speck(k, 1) * 4;
+        inWood.paint(x, y, tall, () => fir(bg, round(x), round(y), tall, dye(FIR, h.amb, haze, 0.27 - (y - 150) * 0.003), h.side, k, k % 7 === 0));
+    });
+    // Those who've come off the far peak go on down between the trees, till our own hill hides them.
+    if (open) {
+        const ways = throughTrees(trees, wood, 214);
+        for (const o of ways)
+            for (const [i, [x, y]] of o.path.entries())
+                if (i > 8 && inWood.clear(x, y))
+                    for (const e of [-1, 1])
+                        bg.set(x + e, y, VALLEY[2], 0.55);
+        const dim = (v) => dye([v], h.amb.map((q) => min(255, q * (dark ? 1.25 : 1))), haze, 0.12)[0];
+        within(c, inTheWood(ways, wood, inWood, dim, dark, () => ways.length));
+    }
     c.liveBg.push((p, m) => {
         // Mist lying in it, that breathes with the middle of the song.
         const v = (m.on ? 0.12 + 0.9 * m.mids : 0.3) * { dawn: 1, day: 0.6, dusk: 0.7, night: 0.62 }[time];
@@ -282,23 +290,71 @@ export function tahoe(c) {
     range(bg, c, { top: NEAR, till: 228, to: (x) => min(214, NEAR(x) + 130), cols: dye(ROCK, h.amb, haze, 0.08), side: h.side, seed: 51, sx: 9, sy: 20, relief: 3.4, snow: (x) => 92 + 26 * noise(x / 22, 1, 52), snowCols: snowOf(0.05) });
     for (let x = L; x < 236; x++)
         for (let y = round(NEAR(x)) + 34; y < 216; y++)
-            if (rough(x / 26, y / 13, 53) + (y - NEAR(x)) * 0.006 > 0.68 - 0.3 * bayer(x, y))
+            if (rough(x / 26, y / 13, 53) + (y - NEAR(x)) * 0.006 > (x < 84 ? 0.4 : 0.68) - 0.3 * bayer(x, y))
                 bg.set(x, y, tone(snowOf(0.05), 0.5 + (rough(x / 12, y / 7, 54) - 0.5) * 1.3, x, y));
-    for (let k = 0; k < 90; k++) {
-        const x = L + speck(k, 1, 55) * (200 - L);
-        fir(bg, round(x), round(NEAR(x) + 30 + speck(k, 2, 55) * 46), 9 + speck(k, 3, 55) * 7, dye(FIR, h.amb, haze, 0.14), h.side, k + 300, k % 3 === 0);
+    // The way down it, groomed, from where the chairlift ends to the brow of the run.
+    const near = snowOf(0.05);
+    for (let y = 84; y < 150; y++) {
+        const [mid, half] = pisteAt(y);
+        for (let x = round(mid - half - 3); x <= mid + half + 3; x++) {
+            const e = abs(x - mid) / half + (noise(x / 5, y / 4, 56) - 0.5) * 0.3;
+            if (e > 1.12)
+                continue;
+            const cut = abs(sin((x - mid) * (9 / half) + 3 * sin(y * 0.16))) < 0.16;
+            bg.set(x, y, tone(near, e > 1 ? 0.42 : 0.78 - (cut ? 0.24 : 0) + (rough(x / 9, y / 4, 57) - 0.5) * 0.3, x, y));
+        }
     }
-    station(bg, DEPART[0] - 8, NEAR(DEPART[0] - 8) + 3, 1.15, (v, a = 0.04) => dye([v], h.amb, haze, a)[0], dark);
+    const peakCol = (v) => dye([v], h.amb, haze, 0.05)[0];
+    const onPeak = new Stood(bg);
+    const firs = [];
+    for (let k = 0; k < 130; k++) {
+        const x = L + speck(k, 1, 55) * (200 - L);
+        const y = NEAR(x) + 30 + speck(k, 2, 55) * 46;
+        const [mid, half] = pisteAt(y);
+        // (Clear of the piste, the lift, and the house and its path.)
+        if ((y > 82 && abs(x - mid) < half + 5) || (y > 78 && abs(x - HEAD_AT[0] - (y - HEAD_AT[1])) < 8) || (x > 2 && x < 66 && y < 100))
+            continue;
+        firs.push({ x, y, s: 9 + speck(k, 3, 55) * 7 });
+    }
+    footpath(bg, near, peakCol);
+    nearHouse(bg, peakCol, dark, false);
+    for (const d of [...UPPER_TOWERS].reverse()) {
+        const k = zoomAt(d);
+        const [x, y] = onLift(0, d, 0);
+        const [, top] = onLift(0, d, 0.68);
+        bg.rect(x, top, 1, y - top + 1, peakCol(hex('#1f5a46')));
+        bg.rect(x - 0.17 * k, top, 0.34 * k + 1, 1, peakCol(hex('#2f8460')));
+    }
+    for (const [k, w] of firs.sort((a, b) => a.y - b.y).entries())
+        onPeak.paint(w.x, w.y, w.s, () => fir(bg, round(w.x), round(w.y), w.s, dye(FIR, h.amb, haze, 0.14), h.side, k + 300, k % 3 === 0));
     c.touch.push({ id: 'gondola', kind: 'poke', x: 84, y: 50, w: 150, h: 58, far: true });
-    within(c, (p, m) => gondola(p, m, c, t, dark));
+    if (open)
+        within(c, onThePeak(people, onPeak, (v) => dye([v], h.amb, haze, 0.05)[0]));
+    const fronts = housefronts(peakCol, farCol, dark);
+    within(c, (p, m) => {
+        // (The far peak goes by more slowly, so its end moves against ours.)
+        const shift = (c.past / NEAR_RATE) * (NEAR_RATE - PEAK_RATE);
+        gondola(p, m, { shift, t, fronts, haze, dark, open, ringing: (k) => (m.on ? 0.55 + 0.45 * level(m, 3 + (k % 5), 11) : 0.7) });
+        if (dark)
+            glowAt(p, 52, 54, 22, 15, [255, 200, 120], 0.5);
+    });
     distance(c, NEAR_RATE);
     // --- the run, coming down to us ---
     c.rate = 0.35;
     const lampOn = floods ? { dawn: 0.35, day: 0, dusk: 0.8, night: 1 }[time] : 0;
     const plain = snowOf(0);
     const lit = dye(SNOW, [222, 228, 236]);
+    /** Where the brow really is, at each x: whoever's beyond it is hidden. */
+    const brow = (x) => round(BROW(x) + (rough(x / 8, 1, 60, 2) - 0.5) * 3);
+    /** Snow on the run, this light, with what falls on it from its lamps. */
+    const lamped = (v, x, y) => {
+        const [u, d] = slopeAt(x, y);
+        const a = lampOn && d < LONG + 1 ? lamplight(u, d) * lampOn : 0;
+        const k = tone(plain, v, x, y);
+        return a > 0 ? mix(k, tone(lit, v + 0.08, x, y), floor(a * 6 + bayer(x, y)) / 6) : k;
+    };
     for (let x = L; x < R; x++)
-        for (let y = round(BROW(x) + (rough(x / 8, 1, 60, 2) - 0.5) * 3); y < 268; y++) {
+        for (let y = brow(x); y < 268; y++) {
             const [u, d] = slopeAt(x, y);
             const z = max(3, y - 100);
             const edge = 1 + (noise(y / 5, 2, 61) - 0.5) * 0.12;
@@ -317,9 +373,7 @@ export function tahoe(c) {
             }
             else if (abs(u) < edge + 0.05)
                 v -= 0.2;
-            const a = lampOn && d < LONG + 1 ? lamplight(u, d) * lampOn : 0;
-            const k = tone(plain, v, x, y);
-            bg.set(x, y, a > 0 ? mix(k, tone(lit, v + 0.08, x, y), floor(a * 6 + bayer(x, y)) / 6) : k);
+            bg.set(x, y, lamped(v, x, y));
         }
     // Trees along both sides, nearer and nearer.
     const wooded = [];
@@ -330,21 +384,29 @@ export function tahoe(c) {
         const [x, y] = onSlope(u, d);
         if (x < L - 20 || x > R + 20 || y < BROW(x) + 3 || y > 262 || x > 348)
             continue;
+        // (Clear of the foot of the lift, and the line for it.)
+        if ((x > -80 && x < 48 && y > 190) || (x < 48 && abs(y - 207) < 13))
+            continue;
         wooded.push({ x, y, s: tallAt(d) * (2.6 + speck(k, 3, 65) * 1.6) });
     }
     for (const [k, x] of [366, 384, 398, 566, 584, 606, 640, 690, 740].entries())
         wooded.push({ x, y: 224 + (k % 3) * 5, s: 34 + (k % 4) * 7 });
     wooded.sort((a, b) => a.y - b.y);
     const GREEN = dye(FIR, h.amb);
+    const onRun = new Stood(bg);
+    liftFoot(c, (v) => dye([v], h.amb)[0], lamped, dark);
     for (const [k, w] of wooded.entries()) {
         for (let i = 0; i < w.s * 0.5; i++)
             bg.rect(w.x + i * 0.9 * -h.side, w.y + i * 0.12, 2, max(1, w.s * 0.05), mix(plain[0], plain[1], 0.4), 0.55);
-        fir(bg, round(w.x), round(w.y), w.s, GREEN, h.side, 400 + k, k % 4 !== 0);
+        onRun.paint(w.x, w.y, w.s, () => fir(bg, round(w.x), round(w.y), w.s, GREEN, h.side, 400 + k, k % 4 !== 0));
     }
     lamps(c, floods, lampOn);
-    lift(c, h, t, dark);
-    if (dark || time === 'day')
-        onTheRun(c, h, dark, lampOn);
+    towers(c, h);
+    chairlift(c, { rate: c.rate, peakRate: NEAR_RATE, busy: open ? 0.86 : 0, dark, stood: onRun, peakCol });
+    if (open) {
+        onTheRun(c, h, people, dark, lampOn);
+        c.liveBg.push((p, m) => overTheBrow(p, people, m, brow, t, onRun));
+    }
     if (time === 'dawn')
         snowcat(c, t);
     // --- our own bit of snow ---
@@ -369,7 +431,7 @@ export function tahoe(c) {
                     fg.set(x, y + e + (k % 3 === 0 && mod(floor(x / 9), 2) ? 3 : 0), SNOW[k % 3 ? 1 : 0], 0.65);
         }
     }
-    const cabins = [{ x: -66, y: 252, w: 60 }, { x: 640, y: 254, w: 66 }, { x: -178, y: 250, w: 56 }];
+    const cabins = [{ x: 640, y: 254, w: 66 }, { x: -178, y: 250, w: 56 }];
     for (const b of cabins)
         cabin(c, b.x, b.y, b.w, dark);
     for (const [x, y, s] of [[-112, 258, 74], [-128, 264, 92], [574, 252, 74], [592, 262, 96], [716, 262, 90], [-216, 262, 86]])
@@ -472,7 +534,10 @@ function bigPeak(c, snowOf, haze, h) {
                 k += 0.12;
             // Rock: the crag at the top, and wherever a rib's too steep to hold snow.
             const crag = near * (1 - clamp01((y - top) / (16 + 46 * near)));
-            const bare = crag * 0.5 + (0.3 * high * (1 - v * 0.75)) / (1 + crest * 0.32) + rough(x / 4.5, y / 7, 104, 3) * 0.8;
+            // (But for its top, which has the winter's snow on it, for the wind to take: thick on the summit, running down every gully.)
+            const cap = near * (1 - clamp01((y - top - 3 - 11 * noise(x / 4, 2, 108)) / 7));
+            const gully = near * smooth((noise(x / 3.6 + (y - top) * 0.05 * (x < SUMMIT ? 1 : -1), y / 26, 109) - 0.42) * 4);
+            const bare = crag * 0.5 + (0.3 * high * (1 - v * 0.75)) / (1 + crest * 0.32) + rough(x / 4.5, y / 7, 104, 3) * 0.8 - cap * 0.9 - gully * 0.42;
             bg.set(x, y, bare > 0.68 ? tone(rock, 0.42 + flank * -h.side * 0.2 + (rough(x / 2, y / 5, 105, 2) - 0.5) * 0.95, x, y) : tone(white, k, x, y));
         }
     }
@@ -493,74 +558,6 @@ function bigPeak(c, snowOf, haze, h) {
         if (ROUTE.some(([a, b]) => abs(a - x) < 11 && b > y - 8 && b < y + 5))
             continue;
         fir(bg, round(x), round(y), 4 + speck(k, 3, 106) * 3, dye(FIR, h.amb, haze, 0.36), h.side, k, k % 4 === 0);
-    }
-}
-/** Where a gondola line ends: a barn of a place, one side of it open. */
-function station(p, x, y, s, col, dark) {
-    const [w, hh] = [round(24 * s), round(11 * s)];
-    p.rect(x - w / 2, y - hh, w, hh + 3, col(hex('#6a4632')));
-    for (let i = 0; i < w; i += 3)
-        p.rect(x - w / 2 + i, y - hh, 1, hh + 2, col(hex('#4c3024')));
-    p.rect(x + w / 2 - round(9 * s), y - hh + 2, round(9 * s), hh - 2, dark ? [255, 206, 130] : col(hex('#2c2430')));
-    for (const e of [0.22, 0.42])
-        p.rect(x - w / 2 + w * e, y - hh * 0.6, max(1, round(3 * s)), max(1, round(3 * s)), dark ? [255, 222, 150] : col(hex('#3c5468')));
-    for (let j = 0; j < 7 * s; j++)
-        p.rect(x - w / 2 - 2 * s + j * 1.7, y - hh - j, w + 4 * s - j * 3.4, 1, col(j > 1 ? [246, 250, 255] : [176, 192, 224]));
-}
-/** The gondola: both its cables and all its cabins, each end fast to its own mountain. */
-function gondola(p, m, c, t, dark) {
-    // (It's on the near peak's layer; the far one goes by more slowly, so its end moves against ours.)
-    const pan = c.past / NEAR_RATE;
-    const end = [ARRIVE[0] + pan * (NEAR_RATE - PEAK_RATE), ARRIVE[1]];
-    const at = (w, side) => {
-        const z = 1 + (FAR_OFF - 1) * w;
-        const f = (FAR_OFF * w) / z;
-        return [DEPART[0] + (end[0] - DEPART[0]) * f, DEPART[1] + (end[1] - DEPART[1]) * f + 4 * 27 * f * (1 - f) + (side * 4) / z, 1 / z];
-    };
-    const steel = t([52, 54, 72]);
-    for (const side of [-1, 1]) {
-        let [px, py] = at(0, side);
-        for (let i = 1; i <= 60; i++) {
-            const [x, y] = at(i / 60, side);
-            p.line(px, py, x, y, steel, side < 0 ? 0.65 : 0.95);
-            [px, py] = [x, y];
-        }
-    }
-    const s = m.since('gondola');
-    const swing = s < 4 ? sin(s * 5) * (1 - s / 4) : 0;
-    const N = 9;
-    const cabins = [-1, 1].flatMap((side) => Array.from({ length: N }, (_, k) => {
-        const w = mod(k / N + (side < 0 ? -1 : 1) * m.clock * 0.0075 + (side < 0 ? 0.05 : 0), 1);
-        return { w, side, k: k + (side < 0 ? N : 0) };
-    })).sort((a, b) => b.w - a.w);
-    for (const { w, side, k } of cabins) {
-        const [x, y, z] = at(w, side);
-        const size = 15 * z;
-        const hang = 7 * z;
-        const lean = swing * size * 0.45;
-        const [cw, ch] = [max(3, round(size * 0.86)), max(3, round(size * 0.9))];
-        const x0 = round(x - cw / 2 + lean);
-        const y0 = round(y + hang);
-        p.line(x, y, x + lean, y0, steel);
-        const red = t([214, 40, 44]);
-        p.rect(x0, y0, cw, ch, red);
-        p.rect(x0, y0 + ch - 1, cw, 1, t([128, 20, 38]));
-        p.rect(x0 + 1, y0 - 1, max(1, cw - 2), 1, t([240, 246, 252]));
-        // Lit up inside like lanterns, a little brighter with the voices.
-        const v = m.on ? 0.55 + 0.45 * level(m, 3 + (k % 5), 11) : 0.7;
-        const near = s < 2.4 ? max(0, sin(s * 7 - w * 9)) : 0;
-        const glass = dark ? mix([196, 120, 60], [255, 240, 190], min(1, v + near)) : mix(t([120, 190, 226]), [255, 255, 255], 0.6 * near + 0.2 * (m.on ? m.mids : 0));
-        const gh = max(1, round(ch * 0.44));
-        p.rect(x0 + (cw > 5 ? 1 : 0), y0 + max(1, round(ch * 0.2)), cw - (cw > 5 ? 2 : 0), gh, glass);
-        if (cw > 7)
-            for (const e of [0.36, 0.68])
-                p.rect(x0 + round(cw * e), y0 + 1, 1, ch - 2, red);
-        if (cw > 9)
-            p.rect(x0 + 3 + (k % 3), y0 + round(ch * 0.36), 2, 3, t([60, 50, 80]));
-        if (dark)
-            glowAt(p, x + lean, y0 + ch * 0.45, 4 + size, 4 + size * 0.8, [255, 190, 100], 0.55 * v + 0.35 * near);
-        else if (near > 0.1)
-            glowAt(p, x + lean, y0 + ch * 0.45, 5 + size, 4 + size, [255, 250, 220], 0.7 * near);
     }
 }
 /** Tahoe's own monster, all of northern lights: her nose at `x`, swimming to the right. */
@@ -637,70 +634,26 @@ function lamps(c, on, power) {
         }
     });
 }
-/** The chairlift: pylons, cable, and chairs going up with people in them and coming down with none. */
-function lift(c, h, t, dark) {
-    const { bg, time } = c;
+/** The chairlift's pylons, down beside the run. */
+function towers(c, h) {
+    const { bg } = c;
     const green = dye(tones('#123c30', '#1c5c46', '#2f8460', '#5cb084'), h.amb);
-    const HIGH = 0.66;
-    const ARM = 0.17;
-    // The hut at the top.
-    const [hx, hy] = onSlope(LIFT, 0.1);
-    bg.rect(hx - 9, hy - 7, 14, 8, dye([hex('#7a4c36')], h.amb)[0]);
-    bg.rect(hx - 10, hy - 9, 16, 3, dye([hex('#f4f8ff')], h.amb)[0]);
-    bg.rect(hx - 1, hy - 5, 3, 3, dark ? [255, 214, 140] : dye([hex('#2c3448')], h.amb)[0]);
     for (const d of TOWERS) {
         const k = unit(d);
         const [x, y] = onSlope(LIFT, d);
-        const [, top] = onSlope(LIFT, d, HIGH);
+        const [, top] = onSlope(LIFT, d, 0.68);
         const w = max(1, round(k * 0.045));
         for (let i = 0; i < w; i++)
             bg.rect(x - w / 2 + i, top, 1, y - top + 1, green[min(3, i + 1)]);
-        bg.rect(x - ARM * k - 1, top - 1, ARM * k * 2 + 2, max(1, round(k * 0.03)), green[2]);
+        bg.rect(x - 0.17 * k - 1, top - 1, 0.34 * k + 2, max(1, round(k * 0.03)), green[2]);
         for (const e of [-1, 1])
-            bg.rect(x + e * ARM * k - k * 0.03, top, max(1, k * 0.06), max(1, round(k * 0.03)), green[0]);
+            bg.rect(x + e * 0.17 * k - k * 0.03, top, max(1, k * 0.06), max(1, round(k * 0.03)), green[0]);
+        bg.rect(x - w, y - 1, w * 2 + 1, 2, dye([hex('#8a90a4')], h.amb)[0]);
     }
-    c.touch.push({ id: 'chairlift', kind: 'poke', x: 0, y: 134, w: 42, h: 66, far: true });
-    const people = riders();
-    c.liveBg.push((p, m) => {
-        const steel = t([44, 48, 66]);
-        for (const e of [-1, 1]) {
-            const [a, b] = [onSlope(LIFT + e * ARM, 0, HIGH), onSlope(LIFT + e * ARM, LONG, HIGH)];
-            p.line(a[0], a[1], b[0], b[1], steel);
-        }
-        const s = m.since('chairlift');
-        const far = [1, -1].flatMap((e) => Array.from({ length: CHAIRS }, (_, k) => ({ e, k, d: chairAt(e, k, m.clock) }))).sort((a, b) => a.d - b.d);
-        for (const { e, k, d } of far) {
-            const z = unit(d);
-            const [x, y] = onSlope(LIFT + e * ARM, d, HIGH);
-            const sw = s < 4 ? sin(s * 6 + k) * (1 - s / 4) : 0.12 * sin(m.clock * 0.9 + k);
-            const [cw, drop] = [max(2, z * 0.15), z * 0.17];
-            const cx = x + sw * z * 0.05;
-            p.line(x, y, cx, y + drop, steel);
-            const seat = y + drop;
-            p.rect(cx - cw / 2, seat, cw, max(1, z * 0.02), t([60, 160, 120]));
-            p.rect(cx - cw / 2, seat - z * 0.07, cw, 1, t([60, 160, 120]));
-            // (Going up on the left, their backs to us; none before the lifts open.)
-            if (e === GOES_UP && time !== 'dawn' && (k * 7) % 11 < (dark ? 6 : 9))
-                for (const [n, o] of [-0.28, 0.24].entries()) {
-                    if (n && k % 4 === 0)
-                        continue;
-                    const px = cx + o * cw;
-                    const tall = z * 0.1;
-                    const w = max(1, round(z * 0.045));
-                    const who = people[(k * 5 + n * 3) % people.length].k;
-                    p.rect(px - w / 2, seat - tall * 0.75, w, tall * 0.7, t([[214, 48, 62], [38, 118, 206], [246, 176, 40], [30, 158, 128], [122, 78, 190]][who % 5]));
-                    p.rect(px - w / 2, seat - tall * 1.05, w, max(1, tall * 0.35), t([[34, 34, 46], [240, 240, 244], [214, 60, 50]][who % 3]));
-                    // Their skis hang down, and swing when they're made to.
-                    const kick = s < 3 ? sin(s * 9 + n * 2) * (1 - s / 3) * z * 0.06 : 0;
-                    p.line(px, seat + 1, px + kick, seat + tall * 0.6, t([40, 44, 66]));
-                    p.line(px + kick - z * 0.03, seat + tall * 0.6 + 1, px + kick + z * 0.03, seat + tall * 0.6, t([232, 80, 70]));
-                }
-        }
-    });
+    c.touch.push({ id: 'chairlift', kind: 'poke', x: -20, y: 134, w: 62, h: 78, far: true });
 }
 /** Everybody on the run, furthest first. */
-function onTheRun(c, h, dark, power) {
-    const all = riders().filter((r) => c.time !== 'dusk' || r.k % 3);
+function onTheRun(c, h, all, dark, power) {
     c.liveBg.push((p, m) => {
         const now = all.flatMap((r) => {
             const a = riding(r, m.clock);
@@ -739,7 +692,8 @@ function snowcat(c, t) {
             p.rect(x + e * w * 0.3 - 1, y - hh * 0.5, 2, 2, [255, 250, 214]);
             glowAt(p, x + e * w * 0.3, y - hh * 0.3, 12 + k * 0.1, 10, [255, 240, 190], 0.55);
         }
-        const v = m.on ? m.bass : 0.5 + 0.5 * sin(m.clock * 5);
+        // (Its lamp goes round in time.)
+        const v = m.on ? 0.5 * m.bass + 0.5 * m.dip : 0.5 + 0.5 * sin(m.clock * 5);
         p.rect(x - 1, y - hh * 1.12, 2, 2, [255, 176, 50]);
         glowAt(p, x, y - hh * 1.1, 26, 18, [255, 160, 40], 0.2 + 0.7 * v);
     });
@@ -1168,10 +1122,10 @@ function snowman(c, t) {
             p.rect(x - 2, y - 34 + nod, 5, 1, t(SNOW[4]));
     });
 }
-/** Somebody has the right idea. */
+/** Somebody has the right idea: by the last cabin, out of the way. */
 function hotTub(c, t, dark) {
     const { fg } = c;
-    const [x, y] = [0, 266];
+    const [x, y] = [640, 288];
     shadow(fg, x, y + 1, 21, 0.24);
     for (let i = -19; i <= 19; i++)
         for (let j = 0; j < 14; j++)

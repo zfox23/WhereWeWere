@@ -342,7 +342,7 @@ function layersOf(c) {
     const out = [];
     const sky = c.heaven;
     if (sky)
-        findOpen(sky);
+        findOpen(sky, w);
     let before = new Uint32Array(w * h);
     const skyPx = sized(f);
     if (sky) {
@@ -811,7 +811,7 @@ export function through(p, src, a) {
 export const RAY_SPARE = 64;
 /** They're worked out again each time we've looked this much further along (px), and as often round the day as this. */
 export const RAY_PAN = 6;
-const RAY_HOUR = 0.01;
+const RAY_HOUR = 0.0025;
 /** Which rays there are to see from here just now: the same for the same. */
 export const raysKey = ({ c }, hours, v, m) => `${Math.round(mod(hours, 4) / RAY_HOUR)}|${Math.round(v.pan / RAY_PAN)}|${v.w}|${v.h}|${v.ox}|${v.oy}|${c.flyers.map((f) => f(m).map((q) => `${Math.round(q.x / 3)},${Math.round(q.y / 3)}`)).join()}`;
 /** Find what's in the light's way in a room, if any gets there: it takes a while, once. (Under the sea, and in a cave, it's another matter; indoors, what comes in at the window has beams of its own.) */

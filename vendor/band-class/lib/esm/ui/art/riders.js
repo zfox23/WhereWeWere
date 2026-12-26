@@ -20,7 +20,7 @@ const HALF = 12;
 /** Its lines meet at this height; what's `Z` away is this many px to the unit over Z. */
 const VANISH = 96;
 const LENS = 400;
-const FAR = LENS / 25.5;
+export const FAR = LENS / 25.5;
 /** How far down it goes: on past where our own bit of snow hides it. */
 export const LONG = FAR - 3.2;
 /** Px to the unit, `d` down. */
@@ -133,6 +133,13 @@ const JACKETS = [[214, 48, 62], [38, 118, 206], [246, 176, 40], [30, 158, 128], 
 const PANTS = [[40, 44, 66], [96, 92, 112], [30, 70, 104], [120, 44, 60], [56, 60, 58]];
 const HELMETS = [[34, 34, 46], [240, 240, 244], [214, 60, 50], [40, 130, 160], [246, 196, 60]];
 const PLANKS = [[232, 60, 70], [40, 40, 56], [30, 150, 200], [250, 180, 40], [90, 200, 120]];
+/** What somebody has on. */
+export const coloursOf = ({ k, style }) => ({
+    jacket: style === 'school' ? (k % 5 ? [250, 206, 40] : [214, 48, 62]) : JACKETS[mod(k * 7, 10)],
+    legs: PANTS[mod(k * 3, 5)],
+    hat: HELMETS[mod(k * 4 + 1, 5)],
+    plank: PLANKS[mod(k * 3 + 2, 5)],
+});
 /** A line `w` px thick. */
 function bar(p, x0, y0, x1, y1, w, col) {
     const n = max(1, Math.ceil(max(abs(x1 - x0), abs(y1 - y0))));
@@ -143,10 +150,8 @@ function bar(p, x0, y0, x1, y1, w, col) {
 /** Somebody coming down, `h` px tall, their feet at (x, y). `lit`: what the light makes of a colour. `spray` 0..1. */
 export function drawRider(p, x, y, h, r, a, lit, clock, spray) {
     const [k, board] = [r.k, onBoard(r.style)];
-    const jacket = lit(r.style === 'school' ? (k % 5 ? [250, 206, 40] : [214, 48, 62]) : JACKETS[mod(k * 7, 10)]);
-    const legs = lit(PANTS[mod(k * 3, 5)]);
-    const hat = lit(HELMETS[mod(k * 4 + 1, 5)]);
-    const plank = lit(PLANKS[mod(k * 3 + 2, 5)]);
+    const has = coloursOf(r);
+    const [jacket, legs, hat, plank] = [lit(has.jacket), lit(has.legs), lit(has.hat), lit(has.plank)];
     const dark = lit([44, 40, 62]);
     const shade = lit([96, 118, 176]);
     // Their shadow on the snow.
